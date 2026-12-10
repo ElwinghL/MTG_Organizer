@@ -56,3 +56,9 @@ Aucun `.txt` ne doit traîner à la racine : les decks vont dans `originaux/`.
 
 Decks, préférences, vault, rapports, données Scryfall et cartes maison (sauf le modèle) sont exclus par `.gitignore` : seul le code est versionné. Du vault, seul le dossier vide `vault/` est publié ; ses sous-dossiers sont recréés par `vault_obsidian.py`.
 
+
+## Licence
+
+Code sous licence [MIT](LICENSE).
+
+Projet non officiel, ni approuvé ni soutenu par Wizards of the Coast. Magic: The Gathering et les noms de cartes sont la propriété de Wizards of the Coast. Les données de cartes viennent de l'API [Scryfall](https://scryfall.com) et ne sont pas redistribuées par ce dépôt.
