@@ -113,6 +113,7 @@ SCRIPTS = [
             ("--cartes", "", "Une note par carte (graphe Obsidian, decks qui l'utilisent)", False),
             ("--rulings", "", "Télécharge les rulings Scryfall dans les notes de cartes (avec --cartes)", False),
             ("--commander", "NOM", "Commandant (sinon déduit de l'historique)", False),
+            ("--moxfield", "URL", "Associe ce deck à son lien Moxfield (config/moxfield.json), affiché dans la note et proposé à l'importeur TTS", False),
             ("--vault", "DOSSIER", "Dossier du vault (défaut : vault/)", False),
         ],
     },

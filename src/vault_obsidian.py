@@ -66,7 +66,24 @@ def parse_deck(path):
     return cards
 
 
-def tts_block(identity, commander, cards, find, config_dir):
+MOXFIELD_RE = re.compile(r"https://(www\.)?moxfield\.com/decks/[\w-]+/?")
+
+
+def moxfield_links(config_dir, set_stem=None, set_url=None):
+    """Liens decklist -> Moxfield (config/moxfield.json, {nom du deck: URL}).
+    Avec set_stem/set_url : valide l'URL, l'enregistre et renvoie la table à jour."""
+    p = Path(config_dir) / "moxfield.json"
+    links = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    if set_stem:
+        if not MOXFIELD_RE.fullmatch(set_url):
+            raise ValueError(f"lien Moxfield invalide : {set_url} (attendu : https://moxfield.com/decks/<id>)")
+        links[set_stem] = set_url.rstrip("/")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(links, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return links
+
+
+def tts_block(identity, commander, cards, find, config_dir, moxfield=None):
     """Section « Tabletop Simulator » : dos et tapis de l'identité (config/tts.json) + liste à coller
     dans l'importeur TTS. identity = lettres WUBRG, "C" pour incolore, None si commandant inconnu."""
     p = Path(config_dir) / "tts.json"
@@ -89,7 +106,11 @@ def tts_block(identity, commander, cards, find, config_dir):
             custom.append(name)
         else:
             lines.append(f"{q} {name}" + (f" ({st}) {num}" if st and num else f" ({st})" if st else ""))
-    L += ["Liste à coller dans l'importeur (commandant en premier) :", "", "```"] + lines + ["```", ""]
+    if moxfield:
+        L += [f"Lien à coller dans l'importeur : {moxfield}", "", "Ou, sans Moxfield, la liste (commandant en premier) :", ""]
+    else:
+        L += ["Liste à coller dans l'importeur (commandant en premier) :", ""]
+    L += ["```"] + lines + ["```", ""]
     if custom:
         L += ["_Cartes maison non incluses, à ajouter à la main : " + ", ".join(custom) + "._", ""]
     return L
@@ -386,6 +407,8 @@ def main():
                     help="avec --reset : efface aussi l'historique des options (.historique.jsonl)")
     ap.add_argument("--cartes", action="store_true", help="une note par carte")
     ap.add_argument("--rulings", action="store_true", help="récupère les rulings (réseau) pour les notes de cartes")
+    ap.add_argument("--moxfield", metavar="URL",
+                    help="associe le deck (un seul) à son lien Moxfield, enregistré dans config/moxfield.json")
     ARGS = ap.parse_args()
     if ARGS.reset:
         import shutil
@@ -443,6 +466,15 @@ def main():
         print(f"{len(ARGS.decks)} decklist(s) à traiter")
     if not ARGS.decks:
         ap.error("indique au moins un deck, ou utilise --scan")
+    if ARGS.moxfield:
+        if len(ARGS.decks) != 1:
+            ap.error("--moxfield s'utilise avec un seul deck")
+        try:
+            moxfield_links(ROOT / "config", Path(ARGS.decks[0]).stem, ARGS.moxfield)
+        except ValueError as e:
+            ap.error(str(e))
+        print(f"Lien Moxfield enregistré pour {Path(ARGS.decks[0]).stem}")
+    MOXFIELD = moxfield_links(ROOT / "config")
 
     import scryfall_bulk as sb
     oracle, alias = sb.get_shared_index()            # télécharge le bulk s'il manque
@@ -531,6 +563,8 @@ def main():
                      else f"**Commandant** : {commander}")
         if identity:
             L.append(f"**Identité** : {identity}")
+        if MOXFIELD.get(stem):
+            L.append(f"**Moxfield** : {MOXFIELD[stem]}")
         L += [f"**Cartes** : {total}", ""]
         deck_kw = {}
         for t_, items_ in groups.items():
@@ -626,7 +660,8 @@ def main():
                     c0 = c or {"name": name, "prints": []}
                     L.append(f"- {q} {nm} · [S]({scry_url(c0, st, num)}) · [E]({edhrec_url(name)})")
             L.append("")
-        L += tts_block((identity or "C") if ccard else None, commander, cards, find, ROOT / "config")
+        L += tts_block((identity or "C") if ccard else None, commander, cards, find, ROOT / "config",
+                       MOXFIELD.get(stem))
         if missing:
             L += ["## Cartes introuvables dans l'index", ""] + [f"- {m}" for m in missing] + [""]
         (vault / "Decks" / f"{safe(stem)}.md").write_text("\n".join(L), encoding="utf-8")

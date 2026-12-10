@@ -46,7 +46,7 @@ Il teste chaque accès sans rien télécharger, vérifie que les champs de carte
 | `decklist/` | decks modifiés par les outils : la version de référence, lue par le vault |
 | `rapports/` | rapports générés (base de mana, sets choisis, aperçu des impressions) |
 | `scryfall_data/` | données Scryfall : cartes, rulings, index et caches |
-| `config/` | préférences : sets favoris / interdits / bannis, mémoire du lanceur, notes de présentation des decks, dos et tapis TTS par identité (`tts.json`) |
+| `config/` | préférences : sets favoris / interdits / bannis, mémoire du lanceur, notes de présentation des decks, dos et tapis TTS par identité (`tts.json`), liens Moxfield des decks (`moxfield.json`) |
 | `custom/` | cartes maison (une par `.txt`, modèle : `custom/_modele.txt`) |
 | `vault/` | vault Obsidian généré (`./obsidian.sh` l'ouvre) |
 | `src/` | les scripts |
