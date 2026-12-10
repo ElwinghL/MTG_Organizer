@@ -1,6 +1,8 @@
 # Decklists perso (dossier decklist/ et racine)
-decklist/*.txt
-originaux/*.txt
+decklist/*
+!decklist/.gitkeep
+originaux/*
+!originaux/.gitkeep
 /*.txt
 
 # Cartes maison (amis) : seul le modèle est versionné
