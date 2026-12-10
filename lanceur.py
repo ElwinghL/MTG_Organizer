@@ -189,6 +189,7 @@ SCRIPTS = [
         "deck": False,
         "options": [
             ("--info", "", "Affiche l'emplacement et l'âge du cache", False),
+            ("--diagnostic", "", "Vérifie que l'API Scryfall répond et que son format n'a pas changé (rien n'est téléchargé)", False),
             ("--refresh", "", "Retélécharge seulement si Scryfall a une version plus récente", False),
             ("--force", "", "Retélécharge sans condition", False),
             ("--sans-index", "", "Ne prépare pas l'index partagé (téléchargement seul)", False),

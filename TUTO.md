@@ -100,12 +100,13 @@ Ouvre le dossier `vault/` comme vault dans Obsidian, ou lance `./obsidian.sh` : 
 |---|---|
 | `sets_config.py` | Sets favoris / déconseillés / bannis, set des basiques (`liste`, `favori ajouter CODE`, `interdit ajouter CODE`, `banni ajouter CODE`, `terrains CODE`, `reinitialiser`) |
 | `apercu_prints.py` | Page HTML interactive des impressions (★ favori / neutre / ⚠ déconseillé / ⛔ banni par set) |
-| `scryfall_bulk.py` | Télécharge / met à jour les données (`--info`, `--refresh`, `--force`) |
+| `scryfall_bulk.py` | Télécharge / met à jour les données (`--info`, `--refresh`, `--force`, `--diagnostic`) |
 | `cartes_custom.py` | Liste et vérifie `custom/` |
 
 ## 8. Dépannage
 
 - *« Index introuvable »* : lance **Données Scryfall**.
+- *Téléchargement ou rulings en échec* : lance **Données Scryfall** avec `--diagnostic` (ou `python3 src/scryfall_bulk.py --diagnostic`). Il teste, sans rien télécharger, chaque accès Scryfall utilisé par le projet et signale un format de carte modifié.
 - *Carte introuvable* : vérifie l'orthographe anglaise ; les cartes custom doivent être dans `custom/`.
 - *Moxfield refuse la liste* : n'y mets pas de lignes de commentaire (`//` est rejeté) ; utilise la note du vault pour documenter.
 - *Le vault n'a pas les options d'un ancien deck* : relance la manabase une fois depuis le lanceur, ou complète la note à la main.

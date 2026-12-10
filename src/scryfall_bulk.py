@@ -10,6 +10,7 @@ aussi seul :
     python3 scryfall_bulk.py --force      # retélécharge sans condition
     python3 scryfall_bulk.py --info       # affiche l'emplacement et l'âge du cache
     python3 scryfall_bulk.py --sans-index # télécharge sans préparer l'index partagé
+    python3 scryfall_bulk.py --diagnostic # vérifie que l'API Scryfall répond (code 1 sinon)
 
 Sans --sans-index, le script prépare AUSSI l'index partagé (lecture du fichier
 compressé, une seule fois) : les autres scripts n'ont plus à l'indexer.
@@ -439,7 +440,90 @@ def get_shared_index(force=False):
     return _add_custom_cards(data)
 
 
+# Champs d'une carte Scryfall lus par _build_shared_raw (toujours présents sur une carte simple)
+REQUIRED_FIELDS = ("name", "set", "collector_number", "lang", "layout", "type_line", "oracle_id",
+                   "cmc", "color_identity", "legalities", "frame", "border_color", "finishes",
+                   "prices", "set_type", "digital", "keywords", "game_changer")
+
+
+def missing_fields(card):
+    """Champs de REQUIRED_FIELDS absents de la carte (format Scryfall modifié ?)."""
+    return [f for f in REQUIRED_FIELDS if f not in card] + (
+        [] if "commander" in (card.get("legalities") or {}) else ["legalities.commander"])
+
+
+def diagnostic():
+    """Vérifie, sans rien télécharger, que tout ce que le projet utilise chez Scryfall répond.
+    Renvoie True si tout est OK."""
+    ok = True
+
+    def check(label, fn):
+        nonlocal ok
+        t0 = time.time()
+        try:
+            detail = fn()
+            print(_c("32", "  OK    ") + f"{label} ({(time.time() - t0) * 1000:.0f} ms)"
+                  + (f" : {detail}" if detail else ""), flush=True)
+            return True
+        except Exception as e:
+            ok = False
+            print(_c("31", "  ECHEC ") + f"{label} : {e.__class__.__name__}: {e}", flush=True)
+            return False
+        finally:
+            time.sleep(0.1)  # courtoisie envers l'API (limite ~10 req/s)
+
+    def get_json(url):
+        with urlopen(Request(url, headers=HEADERS), timeout=20) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def head(url):
+        if not url:
+            raise RuntimeError("pas d'URL de téléchargement")
+        with urlopen(Request(url, headers=HEADERS, method="HEAD"), timeout=20) as r:
+            return f"HTTP {r.status}, {int(r.headers.get('Content-Length') or 0) / 1e6:.0f} Mo"
+
+    print(_c("36", "Diagnostic Scryfall"), flush=True)
+    bulk = {}
+
+    def bulk_list():
+        for e in get_json(BULK_INFO_URL)["data"]:
+            bulk[e["type"]] = e
+        miss = [t for t in ("default_cards", "rulings") if t not in bulk]
+        if miss:
+            raise RuntimeError("entrées absentes : " + ", ".join(miss))
+        return "default_cards du " + str(bulk["default_cards"].get("updated_at"))
+
+    if check("Liste des fichiers bulk (api.scryfall.com/bulk-data)", bulk_list):
+        for t in ("default_cards", "rulings"):
+            uri = bulk[t].get("jsonl_download_uri") or bulk[t].get("download_uri")
+            check(f"Fichier bulk « {t} » (sans le télécharger)", lambda: head(uri))
+        local = _read_meta().get("updated_at")
+        if not CACHE_FILE.exists():
+            print(_c("33", "  INFO  ") + "pas de cache local : lance « Données Scryfall »")
+        elif local != bulk["default_cards"].get("updated_at"):
+            print(_c("33", "  INFO  ") + f"cache local du {local} : une version plus récente "
+                  "existe (--refresh)")
+
+    card = {}
+
+    def card_format():
+        card.update(get_json("https://api.scryfall.com/cards/named?exact=Sol%20Ring"))
+        miss = missing_fields(card)
+        if miss:
+            raise RuntimeError("champs disparus : " + ", ".join(miss))
+        return f"{len(REQUIRED_FIELDS)} champs attendus présents"
+
+    if check("Recherche par nom et format des cartes (cards/named)", card_format):
+        check("Rulings d'une carte (repli API)", lambda: "%d ruling(s)" % len(get_json(
+            f"https://api.scryfall.com/cards/{card['set']}/{card['collector_number']}/rulings")["data"]))
+    print(_c("32" if ok else "31", "Scryfall disponible." if ok else
+             "Scryfall indisponible ou modifié : voir les échecs ci-dessus."), flush=True)
+    return ok
+
+
 if __name__ == "__main__":
+    if "--diagnostic" in sys.argv:
+        sys.exit(0 if diagnostic() else 1)
     if "--info" in sys.argv:
         if CACHE_FILE.exists():
             age = (time.time() - CACHE_FILE.stat().st_mtime) / 86400

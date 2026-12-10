@@ -21,6 +21,22 @@ python3 lanceur.py
   `python3 src/manabase.py decklist/MonDeck.txt --commander "Nom du commandant"`
 - Au premier lancement, télécharge les données Scryfall (entrée **Données Scryfall** du lanceur) : quelques minutes, puis l'index est réutilisé.
 
+## Dépendance à Scryfall
+
+Le projet dépend entièrement de [Scryfall](https://scryfall.com) : toutes les données de cartes (textes, légalités, impressions, prix, rulings) viennent de ses fichiers bulk, et sans elles aucun script ne fonctionne. Accès utilisés :
+
+- `api.scryfall.com/bulk-data` : liste des fichiers bulk ;
+- fichiers bulk `default_cards` (environ 80 Mo) et `rulings`, téléchargés dans `scryfall_data/` ;
+- en repli seulement : `cards/named` (nom introuvable localement) et `cards/{set}/{numéro}/rulings` (si le bulk des rulings échoue).
+
+Une fois le bulk téléchargé, les scripts fonctionnent hors ligne avec ce cache. Si Scryfall change d'URL ou de format, l'index peut se construire avec des champs vides sans erreur visible. Pour vérifier :
+
+```bash
+python3 src/scryfall_bulk.py --diagnostic
+```
+
+Il teste chaque accès sans rien télécharger, vérifie que les champs de carte lus par le projet existent toujours, signale un cache local périmé, et renvoie le code 1 en cas d'échec (utilisable dans un script ou une tâche planifiée).
+
 ## Organisation des dossiers
 
 | Dossier | Contenu |
