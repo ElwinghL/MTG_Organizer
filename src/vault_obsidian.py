@@ -83,20 +83,28 @@ def moxfield_links(config_dir, set_stem=None, set_url=None):
     return links
 
 
-def tts_block(identity, commander, cards, find, config_dir, moxfield=None):
-    """Section « Tabletop Simulator » : dos et tapis de l'identité (config/tts.json) + liste à coller
-    dans l'importeur TTS. identity = lettres WUBRG, "C" pour incolore, None si commandant inconnu."""
+def tts_block(identity, commander, cards, find, config_dir, moxfield=None, stem=None):
+    """Section « Tabletop Simulator » : dos et playmat (config/tts.json : entrée du deck, sinon de son
+    identité) + liste à coller dans l'importeur TTS. identity = lettres WUBRG, "C" pour incolore,
+    None si commandant inconnu."""
     p = Path(config_dir) / "tts.json"
     try:
-        urls = (json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}).get(identity or "", {})
+        conf = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+        urls = {**{k: v for k, v in conf.get(identity or "", {}).items() if v},
+                **{k: v for k, v in conf.get(stem or "", {}).items() if v}}   # le deck prime sur l'identité
     except (ValueError, OSError) as e:
         print(f"  config/tts.json illisible ({e.__class__.__name__}: {e}) : section TTS sans images.")
         urls = {}
     L = ["## Tabletop Simulator", ""]
-    for key, label in (("dos", "Dos de carte"), ("tapis", "Tapis")):
+    for key, label in (("dos", "Dos de carte"), ("playmat", "Playmat")):
         url = urls.get(key)
-        L += [f"**{label}** : {url}", "", f"![{label}]({url})", ""] if url else \
-             [f"**{label}** : _aucune URL pour l'identité « {identity or '?'} » dans config/tts.json_", ""]
+        if not url:
+            L += [f"**{label}** : _aucune URL pour ce deck ni pour l'identité « {identity or '?'} » "
+                  "dans config/tts.json_", ""]
+            continue
+        L += [f"**{label}** : {url}", "", f"![{label}]({url})", ""]
+        if key == "playmat":
+            L += ["Commande à coller dans le chat TTS :", "", "```", f"playmat {url}", "```", ""]
     lines, custom = [], []
     if commander and not any(n.lower() == commander.lower() for _, n, _, _ in cards):
         lines.append(f"1 {commander}")
@@ -661,7 +669,7 @@ def main():
                     L.append(f"- {q} {nm} · [S]({scry_url(c0, st, num)}) · [E]({edhrec_url(name)})")
             L.append("")
         L += tts_block((identity or "C") if ccard else None, commander, cards, find, ROOT / "config",
-                       MOXFIELD.get(stem))
+                       MOXFIELD.get(stem), stem)
         if missing:
             L += ["## Cartes introuvables dans l'index", ""] + [f"- {m}" for m in missing] + [""]
         (vault / "Decks" / f"{safe(stem)}.md").write_text("\n".join(L), encoding="utf-8")
