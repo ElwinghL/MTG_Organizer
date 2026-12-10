@@ -66,6 +66,35 @@ def parse_deck(path):
     return cards
 
 
+def tts_block(identity, commander, cards, find, config_dir):
+    """Section « Tabletop Simulator » : dos et tapis de l'identité (config/tts.json) + liste à coller
+    dans l'importeur TTS. identity = lettres WUBRG, "C" pour incolore, None si commandant inconnu."""
+    p = Path(config_dir) / "tts.json"
+    try:
+        urls = (json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}).get(identity or "", {})
+    except (ValueError, OSError) as e:
+        print(f"  config/tts.json illisible ({e.__class__.__name__}: {e}) : section TTS sans images.")
+        urls = {}
+    L = ["## Tabletop Simulator", ""]
+    for key, label in (("dos", "Dos de carte"), ("tapis", "Tapis")):
+        url = urls.get(key)
+        L += [f"**{label}** : {url}", "", f"![{label}]({url})", ""] if url else \
+             [f"**{label}** : _aucune URL pour l'identité « {identity or '?'} » dans config/tts.json_", ""]
+    lines, custom = [], []
+    if commander and not any(n.lower() == commander.lower() for _, n, _, _ in cards):
+        lines.append(f"1 {commander}")
+    for q, name, st, num in cards:
+        c = find(name)
+        if c and c.get("custom"):
+            custom.append(name)
+        else:
+            lines.append(f"{q} {name}" + (f" ({st}) {num}" if st and num else f" ({st})" if st else ""))
+    L += ["Liste à coller dans l'importeur (commandant en premier) :", "", "```"] + lines + ["```", ""]
+    if custom:
+        L += ["_Cartes maison non incluses, à ajouter à la main : " + ", ".join(custom) + "._", ""]
+    return L
+
+
 def main_type(c):
     t = c["type"].split("—")[0]
     for k in ["Land", "Creature", "Planeswalker", "Battle", "Instant", "Sorcery",
@@ -597,6 +626,7 @@ def main():
                     c0 = c or {"name": name, "prints": []}
                     L.append(f"- {q} {nm} · [S]({scry_url(c0, st, num)}) · [E]({edhrec_url(name)})")
             L.append("")
+        L += tts_block((identity or "C") if ccard else None, commander, cards, find, ROOT / "config")
         if missing:
             L += ["## Cartes introuvables dans l'index", ""] + [f"- {m}" for m in missing] + [""]
         (vault / "Decks" / f"{safe(stem)}.md").write_text("\n".join(L), encoding="utf-8")

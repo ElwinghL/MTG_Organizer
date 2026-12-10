@@ -7,6 +7,7 @@ Ce que fait le projet, à partir d'une decklist :
 1. **optimise la base de mana** : choisit les terrains qui maximisent la probabilité de jouer ses sorts dans les temps (simulation) ;
 2. **harmonise les impressions** : choisit un set cohérent pour chaque carte, selon tes préférences ;
 3. **génère un vault Obsidian** : une note par deck (présentation, rapport), par carte, par mot-clé, avec les rulings.
+4. **prépare l'import dans Tabletop Simulator** : chaque note de deck donne le dos de carte et le tapis associés à son identité de couleur (`config/tts.json`), et la liste prête à coller dans l'importeur.
 
 Le mode d'emploi détaillé (toutes les options) est dans [TUTO.md](TUTO.md).
 
@@ -45,7 +46,7 @@ Il teste chaque accès sans rien télécharger, vérifie que les champs de carte
 | `decklist/` | decks modifiés par les outils : la version de référence, lue par le vault |
 | `rapports/` | rapports générés (base de mana, sets choisis, aperçu des impressions) |
 | `scryfall_data/` | données Scryfall : cartes, rulings, index et caches |
-| `config/` | préférences : sets favoris / interdits / bannis, mémoire du lanceur, notes de présentation des decks |
+| `config/` | préférences : sets favoris / interdits / bannis, mémoire du lanceur, notes de présentation des decks, dos et tapis TTS par identité (`tts.json`) |
 | `custom/` | cartes maison (une par `.txt`, modèle : `custom/_modele.txt`) |
 | `vault/` | vault Obsidian généré (`./obsidian.sh` l'ouvre) |
 | `src/` | les scripts |
