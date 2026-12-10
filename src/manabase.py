@@ -1,0 +1,1746 @@
+#!/usr/bin/env python3
+"""
+manabase.py — optimise la mana base d'un deck Commander (remplace analyse_manabase.py).
+
+Chaîne complète : données Scryfall (scryfall_bulk.py, téléchargées dans
+scryfall_data/) -> analyse + optimisation -> homogénéisation des impressions
+(homogeneise_sets.py) -> decklist finale copiée dans le presse-papier.
+
+Utilisation :
+    python3 manabase.py deck.txt
+    python3 manabase.py deck.txt --commander "Atraxa, Praetors' Voice" --gate --landfall
+
+Familles de terrains qui ne marchent qu'avec leurs semblables (cumulables) :
+    --gate  --cave  --lair  --desert  --planet  --town
+  Sans option, ces terrains ne sont jamais proposés. Avec l'option (ou si le
+  deck les favorise déjà : cartes qui les citent / terrains déjà présents),
+  l'algo en MAXIMISE le nombre (bonus d'optimisation), y compris les terrains
+  mono-couleur de la famille, et lève les restrictions qui les bloquaient.
+
+Synergies détectées automatiquement dans le texte du deck (désactivables avec
+--no-auto, forçables avec les options) :
+    --landfall    beaucoup de landfall            -> fetchlands, karoos favorisés
+    --perte-vie   déclencheurs « perd des PV »    -> terrains qui font perdre des PV
+                  (shocks, pain, fetchs...) favorisés. Sans cette synergie, ces terrains restent
+                  autorisés (même à 3+ couleurs) mais subissent un malus
+    --gain-vie    déclencheurs « gagne des PV »   -> terrains qui font gagner des PV
+
+Autres options :
+    --commander NOM   fixe l'identité couleur (sinon : union des cartes du deck)
+    --taille N        taille cible du deck sans le commandant (défaut 99, ou la taille
+                      du fichier s'il dépasse 100 cartes). Tout est proportionnel à
+                      cette taille : terrains conseillés, sources par couleur, seuils ; des
+                      terrains sont ajoutés s'il manque des cartes, au plus jusqu'à
+                      « conseillés + 5 » (plafond levé avec la synergie landfall)
+    --tribal TYPE     autorise les terrains liés à un type de créature (répétable)
+    --no-tribal       force la NON-tribalisation : aucun terrain lié à un type de
+                      créature n'est gardé ni proposé (prime sur --tribal)
+    --mot-cle MOT     type / mot-clé non tribal (instant, sorcery, prepared...) : les
+                      terrains dont le texte le cite sont autorisés (même mono-couleur,
+                      même à mana restreint) et favorisés (répétable)
+    --allow-game-changers    autorise les Game Changers
+    --sans-dependance-types  exclut les terrains dépendant des types de base
+    --sims N          parties simulées (défaut 5000, 0 = aucune)
+    --iterations N    itérations du recuit simulé par essai (défaut 5000)
+    --restarts N      essais indépendants (défaut 30)
+    --seed N          graine aléatoire
+    --bonus-multi X   bonus par couleur supplémentaire d'un terrain (défaut 0.100)
+    --refresh         retélécharge le bulk Scryfall
+    --no-homogeneise  ne lance pas homogeneise_sets.py ensuite
+    --no-vault        ne met pas à jour le vault Obsidian en fin de chaîne
+    --no-clipboard    pas de copie dans le presse-papier (transmis à homogeneise)
+
+Fichiers (à la racine du projet, le parent de src/) : la decklist finale est
+decklist/<même nom que le deck de départ> (copiée dans le presse-papier) ;
+les rapports vont dans rapports/ ; les données Scryfall dans scryfall_data/.
+
+Bibliothèque standard uniquement. Les tableaux Karsten et la formule du nombre de
+terrains sont des repères approchés pour du Commander à 99 cartes.
+"""
+
+import argparse
+import math
+import os
+import re
+import statistics
+import subprocess
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir
+import manabase_optim as mo
+
+# ---------------------------------------------------------------------------
+# Paramètres modifiables
+# ---------------------------------------------------------------------------
+COLORS = "WUBRG"
+COLOR_NAMES = {"W": "Blanc", "U": "Bleu", "B": "Noir", "R": "Rouge", "G": "Vert"}
+BASIC_FOR_COLOR = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
+BASIC_NAMES = {"plains": "W", "island": "U", "swamp": "B", "mountain": "R",
+               "forest": "G", "wastes": "C"}
+BASIC_TYPE_COLOR = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Forest": "G"}
+
+KARSTEN_SINGLE = [19, 18, 16, 15, 13, 12, 11]
+KARSTEN_DOUBLE = [30, 28, 26, 23, 21, 19, 17]
+KARSTEN_TRIPLE = [36, 33, 31, 28, 26, 24, 22]
+TOP_N_NEEDS = 3
+RATIO_LOW = 0.85
+RATIO_HIGH = 1.25
+MAX_TAPPED_OK = 8
+
+# Bonus d'énergie (l'énergie = probabilité de jouer les sorts à la courbe ∈ [0,1]) :
+MULTI_BONUS = 0.100        # par couleur supplémentaire d'un terrain
+FAMILY_BONUS = 0.400       # par terrain d'une famille active (Gate, Cave...)
+MULTI_5C_BONUS = 0.150      # par couleur utile au-delà de la 1re, terrain multicolore à 4-5 couleurs
+MULTI_5C_BASEFREE = 2.0     # multiplicateur max quand aucun sort ne cherche de basiques
+FORCE_BILANDS = set()       # --biland NOM... : terrains imposés, exemptés de --bilands-engages
+BI_ENGAGES = [None]         # --bilands-engages : seuil de prix (USD) au-dessus duquel un bi-land qui entre non engagé est exclu
+NO_PAIN = [False]           # --sans-degats : exclut les terrains qui infligent des dégâts / font perdre de la vie
+NO_BASICS = [False]         # mode sans terrains de base (ramp par type : Farseek, Nature's Lore...)
+TYPED_TARGETS = [set()]     # types de base cherchés PAR TYPE (« Forest card ») par les sorts du deck
+TYPED_SEARCHERS = [0]       # nb de sorts qui cherchent par type (et non « basic land »)
+TYPED_LAND_BONUS = 0.100    # par type de base porté par un terrain (duals, triomes, shocks...)
+BASIC_SEARCHERS = [0]       # nb de sorts du deck qui cherchent des terrains de base
+COLORLESS_5C_MALUS = 0.500  # terrain incolore dans un deck à 5 couleurs
+THRIVING_MALUS = 0.200     # léger malus des terrains Thriving (une seule couleur au choix)
+KEYWORD_BONUS = 0.400      # par terrain citant un mot-clé donné avec --mot-cle
+LANDFALL_BONUS = 0.250     # par fetchland (moitié pour un karoo / terrain à rebond)
+LIFELOSS_BONUS = 0.200     # par terrain qui fait perdre des PV
+LIFELOSS_MALUS = 0.100     # par terrain qui fait perdre des PV si la synergie n'est pas active
+LIFELOSS_MALUS_3C = 0.200  # idem pour un terrain à dégâts à 3 couleurs ou plus
+LIFEGAIN_BONUS = 0.150     # par terrain qui fait gagner des PV
+FAMILY_COLORLESS_MAX = 3   # terrains incolores d'une famille active, au plus
+
+# Détection automatique des synergies
+AUTO_REFS = 3              # cartes (hors terrains) qui citent la famille
+AUTO_LANDS = 4             # terrains de la famille déjà dans le deck
+MIN_LANDFALL = 4
+MIN_LIFE_REFS = 3
+
+# Règles de mana base
+MIN_BASICS_PER_COLOR = 3
+# Fiabilité d'une source obtenue par fetch (le terrain cherché doit rester dans le
+# deck) : typé (Polluted Delta...) ; « basic land » (Evolving Wilds...) ; coût en mana.
+FETCH_TYPED_FACTOR = 0.9
+FETCH_BASIC_FACTOR = 0.6
+FETCH_SLOW_FACTOR = 0.7
+BASIC_RAMP_STEP = 0.02
+BASIC_RAMP_CAP = 0.25
+LAND_EXTRA = 5             # terrains ajoutés au plus : conseillés + 5 (sauf landfall)
+MIN_SNOW_CARDS = 3
+MAX_COLORS_HURTING = 2     # terrain qui fait mal : malus plus fort à 3 couleurs ou plus
+MIN_ENERGY_GENERATORS = 1
+MIN_RESTRICTION_CARDS = 3
+EXCLUDED_LAND_NAMES = {"rainbow vale", "undiscovered paradise"}   # interdits par nom
+
+
+def leaves_board_for_nothing(c, text):
+    """Terrain qui QUITTE le champ de bataille de force (rebond sur soi-même à l'entretien,
+    sacrifice automatique, compteurs d'épuisement / vanishing / cumulative upkeep) sans rien
+    créer ni aller chercher de terrain. Ne sont PAS concernés : les fetchs (search your
+    library), les créateurs de jetons, les taxes d'arrivée (« sacrifice it unless you pay /
+    return / tap ») et les sacrifices OPTIONNELS en coût d'une capacité (Horizon Canopy...)."""
+    t = text.replace(c["name"], "~").replace(c["name"].split(",")[0], "~")
+    t = re.sub(r"\bthis land\b|\bthis permanent\b", "~", t, flags=re.I)
+    if re.search(r"search your library|\bcreate\b", t, re.I):
+        return False
+    if re.search(r"\bvanishing\b|\bcumulative upkeep\b|\bsacrifice it unless you pay its upkeep", t, re.I):
+        return True
+    if re.search(r"\bno [a-z]+ counters on ~[^.]*sacrifice (?:it|~)", t, re.I):    # épuisement
+        return True
+    for line in t.split("\n"):
+        eff = line.split(":", 1)[1] if ":" in line else line   # le coût d'une capacité est un choix
+        if re.search(r"return ~ to (?:its owner's|your) hand", eff, re.I):       # Undiscovered Paradise
+            return True
+        if re.search(r"beginning of [^.]*?,\s*(?:if [^,]*,\s*)?sacrifice ~", line, re.I):   # Thran Quarry
+            return True
+    return False
+
+
+# Fixing pur malgré un effet annexe (Path of Ancestry : toutes les couleurs de l'identité + scry)
+PURE_FIXING_EXCEPTIONS = {"path of ancestry"}
+LIBRE_KEEP = {"temple of the false god", "reliquary tower"}   # seuls terrains gardés avec --libre
+ALWAYS_ALLOWED_LANDS = {"world tree", "the world tree", "temple of the false god", "bojuka bog"}
+FORCED_B_LANDS = ["urborg, tomb of yawgmoth", "bojuka bog"]       # tout deck avec du noir
+MAZE_MIN_GATES = 10        # Gates de noms différents pour que Maze's End gagne
+FORCED_G_LANDS = ["yavimaya, cradle of growth"]                    # tout deck avec du vert
+
+# Terrains rattachés explicitement à une famille (en plus de la détection par texte)
+FAMILY_BY_NAME = {"maze's end": "gate"}
+
+# Familles de terrains à synergie
+FAMILIES = {
+    "gate":   {"sub": r"\bGate\b",   "ref": r"\bGates?\b"},
+    "cave":   {"sub": r"\bCave\b",   "ref": r"\bCaves?\b"},
+    "lair":   {"sub": r"\bLair\b",   "ref": r"\bLairs?\b"},
+    "desert": {"sub": r"\bDesert\b", "ref": r"\bDeserts?\b"},
+    "planet": {"sub": r"\bPlanet\b", "ref": r"\bPlanets?\b"},
+    "town":   {"sub": r"\bTown\b",   "ref": r"\bTowns?\b"},
+}
+LANDFALL_RE = re.compile(
+    r"Landfall|[Ww]henever (?:a |one or more |another )?(?:nonbasic |basic )?lands? "
+    r"(?:you control )?(?:enters?|are put)|[Ww]henever you (?:play|put) a land")
+LIFELOSS_RE = re.compile(
+    r"\b(?:whenever|if|each time)\b[^.\n]*\blos(?:e|es|t) life\b|life (?:you|they|that player) lost",
+    re.I)
+LIFEGAIN_RE = re.compile(
+    r"\b(?:whenever|if|each time)\b[^.\n]*\bgain(?:s|ed)? life\b|life you(?:'ve)? gained",
+    re.I)
+
+CARD_TYPE_WORDS = {"Artifact", "Creature", "Instant", "Sorcery", "Enchantment",
+                   "Planeswalker", "Land", "Legendary", "Historic", "Saga", "Aura",
+                   "Equipment", "Vehicle", "Battle", "Multicolored", "Colorless",
+                   "Noncreature", "Spell", "Permanent", "Nonland", "Colored"}
+TYPE_WORDS = ("artifact", "creature", "instant", "sorcery", "enchantment",
+              "planeswalker", "legendary", "historic", "multicolored",
+              "colorless", "noncreature")
+
+# ---------------------------------------------------------------------------
+# Affichage
+# ---------------------------------------------------------------------------
+USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+IDENTITY = set()
+CREATURE_TYPES = set()
+REPORT = []
+
+
+def _c(code, s):
+    return f"\033[{code}m{s}\033[0m" if USE_COLOR else s
+
+
+def info(s): print(_c("36", s), flush=True)
+def warn(s): print(_c("33", s), flush=True)
+def error(s): print(_c("31;1", s), flush=True)
+def success(s): print(_c("32", s), flush=True)
+def muted(s): print(_c("90", s), flush=True)
+
+
+def out(s="", color=None):
+    REPORT.append(ANSI.sub("", s))
+    print(_c(color, s) if color else s, flush=True)
+
+
+def title(s):
+    out("")
+    out(s, "1;36")
+    out("-" * len(s), "36")
+
+
+# ---------------------------------------------------------------------------
+# Deck
+# ---------------------------------------------------------------------------
+LINE_RE = re.compile(
+    r"^\s*(?P<qty>\d+)x?\s+(?P<name>.+?)"
+    r"(?:\s+\((?P<set>[A-Za-z0-9]+)\)(?:\s+(?P<num>[^\s*]\S*))?)?"
+    r"(?:\s+\*[A-Za-z]+\*)*\s*$")
+
+
+def parse_deck(path):
+    entries = []
+    for raw in Path(path).read_text(encoding="utf-8").splitlines():
+        if not raw.strip():
+            continue
+        m = LINE_RE.match(raw)
+        if m:
+            entries.append({"raw": raw, "qty": int(m["qty"]), "name": m["name"].strip()})
+        else:
+            entries.append({"raw": raw, "qty": 0, "name": None})
+    return entries
+
+
+def find_card(cards, alias, name):
+    for n in (name, name.replace(" / ", " // "), name.split(" / ")[0], name.split(" // ")[0]):
+        k = n.lower()
+        if k in cards:
+            return cards[k]
+        if k in alias and alias[k] in cards:
+            return cards[alias[k]]
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Analyse d'une carte
+# ---------------------------------------------------------------------------
+
+def is_land(c):
+    return "Land" in c["type"]
+
+
+def is_basic(c):
+    return c["name"].lower() in BASIC_NAMES or c["name"].lower().startswith("snow-covered ")
+
+
+def basic_color(c):
+    return BASIC_NAMES.get(c["name"].lower().replace("snow-covered ", ""))
+
+
+def is_snow(c):
+    return bool(re.search(r"\bSnow\b", c["type"]))
+
+
+def _strip_reminder(text):
+    return re.sub(r"\([^)]*\)", "", text)
+
+
+def pips(cost):
+    res = {k: 0.0 for k in COLORS}
+    for tok in re.findall(r"\{([^}]+)\}", cost or ""):
+        if tok in COLORS:
+            res[tok] += 1
+        elif "/" in tok:
+            parts = tok.split("/")
+            for p in parts:
+                if p in COLORS:
+                    res[p] += 1 / len(parts)
+    return res
+
+
+def hard_pips(cost, identity):
+    return [tok for tok in re.findall(r"\{([^}]+)\}", cost or "")
+            if tok in COLORS and tok in identity]
+
+
+DECK_SCALE = 1.0        # taille visée / 99 : les repères Karsten et les seuils sont pour 99 cartes
+
+
+def apply_deck_scale(size):
+    """Adapte les repères (sources, terrains de base mini, plafonds, seuils de
+    détection) à la taille visée du deck (sans le commandant)."""
+    global DECK_SCALE, MIN_BASICS_PER_COLOR, FAMILY_COLORLESS_MAX, LAND_EXTRA
+    global AUTO_REFS, AUTO_LANDS, MIN_LANDFALL, MIN_LIFE_REFS, MIN_SNOW_CARDS
+    global MIN_RESTRICTION_CARDS
+    f = max(0.2, size / 99)
+    DECK_SCALE = f
+
+    def sc(n):
+        return max(1, round(n * f))
+    MIN_BASICS_PER_COLOR = sc(3)
+    FAMILY_COLORLESS_MAX = sc(3)
+    LAND_EXTRA = sc(5)
+    AUTO_REFS = sc(3)
+    AUTO_LANDS = sc(4)
+    MIN_LANDFALL = sc(4)
+    MIN_LIFE_REFS = sc(3)
+    MIN_SNOW_CARDS = sc(3)
+    MIN_RESTRICTION_CARDS = sc(3)
+
+
+def karsten_need(p, cmc):
+    n = max(1, math.ceil(p - 0.01))
+    table = KARSTEN_SINGLE if n == 1 else KARSTEN_DOUBLE if n == 2 else KARSTEN_TRIPLE
+    return math.ceil(table[min(max(int(round(cmc)), 1), 7) - 1] * DECK_SCALE - 1e-9)
+
+
+def tapped_status(c):
+    status = "untapped"
+    for s in re.split(r"(?<=[.\n])\s*", c["text"]):
+        if re.search(r"enters?( the battlefield)? tapped", s, re.I):
+            if re.search(r"unless|if you|as long as|you may|pay|reveal", s, re.I):
+                status = "conditional" if status == "untapped" else status
+            else:
+                return "tapped"
+    return status
+
+
+def make_basic_card(col):
+    return {"name": BASIC_FOR_COLOR[col], "type": "Basic Land", "cost": "", "cmc": 0,
+            "text": "", "produced": {col}, "identity": {col}, "legal": True,
+            "gc": False, "mdfc_land": False}
+
+
+def is_vanilla_colorless(c):
+    return bool(re.fullmatch(r"\{T\}: Add \{C\}\.?", c["text"].strip()))
+
+
+def is_mana_rock(c):
+    if is_land(c) or not c["produced"]:
+        return False
+    return (("Artifact" in c["type"] or "Creature" in c["type"])
+            and "{T}" in c["text"] and "Add" in c["text"] and c["cmc"] <= 4)
+
+
+MEDALLION_RE = re.compile(r"spells you cast that are ([a-z]+) cost \{1\} less", re.I)
+_COLOR_WORD = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
+
+
+def is_leyline_guildpact(c):
+    return c["name"].lower() == "leyline of the guildpact"
+
+
+def medallion_color(c):
+    """Couleur d'un médaillon (réducteur de coût de sorts d'une couleur), sinon None."""
+    if is_land(c) or "Artifact" not in c["type"]:
+        return None
+    m = MEDALLION_RE.search(c["text"])
+    return _COLOR_WORD.get(m.group(1).lower()) if m else None
+
+
+def is_cheap_ramp_or_draw(c):
+    if is_land(c) or c["cmc"] > 3:
+        return False
+    if is_mana_rock(c) or medallion_color(c):
+        return True
+    t = c["text"]
+    if re.search(r"search your library for[^.]*\bland\b", t, re.I) and \
+            re.search(r"battlefield|hand", t):
+        return True
+    if re.search(r"put[^.]*land card[^.]*onto the battlefield", t, re.I):
+        return True
+    return bool(re.search(r"draw (a|two|three|\d+) cards?", t, re.I))
+
+
+# --- fetchlands -------------------------------------------------------------
+
+def fetch_spec(c):
+    """Terrain qui se sacrifie pour chercher un terrain : renvoie
+    {"colors", "tapped", "slow"} ou None. Les couleurs = types de base cités
+    (ou toute l'identité pour « basic land card » / « land card »)."""
+    if not is_land(c) or is_basic(c):
+        return None
+    for line in _strip_reminder(c["text"]).splitlines():
+        if ":" not in line:
+            continue
+        cost, effect = line.split(":", 1)
+        if "Sacrifice" not in cost or "Search your library for" not in effect:
+            continue
+        head = effect.split("onto the battlefield")[0]
+        if not re.search(r"land card|Plains|Island|Swamp|Mountain|Forest", head):
+            continue
+        types = set(re.findall(r"\b(Plains|Island|Swamp|Mountain|Forest)\b", head))
+        if types and "basic land" not in head and "land card" not in head:
+            cols = {BASIC_TYPE_COLOR[t] for t in types}
+        else:
+            cols = set(IDENTITY) if not types else {BASIC_TYPE_COLOR[t] for t in types}
+        return {"colors": frozenset(cols & IDENTITY),
+                "typed": bool(types) and "basic land" not in head and "land card" not in head,
+                "tapped": "tapped" in effect.split("onto the battlefield", 1)[-1],
+                "slow": bool(re.search(r"\{\d+\}", cost))}
+    return None
+
+
+def land_colors(c, identity):
+    if is_basic(c):
+        col = basic_color(c)
+        return {col} & set(COLORS) & identity if col else set()
+    cols = (c["produced"] & set(COLORS)) & identity
+    fs = fetch_spec(c)
+    if fs:
+        cols = cols | (set(fs["colors"]) & identity)
+    return cols
+
+
+def land_status(c):
+    st = tapped_status(c)
+    fs = fetch_spec(c)
+    if fs:
+        if fs["tapped"] or fs["slow"] or st == "tapped":
+            return "tapped"
+        return "conditional"
+    return st
+
+
+def source_mult(c):
+    """Facteur de fiabilité des sources d'un terrain (1.0 sauf fetchlands)."""
+    fs = fetch_spec(c)
+    if not fs:
+        return 1.0
+    m = FETCH_TYPED_FACTOR if fs["typed"] else FETCH_BASIC_FACTOR
+    return m * (FETCH_SLOW_FACTOR if fs["slow"] else 1.0)
+
+
+def is_bounce(c):
+    return bool(re.search(r"return (?:a|an|another) (?:non-\w+ )?land you control to its owner's hand",
+                          c["text"], re.I))
+
+
+def loses_life(c):
+    return bool(re.search(r"deals? \d+ damage to you|pay \d+ life|(?:you )?lose \d+ life",
+                          _strip_reminder(c["text"]), re.I))
+
+
+def gains_life(c):
+    return bool(re.search(r"you gain \d+ life", _strip_reminder(c["text"]), re.I))
+
+
+_FAMILY_CACHE = {}
+
+
+def family_of(c):
+    """Famille d'un terrain : par sous-type (Gate, Cave...) OU parce que son propre
+    texte parle de la famille (« Gates you control », « Cave card »...)."""
+    key = (c["name"], c["type"])
+    if key in _FAMILY_CACHE:
+        return _FAMILY_CACHE[key]
+    res = FAMILY_BY_NAME.get(c["name"].lower())
+    if res:
+        _FAMILY_CACHE[key] = res
+        return res
+    t = c["type"]
+    if "Land" in t:
+        subs = t.split("—", 1)[1] if "—" in t else ""
+        for k, f in FAMILIES.items():
+            if re.search(f["sub"], subs) and not (k == "cave" and "Urza's" in subs):
+                res = k
+                break
+        if res is None:
+            text = _strip_reminder(c["text"])
+            for nm in {c["name"], c["name"].split(",")[0]}:
+                text = text.replace(nm, " ")
+            for k, f in FAMILIES.items():
+                if re.search(f["ref"], text):
+                    res = k
+                    break
+    _FAMILY_CACHE[key] = res
+    return res
+
+
+KEYWORDS = []      # types / mots-clés non tribaux du deck (option --mot-cle)
+
+
+def keyword_hit(c):
+    """Mots-clés (--mot-cle) cités par le texte du terrain (nom retiré)."""
+    if not KEYWORDS or "Land" not in c["type"]:
+        return []
+    text = _strip_reminder(c["text"])
+    for nm in {c["name"], c["name"].split(",")[0]}:
+        text = text.replace(nm, " ")
+    # les simples restrictions de timing ne sont pas une synergie
+    text = re.sub(r"(?:as|at the speed of|any time you could cast) an? (?:sorcery|instant)(?: speed)?"
+                  r"|at (?:sorcery|instant) speed", " ", text, flags=re.I)
+    return [k for k in KEYWORDS if re.search(rf"\b{re.escape(k)}(?:s|es|ed)?\b", text, re.I)]
+
+
+def is_pure_fixing(c):
+    """Terrain dont le seul rôle est de produire du mana (éventuellement engagé,
+    avec PV, scry/surveil, cycling, rebond de terrain)."""
+    for raw in c["text"].splitlines():
+        line = raw.strip()
+        if not line or (line.startswith("(") and line.endswith(")")):
+            continue
+        if re.match(r"^\{T\}(, Pay \d+ life)?: Add ", line):
+            if re.search(r"spend this mana only", line, re.I):
+                return False
+            if re.search(r"\bamong\b|graveyard|\bexiled\b|\bthat\b|\bfor each\b|"
+                         r"\bnumber of\b|\bequal to\b", line):
+                return False        # mana conditionnel (cartes, permanents...)
+            continue
+        if re.search(r"enters( the battlefield)? tapped", line, re.I):
+            continue
+        if re.search(r"enters.*(you gain \d+ life|scry \d+|surveil \d+)", line, re.I):
+            continue
+        if re.search(r"you may pay \d+ life", line, re.I):
+            continue
+        if re.match(r"^(basic )?(land)?(type)?cycling\b", line, re.I):
+            continue
+        if re.search(r"return a (?:non-\w+ )?land you control to its owner's hand", line, re.I):
+            continue
+        return False
+    return True
+
+
+def is_fixing(c):
+    return bool(fetch_spec(c)) or is_pure_fixing(c)
+
+
+def source_amount(c):
+    m = re.search(r"Add ((?:\{[WUBRGC]\})+)", c["text"])
+    if m:
+        syms = re.findall(r"\{([WUBRGC])\}", m.group(1))
+        if len(syms) > 1 and len(set(syms)) == 1:
+            return len(syms)
+    return 1
+
+
+def type_dependent(c):
+    t = c["text"]
+    return bool(re.search(r"basic land|\b(Plains|Island|Swamp|Mountain|Forest)\b", t)
+                and "{T}: Add" not in t.split("\n")[0][:12])
+
+
+def off_identity_mana(c):
+    return bool(c["produced"] & set(COLORS)) and not land_colors(c, IDENTITY)
+
+
+# ---------------------------------------------------------------------------
+# Sources / cibles par couleur (rapport)
+# ---------------------------------------------------------------------------
+
+def count_sources(lands, rocks, mdfcs, identity):
+    src = {k: 0.0 for k in COLORS}
+    for c, q in lands.values():
+        for col in land_colors(c, identity):
+            src[col] += q
+    for c, q in rocks:
+        for col in (c["produced"] & set(COLORS)) & identity:
+            src[col] += q
+    for c, q in mdfcs:
+        for col in (c["produced"] & set(COLORS)) & identity:
+            src[col] += 0.5 * q
+    return src
+
+
+def targets(needs, src):
+    ideal = {}
+    for col in COLORS:
+        top = sorted(needs[col], reverse=True)[:TOP_N_NEEDS]
+        ideal[col] = statistics.mean(top) if top else 0.0
+    budget = sum(src.values())
+    total = sum(ideal.values())
+    scale = min(1.0, budget / total) if total else 1.0
+    return ideal, {col: ideal[col] * scale for col in COLORS}
+
+
+def build_library(lands_dict, rocks, identity, size):
+    lib = []
+    for c, q in lands_dict.values():
+        for _ in range(q):
+            lib.append(("L", frozenset(land_colors(c, identity)),
+                        "untapped" if is_basic(c) else land_status(c), source_amount(c)))
+    for c, q in rocks:
+        for _ in range(q):
+            lib.append(("R", frozenset((c["produced"] & set(COLORS)) & identity),
+                        source_amount(c), int(round(c["cmc"]))))
+    while len(lib) < size:
+        lib.append(("X",))
+    return lib[:size] if len(lib) > size else lib
+
+
+# ---------------------------------------------------------------------------
+# Exclusions de terrains
+# ---------------------------------------------------------------------------
+
+def pays_mana_to_produce(c):
+    for line in c["text"].splitlines():
+        if ":" not in line:
+            continue
+        cost, effect = line.split(":", 1)
+        if effect.strip().startswith("Add") and re.search(
+                r"\{(?:\d+|[WUBRG]/[WUBRGP2]|[WUBRG])\}", cost):
+            return True
+    return False
+
+
+def count_matching(word, deck_spells):
+    n = 0
+    for c, q in deck_spells:
+        t, typ, cost = c["text"], c["type"], c["cost"]
+        if word == "multicolored":
+            ok = len(set(re.findall(r"\{([WUBRG])[/}]", cost))) >= 2
+        elif word == "colorless":
+            ok = (not re.search(r"\{[WUBRG]", cost)) or bool(re.search(r"\bDevoid\b", t))
+        elif word == "historic":
+            ok = bool(re.search(r"Legendary|Artifact|Saga", typ))
+        elif word in TYPE_WORDS:
+            ok = word.lower() in typ.lower()
+        else:
+            ok = bool(re.search(rf"\b{re.escape(word)}\b", t, re.I))
+        if ok:
+            n += q
+    return n
+
+
+def creature_words(c):
+    if not CREATURE_TYPES:
+        return set()
+    text = _strip_reminder(c["text"])
+    for nm in {c["name"], c["name"].split(",")[0]}:
+        text = text.replace(nm, " ")
+    found = set()
+    for w in re.findall(r"\b[A-Z][a-z']+\b", text):
+        for cand in (w, w[:-1] if w.endswith("s") else None,
+                     w[:-3] + "f" if w.endswith("ves") else None,
+                     w[:-3] + "man" if w.endswith("men") else None):
+            if cand and cand in CREATURE_TYPES:
+                found.add(cand)
+    return found
+
+
+EFFECT_SIGS = {
+    "return": r"\breturn\b[^.]*\b(?:target|up to)\b",
+    "destroy": r"\b(?:destroy|exile) (?:target|up to)\b",
+    "draw": r"\bdraw (?:a|an|\d+|two|three) cards?\b",
+    "token": r"\bcreate\b[^.]*\btokens?\b",
+    "counter": r"\bcounter target\b",
+}
+
+
+def effect_sigs(text):
+    """Familles d'effets d'un texte (hors capacités de mana et recherche de terrain)."""
+    t = "\n".join(l for l in _strip_reminder(text).split("\n") if not re.search(r"\bAdd \{", l))
+    return {k for k, rx in EFFECT_SIGS.items() if re.search(rx, t, re.I)}
+
+
+def copies_commander_effect(c, cmd):
+    """Terrain non basique à effet annexe (Channel, face de sort de MDFC...) qui refait,
+    en moins bien, l'effet du commandant et n'apporte pas de grande diversité de couleurs."""
+    if cmd is None or is_basic(c) or len(land_colors(c, IDENTITY)) > 2:
+        return False
+    return bool(effect_sigs(c["text"]) & effect_sigs(cmd["text"]))
+
+
+def land_price(c):
+    """Prix USD de l'impression la moins chère (papier), ou None si inconnu."""
+    ps = [p["usd"] for p in c.get("prints", []) if p.get("usd") and not p.get("digital")]
+    return min(ps) if ps else None
+
+
+def is_strong_untapped_bi(c, seuil):
+    """Bi-land (2+ couleurs) qui entre non engagé et dont la version la moins chère dépasse `seuil` USD
+    (duals d'origine, Mana Confluence, City of Brass...)."""
+    if is_basic(c) or len(set(c.get("produced", ())) & set("WUBRG")) < 2:
+        return False
+    if land_status(c) != "untapped":
+        return False
+    pr = land_price(c)
+    return pr is not None and pr >= seuil
+
+
+def deals_damage_to_you(c, text):
+    """Painlands, Horizon lands, Ancient Tomb, City of Brass, Mana Confluence… : dégâts ou perte de vie en produisant du mana.
+    Les shocklands / fastlands (payer 2 vies à l'entrée) ne sont pas concernés."""
+    return bool(re.search(r"deals? \d+ damage to you|you lose \d+ life|deals? \d+ damage to (?:its|that) controller", text, re.I))
+
+
+def land_exclusion(c, ctx, proposal):
+    """Raison d'exclusion d'un terrain, ou None. `proposal` : le terrain est
+    candidat à l'ajout (la règle « famille inactive » ne s'applique alors qu'à
+    lui ; un terrain déjà dans le deck n'est jamais verrouillé pour ça)."""
+    name = c["name"].lower()
+    text = _strip_reminder(c["text"])
+    if BI_ENGAGES[0] is not None and name not in FORCE_BILANDS and is_strong_untapped_bi(c, BI_ENGAGES[0]):
+        return f"interdit (--bilands-engages) : bi-land non engagé trop cher / trop fort (≥ {BI_ENGAGES[0]:g} $)"
+    if NO_PAIN[0] and deals_damage_to_you(c, text):
+        return "interdit (--sans-degats) : inflige des dégâts / fait perdre de la vie"
+    if name in ALWAYS_ALLOWED_LANDS:
+        return None
+    m = re.search(r"Each land is an? (Plains|Island|Swamp|Mountain|Forest) in addition", text)
+    if m:
+        col = BASIC_TYPE_COLOR[m.group(1)]
+        if col in IDENTITY:
+            return None
+        return f"change tous les terrains en {m.group(1)} mais le deck n'a pas cette couleur"
+    if proposal and copies_commander_effect(c, ctx.get("cmd")):
+        return "refait en moins bien l'effet du commandant sans diversité de couleurs"
+    if name in EXCLUDED_LAND_NAMES or re.search(r"opponent gains control of", text, re.I):
+        return "interdit : donne le terrain à l'adversaire (type Rainbow Vale)"
+    if leaves_board_for_nothing(c, text):
+        return "interdit : quitte le champ de bataille sans rien créer ni chercher (type Undiscovered Paradise)"
+    if re.search(r"(?:doesn't|does not) untap during your (?:next )?untap step", text, re.I):
+        return "interdit : ne se dégage pas à la prochaine étape de dégagement (type Rootwater Depths)"
+    if proposal and NO_BASICS[0] and searches_basic_only(c):
+        return "cherche des terrains de base alors que le deck n'en joue pas (mode sans basiques)"
+    fam = family_of(c)
+    fam_on = bool(fam and fam in ctx["families"])
+    kw = keyword_hit(c)
+    if proposal and fam and not fam_on and not kw:
+        return f"famille {fam.capitalize()} inactive (utilise --{fam})"
+    if fam_on and fam == "gate":     # famille Gate active : tout terrain de type Gate est accepté
+        return None                  # (Cliffgate, Baldur's Gate, Heap Gate...) : ils comptent pour la victoire
+    if pays_mana_to_produce(c) or re.search(r"unless any player pays", text, re.I):
+        return "effet type Shimmering Grotto (mana payant / filtre)"
+    if (re.search(r"doesn't untap during your untap step", text, re.I)
+            or re.search(r"(exile|discard)s? (a|an|two|\d+) cards?\b[^.]*\bhand", text, re.I)
+            or re.search(r"discard (a|an|two|\d+) cards?", text, re.I)):
+        return "coût en cartes / ne se dégage pas (type Forsaken City)"
+    if not fam_on and not kw and (re.search(r"\bCreate\b", text) or any(
+            re.search(r"\bsacrifice\b", ln, re.I) and "Search your library" not in ln
+            for ln in text.splitlines())):
+        return "terrain gadget : jeton / sacrifice (type Artificial Anomaly, Glimmervoid)"
+    if re.search(r"\b(Disguise|Morph|Megamorph|Manifest|Cloak)\b|turned face up|face down", text):
+        return "terrain face cachée / disguise (type Branch of Vitu-Ghazi)"
+    if re.search(r"choose a colou?r|the chosen colou?r", text, re.I):
+        return "choix d'une seule couleur (Thriving, Mirage Mesa...)"
+    body = text.replace(c["name"], " ")
+    referenced = set(re.findall(r"\b(Plains|Island|Swamp|Mountain|Forest)\b", body))
+    if referenced and not (referenced & ctx["avail_types"]):
+        return "dépend de types de terrain absents du deck : " + ", ".join(sorted(referenced))
+    if re.search(r"\{E\}|\benergy\b", text):
+        gens = sum(q for dc, q in ctx["spells"]
+                   if re.search(r"\bget(?:s)? (?:an? |two |three |\d+ )?(?:\{E\})+|\{E\}\{E\}",
+                                dc["text"]))
+        if gens < MIN_ENERGY_GENERATORS:
+            return f"dépend de l'énergie (le deck n'a que {gens} générateur(s))"
+    if kw:       # terrain qui cite un mot-clé choisi par l'utilisateur : accepté
+        return None
+    # Mana restreint : types de créature / mots-clés du deck
+    tribal_types = ctx["tribal"]
+    no_tribal = ctx.get("no_tribal", False)
+    generic_tribal = bool(re.search(r"creature type|chosen (creature )?type", text, re.I))
+    named_types, words, unknown = [], [], False
+    for line in text.splitlines():
+        mm = re.search(r"spend this mana only (?:to cast|on|for)\s+(.*)", line, re.I)
+        if not mm:
+            continue
+        clause = mm.group(1)
+        named_types += [w for w in re.findall(r"(?:an? |the )?([A-Z][A-Za-z']+)", clause)
+                        if w.lower() not in TYPE_WORDS and w not in CARD_TYPE_WORDS
+                        and w.lower() not in ("spend",)]
+        mk = re.search(r"\bwith ([a-z]+)", clause, re.I)
+        found = []
+        if mk and mk.group(1).lower() not in ("mana", "x"):
+            found.append(mk.group(1).lower())
+        found += [w for w in TYPE_WORDS if re.search(rf"\b{w}\b", clause, re.I)]
+        if "{x}" in clause.lower() or "mana value" in clause.lower() or not (
+                found or named_types or generic_tribal):
+            unknown = True
+        words += found
+    types_found = creature_words(c)
+    if generic_tribal or named_types or types_found:
+        cited_set = {x.lower() for x in types_found | set(named_types)}
+        if no_tribal:
+            cited = ", ".join(sorted(types_found | set(named_types))) or "générique"
+            return f"interdit : lié à un type de créature : {cited} (--no-tribal)"
+        if tribal_types and (generic_tribal
+                             or any(t.lower() in cited_set for t in tribal_types)
+                             or (not CREATURE_TYPES and any(
+                                 t.lower() in text.lower() for t in tribal_types))):
+            return None
+        cited = ", ".join(sorted(types_found | set(named_types))) or "générique"
+        return f"lié à un type de créature : {cited} (utilise --tribal pour autoriser)"
+    if unknown:
+        return "mana restreint non reconnu (par prudence)"
+    if words:
+        best = max(((count_matching(w, ctx["spells"]), w) for w in words))
+        if best[0] < MIN_RESTRICTION_CARDS:
+            return (f"mana restreint à « {best[1]} » (le deck n'a que {best[0]} carte(s) "
+                    f"concernée(s), il en faut ≥ {MIN_RESTRICTION_CARDS})")
+    return None
+
+
+def proposal_rejection(c, ctx):
+    """Pour les ajouts : du vrai fixing (bilands, trilands, karoos, fetchs, Command
+    Tower...), ou un terrain d'une famille active."""
+    fam = family_of(c)
+    fam_on = bool(fam and fam in ctx["families"]) or bool(keyword_hit(c))
+    t = _strip_reminder(c["text"])
+    if re.search(r"could produce", t):
+        return "mana dépendant d'autres terrains"
+    if not fam_on and c["name"].lower() not in PURE_FIXING_EXCEPTIONS:
+        if not is_fixing(c):
+            return "effet utilitaire / mana conditionnel (pas du fixing pur)"
+        if re.search(r"Activate only", t):
+            return "activation conditionnelle"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Synergies
+# ---------------------------------------------------------------------------
+
+def count_refs(spells, pattern, flags=0):
+    rx = re.compile(pattern, flags)
+    return sum(q for c, q in spells
+               if not is_land(c) and rx.search(c["type"] + "\n" + _strip_reminder(c["text"])))
+
+
+def detect_synergies(args, lands, spells):
+    syn = {"fam": {}, "landfall": None, "lifeloss": None, "lifegain": None}
+    for k, f in FAMILIES.items():
+        forced = getattr(args, k)
+        refs = count_refs(spells, f["ref"])
+        n_lands = sum(q for c, q in lands.values() if family_of(c) == k)
+        auto = (not args.no_auto) and (refs >= AUTO_REFS or n_lands >= AUTO_LANDS)
+        if forced or auto:
+            scale = 1.0 if forced else min(1.0, max(0.5, refs / 6, n_lands / 8))
+            syn["fam"][k] = {"scale": scale, "forced": forced, "refs": refs, "lands": n_lands}
+    for key, rx, flag, mn in (("landfall", LANDFALL_RE, args.landfall, MIN_LANDFALL),
+                              ("lifeloss", LIFELOSS_RE, args.perte_vie, MIN_LIFE_REFS),
+                              ("lifegain", LIFEGAIN_RE, args.gain_vie, MIN_LIFE_REFS)):
+        n = count_refs(spells, rx.pattern, rx.flags)
+        if flag or ((not args.no_auto) and n >= mn):
+            syn[key] = {"scale": max(1.0, min(1.5, n / 6)) if flag else min(1.5, max(0.5, n / 6)),
+                        "forced": flag, "refs": n}
+    return syn
+
+
+def colorless_in_5c(c):
+    """Terrain sans mana coloré dans un deck pentacolore (à minimiser, même pour ses autres effets)."""
+    return len(IDENTITY) >= 5 and not land_colors(c, IDENTITY)
+
+
+CMD_CHANGELING = [False]     # commandant changelin : Path of Ancestry fait scry à chaque créature
+
+
+_TYPE_ALT = r"(?:Plains|Island|Swamp|Mountain|Forest)"
+_TYPED_SEARCH_RE = re.compile(
+    rf"search your library for (?:a|an|up to \w+) ((?:{_TYPE_ALT})(?:(?:, | or |, or ){_TYPE_ALT})*)(?: or [a-z]+)? cards?",
+    re.I)
+
+
+def basic_specific_searcher(c):
+    """Sort qui cherche explicitement des « basic land » (Cultivate, Kodama's Reach...)."""
+    return bool(re.search(r"search your library for[^.]*\bbasic\b", c["text"], re.I))
+
+
+def typed_search_types(c):
+    """Types de terrain cherchés PAR TYPE (Farseek, Nature's Lore, Three Visits...) : un terrain
+    non basique qui a ce type (dual, triome, shock...) est une cible valable."""
+    if basic_specific_searcher(c):
+        return set()
+    m = _TYPED_SEARCH_RE.search(c["text"])
+    return set(re.findall(_TYPE_ALT, m.group(1))) if m else set()
+
+
+def searches_basic_only(c):
+    """Terrain qui cherche UNIQUEMENT des terrains de base (Evolving Wilds, Terramorphic...) :
+    inutile dans un deck sans basiques."""
+    if not fetch_spec(c):
+        return False
+    return bool(re.search(r"\bbasic\b", _strip_reminder(c["text"]), re.I))     # « basic land », « basic Island... »
+
+
+def land_basic_types(c):
+    if "—" not in c["type"]:
+        return set()
+    return set(re.findall(_TYPE_ALT, c["type"].split("—", 1)[1]))
+
+
+def land_bonus(c, syn):
+    b = 0.0
+    if CMD_CHANGELING[0] and c["name"].lower() == "path of ancestry":
+        b += KEYWORD_BONUS
+    if colorless_in_5c(c):
+        return -COLORLESS_5C_MALUS      # aucun bonus de famille / mot-clé / synergie
+    fam = family_of(c)
+    if fam and fam in syn["fam"]:
+        b += FAMILY_BONUS * syn["fam"][fam]["scale"]
+    if TYPED_SEARCHERS[0] and not is_basic(c):        # ramp par type : duals / triomes / shocks favorisés
+        hit = land_basic_types(c) & TYPED_TARGETS[0]
+        if hit:
+            b += TYPED_LAND_BONUS * len(hit) * min(1.5, TYPED_SEARCHERS[0] / 3)
+    if len(IDENTITY) >= 4:       # 4-5 couleurs : bi/trilands favorisés, surtout sans ramp de basiques
+        extra = len(land_colors(c, IDENTITY)) - 1
+        if extra > 0:
+            k = 1 + (MULTI_5C_BASEFREE - 1) * max(0.0, 1 - BASIC_SEARCHERS[0] / 6)
+            b += MULTI_5C_BONUS * extra * k
+    if keyword_hit(c):
+        # à 4 couleurs ou plus, un terrain monocolore n'apporte pas de diversité : bonus réduit
+        b += KEYWORD_BONUS * (0.25 if len(IDENTITY) >= 4 and len(land_colors(c, IDENTITY)) <= 1 else 1)
+    if syn["landfall"]:
+        if fetch_spec(c):
+            b += LANDFALL_BONUS * syn["landfall"]["scale"]
+        elif is_bounce(c):
+            b += 0.5 * LANDFALL_BONUS * syn["landfall"]["scale"]
+    if loses_life(c):
+        if syn["lifeloss"]:
+            b += LIFELOSS_BONUS * syn["lifeloss"]["scale"]
+        elif len(land_colors(c, IDENTITY)) > MAX_COLORS_HURTING:
+            b -= LIFELOSS_MALUS_3C       # autorisé, mais la perte de PV n'est pas voulue
+        else:
+            b -= LIFELOSS_MALUS
+    if c["name"].lower().startswith("thriving "):
+        b -= THRIVING_MALUS
+    if syn["lifegain"] and gains_life(c):
+        b += LIFEGAIN_BONUS * syn["lifegain"]["scale"]
+    return b
+
+
+def land_tags(c, syn):
+    tags = []
+    fam = family_of(c)
+    if fam and fam in syn["fam"]:
+        tags.append(fam.capitalize())
+    for k in keyword_hit(c):
+        tags.append(f"mot-clé : {k}")
+    if fetch_spec(c):
+        tags.append("fetch")
+    elif is_bounce(c):
+        tags.append("rebond")
+    if loses_life(c):
+        tags.append("perd des PV")
+    if gains_life(c):
+        tags.append("gagne des PV")
+    return tags
+
+
+def describe(c, syn):
+    rel = "".join(sorted(land_colors(c, IDENTITY), key=COLORS.index)) or "incolore"
+    kind = "basique" if is_basic(c) else {"untapped": "entre untap",
+                                          "conditional": "engagé sous condition",
+                                          "tapped": "entre engagé"}[land_status(c)]
+    tags = land_tags(c, syn)
+    return f"({rel} ; {kind}{' ; ' + ', '.join(tags) if tags else ''})"
+
+
+# ---------------------------------------------------------------------------
+# Programme principal
+# ---------------------------------------------------------------------------
+
+def utility_label(c, identity):
+    if is_leyline_guildpact(c):
+        return "toutes les couleurs pour les terrains non basiques"
+    mc = medallion_color(c)
+    if mc:
+        return f"médaillon {COLOR_NAMES[mc]}"
+    cols = "".join(x for x in COLORS if x in c["produced"] and x in identity)
+    return f"caillou {cols or 'incolore'}"
+
+
+def propose_utilities(cards, deck_names, identity, spells, rocks, medallions, room, allow_gc,
+                      keywords=()):
+    """Propose jusqu'à `room` utilitaires de mana pertinents (cailloux, médaillons, Leyline)."""
+    n_col = len(identity)
+    spells_by_col = {k: sum(q for c, q in spells if pips(c["cost"])[k] > 0) for k in COLORS}
+    have_medal = {medallion_color(c) for c, _ in medallions}
+    scored, seen = [], set()
+    for c in cards.values():
+        if id(c) in seen:
+            continue
+        seen.add(id(c))
+        nm = c["name"].lower()
+        if nm in deck_names or not c["legal"] or is_land(c) or not c["identity"] <= identity:
+            continue
+        if c["gc"] and not allow_gc:
+            continue
+        t = c["text"]
+        if re.search(r"\{E\}|\benergy\b", t, re.I) and not any("energy" in k.lower() or "énergie" in k.lower()
+                                                               for k in keywords):
+            continue        # cartes à énergie (Solar Transformer...) : seulement avec --mot-cle energy
+        if is_leyline_guildpact(c):
+            if n_col < 3:
+                continue
+            scored.append((n_col * 1.0 + 0.5, c))
+            continue
+        mc = medallion_color(c)
+        if mc:
+            if mc not in identity or mc in have_medal or spells_by_col[mc] < 12 or c["cmc"] > 3:
+                continue
+            scored.append((0.6 + spells_by_col[mc] / 40 - 0.1 * c["cmc"], c))
+            continue
+        if not ("Artifact" in c["type"] and "Creature" not in c["type"] and is_mana_rock(c)):
+            continue
+        if c["cmc"] > 3 or re.search(r"Equipment|Vehicle|Aura|Snow", c["type"]):
+            continue
+        if not re.search(r"^\{T\}: Add", t, re.M) or re.search(
+                r"tap an untapped|tap another|\{\d\}, \{T\}|Tap (?:an|two|three)", t):
+            continue
+        if re.search(r"doesn't untap|does not untap|deals? \d+ damage to you|lose[s]? \d+ life|"
+                     r"sacrifice (?:it|~|this)|each (?:opponent|player)|spend this mana only|"
+                     r"enters? with|counter on|charge counter|tapped\b[^.]*unless|"
+                     r"target|exile|discard|opponent|\bamong\b|if you control|metalcraft|\bunless\b|activate only|if you(?:.ve)? ", t, re.I):
+            continue
+        cols = {x for x in COLORS if x in c["produced"] and x in identity}
+        if not cols and "C" not in c["produced"]:
+            continue
+        any_col = bool(re.search(r"any color|any one color|one mana of any", t, re.I)) or len(cols) >= 2
+        tapped = bool(re.search(r"enters? (?:the battlefield )?tapped", t, re.I))
+        score = (1.0 + 0.4 * min(len(cols), n_col) if any_col else 0.2 + 0.2 * len(cols)) \
+            + 0.3 * (3 - c["cmc"]) - (0.3 if tapped else 0)
+        if "Add {C}{C}" in t:      # Sol Ring & co
+            score += 0.8
+        scored.append((score, c))
+    scored.sort(key=lambda x: (-x[0], x[1]["cmc"], x[1]["name"]))
+    return [c for _, c in scored[:room]]
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Optimisation de mana base Commander")
+    ap.add_argument("deck")
+    ap.add_argument("--commander")
+    ap.add_argument("--taille", type=int, default=None)
+    ap.add_argument("--sims", type=int, default=5000)
+    ap.add_argument("--iterations", type=int, default=5000)
+    ap.add_argument("--restarts", type=int, default=30)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--bonus-multi", type=float, default=MULTI_BONUS)
+    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE")
+    ap.add_argument("--no-tribal", action="store_true",
+                    help="exclut tous les terrains tribaux (types de créature), même déjà au deck")
+    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT",
+                    help="type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)")
+    ap.add_argument("--allow-game-changers", action="store_true")
+    ap.add_argument("--sans-dependance-types", action="store_true")
+    for k in FAMILIES:
+        ap.add_argument(f"--{k}", action="store_true")
+    ap.add_argument("--landfall", action="store_true")
+    ap.add_argument("--perte-vie", action="store_true")
+    ap.add_argument("--gain-vie", action="store_true")
+    ap.add_argument("--no-auto", action="store_true")
+    ap.add_argument("--libre", "--no-lock", dest="libre", action="store_true",
+                    help="ne verrouille aucun terrain sauf les basiques, Temple of the False God "
+                         "et Reliquary Tower : tous les autres peuvent être remplacés")
+    ap.add_argument("--sans-basiques", action="store_true",
+                    help="aucun terrain de base ; exclut aussi les terrains qui cherchent des basiques "
+                         "(Evolving Wilds...) ; favorise duals/triomes/shocks cherchables par type")
+    ap.add_argument("--sans-degats", action="store_true",
+                    help="exclut les terrains qui infligent des dégâts ou font perdre de la vie (painlands, Horizon lands, "
+                         "Ancient Tomb, City of Brass, Mana Confluence…) ; les shocklands ne sont pas touchés")
+    ap.add_argument("--bilands-engages", nargs="?", const=10.0, type=float, default=None, metavar="PRIX",
+                    help="exclut (et retire du deck) les bi-lands qui entrent non engagés et coûtent au moins PRIX $ "
+                         "(défaut 10 $ : duals d'origine, Mana Confluence, City of Brass...) ; l'optimiseur "
+                         "les remplace par des versions qui entrent engagées ou des terrains moins chers")
+    ap.add_argument("--biland", nargs="+", action="extend", default=[], metavar="NOM",
+                    help="impose ces terrains (ex. --biland \"Underground Sea\" \"Tropical Island\") : toujours dans le deck, "
+                         "même avec --bilands-engages")
+    ap.add_argument("--avec-basiques", action="store_true",
+                    help="désactive le mode sans basiques automatique (ramp par type uniquement)")
+    ap.add_argument("--refresh", action="store_true")
+    ap.add_argument("--homogeneise", action="store_true", help=argparse.SUPPRESS)  # ancien nom : désormais par défaut
+    ap.add_argument("--no-homogeneise", action="store_true")
+    ap.add_argument("--no-vault", action="store_true")
+    ap.add_argument("--no-clipboard", action="store_true")
+    args = ap.parse_args()
+    KEYWORDS[:] = [k.strip().lower() for k in args.mot_cle if k.strip()]
+
+    deck_path = Path(args.deck).resolve()
+    if not deck_path.exists():
+        error(f"Fichier introuvable : {deck_path}")
+        sys.exit(1)
+
+    download_bulk_file(force_refresh=args.refresh)
+    oracle, alias = get_shared_index()
+    cards = dict(oracle)
+    for ci in oracle.values():
+        if " // " in ci["name"]:
+            cards.setdefault(ci["name"].split(" // ")[0].lower(), ci)
+
+    land_subtypes = set(BASIC_TYPE_COLOR)
+    for ci in cards.values():
+        t = ci["type"]
+        if "—" not in t:
+            continue
+        subs = t.split("—", 1)[1].split()
+        if re.search(r"Creature|Kindred|Tribal", t):
+            CREATURE_TYPES.update(subs)
+        elif "Land" in t:
+            land_subtypes.update(subs)
+    CREATURE_TYPES.difference_update(land_subtypes)
+
+    entries = parse_deck(deck_path)
+    deck, missing = [], []
+    for e in entries:
+        if e["name"] is None:
+            continue
+        c = find_card(cards, alias, e["name"])
+        if c is None:
+            missing.append(e["name"])
+            continue
+        deck.append((e, c))
+    for m in missing:
+        warn(f"Introuvable (ignorée dans l'analyse) : \"{m}\" (carte renommée ?)")
+
+    # --- Identité ---
+    cmd = None
+    if args.commander:
+        cmd = find_card(cards, alias, args.commander)
+        if cmd is None:
+            error(f"Commandant introuvable : {args.commander}")
+            sys.exit(1)
+        identity = set(cmd["identity"])
+        CMD_CHANGELING[0] = bool(re.search(r"^\s*Changeling\b", cmd["text"], re.I | re.M))
+    else:
+        identity = set()
+        for _, c in deck:
+            if not is_land(c):
+                identity |= c["identity"]
+    identity &= set(COLORS)
+    IDENTITY.clear()
+    IDENTITY.update(identity)
+    if not identity:
+        warn("Identité couleur vide (deck incolore ?). Analyse limitée.")
+
+    # --- Classement ---
+    lands, rocks, mdfcs, spells, medallions = {}, [], [], [], []
+    for e, c in deck:
+        q = e["qty"]
+        if is_land(c):
+            key = c["name"].lower()
+            lands[key] = (c, lands.get(key, (c, 0))[1] + q)
+        else:
+            spells.append((c, q))
+            if is_mana_rock(c):
+                rocks.append((c, q))
+            elif is_leyline_guildpact(c):       # chaque terrain non basique donne toutes les couleurs
+                rocks.append(({**c, "produced": set(COLORS)}, q))
+            if medallion_color(c):
+                medallions.append((c, q))
+            if c["mdfc_land"]:
+                mdfcs.append((c, q))
+    total_cards = sum(q for _, q in spells) + sum(q for _, q in lands.values())
+    n_lands = sum(q for _, q in lands.values())
+    n_basics = sum(q for c, q in lands.values() if is_basic(c))
+
+    # --- Taille visée du deck (sans commandant) : repères adaptés ---
+    cmd_in_list = cmd is not None and any(
+        find_card(cards, alias, e["name"]) is cmd for e in entries if e["name"] is not None)
+    deck_cards = sum(e["qty"] for e in entries if e["name"] is not None) - (1 if cmd_in_list else 0)
+    if args.taille is None:
+        args.taille = deck_cards if deck_cards > 100 else 99
+    apply_deck_scale(args.taille)
+
+    pip_total = {k: 0.0 for k in COLORS}
+    needs = {k: [] for k in COLORS}
+    for c, q in spells:
+        p = pips(c["cost"])
+        for col in COLORS:
+            if p[col] > 0 and col in identity:
+                pip_total[col] += p[col] * q
+                needs[col].append(karsten_need(p[col], c["cmc"]))
+    nonland_mv = [c["cmc"] for c, q in spells for _ in range(q)]
+    avg_mv = statistics.mean(nonland_mv) if nonland_mv else 0
+    n_ramp = sum(q for c, q in spells if is_cheap_ramp_or_draw(c))
+    # formule calée sur 99 cartes (30-40 terrains), proportionnelle à la taille visée
+    rec_99 = max(30, min(40, round(31.42 + 3.13 * avg_mv - 0.28 * n_ramp / DECK_SCALE)))
+    rec_lands = round(rec_99 * DECK_SCALE)
+    src = count_sources(lands, rocks, mdfcs, identity)
+    ideal, tgt = targets(needs, src)
+
+    # --- Synergies ---
+    syn = detect_synergies(args, lands, spells)
+    BASIC_SEARCHERS[0] = sum(q for c, q in spells if basic_specific_searcher(c))
+    TYPED_SEARCHERS[0] = sum(q for c, q in spells if typed_search_types(c))
+    TYPED_TARGETS[0] = set().union(*[typed_search_types(c) for c, q in spells]) if spells else set()
+    had_basics_in_deck = any(is_basic(c) and q > 0 for c, q in lands.values())
+    auto_nb = (BASIC_SEARCHERS[0] <= 1 and TYPED_SEARCHERS[0] >= 2 and not had_basics_in_deck
+               and not args.avec_basiques)
+    NO_BASICS[0] = bool(args.sans_basiques or auto_nb)
+    NO_PAIN[0] = bool(args.sans_degats)
+    BI_ENGAGES[0] = args.bilands_engages
+    FORCE_BILANDS.update(n.strip().lower() for n in args.biland)
+    if NO_BASICS[0]:
+        info("  Mode SANS TERRAINS DE BASE" + (" (automatique : le ramp cherche par type, "
+             f"{TYPED_SEARCHERS[0]} sort(s) contre {BASIC_SEARCHERS[0]} « basic land » ; --avec-basiques pour l'éviter)"
+             if auto_nb and not args.sans_basiques else " (--sans-basiques)")
+             + f" : duals/triomes/shocks cherchables ({', '.join(sorted(TYPED_TARGETS[0])) or '—'}) favorisés.")
+
+    # ----------------------------------------------------------------
+    out(f"Mana base — {deck_path.name}", "1;35")
+    out("Identité couleur : "
+        f"{' '.join(COLOR_NAMES[c] for c in COLORS if c in identity) or 'aucune'}"
+        f"{'  (commandant : ' + args.commander + ')' if args.commander else '  (déduite des cartes du deck)'}")
+
+    title("Vue d'ensemble")
+    out(f"Cartes : {total_cards}")
+    out(f"Terrains : {n_lands}  (dont {n_basics} basiques, {n_lands - n_basics} non-basiques)")
+    n_rocks_only = sum(q for c, q in rocks if not is_leyline_guildpact(c))
+    n_leyline = sum(q for c, q in rocks if is_leyline_guildpact(c))
+    out(f"Utilitaires de mana : {n_rocks_only} cailloux / créatures"
+        f"{f', Leyline of the Guildpact ×{n_leyline}' if n_leyline else ''}"
+        f"{', médaillons ×' + str(sum(q for _, q in medallions)) + ' (' + ', '.join(c['name'] for c, _ in medallions) + ')' if medallions else ''}")
+    out(f"Valeur de mana moyenne des sorts : {avg_mv:.2f}")
+    out(f"Ramp / pioche à bas coût (MV ≤ 3) : {n_ramp}")
+    diff = n_lands - rec_lands
+    out(f"Nombre de terrains conseillé : ~{rec_lands} (tu en joues {n_lands})",
+        "32" if abs(diff) <= 1 else "33")
+
+    title("Couleurs : besoin vs sources")
+    out(f"{'Couleur':<8}{'Symboles':>9}{'Idéal':>7}{'Cible*':>8}{'Sources':>9}{'Ratio':>7}  Verdict")
+    status_col = {}
+    for col in COLORS:
+        if col not in identity and pip_total[col] == 0:
+            continue
+        ratio = src[col] / tgt[col] if tgt[col] else 99
+        if pip_total[col] == 0:
+            verdict, colr = "aucun symbole, sources inutiles ?", "33"
+        elif ratio < RATIO_LOW:
+            verdict, colr = "SOUS-ALIMENTÉE", "31;1"
+        elif ratio > RATIO_HIGH:
+            verdict, colr = "sur-alimentée", "33"
+        else:
+            verdict, colr = "OK", "32"
+        status_col[col] = ratio
+        out(f"{COLOR_NAMES[col]:<8}{pip_total[col]:>9.0f}{ideal[col]:>7.0f}"
+            f"{tgt[col]:>8.0f}{src[col]:>9.1f}{ratio:>7.2f}  {verdict}", colr)
+    muted("* Cible = exigence Karsten (moyenne des 3 cartes les plus gourmandes), "
+          "réduite au budget de mana réel.")
+
+    title("Synergies retenues pour l'optimisation")
+    anything = False
+    for k, v in syn["fam"].items():
+        anything = True
+        out(f"  Famille {k.capitalize()} : {'forcée (--' + k + ')' if v['forced'] else 'détectée'} "
+            f"({v['refs']} carte(s) qui la citent, {v['lands']} terrain(s) déjà au deck) "
+            f"-> bonus ×{v['scale']:.2f}", "32")
+    for key, label in (("landfall", "Landfall -> fetchlands et karoos favorisés"),
+                       ("lifeloss", "Perte de PV -> terrains qui font perdre des PV favorisés"),
+                       ("lifegain", "Gain de PV -> terrains qui font gagner des PV favorisés")):
+        v = syn[key]
+        if v:
+            anything = True
+            out(f"  {label} : {'forcé' if v['forced'] else 'détecté'} "
+                f"({v['refs']} carte(s)) -> bonus ×{v['scale']:.2f}", "32")
+    if KEYWORDS:
+        anything = True
+        out(f"  Mots-clés : {', '.join(KEYWORDS)} -> terrains qui les citent autorisés et favorisés", "32")
+    if not anything:
+        out("  Aucune (les Gates, Caves, Lairs, Deserts, Planets ne sont donc pas proposés).")
+
+    # --- Contexte d'exclusion ---
+    avail_types = {t for t, col in BASIC_TYPE_COLOR.items() if col in identity}
+    for c, q in lands.values():
+        avail_types |= set(re.findall(r"\b(Plains|Island|Swamp|Mountain|Forest)\b", c["type"]))
+        if is_basic(c):
+            avail_types |= {t for t in BASIC_TYPE_COLOR if t.lower() == c["name"].lower()}
+        for mm in re.finditer(r"Each land is an? (Plains|Island|Swamp|Mountain|Forest) in addition",
+                              c["text"]):
+            avail_types.add(mm.group(1))
+    ctx = {"cmd": cmd, "tribal": args.tribal, "no_tribal": args.no_tribal, "spells": spells, "avail_types": avail_types,
+           "families": set(syn["fam"]), "lifeloss_on": bool(syn["lifeloss"])}
+
+    # --- Candidats à l'ajout ---
+    in_deck = set(lands)
+    deck_names = {c['name'].lower() for _, c in deck}
+    candidates, seen = [], set()
+    excl = Counter()
+    for c in cards.values():
+        if id(c) in seen:
+            continue
+        seen.add(id(c))
+        if not is_land(c) or is_basic(c) or "Basic" in c["type"]:
+            continue
+        if c["name"].lower() in in_deck or not c["legal"]:
+            continue
+        if c["gc"] and not args.allow_game_changers:
+            continue
+        if not c["identity"] <= identity:
+            continue
+        fam = family_of(c)
+        fam_on = bool(fam and fam in ctx["families"]) or bool(keyword_hit(c))
+        cols = land_colors(c, identity)
+        colorless_ok = fam_on and "C" in c["produced"] and len(identity) < 5
+        if not cols and not colorless_ok:
+            continue
+        if args.sans_dependance_types and type_dependent(c):
+            continue
+        reason = land_exclusion(c, ctx, True) or proposal_rejection(c, ctx)
+        if reason:
+            excl[reason.split(" (")[0]] += 1
+            continue
+        mono_ok = fam_on or (fetch_spec(c) and syn["landfall"])
+        if len(cols) < 2 and not mono_ok:
+            continue
+        candidates.append(c)
+
+    locked_excluded = {}
+    libre_free = set()
+    for key, (c, q) in lands.items():
+        if not is_basic(c):
+            reason = land_exclusion(c, ctx, False)
+            if reason:
+                locked_excluded[key] = reason
+    # Terrains INTERDITS déjà dans le deck : on n'hésite pas à les remplacer (ils sont
+    # retirés, leurs places repartent dans l'optimisation) ; les autres exclusions
+    # (règles de prudence) restent verrouillées.
+    dropped = {k: lands[k] for k, r in locked_excluded.items() if r.startswith("interdit")}
+    for k, (c, q) in dropped.items():
+        out(f"  déjà dans le deck, RETIRÉ : {c['name']} ×{q}  ({locked_excluded[k]})", "33")
+        del locked_excluded[k]
+        del lands[k]
+        n_lands -= q
+    dropped_q = sum(q for c, q in dropped.values())
+    # --libre : ces terrains restent dans le deck mais deviennent remplaçables ;
+    # les terrains Thriving sont toujours remplaçables (jamais proposés, jamais verrouillés)
+    if args.libre or any(k.startswith("thriving ") for k in locked_excluded):
+        for key in [k for k in locked_excluded
+                    if k not in LIBRE_KEEP and (args.libre or k.startswith("thriving "))]:
+            out(f"  déjà dans le deck, remplaçable{' (--libre)' if args.libre else ' (Thriving)'} : {lands[key][0]['name']}"
+                f"  ({locked_excluded[key]})")
+            del locked_excluded[key]
+            libre_free.add(key)
+    if excl or locked_excluded:
+        title("Terrains exclus de l'optimisation")
+        for reason, n in excl.most_common():
+            out(f"  {n:>3} terrain(s) jamais proposé(s) : {reason}")
+        for key, reason in locked_excluded.items():
+            out(f"  déjà dans le deck, verrouillé : {lands[key][0]['name']}  ({reason})")
+    fam_counts = Counter(family_of(c) for c in candidates if family_of(c))
+    if fam_counts:
+        muted("  Candidats de familles actives : " +
+              ", ".join(f"{k.capitalize()} {n}" for k, n in fam_counts.items()))
+    n_fetch = sum(1 for c in candidates if fetch_spec(c))
+    muted(f"  {len(candidates)} terrains candidats au total (dont {n_fetch} fetchlands).")
+
+    # --- Taille / basiques ---
+    had_basic = {basic_color(c) for c, q in lands.values()
+                 if is_basic(c) and q > 0 and basic_color(c) in identity}
+    deck_size0 = sum(e["qty"] for e in entries if e["name"] is not None)
+    if cmd is not None and any(find_card(cards, alias, e["name"]) is cmd
+                               for e in entries if e["name"] is not None):
+        deck_size0 -= 1
+    deck_size0 -= dropped_q
+    orig_missing = max(0, args.taille - deck_size0)
+    # Plafond : terrains conseillés + LAND_EXTRA, sauf synergie landfall
+    missing_wanted = orig_missing
+    land_cap = None
+    if not syn["landfall"]:
+        land_cap = rec_lands + LAND_EXTRA
+        orig_missing = max(0, min(orig_missing, land_cap - n_lands))
+    if not identity:
+        error("Identité vide : impossible d'optimiser.")
+        sys.exit(1)
+
+    info(f"\nOptimisation (recuit simulé × {args.restarts} essais, "
+         f"{args.iterations} itérations)...")
+    card_of, opts = {}, []
+    locked, movable = {}, {}
+    n_snow = count_refs(spells, r"\b[Ss]now\b")
+    snow_lock = n_snow >= MIN_SNOW_CARDS
+    snow_basic_q = Counter()
+    if snow_lock:
+        sl = [c["name"] for c, q in lands.values() if is_snow(c)]
+        if sl:
+            muted(f"  Synergie neige ({n_snow} cartes) : {len(sl)} terrain(s) neige verrouillé(s).")
+    for key, (c, q) in lands.items():
+        if key in locked_excluded:
+            locked[key] = (c, q)
+        elif (args.libre or key in libre_free) and not is_basic(c) and key not in LIBRE_KEEP:
+            movable[key] = (c, q)
+        elif snow_lock and is_snow(c):
+            locked[key] = (c, q)
+            if is_basic(c) and basic_color(c):
+                snow_basic_q[basic_color(c)] += q
+        elif is_basic(c):
+            movable[key] = (c, q)
+        elif (is_fixing(c) and land_colors(c, identity)) or (
+                not land_colors(c, identity) and
+                (is_vanilla_colorless(c) or off_identity_mana(c))):
+            movable[key] = (c, q)
+        else:
+            locked[key] = (c, q)
+
+    def add_opt(key, c, max_qty, allowed, basic=False):
+        card_of[key] = c
+        cols = frozenset(land_colors(c, identity))
+        opts.append({"name": key, "colors": cols,
+                     "status": "untapped" if basic else land_status(c),
+                     "max_qty": max_qty, "allowed_in": allowed, "basic": basic,
+                     "mult": 1.0 if basic else source_mult(c),
+                     "bonus": 0.0 if basic else land_bonus(c, syn)})
+
+    for col in COLORS:
+        if col in identity:
+            nm = BASIC_FOR_COLOR[col].lower()
+            add_opt(nm, movable[nm][0] if nm in movable else make_basic_card(col),
+                    0 if NO_BASICS[0] else None, True, True)
+    for key, (c, q) in movable.items():
+        if key in card_of:
+            continue
+        if is_basic(c):
+            add_opt(key, c, None, bool(land_colors(c, identity)), True)
+        else:
+            add_opt(key, c, 1, bool(land_colors(c, identity)) or
+                    bool(family_of(c) in ctx["families"]) or bool(keyword_hit(c)))
+    for c in candidates:
+        key = c["name"].lower()
+        if key not in card_of:
+            add_opt(key, c, 1, True)
+
+    orig_cfg = {k: q for k, (c, q) in movable.items()}
+    if NO_BASICS[0]:        # les basiques « libres » du deck sont remplacés, pas conservés
+        for k in [k for k in orig_cfg if is_basic(card_of[k])]:
+            orig_missing += orig_cfg.pop(k)
+    n_slots = sum(orig_cfg.values()) + orig_missing
+    init_cfg = dict(orig_cfg)
+    id_cols = [c for c in COLORS if c in identity]
+    if NO_BASICS[0]:        # départ : les meilleurs terrains multicolores (le recuit affine ensuite)
+        starters = sorted((o for o in opts if not o["basic"] and o["max_qty"] == 1
+                           and o["name"] not in init_cfg and o["colors"]),
+                          key=lambda o: (-len(o["colors"]), -o["bonus"]))
+        for o in starters[:orig_missing]:
+            init_cfg[o["name"]] = 1
+    else:
+        for i in range(orig_missing):
+            nm = BASIC_FOR_COLOR[id_cols[i % len(id_cols)]].lower()
+            init_cfg[nm] = init_cfg.get(nm, 0) + 1
+    # Plancher de basiques : TOUJOURS appliqué à chaque couleur de l'identité (même si la liste
+    # n'a aucun basique au départ), relevé selon le nombre de cartes qui cherchent des basiques
+    # (Cultivate, Kodama's Reach, Gatecreeper Vine...).
+    n_basic_searchers = BASIC_SEARCHERS[0]
+    if NO_BASICS[0]:
+        floor_per_color = 0
+        min_cfg = {BASIC_FOR_COLOR[col].lower(): 0 for col in id_cols}
+        muted("  Plancher de basiques : aucun (mode sans basiques).")
+    else:
+        floor_per_color = max(MIN_BASICS_PER_COLOR,
+                              math.ceil(1.5 * n_basic_searchers / max(1, len(id_cols))))
+        min_cfg = {BASIC_FOR_COLOR[col].lower(): max(0, floor_per_color - snow_basic_q[col])
+                   for col in id_cols}
+        muted(f"  Plancher de basiques : {floor_per_color} par couleur "
+              f"({n_basic_searchers} carte(s) du deck cherchent des terrains de base).")
+    for nm_, mn_ in min_cfg.items():                 # le départ respecte déjà le plancher
+        if init_cfg.get(nm_, 0) < mn_:
+            need = mn_ - init_cfg.get(nm_, 0)
+            for _ in range(need):
+                donors = [k for k in init_cfg if init_cfg[k] > min_cfg.get(k, 0) and k != nm_]
+                if not donors:
+                    break
+                d = max(donors, key=lambda k: init_cfg[k])
+                init_cfg[d] -= 1
+                if init_cfg[d] == 0:
+                    del init_cfg[d]
+                init_cfg[nm_] = init_cfg.get(nm_, 0) + 1
+
+    # Noir : Urborg et Bojuka Bog ; Vert : Yavimaya
+    forced_lands = (FORCED_B_LANDS if "B" in identity else []) + \
+                   (FORCED_G_LANDS if "G" in identity else [])
+    # Maze's End : imposé dès que le deck contient assez de Gates (10 noms différents) pour gagner
+    gate_names = {c["name"] for c, q in lands.values() if re.search(r"\bGate\b", c["type"].split("—")[-1])
+                  and "—" in c["type"]}
+    gate_pool = set(gate_names) | {c["name"] for c in candidates if "—" in c["type"]
+                                   and re.search(r"\bGate\b", c["type"].split("—")[-1])}
+    # Gates déjà au deck, ou famille Gate active avec assez de Gates différents disponibles
+    maze_forced = len(gate_names) >= MAZE_MIN_GATES or (
+        "gate" in syn["fam"] and len(gate_pool) >= MAZE_MIN_GATES)
+    if maze_forced:
+        forced_lands = forced_lands + ["maze's end"]
+        info(f"  {len(gate_pool)} Gates de noms différents disponibles : Maze's End est imposé (condition de victoire).")
+    # Gond Gate : imposé dans tout deck Gate (entrée sans engagement des Gates + toutes leurs couleurs)
+    if "gate" in syn["fam"] or gate_names:
+        forced_lands = forced_lands + ["gond gate"]
+    forced_lands = forced_lands + [n for n in sorted(FORCE_BILANDS) if n not in forced_lands]
+    if forced_lands:
+        for fnm in forced_lands:
+            if fnm in lands:
+                if fnm in movable:
+                    min_cfg[fnm] = 1
+                continue
+            fc = find_card(cards, alias, fnm)
+            if fc is None or not fc["legal"]:
+                warn(f"Terrain imposé introuvable ou illégal : {fnm}")
+                continue
+            if fnm not in card_of:
+                add_opt(fnm, fc, 1, True)
+            min_cfg[fnm] = 1
+            donors = [k for k in init_cfg if init_cfg[k] > min_cfg.get(k, 0) and k != fnm]
+            if donors:
+                d = max(donors, key=lambda k: init_cfg[k])
+                init_cfg[d] -= 1
+                if init_cfg[d] == 0:
+                    del init_cfg[d]
+            init_cfg[fnm] = 1
+            info(f"  Terrain imposé : {fc['name']}")
+
+    # sources fixes
+    fixed_k = {k: 0.0 for k in COLORS}
+    for c, q in locked.values():
+        w = mo.STATUS_WEIGHT[land_status(c)] * source_mult(c)
+        for col in land_colors(c, identity):
+            fixed_k[col] += w * q
+    for c, q in rocks:
+        for col in (c["produced"] & set(COLORS)) & identity:
+            fixed_k[col] += q
+    for c, q in mdfcs:
+        for col in (c["produced"] & set(COLORS)) & identity:
+            fixed_k[col] += 0.5 * q
+
+    spell_list = []
+    for c, q in spells:
+        cmc = int(round(c["cmc"]))
+        if cmc < 1:
+            continue
+        w = q / (1 + 0.1 * cmc) * (3.0 if (cmd is not None and c is cmd) else 1.0)
+        spell_list.append({"pips": hard_pips(c["cost"], identity), "cmc": cmc, "weight": w})
+    groups = mo.build_groups(spell_list)
+    N = args.taille
+
+    ramp_basic = sum(q for c, q in spells if re.search(
+        r"search your library for[^.]*\b(basic land|Plains|Island|Swamp|Mountain|Forest)\b",
+        c["text"], re.I))
+    n_lands_total = sum(q for c, q in locked.values()) + n_slots
+    floor_ratio = min(BASIC_RAMP_CAP, BASIC_RAMP_STEP * ramp_basic)
+    min_basics = math.ceil(n_lands_total * floor_ratio - 1e-9)
+    limits = [{"names": {o["name"] for o in opts if o["basic"]}, "min": min_basics}]
+    colorless_fam = {o["name"] for o in opts if not o["colors"] and not o["basic"]
+                     and (family_of(card_of[o["name"]]) or keyword_hit(card_of[o["name"]]))}
+    if colorless_fam:
+        limits.append({"names": colorless_fam, "max": FAMILY_COLORLESS_MAX})
+    if ramp_basic:
+        muted(f"  {ramp_basic} sort(s) de ramp cherchant des basiques : plancher de "
+              f"{min_basics} terrain(s) de base ({floor_ratio:.1%} des {n_lands_total}).")
+
+    best = None
+    t0 = time.time()
+    for r in range(args.restarts):
+        final_cfg, sc, its, en = mo.optimize(
+            opts, fixed_k, groups, N, init_cfg, min_cfg, orig_cfg,
+            iters=args.iterations, seed=args.seed + r, limits=limits,
+            multi_bonus=args.bonus_multi)
+        if best is None or en > best[2]:
+            best = (final_cfg, sc, en)
+    final_cfg, score_after, _ = best
+    contrib = {o["name"]: {col: mo.STATUS_WEIGHT[o["status"]] * o["mult"]
+                           for col in o["colors"]} for o in opts}
+    k_before = mo.effective_sources(orig_cfg, contrib, fixed_k)
+    score_before = mo.exact_score(groups, N, k_before)
+    muted(f"  terminé en {time.time() - t0:.1f} s")
+
+    cur = dict(locked)
+    for nm, q in final_cfg.items():
+        if q > 0:
+            cur[nm] = (card_of[nm], q)
+    cuts, adds = [], []
+    for nm in sorted(set(orig_cfg) | set(final_cfg)):
+        d = final_cfg.get(nm, 0) - orig_cfg.get(nm, 0)
+        if d < 0:
+            cuts += [card_of[nm]] * (-d)
+        elif d > 0:
+            adds += [card_of[nm]] * d
+    swaps = list(zip(cuts, adds))
+    fills = adds[len(cuts):]
+
+    def n_multi(cfg):
+        return sum(q for nm, q in cfg.items()
+                   if nm in card_of and len(land_colors(card_of[nm], identity)) >= 2) + sum(
+            q for c, q in locked.values() if len(land_colors(c, identity)) >= 2)
+
+    title("Échanges proposés")
+    out(f"Score exact (probabilité pondérée de jouer les sorts à la courbe) : "
+        f"{score_before:.1%} → {score_after:.1%}",
+        "32" if score_after >= score_before else "33")
+    out(f"Terrains multicolores : {n_multi(orig_cfg)} → {n_multi(final_cfg)}")
+    for k in syn["fam"]:
+        before = sum(q for c, q in lands.values() if family_of(c) == k)
+        after = sum(q for c, q in cur.values() if family_of(c) == k)
+        out(f"Terrains {k.capitalize()} : {before} → {after}")
+    if syn["landfall"] or syn["lifeloss"] or syn["lifegain"]:
+        out("Fetchlands : "
+            f"{sum(q for c, q in lands.values() if fetch_spec(c))} → "
+            f"{sum(q for c, q in cur.values() if fetch_spec(c))}"
+            f" ; terrains qui font perdre des PV : "
+            f"{sum(q for c, q in lands.values() if loses_life(c))} → "
+            f"{sum(q for c, q in cur.values() if loses_life(c))}")
+    cut_counts = Counter(c["name"] for c in cuts)
+    add_counts = Counter(c["name"] for c in adds)
+    add_card = {c["name"]: c for c in adds}
+    for nm, n in sorted(cut_counts.items()):
+        out(f"  - {n} {nm}", "31")
+    for nm, n in sorted(add_counts.items()):
+        out(f"  + {n} {nm}  {describe(add_card[nm], syn)}", "32")
+    if not cuts and not adds:
+        success("Aucun échange : la mana base est déjà cohérente.")
+
+    out("")
+    out("Avant → après (sources par couleur) :")
+    src_new = count_sources(cur, rocks, mdfcs, identity)
+    _, tgt_new = targets(needs, src_new)
+    for col in COLORS:
+        if col in status_col:
+            out(f"  {COLOR_NAMES[col]:<6} {src[col]:5.1f} → {src_new[col]:5.1f}"
+                f"   (cible {tgt_new[col]:.0f})")
+
+    title(f"Taille du deck : {deck_size0} / {args.taille}")
+    out(f"Il manquait {missing_wanted} carte(s) : {orig_missing} terrain(s) ajouté(s) ci-dessus."
+        if missing_wanted else "Le deck est complet, aucun terrain ajouté.",
+        "33" if missing_wanted else "32")
+    if missing_wanted > orig_missing:
+        out(f"  Plafond atteint : terrains conseillés ({rec_lands}) + {LAND_EXTRA} = {land_cap} "
+            f"au maximum. Il reste {missing_wanted - orig_missing} place(s) : "
+            f"utilitaires de mana proposés ci-dessous (plafond levé avec la synergie landfall).", "33")
+
+    # --- Utilitaires de mana : s'il reste de la place dans le deck ---
+    util_adds = []
+    room = missing_wanted - orig_missing
+    if room > 0:
+        util_adds = propose_utilities(cards, deck_names, identity, spells, rocks, medallions,
+                                      room, args.allow_game_changers, args.mot_cle)
+        title("Utilitaires de mana ajoutés (places restantes)")
+        if util_adds:
+            for c in util_adds:
+                out(f"  + 1 {c['name']}  (MV {int(c['cmc'])}, {utility_label(c, identity)})", "32")
+            rocks = rocks + [(c, 1) for c in util_adds if c["produced"] & set(COLORS) & identity
+                             or is_leyline_guildpact(c)]
+            rocks = [({**c, "produced": set(COLORS)} if is_leyline_guildpact(c) else c, q)
+                     for c, q in rocks]
+            if len(util_adds) < room:
+                out(f"  {room - len(util_adds)} place(s) restent libres : aucun autre utilitaire pertinent.", "33")
+        else:
+            muted("  Aucun utilitaire pertinent à ajouter.")
+
+    if n_basics or any(is_basic(c) for c, q in cur.values()):
+        title("Basiques finaux")
+        out(", ".join(f"{BASIC_FOR_COLOR[c]} "
+                      f"{sum(q for cc, q in cur.values() if is_basic(cc) and basic_color(cc) == c)}"
+                      for c in COLORS if c in identity))
+
+    # --- Simulation ---
+    if args.sims > 0:
+        title(f"Validation par simulation ({args.sims} parties, main de 7, "
+              "mulligan gratuit, pioche dès le tour 1)")
+        demand = [c for c in COLORS if c in identity and pip_total[c] > 0]
+        commander = None
+        if cmd is not None:
+            commander = {"pips": hard_pips(cmd["cost"], identity),
+                         "cmc": int(round(cmd["cmc"]))}
+        t0 = time.time()
+        res_b = mo.simulate(build_library(lands, rocks, identity, args.taille),
+                            groups, commander, demand, args.sims, args.seed)
+        res_a = mo.simulate(build_library(cur, rocks, identity, args.taille),
+                            groups, commander, demand, args.sims, args.seed)
+        muted(f"  ({time.time() - t0:.1f} s)")
+        rows = [("Sorts jouables à leur courbe (pondéré)", "castable", True, "pct")]
+        if commander:
+            t = res_a["commander_turn"]
+            rows += [(f"Commandant jouable au tour {t}", "commander_on_curve", True, "pct"),
+                     (f"Commandant jouable au tour {t + 1}", "commander_plus1", True, "pct")]
+        rows += [("≥ 4 terrains au tour 4", "four_lands_t4", True, "pct"),
+                 ("Mana disponible au tour 4 (moyenne)", "mana_t4", True, "num"),
+                 ("Couleur manquante au tour 5", "color_screw_t5", False, "pct"),
+                 ("Terrain manqué avant le tour 5", "missed_drop", False, "pct")]
+        out(f"{'Métrique':<42}{'Avant':>9}{'Après':>9}{'Écart':>9}")
+        for label, key, higher_better, kind in rows:
+            b, a = res_b[key], res_a[key]
+            f = (lambda v: f"{v:.1%}") if kind == "pct" else (lambda v: f"{v:.2f}")
+            d = a - b
+            colr = "32" if abs(d) < 1e-9 or (d > 0) == higher_better else "31"
+            dtxt = f"{'+' if d >= 0 else ''}{d * 100:.1f} pt" if kind == "pct" \
+                else f"{'+' if d >= 0 else ''}{d:.2f}"
+            out(f"{label:<42}{f(b):>9}{f(a):>9}{dtxt:>9}", colr)
+        muted("  Jeu en solitaire, sans interaction. Repère comparatif, pas une prédiction.")
+
+    # --- Fichiers ---
+    rep_dir = reports_dir()
+    report_path = rep_dir / f"{deck_path.stem}.manabase.txt"
+    report_path.write_text("\n".join(REPORT) + "\n", encoding="utf-8")
+
+    to_cut = Counter(c["name"].lower() for c in cuts)
+    for k_, (c_, q_) in dropped.items():      # terrains interdits retirés du deck
+        to_cut[c_["name"].lower()] += q_
+    new_lines = []
+    for e in entries:
+        if e["name"] is None:
+            new_lines.append(e["raw"])
+            continue
+        c = find_card(cards, alias, e["name"])
+        k = c["name"].lower() if c else None
+        if k in to_cut and to_cut[k] > 0:
+            cut_n = min(to_cut[k], e["qty"])
+            to_cut[k] -= cut_n
+            left = e["qty"] - cut_n
+            if left:
+                new_lines.append(re.sub(r"^\s*\d+x?", str(left), e["raw"], count=1))
+            continue
+        new_lines.append(e["raw"])
+    add_total = Counter(c["name"] for c in adds + util_adds)
+    for nm, n in add_total.items():
+        new_lines.append(f"{n} {nm.replace(' // ', ' / ')}")
+    prop_path = rep_dir / f"{deck_path.stem}.manabase_proposee.txt"
+    prop_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+    out("")
+    success(f"Rapport : {report_path}")
+    success(f"Liste proposée (intermédiaire) : {prop_path}")
+    if args.no_homogeneise:
+        muted("Les cartes ajoutées n'ont pas de set : lance homogeneise_sets.py pour "
+              "harmoniser les impressions.")
+        return
+    script = Path(__file__).resolve().with_name("homogeneise_sets.py")
+    if not script.exists():
+        error(f"homogeneise_sets.py introuvable à côté de ce script ({script}).")
+        sys.exit(1)
+    info(f"\nHomogénéisation des impressions ({prop_path.name}) ...\n")
+    cmd_line = [sys.executable, str(script), str(prop_path), "--nom", deck_path.name]
+    if args.no_clipboard:
+        cmd_line.append("--no-clipboard")
+    if args.no_vault:
+        cmd_line.append("--no-vault")
+    res = subprocess.run(cmd_line)
+    if res.returncode != 0:
+        error(f"homogeneise_sets.py a échoué (code {res.returncode}).")
+        sys.exit(res.returncode)
+
+
+if __name__ == "__main__":
+    main()

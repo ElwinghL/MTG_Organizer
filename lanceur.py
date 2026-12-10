@@ -1,0 +1,816 @@
+#!/usr/bin/env python3
+"""
+lanceur.py — menu interactif en terminal pour lancer les scripts du projet.
+
+    python3 lanceur.py
+
+Écran en deux colonnes :
+  à gauche   1. le script (↑ ↓)
+             2. le fichier texte du deck (Tab : uniquement les .txt du dossier originaux/)
+             3. les options (autocomplétion : options, noms de commandants,
+                types de créature pour --tribal, codes de set)
+  à droite   l'aide du script choisi : toutes ses options, celles déjà saisies
+             sont cochées, plus la commande qui sera lancée.
+
+Touches : PgUp/PgDn (ou Ctrl+Haut/Bas, ou molette) = défiler l'aide à droite ·
+Entrée = champ suivant (dans les options : lancer) · Maj+Tab = champ
+précédent · Tab = autocomplétion · F5 = lancer tout de suite · Échap / Ctrl+C = quitter.
+Au retour d'un script, on revient au menu avec les mêmes saisies.
+
+Dépend de prompt_toolkit : s'il manque, le lanceur crée un venv local (.venv à la
+racine), l'y installe et se relance dedans (plus de pip système nécessaire). Les noms de commandants viennent du cache Scryfall :
+lance d'abord scryfall_bulk.py (entrée « Données Scryfall ») si besoin.
+"""
+
+import contextlib
+import io
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+# Les scripts sont dans <racine>/src (sinon, à côté du lanceur).
+HERE = ROOT / "src" if (ROOT / "src").is_dir() else ROOT
+STATE_FILE = ROOT / "config" / "lanceur.json"          # options mémorisées du lanceur
+_OLD_STATE_FILE = Path.home() / ".mtg_lanceur.json"    # ancien emplacement (migré au 1er lancement)
+
+# ---------------------------------------------------------------------------
+# Description des scripts et de leurs options
+# (option, argument, description, répétable)
+# ---------------------------------------------------------------------------
+SCRIPTS = [
+    {
+        "file": "manabase.py",
+        "label": "Mana base",
+        "desc": "Optimise les terrains du deck, puis harmonise les impressions "
+                "et copie la liste dans le presse-papier.",
+        "deck": True,
+        "options": [
+            ("--commander", "NOM", "Commandant : fixe l'identité couleur", False),
+            ("--taille", "N", "Taille cible du deck sans commandant (défaut 99 ; terrains et sources s'adaptent)", False),
+            ("--gate", "", "Maximise les Gates (guildgates...)", False),
+            ("--cave", "", "Maximise les Caves", False),
+            ("--lair", "", "Maximise les Lairs (trilands à rebond)", False),
+            ("--desert", "", "Maximise les Deserts", False),
+            ("--planet", "", "Maximise les Planets", False),
+            ("--town", "", "Maximise les Towns", False),
+            ("--landfall", "", "Force la synergie landfall (fetchlands, karoos)", False),
+            ("--perte-vie", "", "Force la synergie perte de PV (shocks, pain, fetchs)", False),
+            ("--gain-vie", "", "Force la synergie gain de PV", False),
+            ("--no-auto", "", "Désactive la détection automatique des synergies", False),
+            ("--tribal", "TYPE", "Autorise les terrains d'un type de créature", True),
+            ("--no-tribal", "", "Force la non-tribalisation : exclut/retire tous les terrains tribaux", False),
+            ("--sans-basiques", "", "Aucun terrain de base (exclut aussi Evolving Wilds & co) ; favorise duals/triomes/shocks pour le ramp par type. Auto si le ramp cherche par type", False),
+            ("--sans-degats", "", "Exclut les terrains qui infligent des dégâts / font perdre de la vie (painlands, Horizon lands, Ancient Tomb, City of Brass…)", False),
+            ("--bilands-engages", "[PRIX]", "Remplace les bi-lands chers qui entrent non engagés (≥ PRIX $, défaut 10) par des versions engagées / moins chères", False),
+            ("--biland", "NOM...", "Impose ces terrains (toujours dans le deck, même avec --bilands-engages)", False),
+            ("--avec-basiques", "", "Empêche le mode sans basiques automatique", False),
+            ("--libre", "", "Ne verrouille aucun terrain (sauf basiques, Temple of the False God, Reliquary Tower)", False),
+            ("--mot-cle", "MOT", "Type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)", True),
+            ("--allow-game-changers", "", "Autorise les Game Changers", False),
+            ("--sans-dependance-types", "", "Exclut les terrains dépendant des types de base", False),
+            ("--sims", "N", "Parties simulées (défaut 5000, 0 = aucune)", False),
+            ("--iterations", "N", "Itérations du recuit simulé (défaut 5000)", False),
+            ("--restarts", "N", "Essais indépendants (défaut 30)", False),
+            ("--seed", "N", "Graine aléatoire", False),
+            ("--bonus-multi", "X", "Bonus par couleur supplémentaire d'un terrain (défaut 0.100)", False),
+            ("--refresh", "", "Retélécharge les données Scryfall", False),
+            ("--no-homogeneise", "", "Ne lance pas l'homogénéisation ensuite", False),
+            ("--no-vault", "", "Ne met pas à jour le vault Obsidian en fin de chaîne", False),
+            ("--no-clipboard", "", "Pas de copie dans le presse-papier", False),
+        ],
+    },
+    {
+        "file": "homogeneise_sets.py",
+        "label": "Homogénéiser les sets",
+        "desc": "Minimise le nombre de sets différents dans la liste, "
+                "basiques SOS, foils évités ; copie le résultat.",
+        "deck": True,
+        "options": [
+            ("--refresh", "", "Retélécharge les données Scryfall", False),
+            ("--no-clipboard", "", "Pas de copie dans le presse-papier", False),
+            ("--no-vault", "", "Ne met pas à jour le vault Obsidian ensuite", False),
+            ("--tous", "", "Refait SEULEMENT l'homogénéisation de tous les decks de decklist/ (sur place, sans rapports ni vault) ; pas de fichier à choisir", False),
+            ("--sortie", "DOSSIER", "Dossier de la liste à jour (défaut : decklist/)", False),
+            ("--nom", "FICHIER", "Nom du fichier de sortie (défaut : celui de départ)", False),
+        ],
+    },
+    {
+        "file": "vault_obsidian.py",
+        "label": "Vault Obsidian",
+        "desc": "Documente le deck dans le vault Obsidian (vault/) : options utilisées, "
+                "liste par type avec liens Scryfall (rulings) et EDHREC, rapport de manabase.",
+        "deck": True,
+        "options": [
+            ("--reset", "", "Efface tout le vault généré (Decks, Cartes, Mots-cles, Accueil) et le reconstruit de zéro depuis decklist/ (confirmation demandée)", False),
+            ("--oui", "", "Avec --reset : sans confirmation", False),
+            ("--reset-historique", "", "Avec --reset : efface aussi l'historique des options", False),
+            ("--scan", "DOSSIER", "Traite TOUS les .txt de decklist/ (ou DOSSIER) sans rien refaire; le champ deck accepte aussi decklist/*.txt", False),
+            ("--cartes", "", "Une note par carte (graphe Obsidian, decks qui l'utilisent)", False),
+            ("--rulings", "", "Télécharge les rulings Scryfall dans les notes de cartes (avec --cartes)", False),
+            ("--commander", "NOM", "Commandant (sinon déduit de l'historique)", False),
+            ("--vault", "DOSSIER", "Dossier du vault (défaut : vault/)", False),
+        ],
+    },
+    {
+        "file": "relance_tous.py",
+        "label": "Relancer tous les decks",
+        "desc": "Rejoue la chaîne complète (manabase -> homogeneise_sets -> vault) sur tous les decks de decklist/, "
+                "avec les options de leur dernier lancement (historique).",
+        "deck": False,
+        "options": [
+            ("--dry", "", "Affiche ce qui serait relancé (decks et options) sans rien exécuter", False),
+            ("--seulement", "NOM...", "Seulement les decks dont le nom contient ce texte", False),
+            ("--sauf", "NOM...", "Tous sauf ceux dont le nom contient ce texte", False),
+            ("--opts", "\"OPTIONS\"", "Options ajoutées à tous les decks, ex. \"--sans-degats\"", False),
+            ("--stop", "", "S'arrête au premier échec (sinon continue et récapitule)", False),
+        ],
+    },
+    {
+        "file": "cartes_custom.py",
+        "label": "Cartes personnalisées",
+        "desc": "Liste et vérifie les cartes du dossier custom/ (un .txt par carte). "
+                "Elles sont ajoutées automatiquement à l'index : utilisables comme "
+                "commandant ou dans une decklist.",
+        "deck": False,
+        "options": [],
+    },
+    {
+        "file": "sets_config.py",
+        "label": "Sets favoris / interdits",
+        "desc": "Ajoute ou retire des sets en favoris (privilégiés) ou interdits "
+                "(dernier recours) pour l'homogénéisation. Tab complète les "
+                "commandes et les codes de set.",
+        "deck": False,
+        "options": [
+            ("liste", "", "Affiche la configuration actuelle", False),
+            ("favori ajouter", "CODE... [--position N]", "Ajoute des sets favoris (1er = prioritaire)", False),
+            ("favori retirer", "CODE...", "Retire des sets des favoris", False),
+            ("interdit ajouter", "CODE...", "Ajoute des sets déconseillés (dernier recours)", False),
+            ("interdit retirer", "CODE...", "Retire des sets des déconseillés", False),
+            ("banni ajouter", "CODE...", "Bannit des sets (dernier recours absolu)", False),
+            ("banni retirer", "CODE...", "Retire des sets des bannis", False),
+            ("terrains", "CODE", "Set imposé pour les terrains de base", False),
+            ("reinitialiser", "", "Remet les valeurs par défaut", False),
+        ],
+    },
+    {
+        "file": "apercu_prints.py",
+        "label": "Aperçu des impressions",
+        "desc": "Génère une page HTML (rapports/apercu_prints.html) avec les "
+                "impressions de chaque collection pour les terrains de base, "
+                "les 10 bilands originaux, Sol Ring, Counterspell et les créatures les plus rééditées. "
+                "Page INTERACTIVE (serveur local, Ctrl+C pour arrêter) : boutons "
+                "★ favori / neutre / ⚠ déconseillé / ⛔ banni à côté de chaque set. "
+                "Bordure verte = lisible, orange = second choix, rouge = évitée.",
+        "deck": False,
+        "options": [
+            ("--carte", "NOM", "Carte supplémentaire à afficher", True),
+            ("--creatures", "N", "Nombre de créatures les plus rééditées (défaut 2)", False),
+            ("--max-par-set", "N", "Vignettes max par carte et par set (défaut 6)", False),
+            ("--avec-numerique", "", "Inclut les impressions numériques", False),
+            ("--statique", "", "Écrit seulement le fichier HTML (sans serveur ni boutons actifs)", False),
+            ("--port", "N", "Port du serveur local (défaut 8765)", False),
+            ("--ouvrir", "", "(avec --statique) ouvre le fichier dans le navigateur", False),
+            ("--sortie", "FICHIER", "Fichier HTML de sortie", False),
+            ("--refresh", "", "Retélécharge les données Scryfall", False),
+        ],
+    },
+    {
+        "file": "scryfall_bulk.py",
+        "label": "Données Scryfall",
+        "desc": "Télécharge / met à jour le fichier Scryfall (sous-dossier "
+                "scryfall_data/) puis prépare l'index partagé utilisé par tous "
+                "les autres scripts (autocomplétion comprise).",
+        "deck": False,
+        "options": [
+            ("--info", "", "Affiche l'emplacement et l'âge du cache", False),
+            ("--refresh", "", "Retélécharge seulement si Scryfall a une version plus récente", False),
+            ("--force", "", "Retélécharge sans condition", False),
+            ("--sans-index", "", "Ne prépare pas l'index partagé (téléchargement seul)", False),
+        ],
+    },
+]
+
+
+# ---------------------------------------------------------------------------
+# Données pour l'autocomplétion (cache Scryfall)
+# ---------------------------------------------------------------------------
+
+def load_card_data():
+    """Renvoie (noms de commandants, types de créature, codes de set). Vides si
+    pas de cache."""
+    sys.path.insert(0, str(HERE))
+    try:
+        from scryfall_bulk import CACHE_FILE, get_shared_index
+        if not CACHE_FILE.exists():
+            return [], [], []
+        with contextlib.redirect_stdout(io.StringIO()):
+            oracle, _alias = get_shared_index()
+    except Exception:
+        return [], [], []
+    names, ctypes, sets = set(), set(), set()
+    for ci in oracle.values():
+        t = ci["type"]
+        if "Legendary" in t and ("Creature" in t or "Planeswalker" in t
+                                 or "can be your commander" in ci["text"]):
+            names.add(ci["name"].split(" // ")[0])
+        elif "can be your commander" in ci["text"]:
+            names.add(ci["name"].split(" // ")[0])
+        if "Creature" in t and "—" in t:
+            ctypes.update(w for w in t.split("—", 1)[1].split() if w.isalpha())
+        sets.update(p["set"] for p in ci["prints"])
+    return sorted(names), sorted(ctypes), sorted(sets)
+
+
+def split_args(text):
+    try:
+        parts = shlex.split(text, posix=(os.name != "nt"))
+    except ValueError:
+        parts = text.split()
+    return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "\"'" else p
+            for p in parts]
+
+
+SOURCE_DIR = "originaux"       # decks d'origine (exports Moxfield avant modification) : seul dossier proposé
+
+
+def root_txt_files():
+    """Fichiers .txt du dossier originaux/ (chemins relatifs à la racine), triés."""
+    try:
+        return sorted(f"{SOURCE_DIR}/{p.name}" for p in (ROOT / SOURCE_DIR).glob("*.txt") if p.is_file())
+    except OSError:
+        return []
+
+
+def deck_arg(name):
+    """Chemin à proposer : relatif si on est dans la racine, sinon absolu."""
+    return name if Path.cwd().resolve() == ROOT.resolve() else str(ROOT / name)
+
+
+def log_run(cmd):
+    """Historise chaque lancement dans vault/.historique.jsonl (lu par vault_obsidian.py)."""
+    import datetime
+    try:
+        d = ROOT / "vault"
+        d.mkdir(exist_ok=True)
+        with open(d / ".historique.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"date": datetime.datetime.now().isoformat(timespec="seconds"),
+                                "cmd": [str(a) for a in cmd]}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def load_state():
+    for p in (STATE_FILE, _OLD_STATE_FILE):
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+    return {}
+
+
+def save_state(state):
+    try:
+        data = {k: v for k, v in state.items() if not k.startswith("_")}
+        STATE_FILE.parent.mkdir(exist_ok=True)
+        STATE_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def build_command(script, deck, args_text):
+    cmd = [sys.executable, str(HERE / script["file"])]
+    if script["deck"] and deck.strip():
+        cmd.append(deck.strip().strip("\"'"))
+    cmd += split_args(args_text)
+    return cmd
+
+
+def preview(cmd):
+    parts = [Path(cmd[1]).name] + cmd[2:]
+    return "python3 " + " ".join(shlex.quote(p) if re.search(r"[\s\"']", p) else p
+                                 for p in parts)
+
+
+# ---------------------------------------------------------------------------
+# Interface
+# ---------------------------------------------------------------------------
+
+VENV = ROOT / ".venv"
+
+
+def venv_python():
+    return VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def _has_pt(python):
+    try:
+        return subprocess.run([str(python), "-c", "import prompt_toolkit"],
+                              capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def _reexec(python):
+    """Relance le lanceur avec l'interpréteur du venv."""
+    args = [str(python), str(Path(__file__).resolve())] + sys.argv[1:]
+    if os.name == "nt":
+        sys.exit(subprocess.run(args).returncode)
+    os.execv(str(python), args)
+
+
+def in_venv():
+    try:
+        return Path(sys.prefix).resolve() == VENV.resolve()
+    except OSError:
+        return False
+
+
+def ensure_prompt_toolkit():
+    """S'assure que prompt_toolkit est utilisable ; sinon crée un venv local
+    (<racine>/.venv), y installe prompt_toolkit et relance le lanceur dedans."""
+    vpy = venv_python()
+    # Un venv déjà prêt est toujours préféré.
+    if not in_venv() and vpy.exists() and _has_pt(vpy):
+        _reexec(vpy)
+    if not os.environ.get("LANCEUR_FORCE_VENV"):
+        try:
+            import prompt_toolkit  # noqa: F401
+            return True
+        except ImportError:
+            pass
+    print("Le lanceur a besoin de prompt_toolkit.")
+    print(f"Il sera installé dans un environnement virtuel local : {VENV}")
+    try:
+        if input("Créer ce venv maintenant ? [O/n] ").strip().lower() not in (
+                "", "o", "oui", "y", "yes"):
+            return False
+    except (EOFError, KeyboardInterrupt):
+        return False
+    if not vpy.exists():
+        res = subprocess.run([sys.executable, "-m", "venv", str(VENV)])
+        if res.returncode != 0 or not vpy.exists():
+            print("\nCréation du venv impossible (le module venv manque probablement).")
+            print("Sur Debian / Ubuntu :  sudo apt install python3-venv")
+            print("Alternative sans venv :  sudo apt install python3-prompt-toolkit")
+            return False
+    for cmd in ([str(vpy), "-m", "pip", "install", "prompt_toolkit"],
+                [str(vpy), "-m", "ensurepip", "--upgrade"]):
+        res = subprocess.run(cmd)
+        if cmd[2] == "pip" and res.returncode == 0:
+            break
+        if cmd[2] == "ensurepip" and res.returncode == 0:
+            res = subprocess.run([str(vpy), "-m", "pip", "install", "prompt_toolkit"])
+    if not _has_pt(vpy):
+        print("Installation de prompt_toolkit impossible dans le venv.")
+        return False
+    print("\nvenv prêt, relance du lanceur...\n")
+    _reexec(vpy)
+    return True
+
+
+def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None):
+    """Affiche le menu. Renvoie la commande à lancer (liste) ou None si on quitte.
+    Met à jour `state` (script, deck, args)."""
+    from prompt_toolkit import Application
+    from prompt_toolkit.completion import Completer, Completion
+    from prompt_toolkit.filters import has_focus
+    from prompt_toolkit.formatted_text import FormattedText
+    from prompt_toolkit.key_binding import KeyBindings
+    from prompt_toolkit.layout import (Dimension, FloatContainer, Float, HSplit, Layout,
+                                       VSplit, Window)
+    from prompt_toolkit.layout.controls import FormattedTextControl
+    from prompt_toolkit.data_structures import Point
+    from prompt_toolkit.layout.menus import CompletionsMenu
+    from prompt_toolkit.mouse_events import MouseEventType
+    from prompt_toolkit.styles import Style
+    from prompt_toolkit.widgets import Frame, TextArea
+
+    sel = {"i": min(max(int(state.get("script", 0)), 0), len(SCRIPTS) - 1)}
+    result = {"cmd": None}
+
+    def cur():
+        return SCRIPTS[sel["i"]]
+
+    # --- Autocomplétion ---------------------------------------------------
+    set_codes = list(sets or [])
+
+    def sets_config_completions(before):
+        toks = before.split()
+        trailing = before.endswith(" ") or not toks
+        done = toks if trailing else toks[:-1]
+        word = "" if trailing else toks[-1]
+        if not done:
+            cands = [("liste", "affiche la configuration"), ("favori", "sets privilégiés"),
+                     ("interdit", "sets déconseillés (dernier recours)"),
+                     ("banni", "sets en dernier recours absolu"),
+                     ("terrains", "set des terrains de base"),
+                     ("reinitialiser", "valeurs par défaut")]
+        elif done[0] in ("favori", "interdit", "banni") and len(done) == 1:
+            cands = [("ajouter", ""), ("retirer", "")]
+        elif done[0] in ("favori", "interdit", "banni"):
+            if done[1] == "retirer":
+                from sets_config import load_config
+                key = {"favori": "favoris", "interdit": "interdits", "banni": "bannis"}[done[0]]
+                cands = [(c, "actuellement") for c in load_config()[key]
+                         if c not in done[2:]]
+            else:
+                cands = [(c, "") for c in set_codes if c not in done[2:]]
+                cands.append(("--position", "rang dans la liste (1 = premier)"))
+        elif done[0] == "terrains" and len(done) == 1:
+            cands = [(c, "") for c in set_codes]
+        else:
+            cands = []
+        for c, meta in cands:
+            if c.lower().startswith(word.lower()):
+                yield Completion(c, start_position=-len(word), display_meta=meta)
+
+    class ArgsCompleter(Completer):
+        def get_completions(self, document, complete_event):
+            before = document.text_before_cursor
+            if cur()["file"] == "sets_config.py":
+                yield from sets_config_completions(before)
+                return
+            m = re.search(r"--commander\s+(\"?)([^\"]*)$", before)
+            if m and cur()["file"] == "manabase.py":
+                raw = m.group(0).split(None, 1)[1] if len(m.group(0).split(None, 1)) > 1 else ""
+                words = m.group(2).lower().split()
+                hits = [n for n in names if all(w in n.lower() for w in words)]
+                hits.sort(key=lambda n: (not n.lower().startswith(m.group(2).lower()), n))
+                for n in hits[:60]:
+                    yield Completion(f'"{n}"', start_position=-len(raw),
+                                     display=n)
+                return
+            m = re.search(r"--tribal\s+(\"?)([^\"\s]*)$", before)
+            if m and cur()["file"] == "manabase.py":
+                raw = m.group(1) + m.group(2)
+                for t in ctypes:
+                    if t.lower().startswith(m.group(2).lower()):
+                        yield Completion(t, start_position=-len(raw))
+                return
+            word = re.search(r"(\S*)$", before).group(1)
+            if word and not word.startswith("-"):
+                return
+            used = [t for t in split_args(before) if t.startswith("--")]
+            for opt, arg, desc, rep in cur()["options"]:
+                if opt.startswith(word) and (rep or opt not in used):
+                    yield Completion(opt, start_position=-len(word),
+                                     display_meta=(arg + "  " if arg else "") + desc)
+
+    class DeckCompleter(Completer):
+        """Propose uniquement les .txt du dossier originaux/ : aucun parcours de l'arborescence."""
+        def get_completions(self, document, complete_event):
+            typed = document.text_before_cursor
+            for name in root_txt_files():
+                if typed.lower() in name.lower():
+                    yield Completion(deck_arg(name), start_position=-len(typed),
+                                     display=name, display_meta="decks d'origine")
+
+    # --- Widgets ------------------------------------------------------------
+    deck_box = TextArea(text=state.get("deck", ""), height=1, multiline=False,
+                        completer=DeckCompleter(), complete_while_typing=True,
+                        prompt="  ", style="class:input")
+    args_box = TextArea(text=state.get("args", ""), height=1, multiline=False,
+                        completer=ArgsCompleter(), complete_while_typing=True,
+                        prompt="  ", style="class:input")
+
+    # --- Mémoire des options (F2) : par FICHIER SOURCE (decklist), puis par script ---
+    # state["memo_decks"] = {nom_du_fichier: {script: options}} ; state["last_deck"] = dernier fichier.
+    def remembering():
+        return bool(state.get("memoriser"))
+
+    def deck_key():
+        txt = deck_box.text.strip()
+        return Path(txt).name if txt else ""
+
+    def memo_save():
+        if not remembering():
+            return
+        key = deck_key() if cur()["deck"] else "(sans fichier)"
+        if cur()["deck"] and key:
+            state["last_deck"] = deck_box.text
+        if key:
+            state.setdefault("memo_decks", {}).setdefault(key, {})[cur()["file"]] = args_box.text
+
+    def memo_load_args():
+        key = deck_key() if cur()["deck"] else "(sans fichier)"
+        args_box.text = state.get("memo_decks", {}).get(key, {}).get(cur()["file"], "")
+        args_box.buffer.cursor_position = len(args_box.text)
+        auto.update({"key": deck_key(), "args": args_box.text})
+
+    def memo_load():
+        if remembering():
+            deck_box.text = state.get("last_deck", "") if cur()["deck"] else ""
+            deck_box.buffer.cursor_position = len(deck_box.text)
+            memo_load_args()
+
+    auto = {"key": None, "args": ""}      # dernier fichier dont on a chargé les options
+
+    def on_deck_changed(_buf):
+        # changement de fichier source : on charge ses options mémorisées ; les options
+        # héritées d'un autre fichier (non modifiées à la main) sont effacées
+        if not (remembering() and cur()["deck"]):
+            return
+        key = deck_key()
+        if key == auto["key"]:
+            return
+        untouched = args_box.text == auto["args"] or not args_box.text.strip()
+        saved = state.get("memo_decks", {}).get(key, {}).get(cur()["file"])
+        if saved is not None:
+            if untouched:
+                args_box.text = saved
+        elif untouched:
+            args_box.text = ""
+        args_box.buffer.cursor_position = len(args_box.text)
+        auto["key"], auto["args"] = key, args_box.text
+
+    deck_box.buffer.on_text_changed += on_deck_changed
+
+    memo_load()
+    auto.update({"key": deck_key(), "args": args_box.text})
+
+    def script_list_text():
+        frags = []
+        for i, s in enumerate(SCRIPTS):
+            if i == sel["i"]:
+                frags.append(("class:sel", f" ▶ {s['label']:<24}{s['file']:<22}\n"))
+            else:
+                frags.append(("", f"   {s['label']:<24}{s['file']:<22}\n"))
+        return FormattedText(frags)
+
+    script_list = Window(FormattedTextControl(script_list_text, focusable=True,
+                                              show_cursor=False),
+                         height=len(SCRIPTS), style="class:list")
+
+    def help_text():
+        s = cur()
+        used = {t for t in split_args(args_box.text) if t.startswith("--")}
+        frags = [("class:h1", f" {s['label']} — {s['file']}\n"),
+                 ("", f" {s['desc']}\n\n"),
+                 ("class:h2", " Options\n")]
+        for opt, arg, desc, rep in s["options"]:
+            on = opt in used
+            frags.append(("class:on" if on else "", f" {'✔' if on else ' '} "))
+            frags.append(("class:opt", f"{opt}{(' ' + arg) if arg else ''}\n"))
+            frags.append(("class:desc", f"     {desc}\n"))
+        if s["deck"]:
+            txts = root_txt_files()
+            frags.append(("", "\n"))
+            frags.append(("class:h2", " Decks d'origine : dossier originaux/ (Tab dans le champ 2)\n"))
+            if not txts:
+                frags.append(("class:desc", "     (aucun)\n"))
+            chosen = deck_box.text.strip().strip("\"'")
+            for name in txts:
+                on = chosen in (name, str(ROOT / name))
+                frags.append(("class:on" if on else "class:opt",
+                              f" {'✔' if on else ' '} {name}\n"))
+        frags.append(("", "\n"))
+        frags.append(("class:h2", " Commande\n"))
+        cmd = build_command(s, deck_box.text, args_box.text)
+        frags.append(("class:cmd", " " + preview(cmd) + "\n"))
+        if s["deck"] and not deck_box.text.strip() and not scan_mode(s):
+            frags.append(("class:warn", "\n ⚠ choisis d'abord le fichier du deck\n"))
+        if s["file"] == "manabase.py" and not names:
+            frags.append(("class:warn",
+                          "\n ⚠ pas de cache Scryfall : lance « Données Scryfall » une fois "
+                          "pour l'autocomplétion des commandants.\n"))
+        return FormattedText(frags)
+
+    # Défilement de l'aide (colonne de droite) : PgUp/PgDn, Ctrl+Haut/Bas, molette.
+    # Le curseur virtuel du contrôle indique la ligne à garder visible.
+    scroll = {"y": 0, "n": 1}
+
+    def help_text_counted():
+        ft = help_text()
+        scroll["n"] = max(1, sum(t.count("\n") for _, t in ft))
+        scroll["y"] = min(max(scroll["y"], 0), scroll["n"] - 1)
+        return ft
+
+    def help_mouse(event):
+        if event.event_type == MouseEventType.SCROLL_DOWN:
+            scroll["y"] = min(scroll["y"] + 3, scroll["n"] - 1)
+        elif event.event_type == MouseEventType.SCROLL_UP:
+            scroll["y"] = max(scroll["y"] - 3, 0)
+        else:
+            return NotImplemented
+        return None
+
+    class HelpControl(FormattedTextControl):
+        def mouse_handler(self, mouse_event):
+            return help_mouse(mouse_event)
+
+    help_win = Window(
+        HelpControl(help_text_counted, show_cursor=False,
+                    get_cursor_position=lambda: Point(0, scroll["y"])),
+        wrap_lines=True)
+
+    def label(text):
+        return Window(FormattedTextControl(FormattedText([("class:label", text)])),
+                      height=1)
+
+    deck_label = Window(FormattedTextControl(
+        lambda: FormattedText([("class:label",
+                                " 2. Fichier texte du deck"
+                                + ("" if cur()["deck"] else "  (non utilisé par ce script)"))])),
+        height=1)
+
+    def toggle_memo():
+        if remembering():
+            memo_save()
+            state["memoriser"] = False
+        else:
+            state["memoriser"] = True
+            memo_save()          # ce qui est saisi maintenant devient la mémoire du fichier
+
+    def memo_click(mouse_event):
+        from prompt_toolkit.mouse_events import MouseEventType
+        if mouse_event.event_type == MouseEventType.MOUSE_UP:
+            toggle_memo()
+
+    memo_toggle = Window(FormattedTextControl(lambda: FormattedText([
+        ("class:on" if remembering() else "class:opt",
+         f" {'☑' if remembering() else '☐'} Se souvenir des options de chaque fichier (F2)",
+         memo_click)])), height=1)
+
+    left = HSplit([
+        label(" 1. Script  (↑ ↓)"),
+        Frame(script_list),
+        deck_label,
+        Frame(deck_box),
+        label(" 3. Options  (Tab = autocomplétion)"),
+        Frame(args_box),
+        memo_toggle,
+        Window(height=Dimension(weight=1)),
+    ], width=Dimension(weight=5))
+    right = Frame(help_win, title="Commandes disponibles", width=Dimension(weight=6))
+    footer = Window(FormattedTextControl(FormattedText([
+        ("class:foot", " Entrée = suivant / lancer · Maj+Tab = précédent · Tab = complétion"
+                       " · PgUp/PgDn ou molette = défiler l'aide · F2 = mémoriser · F5 = lancer · Échap = quitter ")])), height=1)
+    body = VSplit([left, right])
+    root = FloatContainer(
+        content=HSplit([body, footer]),
+        floats=[Float(xcursor=True, ycursor=True,
+                      content=CompletionsMenu(max_height=10, scroll_offset=1))])
+
+    focus_order = [script_list, deck_box, args_box]
+
+    def focus_next(app, step):
+        cur_ctrl = app.layout.current_window
+        order = [script_list, deck_box.window, args_box.window]
+        i = order.index(cur_ctrl) if cur_ctrl in order else 0
+        j = (i + step) % len(order)
+        if not cur()["deck"] and order[j] is deck_box.window:
+            j = (j + step) % len(order)
+        app.layout.focus(order[j])
+
+    kb = KeyBindings()
+
+    def scan_mode(s):
+        """Le vault avec --scan traite tous les .txt : pas besoin de fichier de deck."""
+        return ((s["file"] == "vault_obsidian.py" and ("--scan" in args_box.text or "--reset" in args_box.text))
+                or (s["file"] == "homogeneise_sets.py" and "--tous" in args_box.text))
+
+    def launch(event):
+        s = cur()
+        if s["deck"] and not deck_box.text.strip() and not scan_mode(s):
+            event.app.layout.focus(deck_box)
+            return
+        state.update({"script": sel["i"], "deck": deck_box.text, "args": args_box.text})
+        memo_save()
+        result["cmd"] = build_command(s, deck_box.text, args_box.text)
+        event.app.exit()
+
+    @kb.add("f5")
+    def _(event):
+        launch(event)
+
+    @kb.add("f2")
+    def _(event):
+        toggle_memo()
+
+    @kb.add("escape", eager=True)
+    @kb.add("c-c")
+    @kb.add("c-q")
+    def _(event):
+        state.update({"script": sel["i"], "deck": deck_box.text, "args": args_box.text})
+        memo_save()
+        event.app.exit()
+
+    @kb.add("up", filter=has_focus(script_list))
+    def _(event):
+        memo_save()
+        sel["i"] = (sel["i"] - 1) % len(SCRIPTS)
+        memo_load()
+
+    @kb.add("down", filter=has_focus(script_list))
+    def _(event):
+        memo_save()
+        sel["i"] = (sel["i"] + 1) % len(SCRIPTS)
+        memo_load()
+
+    @kb.add("enter", filter=has_focus(script_list))
+    def _(event):
+        focus_next(event.app, 1)
+
+    @kb.add("enter", filter=has_focus(deck_box))
+    def _(event):
+        buf = deck_box.buffer
+        if buf.complete_state and buf.complete_state.current_completion:
+            buf.complete_state = None       # valide la complétion choisie
+            return
+        focus_next(event.app, 1)
+
+    @kb.add("enter", filter=has_focus(args_box))
+    def _(event):
+        buf = args_box.buffer
+        if buf.complete_state and buf.complete_state.current_completion:
+            buf.complete_state = None       # valide la complétion choisie
+            return
+        launch(event)
+
+    def scroll_help(delta):
+        scroll["y"] = min(max(scroll["y"] + delta, 0), scroll["n"] - 1)
+
+    @kb.add("pagedown")
+    @kb.add("c-down")
+    def _(event):
+        scroll_help(8)
+
+    @kb.add("pageup")
+    @kb.add("c-up")
+    def _(event):
+        scroll_help(-8)
+
+    @kb.add("s-tab")
+    def _(event):
+        focus_next(event.app, -1)
+
+    def complete_or_next(buf, event):
+        if buf.complete_state:
+            buf.complete_next()
+        else:
+            buf.start_completion(select_first=True)
+
+    @kb.add("tab", filter=has_focus(deck_box))
+    def _(event):
+        complete_or_next(deck_box.buffer, event)
+
+    @kb.add("tab", filter=has_focus(args_box))
+    def _(event):
+        complete_or_next(args_box.buffer, event)
+
+    @kb.add("tab", filter=has_focus(script_list))
+    def _(event):
+        focus_next(event.app, 1)
+
+    style = Style.from_dict({
+        "label": "bold ansicyan", "sel": "reverse bold", "h1": "bold ansimagenta",
+        "h2": "bold ansicyan", "opt": "ansigreen", "desc": "ansibrightblack",
+        "on": "bold ansigreen", "cmd": "ansiyellow", "warn": "ansired",
+        "foot": "reverse", "input": "", "frame.border": "ansibrightblack",
+    })
+    app = Application(layout=Layout(root, focused_element=script_list), key_bindings=kb,
+                      style=style, full_screen=True, mouse_support=True,
+                      input=pt_input, output=pt_output)
+    app.run()
+    state["_help_scroll"] = scroll["y"]
+    return result["cmd"]
+
+
+def main():
+    if not ensure_prompt_toolkit():
+        sys.exit(1)
+    state = load_state()
+    state.pop("deck", None)      # champs toujours vides au démarrage
+    state.pop("args", None)
+    while True:
+        print("Chargement de l'autocomplétion (noms de cartes)...", flush=True)
+        names, ctypes, sets = load_card_data()
+        cmd = run_menu(state, names, ctypes, sets)
+        save_state(state)
+        if cmd is None:
+            break
+        state.pop("deck", None)  # entrées vidées entre deux exécutions
+        state.pop("args", None)
+        save_state(state)
+        print("\n$ " + preview(cmd) + "\n", flush=True)
+        log_run(cmd)
+        try:
+            subprocess.run(cmd, cwd=os.getcwd())
+        except KeyboardInterrupt:
+            print("\nInterrompu.")
+        try:
+            rep = input("\nEntrée = retour au menu, q = quitter : ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if rep in ("q", "quit", "quitter"):
+            break
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,1069 @@
+#!/usr/bin/env python3
+"""Génère / met à jour un vault Obsidian qui documente les decks.
+
+Pour chaque decklist : une note <vault>/Decks/<deck>.md avec
+  - commandant, identité couleur, nombre de cartes, date de mise à jour ;
+  - les OPTIONS utilisées (historique des lancements du lanceur, avec la description
+    de chaque option) et la dernière commande rejouable ;
+  - la liste des cartes par type, chacune avec un lien Scryfall (page de la carte, où
+    figurent les rulings) et un lien EDHREC ; les cartes personnalisées sont signalées ;
+  - le rapport de manabase (rapports/<deck>.manabase.txt) dans une note jointe.
+Avec --cartes : une note par carte (<vault>/Cartes/<nom>.md : texte, liens, decks qui
+l'utilisent, liens [[wiki]] pour le graphe Obsidian).
+Avec --rulings : télécharge les rulings officiels (API Scryfall, mis en cache dans
+scryfall_data/rulings_cache.json) et les recopie dans les notes de cartes (--cartes).
+
+Usage :
+    python3 vault_obsidian.py decklist/MonDeck.txt [autres.txt ...] [--vault vault]
+                              [--cartes] [--rulings] [--commander NOM]
+    python3 vault_obsidian.py --scan [DOSSIER]   # tous les decks existants (decklist/ uniquement)
+    python3 vault_obsidian.py "decklist/*.txt"  # ou un dossier, ou plusieurs fichiers
+
+--scan : reprend tous les .txt de decklist/ (ou du dossier indiqué), jamais ceux de la racine sans rien refaire. Les options sont retrouvées, par
+ordre de priorité, dans l'historique du lanceur (vault/.historique.jsonl), dans la mémoire des
+options du lanceur (config/lanceur.json) et, à défaut, le commandant est lu dans le rapport
+de manabase (rapports/<deck>.manabase.txt).
+"""
+import argparse
+import datetime as dt
+import json
+import re, unicodedata
+import shlex
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent if HERE.name == "src" else HERE
+sys.path.insert(0, str(HERE))
+
+LINE_RE = re.compile(r"^\s*(\d+)x?\s+(.+?)(?:\s+\(([A-Za-z0-9]+)\)\s*(\S+)?)?\s*(?:\*[A-Za-z]\*)?\s*$")
+TYPE_ORDER = ["Commandant", "Creature", "Planeswalker", "Instant", "Sorcery", "Artifact",
+              "Enchantment", "Battle", "Land"]
+TYPE_FR = {"Commandant": "Commandant", "Creature": "Créatures", "Planeswalker": "Planeswalkers",
+           "Instant": "Éphémères", "Sorcery": "Rituels", "Artifact": "Artefacts",
+           "Enchantment": "Enchantements", "Battle": "Batailles", "Land": "Terrains",
+           "Autre": "Autres"}
+BAD_FILE = re.compile(r'[\\/:*?"<>|#^\[\]]')
+
+
+def safe(name):
+    return BAD_FILE.sub("-", name).strip()
+
+
+def parse_deck(path):
+    cards = []
+    for raw in Path(path).read_text(encoding="utf-8").splitlines():
+        if not raw.strip() or raw.lstrip().startswith(("//", "#")):
+            continue
+        if raw.strip().rstrip(":").lower() in ("sideboard", "commander", "maybeboard"):
+            continue
+        m = LINE_RE.match(raw)
+        if m:
+            cards.append((int(m.group(1)), m.group(2).strip(), m.group(3), m.group(4)))
+    return cards
+
+
+def main_type(c):
+    t = c["type"].split("—")[0]
+    for k in ["Land", "Creature", "Planeswalker", "Battle", "Instant", "Sorcery",
+              "Artifact", "Enchantment"]:
+        if k in t:
+            return k
+    return "Autre"
+
+
+def scry_url(card, setn=None, num=None):
+    if setn and num:
+        return f"https://scryfall.com/card/{setn.lower()}/{num}"
+    pr = card.get("prints") or []
+    if pr:
+        return f"https://scryfall.com/card/{pr[0]['set']}/{pr[0]['num']}"
+    return "https://scryfall.com/search?q=" + urllib.parse.quote(f'!"{card["name"]}"')
+
+
+def edhrec_url(name):
+    slug = re.sub(r"[^a-z0-9 -]", "", name.split("//")[0].strip().lower().replace("'", ""))
+    return "https://edhrec.com/cards/" + re.sub(r"\s+", "-", slug)
+
+
+def load_history(deck_file):
+    """Lancements du lanceur concernant ce deck (vault/.historique.jsonl)."""
+    out = []
+    hist = ROOT / "vault" / ".historique.jsonl"
+    for p in {hist, Path(ARGS.vault) / ".historique.jsonl"}:
+        if not p.exists():
+            continue
+        for ln in p.read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(ln)
+            except ValueError:
+                continue
+            if any(Path(a).name == Path(deck_file).name for a in e.get("cmd", [])):
+                out.append(e)
+    uniq = {(e["date"], tuple(e["cmd"])): e for e in out}
+    if not uniq:                              # decks antérieurs au journal : mémoire du lanceur
+        try:
+            st = {}
+            for sp in (ROOT / "config" / "lanceur.json", Path("config") / "lanceur.json",
+                       Path.home() / ".mtg_lanceur.json"):
+                if sp.exists():
+                    st = json.loads(sp.read_text(encoding="utf-8"))
+                    break
+            for script, argline in st.get("memo_decks", {}).get(Path(deck_file).name, {}).items():
+                if script.endswith(".py"):
+                    uniq[("0", script)] = {"date": "mémoire du lanceur",
+                                           "cmd": ["python", script, Path(deck_file).name] + shlex.split(argline or "")}
+        except (OSError, ValueError):
+            pass
+    return sorted(uniq.values(), key=lambda e: e["date"])
+
+
+def option_docs():
+    docs = {}
+    try:
+        import lanceur
+        for sc in lanceur.SCRIPTS:
+            for opt, arg, desc, _ in sc["options"]:
+                docs.setdefault(opt, desc)
+    except Exception:
+        pass
+    return docs
+
+
+def dshow(e):
+    return e["date"][:16] if e["date"][:1].isdigit() else e["date"]
+
+
+REPORT_RE = re.compile(r"\.(manabase(_proposee)?|rapport|sets_choisis)(\.|$)|manabase_proposee|\.rapport\.|\.sets_choisis\.")
+
+
+def is_report(path):
+    p = Path(path)
+    return bool(REPORT_RE.search(p.name)) or p.parent.name == "rapports"
+
+
+def split_sections(text):
+    """{titre: [lignes]} d'un rapport (titre souligné par des tirets)."""
+    lines = text.splitlines()
+    secs, cur, head = {}, "_", []
+    secs[cur] = []
+    for i, ln in enumerate(lines):
+        if i + 1 < len(lines) and re.fullmatch(r"-{3,}", lines[i + 1].strip()) and ln.strip():
+            cur = ln.strip(); secs[cur] = []
+        elif re.fullmatch(r"-{3,}", ln.strip()):
+            continue
+        else:
+            secs.setdefault(cur, []).append(ln)
+    return secs
+
+
+def synth_manabase(text):
+    """Synthèse markdown du rapport de manabase (sans la longue liste des exclusions)."""
+    sec = split_sections(text)
+    L = []
+    first = [x for x in sec.get("_", []) if x.strip()]
+    for x in first[1:3]:
+        L.append(f"- {x.strip()}")
+    ov = [x.strip() for x in sec.get("Vue d'ensemble", []) if x.strip()]
+    if ov:
+        L += ["", "## Vue d'ensemble", ""] + [f"- {x}" for x in ov]
+    col = [x for x in sec.get("Couleurs : besoin vs sources", []) if x.strip()]
+    if len(col) > 1:
+        L += ["", "## Couleurs : besoin vs sources", "",
+              "| Couleur | Symboles | Idéal | Cible | Sources | Ratio | Verdict |", "|---|---|---|---|---|---|---|"]
+        for x in col[1:]:
+            p = x.split()
+            if len(p) >= 7:
+                L.append("| " + " | ".join(p[:7]) + " |")
+    syn = [x.strip() for x in sec.get("Synergies retenues pour l'optimisation", []) if x.strip()]
+    if syn:
+        L += ["", "## Synergies retenues", ""] + [f"- {x}" for x in syn]
+    ex = [x.strip() for x in sec.get("Terrains exclus de l'optimisation", []) if x.strip()]
+    if ex:
+        tot = sum(int(m.group(1)) for x in ex for m in [re.match(r"(\d+) terrain", x)] if m)
+        L += ["", "## Terrains exclus", "", f"{tot} terrains écartés. Principales raisons :", ""]
+        L += [f"- {x.replace('terrain(s) jamais proposé(s) : ', '')}" for x in ex[:5]]
+    ech = sec.get("Échanges proposés", [])
+    stats = [x.strip() for x in ech if x.strip() and not x.lstrip().startswith("+")
+             and "→" in x and not x.strip().startswith(("Avant", "Blanc", "Bleu", "Noir", "Rouge", "Vert", "Incolore"))]
+    adds = [x.strip()[2:].strip() for x in ech if x.lstrip().startswith("+ ")]
+    if stats:
+        L += ["", "## Résultat", ""] + [f"- {x}" for x in stats]
+    src = [x.strip() for x in ech if re.match(r"\s*(Blanc|Bleu|Noir|Rouge|Vert|Incolore)\s+\d", x)]
+    if src:
+        L += ["", "### Sources par couleur (avant → après)", ""] + [f"- {x}" for x in src]
+    if adds:
+        cats = {"Basiques": [], "Gates": [], "Fetchs / terrains qui cherchent": [], "Autres": []}
+        for a in adds:
+            m = re.match(r"(\d+) (.+?)\s+\((.*)\)", a)
+            q, nm, info = (m.group(1), m.group(2), m.group(3)) if m else ("1", a, "")
+            k = ("Basiques" if "basique" in info else "Gates" if "Gate" in info
+                 else "Fetchs / terrains qui cherchent" if "fetch" in info else "Autres")
+            cats[k].append(f"{q} {nm}")
+        L += ["", "## Terrains ajoutés", ""]
+        for k, v in cats.items():
+            if v:
+                L.append(f"- **{k}** ({sum(int(x.split()[0]) for x in v)}) : " + ", ".join(v))
+    taille = [x.strip() for x in sec.get("Taille du deck : " + next(
+        (t.split(': ', 1)[1] for t in sec if t.startswith("Taille du deck")), ""), []) if x.strip()]
+    for t, v in sec.items():
+        if t.startswith("Taille du deck"):
+            L += ["", f"## {t}", ""] + [f"- {x.strip()}" for x in v if x.strip()]
+    return "\n".join(L) + "\n"
+
+
+def synth_sets(sets_txt, rapport_txt):
+    L = []
+    if rapport_txt:
+        first = rapport_txt.splitlines()[0].replace("Rapport — ", "")
+        L += [f"- {first}"]
+    tot = re.search(r"^Total : (.+)$", sets_txt, re.M)
+    if tot:
+        L += [f"- Total : {tot.group(1)}"]
+    pref = re.search(r"Sets PRÉFÉRÉS.*?\n(.*?)\n\n", sets_txt, re.S)
+    if pref:
+        L += ["- Sets préférés : " + ", ".join(re.sub(r"\s+", " ", x).replace("\t", " ") for x in pref.group(1).splitlines())]
+    ok = re.search(r"Sets AUTORISÉS.*?\n(.*?)\n\n", sets_txt, re.S)
+    if ok:
+        rows = [x.split("\t")[0] for x in ok.group(1).splitlines() if x.strip()]
+        L += [f"- Sets autorisés retenus ({len(rows)}) : " + ", ".join(rows)]
+    bad = re.search(r"Sets BANNIS.*?\n(.*?)(?:\n\n|$)", sets_txt, re.S)
+    if bad:
+        L += ["- Dernier recours (bannis/repli) : " + "; ".join(x.replace("\t", " ") for x in bad.group(1).splitlines() if x.strip())]
+    if rapport_txt:
+        banned = re.findall(r"\[CHANGÉ\] (.+?) : .*?-->\s+(\(\w+\) \S+) \[SET BANNI", rapport_txt)
+        if banned:
+            L += ["", "### Cartes imprimées dans un set banni (aucune alternative)", ""]
+            L += [f"- {n} → {p}" for n, p in banned]
+    return "\n".join(L) + "\n" if L else ""
+
+
+def card_keywords(c, all_kw):
+    """Mots-clés d'une carte : champ Scryfall ; pour une carte personnalisée, repérés dans le texte."""
+    kws = list(c.get("kw") or [])
+    if c.get("custom") or not kws:
+        for ln in (c.get("text") or "").splitlines():
+            for tok in re.split(r"[,;]", re.sub(r"\(.*?\)", "", ln)):
+                w = tok.strip()
+                for k in all_kw:
+                    if w == k or w.startswith(k + " ") or w.startswith(k + "\u2014"):
+                        if k not in kws:
+                            kws.append(k)
+    return sorted(set(kws))
+
+
+def split_cmd(cmd):
+    """(script, [(option, valeur)]) à partir de la ligne de commande enregistrée."""
+    script = next((Path(a).name for a in cmd if a.endswith(".py")), "?")
+    toks = cmd[cmd.index(next(a for a in cmd if a.endswith(".py"))) + 1:]
+    opts, i = [], 0
+    while i < len(toks):
+        t = toks[i]
+        if t.startswith("--"):
+            if i + 1 < len(toks) and not toks[i + 1].startswith("--"):
+                opts.append((t, toks[i + 1])); i += 2; continue
+            opts.append((t, ""))
+        i += 1
+    return script, opts
+
+
+BULK_RULINGS = {}      # {oracle_id: [rulings]} chargé une fois (fichier bulk)
+_API_LOCK = None
+_API_LAST = [0.0]
+_WARNED = []
+
+
+def _api_wait():
+    """Cadence globale (tous fils confondus) : une requête toutes les 0,15 s au plus."""
+    import threading
+    import time
+    global _API_LOCK
+    if _API_LOCK is None:
+        _API_LOCK = threading.Lock()
+    with _API_LOCK:
+        d = _API_LAST[0] + 0.15 - time.time()
+        if d > 0:
+            time.sleep(d)
+        _API_LAST[0] = time.time()
+
+
+def fetch_rulings(card, cache):
+    """Rulings d'une carte : bulk Scryfall d'abord (instantané), sinon API carte par carte
+    (cache disque, cadence limitée, reprise sur erreur 429). None = échec (on réessaiera)."""
+    import time
+    key = card["name"].lower()
+    if key in cache:
+        return cache[key]
+    if BULK_RULINGS:
+        if card.get("oid"):
+            return BULK_RULINGS.get(card["oid"], [])
+        if not _WARNED:
+            _WARNED.append(1)
+            print("  ⚠ l'index n'a pas les identifiants Oracle : supprime scryfall_data/*.idx "
+                  "(ou lance « Données Scryfall ») pour le reconstruire ; rulings ignorés sans eux.")
+        return None
+    prints = card.get("prints") or []
+    if card.get("custom") or not prints:
+        return []
+    pr = prints[0]
+    url = ("https://api.scryfall.com/cards/" + urllib.parse.quote(str(pr["set"]).lower(), safe="")
+           + "/" + urllib.parse.quote(str(pr["num"]), safe="") + "/rulings")
+    last_err = None
+    for attempt in range(6):
+        _api_wait()
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "MTG_Organizer/1.0",
+                                                       "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                data = json.load(r)["data"]
+            res = [{"date": d["published_at"], "text": d["comment"]} for d in data]
+            cache[key] = res
+            return res
+        except urllib.error.HTTPError as e:
+            last_err = e
+            if e.code == 429:                      # trop de requêtes : on attend puis on réessaie
+                try:
+                    wait = float(e.headers.get("Retry-After", ""))
+                except ValueError:
+                    wait = 2.0 * (attempt + 1)
+                time.sleep(min(wait, 30))
+                continue
+            if e.code == 404:                      # impression sans rulings connue
+                cache[key] = []
+                return []
+            break
+        except Exception as e:
+            last_err = e
+            time.sleep(1)
+    print(f"  rulings indisponibles pour {card['name']} ({last_err.__class__.__name__}: {last_err})")
+    return None
+
+def main():
+    global ARGS
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("decks", nargs="*", help="decklists, dossiers ou motifs (decklist/*.txt)")
+    ap.add_argument("--scan", nargs="?", const="", metavar="DOSSIER",
+                    help="scanne tous les .txt de decklist/ (ou de DOSSIER)")
+    ap.add_argument("--vault", default=str(ROOT / "vault"), help="dossier du vault (défaut : vault/)")
+    ap.add_argument("--commander", help="commandant (sinon déduit de l'historique des options)")
+    ap.add_argument("--reset", action="store_true",
+                    help="efface tout ce que le script a généré dans le vault (Decks/, Cartes/, Mots-cles/, "
+                         "Accueil.md) puis reconstruit tout de zéro depuis decklist/ (avec --cartes)")
+    ap.add_argument("--oui", action="store_true", help="avec --reset : pas de confirmation")
+    ap.add_argument("--reset-historique", action="store_true",
+                    help="avec --reset : efface aussi l'historique des options (.historique.jsonl)")
+    ap.add_argument("--cartes", action="store_true", help="une note par carte")
+    ap.add_argument("--rulings", action="store_true", help="récupère les rulings (réseau) pour les notes de cartes")
+    ARGS = ap.parse_args()
+    if ARGS.reset:
+        import shutil
+        vroot = Path(ARGS.vault)
+        gen = [vroot / "Decks", vroot / "Cartes", vroot / "Mots-cles", vroot / "Accueil.md"]
+        if ARGS.reset_historique:
+            gen.append(vroot / ".historique.jsonl")
+        present = [p for p in gen if p.exists()]
+        print("RESET du vault : seront supprimés (puis régénérés) :")
+        for p in present:
+            print(f"  - {p}")
+        print("Jamais touchés : tes autres dossiers/notes (ex. Notes/), .obsidian/"
+              + ("" if ARGS.reset_historique else ", l'historique des options (.historique.jsonl)") + ".")
+        if present and not ARGS.oui:
+            try:
+                rep = input("Confirmer (o/N) ? ").strip().lower()
+            except EOFError:
+                rep = ""
+            if rep not in ("o", "oui", "y", "yes"):
+                print("Annulé.")
+                sys.exit(0)
+        for p in present:
+            shutil.rmtree(p) if p.is_dir() else p.unlink()
+        ARGS.cartes = True
+        if not ARGS.decks and ARGS.scan is None:
+            ARGS.scan = ""
+
+    # Expansion : fichier, dossier (tous ses .txt) ou motif (decklist/*.txt), sans doublon
+    def expand(items):
+        import glob
+        out = []
+        for it in items:
+            p = Path(it)
+            if p.is_dir():
+                out += sorted(str(x) for x in p.glob("*.txt"))
+            elif any(ch in it for ch in "*?["):
+                out += sorted(glob.glob(it))
+            else:
+                out.append(it)
+        return list(dict.fromkeys(out))
+
+    decks = expand(ARGS.decks)
+    if ARGS.scan is not None:
+        folders = [Path(ARGS.scan)] if ARGS.scan else [
+            p for p in (Path("decklist"), ROOT / "decklist") if p.is_dir()][:1]
+        for f in folders:
+            decks += sorted(str(p) for p in f.glob("*.txt"))
+        decks = list(dict.fromkeys(str(Path(d)) for d in decks))
+    # on ne garde que les vraies decklists (au moins 3 lignes « quantité nom »)
+    skipped = [d for d in decks if is_report(d)]
+    ARGS.decks = [d for d in decks if not is_report(d) and Path(d).is_file() and len(parse_deck(d)) >= 3]
+    if skipped:
+        print(f"{len(skipped)} rapport(s) ignoré(s) comme decks (leur synthèse est dans la note du deck)")
+    if ARGS.scan is not None or len(decks) > 1:
+        print(f"{len(ARGS.decks)} decklist(s) à traiter")
+    if not ARGS.decks:
+        ap.error("indique au moins un deck, ou utilise --scan")
+
+    import scryfall_bulk as sb
+    oracle, alias = sb.get_shared_index()            # télécharge le bulk s'il manque
+    real = [c for c in oracle.values() if not c.get("custom")]
+    if real and not all("oid" in c and "kw" in c for c in real[:200]):
+        print("Index Scryfall ancien (sans identifiants Oracle / mots-clés) : reconstruction forcée.")
+        oracle, alias = sb.get_shared_index(force=True)
+
+    def find(n):
+        k = re.sub(r"\s+/{1,2}\s+", " // ", n.lower().strip())     # « A / B » (Moxfield) -> « A // B »
+        return (oracle.get(k) or oracle.get(alias.get(k, "")) or oracle.get(k.split(" // ")[0])
+                or oracle.get(alias.get(k.split(" // ")[0], "")))
+
+    # Cartes introuvables : on cherche d'abord une version plus récente du bulk Scryfall
+    # (nouveau set), on ré-indexe si besoin, puis on relance la détection.
+    def unknown_cards():
+        return sorted({n for d in ARGS.decks for _q, n, _s, _nm in parse_deck(d) if find(n) is None})
+
+    miss = unknown_cards()
+    if miss:
+        print(f"{len(miss)} carte(s) introuvable(s) dans l'index : recherche d'une version plus récente de Scryfall...")
+        try:
+            sb.download_bulk_file(force_refresh=True)
+            oracle, alias = sb.get_shared_index()
+        except Exception as e:
+            print(f"  mise à jour impossible ({e.__class__.__name__}: {e}).")
+        still = unknown_cards()
+        print(f"  {len(miss) - len(still)} carte(s) retrouvée(s) ; {len(still)} toujours introuvable(s).")
+
+    vault = Path(ARGS.vault)
+    (vault / "Decks").mkdir(parents=True, exist_ok=True)
+    all_kw = sorted({k for c in oracle.values() for k in c.get("kw", [])}, key=lambda k: -len(k))
+    kw_cards, kw_decks = {}, {}                # mot-clé -> cartes / decks (notes « Mots-clés »)
+    docs = option_docs()
+    rcache_p = ROOT / "scryfall_data" / "rulings_cache.json"
+    rcache = json.loads(rcache_p.read_text(encoding="utf-8")) if rcache_p.exists() else {}
+    used = {}                                   # nom de carte -> [decks]
+
+    for deck_file in ARGS.decks:
+        stem = Path(deck_file).stem
+        cards = parse_deck(deck_file)
+        hist = load_history(deck_file)
+        cmd_mana = next((e for e in reversed(hist) if any("manabase" in a for a in e["cmd"])), None)
+        commander = ARGS.commander
+        if not commander and cmd_mana:
+            _, o = split_cmd(cmd_mana["cmd"])
+            commander = next((v for k, v in o if k == "--commander"), None)
+        if not commander:
+            rp = ROOT / "rapports" / f"{stem}.manabase.txt"
+            if not rp.exists():
+                rp = Path("rapports") / f"{stem}.manabase.txt"
+            if rp.exists():
+                mm = re.search(r"commandant : (.+?)\)", rp.read_text(encoding="utf-8")[:600])
+                commander = mm.group(1).strip() if mm else None
+        ccard = find(commander) if commander else None
+        if commander and ccard is None:          # nom partiel (« Arzakon » -> « Arzakon, Primal Genius »)
+            cl = commander.lower()
+            cand = sorted((k for k in oracle if k.startswith(cl + ",") or k.startswith(cl + " //")
+                           or k.startswith(cl + " ")), key=len)
+            ccard = oracle[cand[0]] if cand else None
+            if ccard:
+                commander = ccard["name"]
+        identity = "".join(c for c in "WUBRG" if ccard and c in ccard["identity"]) if ccard else ""
+        groups, total, missing = {}, 0, []
+        for q, name, st, num in cards:
+            c = find(name)
+            total += q
+            if c is None:
+                missing.append(name); t = "Autre"
+            else:
+                t = main_type(c)
+            if commander and name.lower() == commander.lower():
+                t = "Commandant"
+            groups.setdefault(t, []).append((q, name, c, st, num))
+            used.setdefault(name, []).append(stem)
+
+        L = ["---",
+             f"deck: \"{stem}\"",
+             f"commandant: \"{commander or ''}\"",
+             f"identite: \"{identity}\"",
+             f"cartes: {total}",
+             f"maj: {dt.date.today().isoformat()}",
+             "tags: [mtg, deck]", "---", "", f"# {stem}", ""]
+        if commander:
+            L.append(f"**Commandant** : [[Cartes/{safe(commander)}|{commander}]]" if ARGS.cartes
+                     else f"**Commandant** : {commander}")
+        if identity:
+            L.append(f"**Identité** : {identity}")
+        L += [f"**Cartes** : {total}", ""]
+        deck_kw = {}
+        for t_, items_ in groups.items():
+            for q_, name_, c_, _s, _n in items_:
+                if c_:
+                    for k_ in card_keywords(c_, all_kw):
+                        deck_kw.setdefault(k_, []).append(name_)
+                        kw_cards.setdefault(k_, set()).add(name_)
+                        kw_decks.setdefault(k_, set()).add(stem)
+        L += presentation_block(stem, ccard, groups, deck_kw, ROOT / "config")
+        fk = FINISHER_TAGS.get(stem, [])
+        if fk:
+            tg = [re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFD", c.lower()).encode("ascii", "ignore").decode()).strip("-") for c, _ in fk]
+            for i_, l_ in enumerate(L):
+                if l_ == "tags: [mtg, deck]":
+                    L[i_] = "tags: [mtg, deck, " + ", ".join("finisseur-" + t for t in tg) + "]"
+                    break
+
+        L += ["## Options utilisées", ""]
+        if not hist:
+            L += ["_Aucun lancement enregistré pour ce deck (lance-le depuis le lanceur : "
+                  "chaque exécution est historisée dans `vault/.historique.jsonl`)._", ""]
+        else:
+            last = {}
+            for e in hist:
+                last[split_cmd(e["cmd"])[0]] = e
+            L += ["### Dernier lancement par script", "",
+                  "| Script | Date | Option | Valeur | Rôle |", "|---|---|---|---|---|"]
+            for script, e in last.items():
+                _, opts = split_cmd(e["cmd"])
+                if not opts:
+                    L.append(f"| `{script}` | {dshow(e)} | _(aucune)_ | | |")
+                for k, v in opts:
+                    L.append(f"| `{script}` | {dshow(e)} | `{k}` | {v} | {docs.get(k, '')} |")
+            L += ["", "### Commande rejouable", "", "```bash"]
+            for script, e in last.items():
+                L.append(" ".join(f'"{a}"' if " " in a or "'" in a else a for a in e["cmd"][1:]))
+            L += ["```", "", "### Historique", ""]
+            for e in hist:
+                s, o = split_cmd(e["cmd"])
+                L.append(f"- {dshow(e)} · `{s}` " + " ".join(f"`{k} {v}`".replace(" `", "`") if not v else f"`{k} {v}`" for k, v in o))
+            L.append("")
+
+        def find_rep(*suffixes):
+            for d in (ROOT / "rapports", Path("rapports")):
+                for sf in suffixes:
+                    p = d / f"{stem}.{sf}"
+                    if p.exists():
+                        return p
+            return None
+
+        rap = find_rep("manabase.txt")
+        sets_p = find_rep("manabase_proposee.sets_choisis.txt", "sets_choisis.txt")
+        rapp_p = find_rep("manabase_proposee.rapport.txt", "rapport.txt")
+        if rap or sets_p:
+            rn = f"{stem} - rapport"
+            body = [f"---\ndeck: \"{stem}\"\ntags: [mtg, rapport]\n---\n\n# Rapport : {stem}\n",
+                    f"Retour : [[Decks/{safe(stem)}|{stem}]]\n", "# Manabase\n"]
+            if rap:
+                body.append(synth_manabase(rap.read_text(encoding="utf-8")))
+            else:
+                body.append("_Pas de rapport de manabase._\n")
+            if sets_p:
+                body += ["", "# Impressions (sets)", "",
+                         synth_sets(sets_p.read_text(encoding="utf-8"),
+                                    rapp_p.read_text(encoding="utf-8") if rapp_p else "")]
+            (vault / "Decks" / "Rapports").mkdir(exist_ok=True)
+            (vault / "Decks" / "Rapports" / f"{rn}.md").write_text("\n".join(body), encoding="utf-8")
+            for old in (vault / "Decks" / f"{rn}.md", vault / "Decks" / f"{stem} - rapport manabase.md"):
+                old.unlink(missing_ok=True)              # anciens emplacements (avant le sous-dossier)
+            L += ["## Rapport", "", f"Synthèse manabase + sets : [[Decks/Rapports/{rn}|{rn}]]", ""]
+
+        if deck_kw:
+            L += ["## Mots-clés du deck", "",
+                  " · ".join(f"[[Mots-cles/{safe(k)}|{k}]] ({len(set(v_))})"
+                             for k, v_ in sorted(deck_kw.items(), key=lambda kv: (-len(set(kv[1])), kv[0]))),
+                  ""]
+        L += ["## Liste", "",
+              "_Liens : **S** = page Scryfall de la carte (rulings en bas de page), **E** = EDHREC._", ""]
+        for t in TYPE_ORDER + ["Autre"]:
+            if t not in groups:
+                continue
+            n = sum(q for q, *_ in groups[t])
+            L += [f"### {TYPE_FR[t]} ({n})", ""]
+            for q, name, c, st, num in sorted(groups[t], key=lambda x: x[1].lower()):
+                if ARGS.cartes:
+                    nm = f"[[Cartes/{safe(name)}|{name}]]"
+                else:
+                    nm = name
+                if c and c.get("custom"):
+                    L.append(f"- {q} {nm} · _carte personnalisée_")
+                else:
+                    c0 = c or {"name": name, "prints": []}
+                    L.append(f"- {q} {nm} · [S]({scry_url(c0, st, num)}) · [E]({edhrec_url(name)})")
+            L.append("")
+        if missing:
+            L += ["## Cartes introuvables dans l'index", ""] + [f"- {m}" for m in missing] + [""]
+        (vault / "Decks" / f"{safe(stem)}.md").write_text("\n".join(L), encoding="utf-8")
+        print(f"Note du deck : {vault / 'Decks' / (safe(stem) + '.md')}")
+
+    write_keyword_notes(vault, kw_cards, kw_decks, ARGS.cartes)
+    if ARGS.cartes:
+        (vault / "Cartes").mkdir(exist_ok=True)
+        if ARGS.rulings:
+            import scryfall_bulk as _sb
+            global BULK_RULINGS
+            BULK_RULINGS = _sb.download_rulings() or {}
+            if BULK_RULINGS:
+                print(f"  {len(BULK_RULINGS)} cartes avec rulings (bulk) : aucune requête par carte.")
+            else:
+                # repli : API carte par carte, en parallèle (5 fils, ~10 requêtes/s max)
+                from concurrent.futures import ThreadPoolExecutor
+                todo = [find(n) for n in used if find(n) and not find(n).get("custom")
+                        and find(n)["name"].lower() not in rcache]
+                print(f"  Repli API : {len(todo)} carte(s) à interroger (3 en parallèle, cadence limitée)...")
+                with ThreadPoolExecutor(max_workers=3) as ex:
+                    list(ex.map(lambda cc: fetch_rulings(cc, rcache), todo))
+        for name, decks in used.items():
+            c = find(name)
+            if c is None:
+                continue
+            L = ["---", f"carte: \"{c['name']}\"", f"type: \"{c['type']}\"",
+                 f"mv: {int(c['cmc'])}", "tags: [mtg, carte]", "---", "", f"# {c['name']}", "",
+                 f"*{c['type']}* · {c['cost'] or '—'}", "", c["text"].replace("\n", "\n\n"), ""]
+            ck = card_keywords(c, all_kw)
+            if ck:
+                L += ["**Mots-clés** : " + " · ".join(f"[[Mots-cles/{safe(k)}|{k}]]" for k in ck), ""]
+            if not c.get("custom"):
+                L += [f"[Scryfall + rulings]({scry_url(c)}) · [EDHREC]({edhrec_url(c['name'])})", ""]
+                if ARGS.rulings:
+                    r = fetch_rulings(c, rcache)
+                    if r:
+                        L += ["## Rulings", ""] + [f"- **{x['date']}** : {x['text']}" for x in r] + [""]
+                    elif r == []:
+                        L += ["## Rulings", "", "_Aucun ruling._", ""]
+            else:
+                L += ["_Carte personnalisée._", ""]
+            L += ["## Decks", ""] + [f"- [[Decks/{safe(d)}|{d}]]" for d in sorted(set(decks))] + [""]
+            (vault / "Cartes" / f"{safe(c['name'])}.md").write_text("\n".join(L), encoding="utf-8")
+        if ARGS.rulings:
+            rcache_p.parent.mkdir(exist_ok=True)
+            rcache_p.write_text(json.dumps(rcache, ensure_ascii=False), encoding="utf-8")
+        print(f"{len(used)} note(s) de carte dans {vault / 'Cartes'}")
+    write_home(vault)
+
+
+ROLE_PATTERNS = {
+    "Ramp": r"search your library for [^.]*\b(?:basic land|land card)[^.]*onto the battlefield|put (?:a|up to \w+) lands? [^.]*onto the battlefield|\{T\}: Add \{|adds? (?:an additional|\w+ mana)",
+    "Pioche": r"\bdraws? (?:a|two|three|\w+) cards?\b|\bdraw a card\b",
+    "Suppression ciblée": r"(?:destroy|exile) target|deals? \d+ damage to (?:any|target)|gets? -\d+/-\d+|return target [^.]*to its owner's hand",
+    "Balayage": r"(?:destroy|exile) (?:all|each) (?:creature|nonland|permanent|artifact|enchantment)|each creature gets -",
+    "Protection": r"hexproof|indestructible|protection from|counter target (?:spell|noncreature)|phase[sd]? out|prevent all (?:combat )?damage|can't be countered|regenerate",
+    "Recursion": r"return [^.]*(?:card|permanent|creature)[^.]*from (?:your|a) graveyard|from your graveyard (?:onto|to)|play lands? from your graveyard",
+    "Recherche (tutor)": r"search your library for (?:a|an|up to \w+) (?!basic land|land card|Plains|Island|Swamp|Mountain|Forest)",
+}
+WIN_RE = re.compile(r"you win the game|each opponent loses|target opponent loses|loses? the game|"
+                    r"deals? (?:\d+|x) damage to each opponent", re.I)
+
+
+NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+             "nine": 9, "ten": 10}
+ARCHETYPES = {          # clé: (motif sur le texte des cartes, seuil de cartes pour retenir l'archétype)
+    "mutation": (r"\bmutate\b|\bmutates\b|\bmutated\b", 4),
+    "landfall": (r"[Ll]andfall|whenever (?:a|one or more|another) (?:nonbasic |basic )?lands? (?:you control )?enters?", 5),
+    "gates": (r"\bGates?\b", 5),
+    "dévotion": (r"\bdevotion\b", 3),
+    "jetons": (r"create[sd]? (?:a|an|\w+) [^.]*\btokens?\b", 7),
+    "cimetière": (r"from (?:your|a) graveyard|\bmill\b|\bflashback\b|\bunearth\b|\bescape\b", 7),
+    "sacrifice": (r"sacrifice (?:a|another|an|two)\b", 6),
+    "marqueurs +1/+1": (r"\+1/\+1 counters?", 8),
+    "clignotement": (r"exile (?:target|another|up to)[^.]*(?:then )?return[^.]*battlefield", 4),
+    "gain de vie": (r"\bgain[s]? \d+ life|\blifelink\b", 7),
+    "prepare": (r"\bprepare[ds]?\b|\bprepared\b", 5),
+    "mill": (r"\bmills?\b|\bmilled\b|cards? in your library, you win", 6),
+    "copie de sorts": (r"copy (?:it|that spell|target (?:instant|sorcery)|this spell)|\bmagecraft\b|\bstorm\b", 5),
+    "pioche": (r"draws? (?:an additional|two|three|\w+ additional)|each player draws|draw two cards instead", 6),
+}
+ARCH_DESC = {
+    "mutation": "poser des créatures, les **maintenir en vie** et les faire **muter plusieurs fois** pour "
+                "**répéter au maximum** les effets liés à la mutation (« quand cette créature mute »)",
+    "landfall": "ramper et enchaîner les terrains pour nourrir les effets de **landfall**",
+    "gates": "accumuler des **Gates** (portes) et les cartes qui les récompensent",
+    "dévotion": "monter la **dévotion** dans plusieurs couleurs avec des permanents",
+    "jetons": "créer des **jetons** en masse",
+    "cimetière": "tirer parti du **cimetière** (récursion, mill, flashback)",
+    "sacrifice": "sacrifier des permanents pour des effets de valeur",
+    "marqueurs +1/+1": "empiler des **marqueurs +1/+1**",
+    "clignotement": "réutiliser les effets d'**entrée en jeu** par clignotement",
+    "gain de vie": "jouer sur le **gain de vie**",
+    "prepare": "déployer des créatures **« prepare »** dont le sort associé est lancé (et copié) à répétition",
+    "mill": "**vider la bibliothèque** des adversaires (mill) ou gagner avec une grande bibliothèque",
+    "copie de sorts": "**copier** ses sorts et profiter des déclencheurs de magecraft",
+    "pioche": "accumuler les **cartes** (pioche massive) pour dominer la partie",
+    "shrines": "empiler des **Shrines** (sanctuaires) dont les effets grandissent avec leur nombre",
+    "voltron": "équiper / enchanter une seule créature (souvent le commandant) pour la rendre énorme et évasive",
+    "enchantements": "jouer un deck d'**enchantements** (enchantress) avec leurs déclencheurs de valeur",
+}
+
+
+def detect_archetypes(allc, ccard, deck_kw):
+    """[(archétype, nb de cartes, [noms])] triés ; le texte du commandant compte triple.
+    Les terrains ne comptent que pour gates / landfall (leurs effets de terrain ne définissent pas le plan)."""
+    res = []
+    cmc_of = {n: c["cmc"] for q, n, c in allc}
+    for k, (pat, thr) in ARCHETYPES.items():
+        pool = allc if k in ("gates", "landfall") else [(q, n, c) for q, n, c in allc if "Land" not in c["type"]]
+        names = sorted({n for q, n, c in pool if re.search(pat, c["text"])}, key=lambda n: cmc_of.get(n, 0))
+        bonus = 3 if ccard and re.search(pat, ccard["text"]) else 0
+        if k == "landfall" and deck_kw.get("Landfall"):
+            names = sorted(set(names) | set(deck_kw["Landfall"]))
+        if len(names) + bonus >= thr:
+            res.append((k, len(names) + bonus, names))
+    # types : Shrines, enchantements
+    shr = sorted({n for q, n, c in allc if re.search(r"\bShrine\b", c["type"].split("—")[-1] if "—" in c["type"] else "")})
+    if ccard and "Shrine" in ccard["type"]:
+        shr.append(ccard["name"])
+    if len(shr) >= 4:
+        res.append(("shrines", len(shr) + 3, shr))
+    volt = voltron_pieces(allc)
+    cmd_volt = bool(ccard and re.search(r"equipped|enchanted creature|\bAura\b|\bEquipment\b|commander damage|\bequip\b", ccard["text"]))
+    if len(volt) >= 7 or (cmd_volt and len(volt) >= 4):
+        res.append(("voltron", len(volt) + (3 if cmd_volt else 0), volt))
+    ench = sorted({n for q, n, c in allc if "Enchantment" in c["type"] and "Land" not in c["type"]})
+    if len(ench) >= 18 and not any(k == "shrines" for k, _, _ in res):
+        res.append(("enchantements", len(ench), ench))
+    res = sorted(res, key=lambda r: -r[1])
+    if res:                                   # archétypes génériques : gardés seulement s'ils pèsent ou si le commandant les soutient
+        top = res[0][1]
+        generic = {"cimetière", "gain de vie", "jetons", "pioche", "landfall"}
+        def keep(r):
+            k, n, _ = r
+            if k not in generic or n >= 0.7 * top:
+                return True
+            return bool(ccard and re.search(ARCHETYPES[k][0], ccard["text"]))
+        res = [r for r in res if keep(r)]
+    return res
+
+
+KNOWN_FINISHERS = {       # catégorie : cartes qui concluent une partie (ordre = force décroissante)
+    "go-wide / jetons": ["Craterhoof Behemoth", "End-Raze Forerunners", "Overwhelming Stampede", "Triumph of the Hordes", "Overrun",
+        "Tyvar Kell", "Finale of Devastation", "Rhythm of the Wild", "Shalai, Voice of Plenty", "Rally the Ancestors", "Hellkite Charger",
+        "Coat of Arms", "Door of Destinies", "Mirror Entity", "Adeline, Resplendent Cathar",
+        "Anthem of Rakdos", "Cathars' Crusade"],
+    "drain / dégâts de masse": ["Exsanguinate", "Torment of Hailfire", "Gray Merchant of Asphodel", "Comet Storm", "Banefire", "Fireball",
+        "Crater's Claws", "Terror of the Peaks", "Purphoros, God of the Forge", "Impact Tremors", "Rite of the Raging Storm",
+        "Rolling Earthquake", "Bloodthirsty Blade", "Vengeful Bloodwitch", "Aetherflux Reservoir", "Fault Line",
+        "Stensian Sanguinist", "Leech Collector"],
+    "victoire alternative": ["Thassa's Oracle", "Laboratory Maniac", "Jace, Wielder of Mysteries", "Approach of the Second Sun",
+        "Revel in Riches", "Mayael's Aria", "Felidar Sovereign", "Test of Endurance", "Coalition Victory", "Door to Nothingness",
+        "Epic Struggle", "Barren Glory", "Helix Pinnacle", "Hellkite Tyrant", "Maze's End", "Battle of Wits", "Biovisionary",
+        "Simic Ascendancy", "Mortal Combat", "Last Stand", "Chance Encounter", "Near-Death Experience", "Lich's Mastery"],
+    "mill": ["Maddening Cacophony", "Traumatize", "Fraying Sanity", "Fractured Sanity", "Persistent Petitioners", "Mind Funeral",
+        "Increasing Confusion", "Psychic Corrosion", "Teferi's Tutelage", "Altar of the Brood", "Mindcrank", "Hedron Crab", "Archive Trap"],
+    "combat supplémentaire": ["Aggravated Assault", "Relentless Assault", "Waves of Aggression", "Moraug, Fury of Akoum", "Najeela, the Blade-Blossom",
+        "Hellkite Charger", "Combat Celebrant", "Seize the Day", "World at War", "Karlach, Raging Tiefling"],
+    "voltron": ["Embercleave", "Colossus Hammer", "Sword of Feast and Famine", "Sword of Fire and Ice", "Sword of Body and Mind",
+        "Blightsteel Colossus", "Shadowspear", "Rancor", "Helm of the Host", "Hammer of Nazahn", "Bonesplitter", "Ethereal Armor",
+        "Sigarda's Aid", ],
+}
+FINISHER_TAGS = {}
+
+
+def known_finishers(allc, ccard):
+    """[(catégorie, [noms])] : finisseurs connus présents dans le deck (commandant exclu), dans l'ordre de force."""
+    have = {n.lower() for q, n, c in allc}
+    if ccard:
+        have.discard(ccard["name"].lower())
+    out, seen = [], set()
+    for cat, names in KNOWN_FINISHERS.items():
+        ns = [n for n in names if n.lower() in have and n not in seen]
+        # protection / pose d'équipement : ne sont des finisseurs que dans la catégorie voltron
+        seen |= set(ns)
+        if ns:
+            out.append((cat, ns))
+    return out
+
+
+WIN_GROUPS = [
+    ("Victoire directe (« vous gagnez la partie »)", r"you win the game", True),
+    ("Les adversaires perdent la partie", r"(?:target (?:player|opponent)|each opponent|that player) loses the game|loses the game", False),
+    ("Dégâts / pertes de vie de masse", r"deals? (?:\d+|x|twice x|that much) damage to each (?:opponent|creature|player)|deals? damage to each opponent|"
+        r"each opponent loses (?:\d+|x|life equal)|damage equal to (?:the )?(?:total |that creature's |number of )?(?:power|[A-Za-z]+s you control)|double (?:the damage|all damage)|"
+        r"(?:an )?additional combat phase|doubles? the (?:amount of )?(?:damage|life)", False),
+    ("Mill massif (vider la bibliothèque)", r"(?:each opponent|target (?:player|opponent)|enchanted player) mills? (?:\w+ cards|half|x)|mills? (?:twelve|\w+) cards.*target player|"
+        r"whenever you draw a card, (?:each )?(?:opponent|target opponent) mills", False),
+    ("Boost de masse / finisseurs (go-wide, jetons)", r"creatures you control (?:each )?(?:get|gain|have) (?:\+|trample|double strike|haste|menace|flying|"
+        r"can't be blocked|\w+ and (?:trample|haste))|put (?:a|an additional|\w+) \+1/\+1 counters? on each creature you control|"
+        r"for each creature you control|double the power|each creature you control (?:gets|gains|assigns)|"
+        r"creatures you control have base power|target creature gets \+x/\+x[^.]*for each", False),
+]
+
+
+def win_groups(allc, ccard, exclude=()):
+    """[(libellé, [noms])] : chaque carte du deck (hors commandant) classée dans la première famille qui la reconnaît.
+    Seule la famille « vous gagnez la partie » inclut les terrains."""
+    seen, out = set(exclude), []
+    cname = ccard["name"] if ccard else None
+    for label, pat, with_lands in WIN_GROUPS:
+        ns = sorted({n for q, n, c in allc if n != cname and n not in seen and (with_lands or "Land" not in c["type"])
+                     and re.search(pat, c["text"], re.I)})
+        seen |= set(ns)
+        if ns:
+            out.append((label, ns))
+    return out
+
+
+def voltron_pieces(allc):
+    """Équipements / auras du deck triés par efficacité (bonus de force/endurance, double strike, évasion, protection)."""
+    res = []
+    for q, n, c in allc:
+        t = c["type"]
+        if not ("Equipment" in t or ("Aura" in t and "Enchantment" in t)):
+            continue
+        txt = c["text"]
+        s = 0
+        for m in re.finditer(r"\+(\d+)/\+(\d+)", txt):
+            s += int(m.group(1)) + int(m.group(2)) * 0.5
+        s += 4 * bool(re.search(r"double strike", txt)) + 2 * bool(re.search(r"can't be blocked|menace|flying|trample", txt))
+        s += 2 * bool(re.search(r"hexproof|indestructible|shroud|protection from", txt)) + 2 * bool(re.search(r"additional combat|untap", txt))
+        s += 3 * bool(re.search(r"equipped creature (?:gets|has) [^.]*(?:for each|equal to)|enchanted creature gets [^.]*(?:for each|equal to)", txt))
+        res.append((s, n))
+    return [n for s, n in sorted(res, key=lambda x: (-x[0], x[1]))]
+
+
+def _names(ns, n=8):
+    ns = [f"[[Cartes/{safe(x)}|{x}]]" if ARGS.cartes else x for x in ns[:n]]
+    return ", ".join(ns)
+
+
+def generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw, total_gc):
+    """Texte de présentation généré : archétype, plan de jeu, wincon, type de jeu, points d'attention."""
+    arch = detect_archetypes(allc, ccard, deck_kw)
+    keys = [a[0] for a in arch]
+    L = []
+    if not arch:
+        L += ["**Archétype** : non déterminé automatiquement (peu de synergies détectées).", ""]
+    else:
+        # plan de jeu
+        if "mutation" in keys:
+            a = dict((k, (n, ns)) for k, n, ns in arch)["mutation"]
+            plan = (f"Deck de **mutation** : {ARCH_DESC['mutation']}. "
+                    f"{a[0]} carte(s) y participent ({_names(a[1])}).")
+        elif "landfall" in keys and ("gates" in keys or "dévotion" in keys):
+            extra = [x for x in ("gates", "dévotion") if x in keys]
+            tail = " et par la ".join({"gates": "possession de **portes (Gates)**", "dévotion": "**dévotion**"}[x] for x in extra)
+            plan = (f"Deck de **ramp / landfall** qui vise la domination par la {tail} : on pose beaucoup de terrains "
+                    f"(ramp, fetchs, récursion de terrains) pour déclencher les effets de landfall et contrôler la partie.")
+        else:
+            main = arch[:2]
+            plan = "Deck orienté " + " et ".join(f"**{k}** ({n} cartes)" for k, n, _ in main) + " : " + \
+                   "; ".join(ARCH_DESC[k] for k, _, _ in main) + "."
+        csup = [k for k, n, _ in arch if ccard and re.search(ARCHETYPES.get(k, ("(?!)", 0))[0], ccard["text"])]
+        if csup:
+            plan += f" Le commandant soutient directement : {', '.join(csup)}."
+        L += [f"**Archétype{'s' if len(arch) > 1 else ''}** : " + " · ".join(f"{k} ({n})" for k, n, _ in arch[:4]), "",
+              "### Plan de jeu", "", plan, ""]
+        for k, n, ns in arch[:3]:
+            if k == "mutation":
+                continue
+            L.append(f"- **{k.capitalize()}** ({n}) : {_names(ns)}")
+        if arch[:3] and any(k != "mutation" for k, _, _ in arch[:3]):
+            L.append("")
+    # condition de victoire
+    win = []
+    ct = ccard["text"] if ccard else ""
+    mw = re.search(r"if you control (\w+) (Gates?)[^.]*devotion to each of the five colors is (\w+) or greater[^.]*you win the game", ct, re.S)
+    if mw and mw.group(1).lower() in NUM_WORDS:
+        win.append(f"**Principale** : contrôler **{NUM_WORDS[mw.group(1).lower()]} Gates** et avoir une **dévotion ≥ "
+                   f"{NUM_WORDS.get(mw.group(3).lower(), mw.group(3))} dans chacune des 5 couleurs** (condition du commandant).")
+    elif re.search(r"you win the game", ct):
+        m2 = re.search(r"([^.\n]*you win the game[^.\n]*)", ct)
+        win.append(f"**Principale** : condition du commandant — « {m2.group(1).strip()} ».")
+    if "mutation" in keys:
+        win.append("**Principale** : une créature qui grossit à chaque mutation et des déclencheurs répétés "
+                   "(dégâts de combat + valeur), en gardant les créatures en vie.")
+    total_cards = sum(q for q, n, c in allc)
+    kf = known_finishers(allc, ccard)
+    FINISHER_TAGS[stem] = [(cat, ns) for cat, ns in kf if not (cat == "voltron" and "voltron" not in keys)]
+    kf = FINISHER_TAGS[stem]
+    if kf:
+        win.append("**Finisseurs reconnus** (les plus puissants d'abord) :")
+        for cat, ns in kf:
+            win.append(f"  - *{cat}* ({len(ns)}) : " + _names(ns, 12))
+    known_seen = {n for _, ns in kf for n in ns}
+    if ccard and "no maximum deck size" in ct:
+        win.append(f"**Deck « rulebreaker »** : {total_cards} cartes (le commandant autorise n'importe quelle taille de deck) ; "
+                   "la taille du deck est ici une arme, pas une contrainte.")
+    if "mill" in keys:
+        fin = sorted({n for q, n, c in allc if re.search(r"mills? (?:ten|eleven|twelve|\w+teen|twenty|half|x)\b|half (?:their|your) library", c["text"], re.I)})
+        mm = [ns for label, ns in win_groups(allc, ccard) if label.startswith("Mill")]
+        if mm:
+            win.append("**Principale — mill** : vider la bibliothèque adverse"
+                       + (f" ; finisseurs (≥ 10 cartes d'un coup) : {_names(fin, 10)}" if fin else "") + ".")
+    for label, ns in win_groups(allc, ccard, known_seen):
+        win.append(f"**{label}** ({len(ns)}) : " + _names(ns, 40 if label.startswith("Victoire") else 12))
+    for q, n, c in allc:
+        mm_ = re.search(r"you have (\d+) or more cards in your library, you win", c["text"])
+        if mm_ and total_cards >= int(mm_.group(1)):
+            win.append(f"**{n}** : condition « {mm_.group(1)} cartes en bibliothèque » réalisable ici ({total_cards} cartes dans le deck).")
+    if "voltron" in keys:
+        vp = dict((k, ns) for k, n, ns in arch)["voltron"]
+        win.append(f"**Voltron** : concentrer les dégâts sur une créature ; équipements / auras les plus efficaces : " + _names(vp, 6) + ".")
+    if not win:
+        win.append("Dégâts de combat des créatures du deck, soutenus par les synergies ci-dessus.")
+    L += ["### Condition de victoire", ""] + [w if w.startswith("  - ") else f"- {w}" for w in win] + [""]
+    # type de jeu
+    rolecount = {r: len(ns) for r, ns in roles}
+    ramp, prot = rolecount.get("Ramp", 0), rolecount.get("Protection", 0)
+    mv = (sum(q * c["cmc"] for q, n, c in spells) / nspell) if nspell else 0
+    ncr = comp.get("Creature", 0)
+    style = []
+    style.append("ramp" if ramp >= 10 else "peu de ramp" if ramp < 5 else "ramp modéré")
+    style.append(f"courbe {'haute' if mv >= 3.6 else 'moyenne' if mv >= 3.0 else 'basse'} (MV moyenne {mv:.2f})")
+    if nspell and ncr / nspell >= 0.5:
+        style.append("orienté créatures")
+    elif nspell and ncr / nspell <= 0.25:
+        style.append("peu de créatures")
+    style.append("protection importante" if prot >= 8 else "protection faible" if prot < 3 else "protection correcte")
+    L += ["### Type de jeu", "", "- " + " · ".join(style),
+          f"- **Game Changers** : {total_gc if total_gc else 'aucun'}"
+          + (" (compatible avec un bracket 2)" if not total_gc else " (bracket 3 ou plus)"), ""]
+    # points d'attention
+    att = []
+    if "mutation" in keys:
+        att.append("La mutation expose la créature cible : protection / résilience (hexproof, indestructible, contresorts, "
+                   "recursion) indispensable pour ne pas perdre la pile de créatures.")
+        if prot < 6:
+            att.append(f"Seulement {prot} carte(s) de protection détectée(s) : à renforcer pour ce plan.")
+    if "gates" in keys and not any("Gate" in n for q, n, c in allc if "Land" in c["type"]):
+        att.append("Les Gates sont des terrains : elles viennent de la manabase générée par `manabase.py --gate`.")
+    if "dévotion" in keys:
+        att.append("Seuls les **permanents** comptent pour la dévotion (pas les sorts) : équilibrer les couleurs de leurs coûts.")
+    if rolecount.get("Pioche", 0) < 5:
+        att.append(f"Peu de pioche ({rolecount.get('Pioche', 0)} carte(s)) : risque de manquer de ressources.")
+    if rolecount.get("Suppression ciblée", 0) + rolecount.get("Balayage", 0) < 3:
+        att.append("Peu d'interaction directe : le deck dépend de sa protection et de sa vitesse.")
+    if att:
+        L += ["### Points d'attention", ""] + [f"- {a}" for a in att] + [""]
+    return L
+
+
+def presentation_block(stem, ccard, groups, deck_kw, cfg_dir):
+    """Présentation du deck GÉNÉRÉE automatiquement (archétype, plan de jeu, wincon, type de jeu,
+    points d'attention) + analyse chiffrée ; config/presentations/<deck>.md = notes personnelles ajoutées."""
+    L = ["## Présentation", ""]
+    allc = [(q, n, c) for items in groups.values() for q, n, c, _s, _nm in items if c]
+    spells = [(q, n, c) for q, n, c in allc if "Land" not in c["type"]]
+    nspell = sum(q for q, *_ in spells)
+    comp = {k: sum(q for q, *_ in groups[k]) for k in groups if k not in ("Land", "Commandant")}
+    roles = []
+    for role, pat in ROLE_PATTERNS.items():
+        names = sorted({n for q, n, c in spells if re.search(pat, c["text"], re.I)})
+        if names:
+            roles.append((role, names))
+    wins = sorted({n for q, n, c in allc if WIN_RE.search(c["text"])})
+    total_gc = sum(q for q, n, c in allc if c.get("gc"))
+    manual, replace = None, False
+    for d in (cfg_dir, Path("config")):
+        p = Path(d) / "presentations" / f"{stem}.md"
+        if p.exists():
+            raw = p.read_text(encoding="utf-8")
+            fm = re.match(r"\A---\n(.*?)\n---\s*", raw, flags=re.S)
+            replace = bool(fm and re.search(r"^mode:\s*remplace", fm.group(1), re.M))
+            manual = re.sub(r"\A---.*?---\s*", "", raw, flags=re.S).strip()
+            break
+    if manual and replace:                        # texte rédigé : remplace le texte généré
+        L += [manual, ""]
+    else:
+        L += generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw, total_gc)
+        if manual:
+            L += ["### Notes personnelles", "", manual, ""]
+
+    if ccard:
+        ctype = ccard["type"]
+        if len(ctype) > 90:                      # changeling : liste de tous les types, inutile ici
+            ctype = ctype.split("—")[0].strip() + "— tous les types de créature"
+        L += [f"**Commandant** : {ccard['name']} — *{ctype}* {ccard.get('cost') or ''}", "",
+              "> " + (ccard["text"] or "").replace("\n", "\n> "), ""]
+    L += ["### Analyse automatique", ""]
+    if nspell:
+        mv = sum(q * c["cmc"] for q, n, c in spells) / nspell
+        buckets = {}
+        for q, n, c in spells:
+            buckets[min(int(c["cmc"]), 7)] = buckets.get(min(int(c["cmc"]), 7), 0) + q
+        curve = " · ".join(f"{k if k < 7 else '7+'} : {buckets[k]}" for k in sorted(buckets))
+        L += [f"- **Courbe** (hors terrains, {nspell} cartes) : valeur de mana moyenne {mv:.2f} — {curve}"]
+    nland = sum(items[0] for items in groups.get("Land", []))
+    if nland:
+        L += [f"- **Terrains** : {nland}"]
+    if comp:
+        L += ["- **Composition** : " + ", ".join(f"{TYPE_FR[k].lower()} {n}" for k, n in
+                                                  sorted(comp.items(), key=lambda kv: -kv[1]))]
+    if roles:
+        L += ["- **Rôles détectés** : " + " · ".join(f"{r} {len(ns)}" for r, ns in roles)]
+    if wins:
+        L += ["- **Cartes de victoire / drain détectées** : " + ", ".join(wins)]
+    top_kw = sorted(deck_kw.items(), key=lambda kv: -len(set(kv[1])))[:5]
+    if top_kw:
+        L += ["- **Mots-clés dominants** : " + ", ".join(f"{k} ({len(set(v))})" for k, v in top_kw)]
+    for role, names in roles:
+        L += ["", f"<details><summary>{role} ({len(names)})</summary>", "", ", ".join(names), "", "</details>"]
+    L.append("")
+    return L
+
+
+def write_home(vault):
+    """Page d'accueil du vault : liste de TOUS les decks présents + mini-tutoriel."""
+    rows = []
+    for p in sorted((vault / "Decks").glob("*.md")):
+        txt = p.read_text(encoding="utf-8")
+        if "tags: [mtg, rapport]" in txt:
+            continue
+        fm = dict(re.findall(r'^(\w+): "?(.*?)"?$', txt.split("---")[1], re.M)) if txt.startswith("---") else {}
+        rap = vault / "Decks" / "Rapports" / f"{p.stem} - rapport.md"
+        rows.append((p.stem, fm.get("commandant", ""), fm.get("identite", ""), fm.get("cartes", ""),
+                     fm.get("maj", ""), rap.exists()))
+    kw = len(list((vault / "Mots-cles").glob("*.md"))) if (vault / "Mots-cles").is_dir() else 0
+    nc = len(list((vault / "Cartes").glob("*.md"))) if (vault / "Cartes").is_dir() else 0
+    L = ["---", "tags: [mtg, accueil]", "---", "", "# MTG Organizer : mes decks", "",
+         f"{len(rows)} deck(s) · {nc} note(s) de carte · {kw} mot(s)-clé(s)", "",
+         "## Decks", "",
+         "| Deck | Commandant | Couleurs | Cartes | Mis à jour | Rapport |", "|---|---|---|---|---|---|"]
+    for stem, cmd, ident, n, maj, rap in rows:
+        L.append(f"| [[Decks/{safe(stem)}\\|{stem}]] | {cmd} | {ident} | {n} | {maj} | "
+                 + (f"[[Decks/Rapports/{safe(stem)} - rapport\\|rapport]]" if rap else "") + " |")
+    if not rows:
+        L.append("| _(aucun deck : lance « Vault Obsidian » depuis le lanceur)_ | | | | | |")
+    L += ["", "## Explorer", "",
+          "- **Mots-clés** : dossier `Mots-cles/` (Landfall, Flying, Ward…), chaque note liste les cartes et decks concernés.",
+          "- **Cartes** : dossier `Cartes/` (texte, liens Scryfall/EDHREC, rulings, mots-clés, decks).",
+          "- **Graphe** : ouvre la vue graphe (Ctrl+G) pour voir quels decks partagent des cartes et des mots-clés.",
+          "", "## Mode d'emploi du vault", "",
+          "1. **Chaque deck** a une note `Decks/<deck>` : commandant, couleurs, **options utilisées** "
+          "(tableau, commande rejouable, historique), mots-clés du deck, liste par type avec liens Scryfall (S) et EDHREC (E).",
+          "2. **Le rapport** `Decks/Rapports/<deck> - rapport` résume la manabase (couleurs, synergies, terrains ajoutés) et les impressions (sets).",
+          "3. **Les rulings** sont dans les notes de cartes ; les liens **S** ouvrent la page Scryfall de la carte.",
+          "4. **Mise à jour** : le vault est régénéré en fin de chaîne `manabase` → `homogeneise_sets` → `vault_obsidian`. "
+          "Pour tous les decks d'un coup : « Vault Obsidian » avec `--scan --cartes --rulings`.",
+          "5. **Ne modifie pas ces notes à la main** : elles sont réécrites à chaque génération. "
+          "Mets tes notes perso dans un autre dossier du vault (ex. `Notes/`), jamais écrasé.",
+          "6. **Recherche** : la barre de recherche (Ctrl+Shift+F) et les propriétés (`commandant`, `identite`) "
+          "permettent de retrouver un deck ; `tag:#mtg` liste toutes les notes générées.",
+          "", "Tutoriel complet du projet : `TUTO.md` à la racine du dépôt.", ""]
+    (vault / "Accueil.md").write_text("\n".join(L), encoding="utf-8")
+    print(f"Page d'accueil : {vault / 'Accueil.md'}")
+
+
+def write_keyword_notes(vault, kw_cards, kw_decks, with_cards):
+    d = vault / "Mots-cles"
+    d.mkdir(parents=True, exist_ok=True)
+    for k, names in kw_cards.items():
+        q = urllib.parse.quote(f"keyword:{k}")
+        L = ["---", f"motcle: \"{k}\"", "tags: [mtg, mot-cle]", "---", "", f"# {k}", "",
+             f"[Règle (MTG Wiki)](https://mtg.wiki/page/{urllib.parse.quote(k.replace(' ', '_'))}) · "
+             f"[Cartes avec ce mot-clé (Scryfall)](https://scryfall.com/search?q={q}) · "
+             f"[EDHREC](https://edhrec.com/search?q={urllib.parse.quote(k)})", "",
+             f"## Cartes de tes decks ({len(names)})", ""]
+        L += [(f"- [[Cartes/{safe(n)}|{n}]]" if with_cards else f"- {n}") for n in sorted(names)]
+        L += ["", "## Decks", ""] + [f"- [[Decks/{safe(x)}|{x}]]" for x in sorted(kw_decks.get(k, []))] + [""]
+        (d / f"{safe(k)}.md").write_text("\n".join(L), encoding="utf-8")
+    print(f"{len(kw_cards)} note(s) de mot-clé dans {d}")
+
+
+if __name__ == "__main__":
+    main()

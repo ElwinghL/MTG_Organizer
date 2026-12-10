@@ -1,0 +1,58 @@
+# MTG_Organizer
+
+Outils Python (Linux) pour optimiser et documenter des decks **Magic: The Gathering – Commander** au format texte Moxfield (`1 Sol Ring (CMM) 400`).
+
+Ce que fait le projet, à partir d'une decklist :
+
+1. **optimise la base de mana** : choisit les terrains qui maximisent la probabilité de jouer ses sorts dans les temps (simulation) ;
+2. **harmonise les impressions** : choisit un set cohérent pour chaque carte, selon tes préférences ;
+3. **génère un vault Obsidian** : une note par deck (présentation, rapport), par carte, par mot-clé, avec les rulings.
+
+Le mode d'emploi détaillé (toutes les options) est dans [TUTO.md](TUTO.md).
+
+## Démarrage
+
+```bash
+python3 lanceur.py
+```
+
+- Le lanceur est un menu interactif. Il a besoin de `prompt_toolkit` : s'il manque, il crée tout seul un venv `.venv/` et l'y installe.
+- Les scripts de `src/` n'utilisent que la bibliothèque standard et se lancent aussi directement :
+  `python3 src/manabase.py decklist/MonDeck.txt --commander "Nom du commandant"`
+- Au premier lancement, télécharge les données Scryfall (entrée **Données Scryfall** du lanceur) : quelques minutes, puis l'index est réutilisé.
+
+## Organisation des dossiers
+
+| Dossier | Contenu |
+|---|---|
+| `originaux/` | decks d'origine (exports Moxfield bruts), jamais modifiés ; c'est là que le lanceur va chercher les decks |
+| `decklist/` | decks modifiés par les outils : la version de référence, lue par le vault |
+| `rapports/` | rapports générés (base de mana, sets choisis, aperçu des impressions) |
+| `scryfall_data/` | données Scryfall : cartes, rulings, index et caches |
+| `config/` | préférences : sets favoris / interdits / bannis, mémoire du lanceur, notes de présentation des decks |
+| `custom/` | cartes maison (une par `.txt`, modèle : `custom/_modele.txt`) |
+| `vault/` | vault Obsidian généré (`./obsidian.sh` l'ouvre) |
+| `src/` | les scripts |
+
+Aucun `.txt` ne doit traîner à la racine : les decks vont dans `originaux/`.
+
+## Les scripts
+
+- `manabase.py` : optimise la base de mana, puis enchaîne automatiquement les deux suivants.
+- `homogeneise_sets.py` : choisit les impressions ; `--tous` refait tous les decks de `decklist/`.
+- `vault_obsidian.py` : construit le vault Obsidian.
+- `relance_tous.py` : rejoue toute la chaîne sur tous les decks, avec les options déjà utilisées (`--dry` pour voir sans lancer).
+- `apercu_prints.py` : page HTML locale pour comparer les impressions d'une carte.
+- `sets_config.py`, `cartes_custom.py`, `scryfall_bulk.py`, `manabase_optim.py` : configuration, cartes maison, données Scryfall, moteur d'optimisation.
+
+## Règles appliquées automatiquement
+
+- **Impressions** : jamais de cadre « futuriste » ; certaines cartes ont une impression imposée (Sol Ring, Arcane Signet, Counterspell…) ; les préférences de `config/sets_config.json` fixent l'ordre ; foil seul, art illisible et sets bannis ne servent qu'en dernier recours.
+- **Base de mana** : un minimum de terrains de base par couleur, sauf avec `--sans-basiques`. Ce mode s'active seul si la ramp cherche des terrains par type et que le deck n'a pas de basiques. Les decks cinq couleurs favorisent les bi/tri-lands.
+- **Terrains** : un terrain interdit déjà présent est retiré. Les options `--sans-degats`, `--bilands-engages [PRIX]` et `--biland NOM` affinent le choix, et `--gate` / `--town` gèrent les thèmes Gates / Towns (Gond Gate et Maze's End imposés à partir de 10 Gates).
+- **Présentation d'un deck** : générée automatiquement (archétype, conditions de victoire). Un fichier `config/presentations/<deck>.md` s'y ajoute en « Notes personnelles », ou remplace le texte généré s'il commence par `mode: remplace`.
+
+## Données personnelles et git
+
+Decks, préférences, vault, rapports, données Scryfall et cartes maison (sauf le modèle) sont exclus par `.gitignore` : seul le code est versionné. Du vault, seul le dossier vide `vault/` est publié ; ses sous-dossiers sont recréés par `vault_obsidian.py`.
+

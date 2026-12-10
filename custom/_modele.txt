@@ -1,0 +1,12 @@
+# Modèle de carte personnalisée (les fichiers commençant par _ sont ignorés).
+# Copie ce fichier, renomme-le (ex. Mon Commandant.txt) et remplis les champs.
+# Le texte doit être en ANGLAIS (style Oracle) pour que les synergies soient détectées.
+Nom: Nom de la carte
+Coût: {2}{W}{U}
+Type: Legendary Creature — Human Wizard
+FE: 3/3
+# Identité: W U        (facultatif : déduite du coût et du texte)
+# Produit: C           (facultatif : couleurs produites, pour un terrain / caillou)
+Texte:
+Flying
+Whenever ... (une capacité par ligne)

@@ -1,0 +1,34 @@
+# Decklists perso (dossier decklist/ et racine)
+decklist/*.txt
+originaux/*.txt
+/*.txt
+
+# Cartes maison (amis) : seul le modèle est versionné
+custom/*
+!custom/_modele.txt
+
+# Vault Obsidian : on garde le dossier, pas les notes ni l'historique perso
+vault/*
+!vault/.gitkeep
+vault/.obsidian/
+
+# Préférences de l'utilisateur (sets favoris / interdits / bannis, set des basiques)
+config/*
+!config/.gitkeep
+/sets_config.json
+
+# Rapports générés
+rapports/*
+!rapports/.gitkeep
+
+# Données et index Scryfall (bulk .jsonl.gz, index partagé .idx, cache des rulings)
+scryfall_data/*
+!scryfall_data/.gitkeep
+*.jsonl.gz
+*.idx
+*.pkl
+
+# Environnement local
+.venv/
+__pycache__/
+*.pyc
