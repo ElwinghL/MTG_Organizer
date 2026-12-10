@@ -15,6 +15,9 @@ vault/.obsidian/
 # Préférences de l'utilisateur (sets favoris / interdits / bannis, set des basiques)
 config/*
 !config/.gitkeep
+!config/presentations/
+config/presentations/*
+!config/presentations/_modele.md
 /sets_config.json
 
 # Rapports générés
