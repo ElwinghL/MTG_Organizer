@@ -74,8 +74,10 @@ def load_config():
             cfg["terrains"] = data["terrains"].lower()
         if isinstance(data.get("terrains_bannis"), list):     # noms de terrains (manabase.py)
             cfg["terrains_bannis"] = [str(x) for x in data["terrains_bannis"]]
-    except (OSError, ValueError):
-        pass
+    except OSError:
+        pass                       # fichier absent : valeurs par défaut
+    except ValueError as e:        # ne jamais repartir des défauts : un save les écraserait
+        sys.exit(f"{CONFIG_FILE} invalide ({e}) : corrige le fichier puis relance.")
     return cfg
 
 
@@ -153,7 +155,8 @@ def main(argv=None):
         return 0
 
     if cmd in ("reinitialiser", "reset"):
-        save_config({k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()})
+        save_config({**{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()},
+                     "terrains_bannis": cfg.get("terrains_bannis", [])})   # terrains bannis conservés
         print("Configuration réinitialisée.")
         show(load_config())
         return 0

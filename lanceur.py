@@ -419,8 +419,11 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None):
             if done[1] == "retirer":
                 from sets_config import load_config
                 key = {"favori": "favoris", "interdit": "interdits", "banni": "bannis"}[done[0]]
-                cands = [(c, "actuellement") for c in load_config()[key]
-                         if c not in done[2:]]
+                try:
+                    cur = load_config()[key]
+                except SystemExit:         # sets_config.json invalide : pas de complétion
+                    cur = []
+                cands = [(c, "actuellement") for c in cur if c not in done[2:]]
             else:
                 cands = [(c, "") for c in set_codes if c not in done[2:]]
                 cands.append(("--position", "rang dans la liste (1 = premier)"))
