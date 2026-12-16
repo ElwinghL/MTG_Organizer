@@ -1,3 +1,5 @@
+<!-- Généré par src/maj_claude_md.py depuis vendor/claude-token-efficient/CLAUDE.md et claude/regles_projet.md : modifier ces sources, pas ce fichier. -->
+
 ## Approach
 - Read existing files before writing. Don't re-read unless changed.
 - Thorough in reasoning, concise in output.
@@ -5,3 +7,20 @@
 - No sycophantic openers or closing fluff.
 - No emojis or em-dashes.
 - Do not guess APIs, versions, flags, commit SHAs, or package names. Verify by reading code or docs before asserting.
+
+## Running scripts (ESSENTIAL)
+- When running the project scripts manually (manabase.py, homogeneise_sets.py, relance_tous.py, lanceur.py), ALWAYS pass `--no-clipboard`. Without it, xclip stays alive holding the output pipe and the command never returns.
+
+## Data flow
+- `originaux/` (raw Moxfield exports, input) -> `manabase.py` -> `homogeneise_sets.py` -> `decklist/<deck>.txt` (reference list) -> `vault_obsidian.py` -> `vault/`.
+- `manabase.py` chains the next two scripts by default: it rewrites `decklist/`, the clipboard and the vault. To only produce reports in `rapports/`, pass `--no-homogeneise --no-vault --no-clipboard`.
+- `decklist/`, `originaux/`, `config/`, `rapports/`, `vault/`, `scryfall_data/` are gitignored user data: never assume git can restore them.
+
+## Known pitfalls
+- `config/sets_config.json` holds the user's preferences (sets, `terrains_bannis`). An invalid JSON stops the scripts on purpose: never "fix" it by rewriting defaults.
+- Card tables (FORCED_PRINTS, LAND_NAMES...) are keyed by the Scryfall name: use `oracle_key()`, never the decklist name (Barrow-Downs -> bojuka bog).
+- Decklist lines are read by `scryfall_bulk.LINE_RE` only; do not add another parser.
+
+## Checks
+- Tests: `python3 -m unittest discover -s tests -t tests` (stdlib only, offline). Run them after any change in `src/`.
+- Before reporting a behavior change on decks, compare outputs written to the scratchpad (`--sortie`, `--vault`), not the user's files.

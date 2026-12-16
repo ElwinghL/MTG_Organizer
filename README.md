@@ -70,6 +70,17 @@ python3 -m unittest discover -s tests -t tests
 
 Bibliothèque standard uniquement, sans réseau ; ta configuration n'est jamais modifiée. Les cas limites de lecture des decklists sont dans `tests/fixtures/`. `tests/test_couleurs.py` vérifie aussi, sur l'index Scryfall local s'il existe (sinon ce test est sauté), que les cartes proposées sont légales et dans l'identité couleur, pour les 32 identités possibles.
 
+## CLAUDE.md (consignes pour Claude Code)
+
+`CLAUDE.md` est généré à partir de deux sources : les règles génériques du sous-module `vendor/claude-token-efficient` et les règles propres au projet dans `claude/regles_projet.md` (à modifier à la main). Pour le mettre à jour :
+
+```bash
+git submodule update --init          # après un clone (ou : git clone --recurse-submodules)
+python3 src/maj_claude_md.py         # met le sous-module à jour, montre le diff, écrit après confirmation
+```
+
+Le diff est toujours affiché avant l'écriture : une modification en amont devient une consigne pour Claude, elle doit être relue.
+
 ## Règles appliquées automatiquement
 
 - **Impressions** : jamais de cadre « futuriste » ; certaines cartes ont une impression imposée (Sol Ring, Arcane Signet, Counterspell…) ; les préférences de `config/sets_config.json` fixent l'ordre ; une carte va de préférence dans un set déjà utilisé par le deck ; foil seul, art illisible et sets bannis ne servent qu'en dernier recours.
@@ -81,6 +92,12 @@ Bibliothèque standard uniquement, sans réseau ; ta configuration n'est jamais 
 
 Decks, préférences, vault, rapports, données Scryfall et cartes maison (sauf le modèle) sont exclus par `.gitignore` : seul le code est versionné. Du vault, seul le dossier vide `vault/` est publié ; ses sous-dossiers sont recréés par `vault_obsidian.py`.
 
+
+## Crédits
+
+- [claude-token-efficient](https://github.com/drona23/claude-token-efficient) (drona23, licence MIT) : règles génériques de `CLAUDE.md`, inclus en sous-module.
+- [awesome-claude-md](https://github.com/josix/awesome-claude-md) (josix) : recueil d'exemples de `CLAUDE.md` ; l'analyse de [BEDROT Data Ecosystem](https://github.com/blakedemarest/bedrot-data-ecosystem) a inspiré les sections « Data flow », « Known pitfalls » et « Checks » de `claude/regles_projet.md`.
+- [ponytail](https://github.com/DietrichGebert/ponytail) (Dietrich Gebert) : plugin Claude Code utilisé pour les revues, l'audit et la recherche de la solution la plus simple pendant le développement.
 
 ## Licence
 
