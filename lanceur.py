@@ -174,22 +174,14 @@ SCRIPTS = [
     {
         "file": "apercu_prints.py",
         "label": "Aperçu des impressions",
-        "desc": "Génère une page HTML (rapports/apercu_prints.html) avec les "
-                "impressions de chaque collection pour les terrains de base, "
-                "les 10 bilands originaux, Sol Ring, Counterspell et les créatures les plus rééditées. "
-                "Page INTERACTIVE (serveur local, Ctrl+C pour arrêter) : boutons "
-                "★ favori / neutre / ⚠ déconseillé / ⛔ banni à côté de chaque set. "
-                "Bordure verte = lisible, orange = second choix, rouge = évitée.",
+        "desc": "Page locale (serveur, Ctrl+C pour arrêter) : les cartes d'un deck de decklist/ dans leur "
+                "impression actuelle (choisie / forcée / préférée / algo). Clic sur une carte : ses autres "
+                "impressions, « Choisir » (tous les decks, ligne réécrite tout de suite), et l'état de chaque set "
+                "(★ favori, ⛔ banni...). Mode « Jetons (tous les decks) » : forcer une impression de jeton "
+                "ou laisser l'algo. Tape le nom du deck dans les options (sinon le premier).",
         "deck": False,
         "options": [
-            ("--carte", "NOM", "Carte supplémentaire à afficher", True),
-            ("--creatures", "N", "Nombre de créatures les plus rééditées (défaut 2)", False),
-            ("--max-par-set", "N", "Vignettes max par carte et par set (défaut 6)", False),
-            ("--avec-numerique", "", "Inclut les impressions numériques", False),
-            ("--statique", "", "Écrit seulement le fichier HTML (sans serveur ni boutons actifs)", False),
             ("--port", "N", "Port du serveur local (défaut 8765)", False),
-            ("--ouvrir", "", "(avec --statique) ouvre le fichier dans le navigateur", False),
-            ("--sortie", "FICHIER", "Fichier HTML de sortie", False),
             ("--refresh", "", "Retélécharge les données Scryfall", False),
         ],
     },

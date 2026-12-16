@@ -90,5 +90,29 @@ class Reinitialisation(AvecFichierTemporaire):
         self.assertEqual((d["bannis"], d["terrains_bannis"]), ([], ["Tarnished Citadel"]))
 
 
+class ImpressionsEtJetonsChoisis(AvecFichierTemporaire):
+    def test_impression_choisie_enregistree_et_relue(self):
+        sc.save_config(sc.set_print(sc.load_config(), "Sol Ring", "TRC", 499))
+        self.assertEqual(sc.load_config()["impressions"], {"sol ring": ["trc", "499"]})
+
+    def test_jeton_force_puis_libere(self):
+        cfg = sc.set_token(sc.load_config(), "oid-1", "TPIP", "19", "Treasure")
+        sc.save_config(cfg)
+        self.assertEqual(sc.load_config()["jetons"], {"oid-1": ["tpip", "19", "Treasure"]})
+        sc.save_config(sc.set_token(sc.load_config(), "oid-1"))
+        self.assertEqual(sc.load_config()["jetons"], {})
+
+    def test_entrees_mal_formees_ignorees(self):
+        self.ecrire('{"impressions": {"a": ["x"], "b": ["sld", 1]}, "jetons": {"k": ["t", "1"]}}')
+        cfg = sc.load_config()
+        self.assertEqual((cfg["impressions"], cfg["jetons"]), ({"b": ["sld", "1"]}, {}))
+
+    def test_reinitialiser_garde_les_choix(self):
+        sc.save_config(sc.set_token(sc.set_print(sc.load_config(), "Sol Ring", "trc", "499"), "k", "t", "1", "T"))
+        sc.main(["reinitialiser"])
+        cfg = sc.load_config()
+        self.assertEqual((cfg["impressions"], cfg["jetons"]), ({"sol ring": ["trc", "499"]}, {"k": ["t", "1", "T"]}))
+
+
 if __name__ == "__main__":
     unittest.main()

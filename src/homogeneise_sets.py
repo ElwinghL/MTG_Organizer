@@ -161,6 +161,8 @@ FORCED_PRINTS = {
     "ruby medallion": ("mh3", "348"),
     "sapphire medallion": ("mh3", "349"),
 }
+# Impressions choisies dans la page d'aperçu (config/sets_config.json, « impressions ») : priment.
+FORCED_PRINTS.update({k: tuple(v) for k, v in _CFG.get("impressions", {}).items()})
 # Autres cailloux : impression borderless « inversée » de ces sets, dans cet ordre, sinon The List.
 ROCK_STYLE_SETS = ["lcc", "mh3", "spg", "cmm"]
 # Artéfacts / enchantements (hors créatures) : CLB puis LTC en repli (jamais le style

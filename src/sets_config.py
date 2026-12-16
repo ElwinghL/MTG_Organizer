@@ -74,6 +74,13 @@ def load_config():
             cfg["terrains"] = data["terrains"].lower()
         if isinstance(data.get("terrains_bannis"), list):     # noms de terrains (manabase.py)
             cfg["terrains_bannis"] = [str(x) for x in data["terrains_bannis"]]
+        if isinstance(data.get("impressions"), dict):         # {carte : [set, numéro]} (apercu_prints.py)
+            cfg["impressions"] = {str(k).lower(): [str(v[0]).lower(), str(v[1])]
+                                  for k, v in data["impressions"].items()
+                                  if isinstance(v, list) and len(v) == 2}
+        if isinstance(data.get("jetons"), dict):              # {oracle_id du jeton : [set, numéro, nom]}
+            cfg["jetons"] = {str(k): [str(v[0]).lower(), str(v[1]), str(v[2])]
+                             for k, v in data["jetons"].items() if isinstance(v, list) and len(v) == 3}
     except OSError:
         pass                       # fichier absent : valeurs par défaut
     except ValueError as e:        # ne jamais repartir des défauts : un save les écraserait
@@ -100,6 +107,23 @@ def set_state(cfg, code, state):
             cfg[key].remove(code)
     if state != "neutre":
         cfg[_STATE_KEY[state]].append(code)
+    return cfg
+
+
+def set_print(cfg, card_key, set_code, num):
+    """Impose une impression à une carte (nom Scryfall en minuscules), pour tous les decks."""
+    cfg.setdefault("impressions", {})[card_key.lower()] = [set_code.lower(), str(num)]
+    return cfg
+
+
+def set_token(cfg, key, set_code=None, num=None, name=""):
+    """Force l'impression d'un jeton (clé = oracle_id) pour tous les decks ; sans set_code : retire le
+    forçage (le vault choisit alors selon les sets du deck)."""
+    tokens = cfg.setdefault("jetons", {})
+    if set_code:
+        tokens[key] = [set_code.lower(), str(num), name]
+    else:
+        tokens.pop(key, None)
     return cfg
 
 
@@ -156,7 +180,9 @@ def main(argv=None):
 
     if cmd in ("reinitialiser", "reset"):
         save_config({**{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()},
-                     "terrains_bannis": cfg.get("terrains_bannis", [])})   # terrains bannis conservés
+                     "terrains_bannis": cfg.get("terrains_bannis", []),   # terrains bannis et impressions
+                     "impressions": cfg.get("impressions", {}),           # choisies : conservés
+                     "jetons": cfg.get("jetons", {})})
         print("Configuration réinitialisée.")
         show(load_config())
         return 0

@@ -7,7 +7,7 @@ Ce que fait le projet, à partir d'une decklist :
 1. **optimise la base de mana** : choisit les terrains qui maximisent la probabilité de jouer ses sorts dans les temps (simulation) ;
 2. **harmonise les impressions** : choisit un set cohérent pour chaque carte, selon tes préférences ;
 3. **génère un vault Obsidian** : une note par deck (présentation, rapport), par carte, par mot-clé, avec les rulings.
-4. **prépare l'import dans Tabletop Simulator** : chaque note de deck donne le dos de carte et le playmat associés à son identité de couleur ou au deck lui-même (`config/tts.json`), la commande `playmat` prête à coller dans le chat de TTS, et le lien Moxfield ou la liste à donner à l'importeur.
+4. **prépare l'import dans Tabletop Simulator** : chaque note de deck donne le dos de carte et le playmat associés à son identité de couleur ou au deck lui-même (`config/tts.json`), la commande `playmat` prête à coller dans le chat de TTS, et le lien Moxfield ou la liste à donner à l'importeur (commandant, deck, sideboard et jetons, dans le format vérifié par des imports réels : `tests/tts/FORMAT.md`). `tts.py` copie ces éléments un par un.
 
 Le mode d'emploi détaillé (toutes les options) est dans [TUTO.md](TUTO.md).
 
@@ -59,7 +59,8 @@ Aucun `.txt` ne doit traîner à la racine : les decks vont dans `originaux/`.
 - `homogeneise_sets.py` : choisit les impressions ; `--tous` refait tous les decks de `decklist/`.
 - `vault_obsidian.py` : construit le vault Obsidian.
 - `relance_tous.py` : rejoue toute la chaîne sur tous les decks, avec les options déjà utilisées (`--dry` pour voir sans lancer).
-- `apercu_prints.py` : page HTML locale pour comparer les impressions d'une carte.
+- `apercu_prints.py` : page locale des impressions d'un deck : origine de chaque impression (choisie, forcée, préférée, algo), choix d'une autre impression pour tous les decks, favori / banni d'un set. Mode « Jetons » : forcer l'impression d'un jeton sur tous les decks, ou laisser le choix automatique.
+- `tts.py` : copie la liste d'un deck pour l'importeur de Tabletop Simulator, puis, à chaque Entrée, le dos de carte et la commande `playmat`.
 - `sets_config.py`, `cartes_custom.py`, `scryfall_bulk.py`, `manabase_optim.py` : configuration, cartes maison, données Scryfall, moteur d'optimisation.
 
 ## Tests
