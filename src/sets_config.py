@@ -72,6 +72,8 @@ def load_config():
                 cfg[k] = [str(x).lower() for x in data[k]]
         if isinstance(data.get("terrains"), str):
             cfg["terrains"] = data["terrains"].lower()
+        if isinstance(data.get("terrains_bannis"), list):     # noms de terrains (manabase.py)
+            cfg["terrains_bannis"] = [str(x) for x in data["terrains_bannis"]]
     except (OSError, ValueError):
         pass
     return cfg

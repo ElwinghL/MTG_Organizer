@@ -54,6 +54,8 @@ Autres options :
 Fichiers (à la racine du projet, le parent de src/) : la decklist finale est
 decklist/<même nom que le deck de départ> (copiée dans le presse-papier) ;
 les rapports vont dans rapports/ ; les données Scryfall dans scryfall_data/.
+Terrains bannis pour tous les decks : liste « terrains_bannis » (noms) de
+config/sets_config.json ; jamais proposés, retirés du deck s'ils y sont.
 
 Bibliothèque standard uniquement. Les tableaux Karsten et la formule du nombre de
 terrains sont des repères approchés pour du Commander à 99 cartes.
@@ -71,6 +73,7 @@ from collections import Counter
 from pathlib import Path
 
 from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir
+from sets_config import load_config as load_prefs
 import manabase_optim as mo
 
 # ---------------------------------------------------------------------------
@@ -97,6 +100,7 @@ FAMILY_BONUS = 0.400       # par terrain d'une famille active (Gate, Cave...)
 MULTI_5C_BONUS = 0.150      # par couleur utile au-delà de la 1re, terrain multicolore à 4-5 couleurs
 MULTI_5C_BASEFREE = 2.0     # multiplicateur max quand aucun sort ne cherche de basiques
 FORCE_BILANDS = set()       # --biland NOM... : terrains imposés, exemptés de --bilands-engages
+BANNED_LANDS = set()        # « terrains_bannis » de config/sets_config.json : jamais gardés ni proposés
 BI_ENGAGES = [None]         # --bilands-engages : seuil de prix (USD) au-dessus duquel un bi-land qui entre non engagé est exclu
 NO_PAIN = [False]           # --sans-degats : exclut les terrains qui infligent des dégâts / font perdre de la vie
 NO_BASICS = [False]         # mode sans terrains de base (ramp par type : Farseek, Nature's Lore...)
@@ -717,6 +721,8 @@ def land_exclusion(c, ctx, proposal):
     lui ; un terrain déjà dans le deck n'est jamais verrouillé pour ça)."""
     name = c["name"].lower()
     text = _strip_reminder(c["text"])
+    if name in BANNED_LANDS:
+        return "interdit (terrains_bannis des préférences)"
     if BI_ENGAGES[0] is not None and name not in FORCE_BILANDS and is_strong_untapped_bi(c, BI_ENGAGES[0]):
         return f"interdit (--bilands-engages) : bi-land non engagé trop cher / trop fort (≥ {BI_ENGAGES[0]:g} $)"
     if NO_PAIN[0] and deals_damage_to_you(c, text):
@@ -1209,6 +1215,9 @@ def main():
     NO_PAIN[0] = bool(args.sans_degats)
     BI_ENGAGES[0] = args.bilands_engages
     FORCE_BILANDS.update(n.strip().lower() for n in args.biland)
+    BANNED_LANDS.update(n.strip().lower() for n in load_prefs().get("terrains_bannis", []))
+    for n in sorted(BANNED_LANDS - set(cards)):
+        warn(f"  terrains_bannis : « {n} » ne correspond à aucune carte (faute de frappe ?)")
     if NO_BASICS[0]:
         info("  Mode SANS TERRAINS DE BASE" + (" (automatique : le ramp cherche par type, "
              f"{TYPED_SEARCHERS[0]} sort(s) contre {BASIC_SEARCHERS[0]} « basic land » ; --avec-basiques pour l'éviter)"

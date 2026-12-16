@@ -139,6 +139,10 @@ Les impressions au **cadre futuriste** de Future Sight (frame `future`, ex. Spel
 `--bilands-engages [PRIX]` : exclut (et retire du deck) les terrains de 2+ couleurs qui entrent **non engagés** et dont l'impression la moins chère coûte au moins PRIX $ (défaut 10 $ : duals d'origine, Mana Confluence, City of Brass…). L'optimiseur les remplace par des terrains qui entrent engagés ou moins chers. Les prix viennent de Scryfall (index reconstruit automatiquement au premier lancement).
 `--biland "Nom" "Nom"…` : impose ces terrains, même avec `--bilands-engages` (exceptions).
 
+## Terrains bannis pour tous les decks
+
+Liste `terrains_bannis` (noms anglais) dans `config/sets_config.json`, par exemple `"terrains_bannis": ["Tarnished Citadel"]`. Ces terrains ne sont jamais proposés et sont retirés d'un deck qui les contient. Un nom qui ne correspond à aucune carte est signalé au lancement.
+
 
 ## Dossier `originaux/`
 
