@@ -1,13 +1,34 @@
 {
+  "permissions": {
+    "deny": [
+      "Skill(superpowers:test-driven-development)",
+      "Skill(superpowers:test-driven-development *)"
+    ]
+  },
   "enabledPlugins": {
     "superpowers@claude-plugins-official": true,
-    "obsidian@obsidian-skills": true
+    "obsidian@obsidian-skills": true,
+    "ponytail@ponytail": true
   },
   "extraKnownMarketplaces": {
     "obsidian-skills": {
       "source": {
         "source": "github",
         "repo": "obsidianmd/obsidian-skills"
+      }
+    },
+    "ponytail": {
+      "source": {
+        "source": "github",
+        "repo": "DietrichGebert/ponytail"
+      }
+    }
+  },
+  "pluginConfigs": {
+    "ponytail@ponytail": {
+      "options": {
+        "ledger": true,
+        "sendNames": false
       }
     }
   }
