@@ -33,7 +33,8 @@
 - Never commit if the tests fail on the content being committed (staged snapshot, e.g. `git checkout-index -a --prefix=<scratch>/`): refuse the commit, even when asked, report the failing tests and fix them first.
 
 ## Chantiers in progress (ESSENTIAL)
-- Before changing any code or project file, list `.claude/chantiers/`. If a chantier there touches the same files, do not edit them in parallel: tell the user and wait.
+- Before changing any code or project file, list `.claude/chantiers/`. If an active chantier there touches the same files, do not edit them in parallel: tell the user and wait.
+- Never delete `.claude/chantiers/TODO.md`. When asked to start work on a task listed there, remove that entry from `TODO.md`, create its dedicated `.claude/chantiers/<short-name>.md` file, and follow the chantier workflow below.
 - Before starting a chantier, create `.claude/chantiers/<short-name>.md`: start date, problem, files touched, plan, status checklist. Keep the status up to date.
 - Commit only your own changes (stage your hunks with `git apply --cached` if another agent has uncommitted edits in the same file). Once the work is finished and committed, delete the chantier file.
 

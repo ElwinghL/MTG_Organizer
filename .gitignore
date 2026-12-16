@@ -40,3 +40,5 @@ __pycache__/
 
 # Instructions Claude propres à un PC (nom de l'utilisateur...)
 .claude/rules/*.local.md
+.claude/chantiers/*
+!.claude/chantiers/.gitkeep
