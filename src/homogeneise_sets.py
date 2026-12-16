@@ -597,6 +597,19 @@ def parse_deck(path):
     return lines
 
 
+def reuse_sets(card_sets, assigned):
+    """Cartes pas encore placées qui existent dans un set déjà utilisé (impressions imposées,
+    favoris) : placées dans le plus utilisé de ces sets, pour ne pas ajouter un set de plus."""
+    use = Counter(assigned.values())
+    out = {}
+    for name, sets in card_sets.items():
+        if name not in assigned:
+            best = max((s for s in sets if s in use), key=lambda s: (use[s], s), default=None)
+            if best:
+                out[name] = best
+    return out
+
+
 def greedy_set_cover(card_sets):
     uncovered = {name: dict(sets) for name, sets in card_sets.items() if sets}
     chosen_order = []
@@ -843,6 +856,7 @@ def main():
             if counts.get(set_code):
                 muted(f"  {set_code.upper():<6} : {counts[set_code]} carte(s)")
 
+    priority_coverage.update(reuse_sets(card_allowed, priority_coverage))
     remaining = {name: sets for name, sets in card_allowed.items()
                  if name not in priority_coverage}
 

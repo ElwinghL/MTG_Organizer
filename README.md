@@ -64,7 +64,7 @@ Aucun `.txt` ne doit traîner à la racine : les decks vont dans `originaux/`.
 
 ## Règles appliquées automatiquement
 
-- **Impressions** : jamais de cadre « futuriste » ; certaines cartes ont une impression imposée (Sol Ring, Arcane Signet, Counterspell…) ; les préférences de `config/sets_config.json` fixent l'ordre ; foil seul, art illisible et sets bannis ne servent qu'en dernier recours.
+- **Impressions** : jamais de cadre « futuriste » ; certaines cartes ont une impression imposée (Sol Ring, Arcane Signet, Counterspell…) ; les préférences de `config/sets_config.json` fixent l'ordre ; une carte va de préférence dans un set déjà utilisé par le deck ; foil seul, art illisible et sets bannis ne servent qu'en dernier recours.
 - **Base de mana** : un minimum de terrains de base par couleur, sauf avec `--sans-basiques`. Ce mode s'active seul si la ramp cherche des terrains par type et que le deck n'a pas de basiques. Les decks cinq couleurs favorisent les bi/tri-lands.
 - **Terrains** : un terrain interdit déjà présent est retiré. Les options `--sans-degats`, `--bilands-engages [PRIX]` et `--biland NOM` affinent le choix, et `--gate` / `--town` gèrent les thèmes Gates / Towns (Gond Gate et Maze's End imposés à partir de 10 Gates).
 - **Présentation d'un deck** : générée automatiquement (archétype, conditions de victoire). Un fichier `config/presentations/<deck>.md` s'y ajoute en « Notes personnelles », ou remplace le texte généré s'il commence par `mode: remplace`.
