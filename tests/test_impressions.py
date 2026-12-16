@@ -1,0 +1,94 @@
+"""Choix des impressions : clés Scryfall des cartes, recherche des impressions, set-cover glouton."""
+import unittest
+
+import aide  # noqa: F401
+import homogeneise_sets as hs
+
+
+class CleOracle(unittest.TestCase):
+    def test_nom_renomme(self):
+        self.assertEqual(hs.oracle_key("Barrow-Downs"), "bojuka bog")
+        self.assertIn(hs.oracle_key("Barrow-Downs"), hs.FORCED_PRINTS)
+
+    def test_nom_normal_en_minuscules(self):
+        self.assertEqual(hs.oracle_key("Sol Ring"), "sol ring")
+
+    def test_carte_double_format_decklist(self):
+        self.assertEqual(hs.oracle_key("Fire / Ice"), "fire // ice")
+        self.assertEqual(hs.oracle_key("Fire // Ice"), "fire // ice")
+
+    def test_alias_scryfall(self):
+        hs.ALIASES["fangorn forest"] = "yavimaya, cradle of growth"
+        try:
+            self.assertEqual(hs.oracle_key("Fangorn Forest"), "yavimaya, cradle of growth")
+        finally:
+            del hs.ALIASES["fangorn forest"]
+
+
+class RechercheImpressions(unittest.TestCase):
+    INDEX = {"fire // ice": {"mh2": "290"}, "fire": {"apc": "128"},
+             "bojuka bog": {"ltc": "358"}, "sol ring": {"cmm": "400"}}
+
+    def test_nom_direct(self):
+        self.assertEqual(hs.lookup_prints(self.INDEX, "Sol Ring"), {"cmm": "400"})
+
+    def test_double_barre_prioritaire_sur_la_face_avant(self):
+        self.assertEqual(hs.lookup_prints(self.INDEX, "Fire / Ice"), {"mh2": "290"})
+
+    def test_renommage(self):
+        self.assertEqual(hs.lookup_prints(self.INDEX, "Barrow-Downs"), {"ltc": "358"})
+
+    def test_introuvable(self):
+        self.assertFalse(hs.lookup_prints(self.INDEX, "Carte Inexistante"))
+
+
+class SetCover(unittest.TestCase):
+    def test_vide(self):
+        self.assertEqual(hs.greedy_set_cover({}), ([], {}))
+
+    def test_carte_sans_impression_ignoree(self):
+        ordre, cov = hs.greedy_set_cover({"A": {}, "B": {"x": "1"}})
+        self.assertEqual(cov, {"B": "x"})
+
+    def test_le_set_qui_couvre_le_plus_gagne(self):
+        ordre, cov = hs.greedy_set_cover({"A": {"x": "1", "y": "1"}, "B": {"y": "2"}, "C": {"y": "3"}})
+        self.assertEqual(ordre, [("y", 3)])
+        self.assertEqual(set(cov.values()), {"y"})
+
+    def test_egalite_departagee_de_facon_stable(self):
+        # à égalité de cartes couvertes, le code de set le plus grand (ordre alphabétique) gagne
+        cartes = {"A": {"aaa": "1", "zzz": "1"}}
+        self.assertEqual(hs.greedy_set_cover(cartes)[1], {"A": "zzz"})
+        self.assertEqual(hs.greedy_set_cover(dict(reversed(list(cartes.items()))))[1], {"A": "zzz"})
+
+    def test_entree_non_modifiee(self):
+        cartes = {"A": {"x": "1"}}
+        hs.greedy_set_cover(cartes)
+        self.assertEqual(cartes, {"A": {"x": "1"}})
+
+
+class ReutilisationDesSets(unittest.TestCase):
+    def test_carte_placee_dans_un_set_deja_utilise(self):
+        cartes = {"Bog": {"ltc": "358"}, "Heroic": {"ltc": "249", "who": "476"}}
+        self.assertEqual(hs.reuse_sets(cartes, {"Bog": "ltc"}), {"Heroic": "ltc"})
+
+    def test_le_set_le_plus_utilise_gagne(self):
+        deja = {"A": "ltc", "B": "ltc", "C": "cmm"}
+        cartes = {**{k: {v: "1"} for k, v in deja.items()}, "X": {"cmm": "1", "ltc": "2"}}
+        self.assertEqual(hs.reuse_sets(cartes, deja), {"X": "ltc"})
+
+    def test_aucun_set_commun(self):
+        self.assertEqual(hs.reuse_sets({"X": {"who": "1"}}, {"A": "ltc"}), {})
+
+    def test_rien_de_place(self):
+        self.assertEqual(hs.reuse_sets({"X": {"who": "1"}}, {}), {})
+
+    def test_carte_deja_placee_non_deplacee(self):
+        self.assertEqual(hs.reuse_sets({"A": {"ltc": "1", "cmm": "2"}}, {"A": "cmm", "B": "ltc", "C": "ltc"}), {})
+
+    def test_carte_sans_impression(self):
+        self.assertEqual(hs.reuse_sets({"X": {}}, {"A": "ltc"}), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

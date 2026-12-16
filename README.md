@@ -62,6 +62,14 @@ Aucun `.txt` ne doit traîner à la racine : les decks vont dans `originaux/`.
 - `apercu_prints.py` : page HTML locale pour comparer les impressions d'une carte.
 - `sets_config.py`, `cartes_custom.py`, `scryfall_bulk.py`, `manabase_optim.py` : configuration, cartes maison, données Scryfall, moteur d'optimisation.
 
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -t tests
+```
+
+Bibliothèque standard uniquement, sans réseau ; ta configuration n'est jamais modifiée. Les cas limites de lecture des decklists sont dans `tests/fixtures/`. `tests/test_couleurs.py` vérifie aussi, sur l'index Scryfall local s'il existe (sinon ce test est sauté), que les cartes proposées sont légales et dans l'identité couleur, pour les 32 identités possibles.
+
 ## Règles appliquées automatiquement
 
 - **Impressions** : jamais de cadre « futuriste » ; certaines cartes ont une impression imposée (Sol Ring, Arcane Signet, Counterspell…) ; les préférences de `config/sets_config.json` fixent l'ordre ; une carte va de préférence dans un set déjà utilisé par le deck ; foil seul, art illisible et sets bannis ne servent qu'en dernier recours.
