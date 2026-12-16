@@ -517,14 +517,15 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
                                      display_meta=(arg + "  " if arg else "") + desc)
 
     class DeckCompleter(Completer):
-        """Propose uniquement les .txt du dossier du script (originaux/, ou decklist/ pour l'équilibrage) :
+        """Propose uniquement les .txt des dossiers du script (originaux/ ; decklist/ et originaux/ pour l'équilibrage) :
         aucun parcours de l'arborescence."""
         def get_completions(self, document, complete_event):
             typed = document.text_before_cursor
-            for name in [n for f in deck_dirs(cur()) for n in root_txt_files(f)]:
-                if typed.lower() in name.lower():
-                    yield Completion(deck_arg(name), start_position=-len(typed),
-                                     display=name, display_meta=f"{folder}/")
+            for folder in deck_dirs(cur()):
+                for name in root_txt_files(folder):
+                    if typed.lower() in name.lower():
+                        yield Completion(deck_arg(name), start_position=-len(typed),
+                                         display=name, display_meta=f"{folder}/")
 
     # --- Widgets ------------------------------------------------------------
     # wrap_lines=False : sinon le texte qui remplit le cadre passe sur une 2e ligne invisible, le
