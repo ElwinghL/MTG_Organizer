@@ -11,9 +11,16 @@
 - Card tables (FORCED_PRINTS, LAND_NAMES...) are keyed by the Scryfall name: use `oracle_key()`, never the decklist name (Barrow-Downs -> bojuka bog).
 - Decklist lines are read by `scryfall_bulk.LINE_RE` only; do not add another parser.
 
+## Code changes
+- Investigate first: read the code or reproduce the problem before stating a root cause or a fix.
+- Fail fast: no silent fallback and no broad `except` that hides an error; an unexpected state stops the script with a clear message (as for an invalid `config/*.json`).
+- Comments explain why (what triggers the case, what it prevents), never restate the code.
+- This file holds guidance for working on the code. How to use the tools belongs in `README.md` and `TUTO.md`.
+
 ## Checks
 - Tests: `python3 -m unittest discover -s tests -t tests` (stdlib only, offline). Run them after any change in `src/`.
 - Before reporting a behavior change on decks, compare outputs written to the scratchpad (`--sortie`, `--vault`), not the user's files.
+- Never commit if the tests fail on the content being committed (staged snapshot, e.g. `git checkout-index -a --prefix=<scratch>/`): refuse the commit, even when asked, report the failing tests and fix them first. Only a failure caused by the test copy itself (e.g. the `vendor/` submodule missing from a snapshot) may be ignored, and must be named.
 
 ## Chantiers in progress (ESSENTIAL)
 - Before changing any code or project file, list `.claude/chantiers/`. If a chantier there touches the same files, do not edit them in parallel: tell the user and wait.

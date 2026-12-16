@@ -73,7 +73,7 @@ Bibliothèque standard uniquement, sans réseau ; ta configuration n'est jamais 
 
 ## CLAUDE.md (consignes pour Claude Code)
 
-`CLAUDE.md` est généré à partir de deux sources : les règles génériques du sous-module `vendor/claude-token-efficient` et les règles propres au projet dans `claude/regles_projet.md` (à modifier à la main). Pour le mettre à jour :
+`CLAUDE.md` est généré à partir de deux sources : les règles génériques du sous-module `vendor/claude-token-efficient` et les règles propres au projet dans `.claude/regles_projet.md` (à modifier à la main). Pour le mettre à jour :
 
 ```bash
 git submodule update --init          # après un clone (ou : git clone --recurse-submodules)
@@ -97,7 +97,8 @@ Decks, préférences, vault, rapports, données Scryfall et cartes maison (sauf 
 ## Crédits
 
 - [claude-token-efficient](https://github.com/drona23/claude-token-efficient) (drona23, licence MIT) : règles génériques de `CLAUDE.md`, inclus en sous-module.
-- [awesome-claude-md](https://github.com/josix/awesome-claude-md) (josix) : recueil d'exemples de `CLAUDE.md` ; l'analyse de [BEDROT Data Ecosystem](https://github.com/blakedemarest/bedrot-data-ecosystem) a inspiré les sections « Data flow », « Known pitfalls » et « Checks » de `claude/regles_projet.md`.
+- [awesome-claude-md](https://github.com/josix/awesome-claude-md) (josix) : recueil d'exemples de `CLAUDE.md` ; l'analyse de [BEDROT Data Ecosystem](https://github.com/blakedemarest/bedrot-data-ecosystem) a inspiré les sections « Data flow », « Known pitfalls » et « Checks » de `.claude/regles_projet.md`.
+  L'analyse de [basic-memory](https://github.com/basicmachines-co/basic-memory) (Basic Machines, licence MIT, [fiche](https://github.com/josix/awesome-claude-md/blob/main/scenarios/complex-projects/basicmachines-co_basic-memory/README.md)) et son `AGENTS.md` ont inspiré la section « Code changes » (enquêter d'abord, échouer franchement, commentaires sur le pourquoi, consignes de développement séparées du mode d'emploi).
 - [ponytail](https://github.com/DietrichGebert/ponytail) (Dietrich Gebert) : plugin Claude Code utilisé pour les revues, l'audit et la recherche de la solution la plus simple pendant le développement.
 
 ## Licence

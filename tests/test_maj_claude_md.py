@@ -18,7 +18,7 @@ class Composition(unittest.TestCase):
         self.assertEqual(m.compose("", "B\n"), m.ENTETE + "B\n")
 
     def test_entete_signale_les_sources(self):
-        self.assertIn("claude/regles_projet.md", m.compose("A", "B"))
+        self.assertIn(".claude/regles_projet.md", m.compose("A", "B"))
 
     def test_fichiers_reels_presents(self):
         # le sous-module doit être initialisé (git submodule update --init)

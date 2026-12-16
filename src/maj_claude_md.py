@@ -3,7 +3,7 @@
 maj_claude_md.py — met à jour CLAUDE.md à partir de ses deux sources :
 
   1. vendor/claude-token-efficient/CLAUDE.md  (sous-module git, règles génériques, MIT)
-  2. claude/regles_projet.md                  (règles propres au projet, à modifier à la main)
+  2. .claude/regles_projet.md                 (règles propres au projet, à modifier à la main)
 
 Étapes : met le sous-module à jour depuis GitHub, recompose CLAUDE.md (1 puis 2), affiche les
 différences avec le CLAUDE.md actuel, et n'écrit qu'après confirmation : un changement en amont
@@ -25,10 +25,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SUBMODULE = "vendor/claude-token-efficient"
 AMONT = ROOT / SUBMODULE / "CLAUDE.md"
-REGLES = ROOT / "claude" / "regles_projet.md"
+REGLES = ROOT / ".claude" / "regles_projet.md"
 CIBLE = ROOT / "CLAUDE.md"
 ENTETE = ("<!-- Généré par src/maj_claude_md.py depuis vendor/claude-token-efficient/CLAUDE.md et "
-          "claude/regles_projet.md : modifier ces sources, pas ce fichier. -->\n\n")
+          ".claude/regles_projet.md : modifier ces sources, pas ce fichier. -->\n\n")
 
 
 def compose(amont, regles):
