@@ -26,4 +26,13 @@ assert m.land_bonus(SHOCK, syn) >= m.land_bonus(TURBULENT, syn)
 
 m.NO_BASICS[0] = False
 assert m.land_status(TANGO) == "conditional"
+
+# Filtre des candidats : un terrain de terrains_bannis n'est jamais proposé.
+ctx = {"cmd": None, "tribal": [], "no_tribal": True, "spells": [],
+       "avail_types": set(m.BASIC_TYPE_COLOR), "families": set(), "lifeloss_on": False}
+cards = {c["name"].lower(): c for c in (SHOCK, TURBULENT)}
+m.BANNED_LANDS.add("turbulent shore")
+cands, excl = m.candidate_lands(cards, set(), set("WUBRG"), ctx, syn, False, False)
+assert [c["name"] for c in cands] == ["Hallowed Fountain"], cands
+assert excl["interdit"] == 1, excl
 print("OK")

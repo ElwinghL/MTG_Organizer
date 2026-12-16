@@ -1051,6 +1051,41 @@ def propose_utilities(cards, deck_names, identity, spells, rocks, medallions, ro
     return [c for _, c in scored[:room]]
 
 
+def candidate_lands(cards, in_deck, identity, ctx, syn, allow_gc, no_type_dep):
+    """Terrains proposables à l'ajout, et Counter des raisons d'exclusion."""
+    candidates, seen = [], set()
+    excl = Counter()
+    for c in cards.values():
+        if id(c) in seen:
+            continue
+        seen.add(id(c))
+        if not is_land(c) or is_basic(c) or "Basic" in c["type"]:
+            continue
+        if c["name"].lower() in in_deck or not c["legal"]:
+            continue
+        if c["gc"] and not allow_gc:
+            continue
+        if not c["identity"] <= identity:
+            continue
+        fam = family_of(c)
+        fam_on = bool(fam and fam in ctx["families"]) or bool(keyword_hit(c))
+        cols = land_colors(c, identity)
+        colorless_ok = fam_on and "C" in c["produced"] and len(identity) < 5
+        if not cols and not colorless_ok:
+            continue
+        if no_type_dep and type_dependent(c):
+            continue
+        reason = land_exclusion(c, ctx, True) or proposal_rejection(c, ctx)
+        if reason:
+            excl[reason.split(" (")[0]] += 1
+            continue
+        mono_ok = fam_on or (fetch_spec(c) and syn["landfall"])
+        if len(cols) < 2 and not mono_ok:
+            continue
+        candidates.append(c)
+    return candidates, excl
+
+
 def main():
     ap = argparse.ArgumentParser(description="Optimisation de mana base Commander")
     ap.add_argument("deck")
@@ -1299,38 +1334,9 @@ def main():
            "families": set(syn["fam"]), "lifeloss_on": bool(syn["lifeloss"])}
 
     # --- Candidats à l'ajout ---
-    in_deck = set(lands)
     deck_names = {c['name'].lower() for _, c in deck}
-    candidates, seen = [], set()
-    excl = Counter()
-    for c in cards.values():
-        if id(c) in seen:
-            continue
-        seen.add(id(c))
-        if not is_land(c) or is_basic(c) or "Basic" in c["type"]:
-            continue
-        if c["name"].lower() in in_deck or not c["legal"]:
-            continue
-        if c["gc"] and not args.allow_game_changers:
-            continue
-        if not c["identity"] <= identity:
-            continue
-        fam = family_of(c)
-        fam_on = bool(fam and fam in ctx["families"]) or bool(keyword_hit(c))
-        cols = land_colors(c, identity)
-        colorless_ok = fam_on and "C" in c["produced"] and len(identity) < 5
-        if not cols and not colorless_ok:
-            continue
-        if args.sans_dependance_types and type_dependent(c):
-            continue
-        reason = land_exclusion(c, ctx, True) or proposal_rejection(c, ctx)
-        if reason:
-            excl[reason.split(" (")[0]] += 1
-            continue
-        mono_ok = fam_on or (fetch_spec(c) and syn["landfall"])
-        if len(cols) < 2 and not mono_ok:
-            continue
-        candidates.append(c)
+    candidates, excl = candidate_lands(cards, set(lands), identity, ctx, syn,
+                                       args.allow_game_changers, args.sans_dependance_types)
 
     locked_excluded = {}
     libre_free = set()
