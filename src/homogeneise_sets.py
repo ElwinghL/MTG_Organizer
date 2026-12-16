@@ -533,6 +533,13 @@ def lookup_prints(index, card_name):
     return {}
 
 
+def oracle_key(card_name):
+    """Clé des tables par carte (FORCED_PRINTS, LAND_NAMES...) : nom Scryfall en minuscules,
+    après RENAME_MAP et les noms alternatifs (Barrow-Downs -> bojuka bog)."""
+    k = RENAME_MAP.get(card_name, card_name).lower().replace(" / ", " // ")
+    return ALIASES.get(k, k)
+
+
 def resolve_alias(card_name):
     """Renvoie le nom Oracle actuel si card_name est un alias connu, sinon None."""
     for name in (card_name, card_name.replace(" / ", " // ")):
@@ -812,22 +819,23 @@ def main():
     #     set-cover général sur le reste. ---
     priority_coverage = {}
     for name, sets in card_allowed.items():
+        k = oracle_key(name)
         order = PREFERRED_SETS
-        if name.lower() in LAND_NAMES or name.split(" / ")[0].lower() in LAND_NAMES:
+        if k in LAND_NAMES or k.split(" // ")[0] in LAND_NAMES:
             order = [LAND_FORCED_SET] + [x for x in PREFERRED_SETS
                                          if x != LAND_FORCED_SET]
-        if name.lower() in LAIR_NAMES:
+        if k in LAIR_NAMES:
             order = [LAIR_FORCED_SET] + [x for x in order if x != LAIR_FORCED_SET]
-        if name.lower() in ARTENCH_NAMES:
+        if k in ARTENCH_NAMES:
             order = list(order) + [x for x in ARTENCH_FALLBACK_SETS if x not in order]
-        if name.lower() in FORCED_PRINTS:
-            fs = FORCED_PRINTS[name.lower()][0]
+        if k in FORCED_PRINTS:
+            fs = FORCED_PRINTS[k][0]
             order = [fs] + [x for x in order if x != fs]
-        if name.lower() in ROCK_NAMES or name.split(" / ")[0].lower() in ROCK_NAMES:
-            order = [s for s in ROCK_STYLE_SETS if (name.lower(), s) in STYLE_PICK] + [ROCK_PREFERRED_SET] \
+        if k in ROCK_NAMES or k.split(" // ")[0] in ROCK_NAMES:
+            order = [s for s in ROCK_STYLE_SETS if (k, s) in STYLE_PICK] + [ROCK_PREFERRED_SET] \
                 + list(PREFERRED_SETS) + [x for x in ARTENCH_FALLBACK_SETS]
-            if name.lower() in FORCED_PRINTS:
-                order = [FORCED_PRINTS[name.lower()][0]] + order
+            if k in FORCED_PRINTS:
+                order = [FORCED_PRINTS[k][0]] + order
         for preferred in order:
             if preferred in sets:
                 priority_coverage[name] = preferred
@@ -931,7 +939,8 @@ def main():
                    else card_allowed[name].get(coverage[name]))
         tag = " [SET BANNI - aucune alternative]" if name in fallback_used else ""
 
-        is_land_card = name.lower() in LAND_NAMES or name.split(" / ")[0].lower() in LAND_NAMES
+        k = oracle_key(name)
+        is_land_card = k in LAND_NAMES or k.split(" // ")[0] in LAND_NAMES
         if new_set == cur_set and is_land_card and new_num and cur_num != new_num:
             # terrain déjà dans le bon set mais pas la bonne impression : on le change sans hésiter
             updated_lines.append(f"{qty} {RENAME_MAP.get(name, name)} ({new_set}) {new_num}")
