@@ -43,7 +43,7 @@ ROOT = HERE.parent if HERE.name == "src" else HERE
 sys.path.insert(0, str(HERE))
 
 from scryfall_bulk import LINE_RE  # noqa: E402  (lecteur de ligne commun)
-from sets_config import load_config  # noqa: E402
+from sets_config import load_commanders, load_config  # noqa: E402
 TYPE_ORDER = ["Commandant", "Creature", "Planeswalker", "Instant", "Sorcery", "Artifact",
               "Enchantment", "Battle", "Land"]
 TYPE_FR = {"Commandant": "Commandant", "Creature": "Créatures", "Planeswalker": "Planeswalkers",
@@ -177,10 +177,21 @@ def tts_urls(identity, stem, config_dir):
         return {}
 
 
-def tts_list(commander, cards, find, side=(), tokens=()):
+def commander_entry(stem, commander, table=None):
+    """(1, nom, set, num) du commandant absent de la decklist : impression de config/commandants.json
+    (homogénéisation de la chaîne avec --commander, ou choix sur la page d'aperçu), sinon sans impression."""
+    name, st, num = (load_commanders() if table is None else table).get(stem) or ("", "", "")
+    norm = lambda n: n.strip().lower().replace(" // ", " / ")
+    if stem and name and norm(name) == norm(commander):
+        return (1, name, st or None, num or None)
+    return (1, commander, None, None)
+
+
+def tts_list(commander, cards, find, side=(), tokens=(), stem=None):
     """(lignes, cartes maison exclues) de la liste à coller dans l'importeur TTS. Format vérifié à l'import
     (tests/tts/FORMAT.md) : en-têtes Arena Commander / Deck / Sideboard, un bloc chacun ; le commandant
-    arrive alors dans une pile à part ; les jetons, rangés par type, vont dans le bloc Sideboard."""
+    arrive alors dans une pile à part ; les jetons, rangés par type, vont dans le bloc Sideboard.
+    Deck et sideboard sont triés par type (TYPE_ORDER)."""
     custom = []
 
     def tts_lines(entries):
@@ -197,11 +208,12 @@ def tts_list(commander, cards, find, side=(), tokens=()):
     is_cmd = lambda e: commander and e[1].lower() == commander.lower()
     lines = []
     if commander:
-        cmd = [e for e in cards if is_cmd(e)] or [(1, commander, None, None)]
+        cmd = [e for e in cards if is_cmd(e)] or [commander_entry(stem, commander)]
         lines += ["Commander"] + tts_lines(cmd) + ["", "Deck"]
-    lines += tts_lines([e for e in cards if not is_cmd(e)])
+    by_type = lambda es: sorted(es, key=lambda e: type_rank(find(e[1])))   # stable : ordre du fichier par type
+    lines += tts_lines(by_type([e for e in cards if not is_cmd(e)]))
     if side or tokens:
-        lines += ["", "Sideboard"] + tts_lines(side)
+        lines += ["", "Sideboard"] + tts_lines(by_type(side))
     if tokens:                                    # « // » : ligne ignorée par l'importeur
         lines += ["// Jetons"] + list(tokens)
     return lines, custom
@@ -220,7 +232,7 @@ def tts_block(identity, commander, cards, find, config_dir, moxfield=None, stem=
         L += [f"**{label}** : {url}", "", f"![{label}]({url})", ""]
         if key == "playmat":
             L += ["Commande à coller dans le chat TTS :", "", "```", f"playmat {url}", "```", ""]
-    lines, custom = tts_list(commander, cards, find, side, tokens)
+    lines, custom = tts_list(commander, cards, find, side, tokens, stem)
     if moxfield:
         L += [f"Lien à coller dans l'importeur : {moxfield}", "", "Ou, sans Moxfield, la liste :", ""]
     else:
@@ -232,6 +244,20 @@ def tts_block(identity, commander, cards, find, config_dir, moxfield=None, stem=
     if custom:
         L += ["_Cartes maison non incluses, à ajouter à la main : " + ", ".join(custom) + "._", ""]
     return L
+
+
+TYPE_ORDER = [("Planeswalker", "Planeswalkers"), ("Battle", "Batailles"), ("Creature", "Créatures"),
+              ("Artifact", "Artefacts"), ("Enchantment", "Enchantements"), ("Instant", "Éphémères"),
+              ("Sorcery", "Rituels"), ("Land", "Terrains")]
+
+
+def type_rank(c):
+    """Rang de la carte dans TYPE_ORDER (len(TYPE_ORDER) : autre ou inconnue), d'après la face avant :
+    une créature-artefact est une créature, un artefact-terrain un terrain, un MDFC rituel // terrain un rituel."""
+    t = (c or {}).get("type", "").split("//")[0].split("—")[0]
+    if "Land" in t:
+        return len(TYPE_ORDER) - 1
+    return next((i for i, (k, _) in enumerate(TYPE_ORDER) if k in t), len(TYPE_ORDER))
 
 
 def main_type(c):

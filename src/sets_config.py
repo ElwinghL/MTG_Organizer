@@ -36,6 +36,7 @@ _HERE = Path(__file__).resolve().parent
 ROOT = _HERE.parent if _HERE.name.lower() == "src" else _HERE
 CONFIG_DIRNAME = "config"
 CONFIG_FILE = ROOT / CONFIG_DIRNAME / "sets_config.json"
+COMMANDERS_FILE = ROOT / CONFIG_DIRNAME / "commandants.json"
 _OLD_CONFIG_FILE = ROOT / "sets_config.json"      # ancien emplacement (racine)
 
 
@@ -125,6 +126,25 @@ def set_token(cfg, key, set_code=None, num=None, name=""):
     else:
         tokens.pop(key, None)
     return cfg
+
+
+def load_commanders():
+    """{deck : [carte, set, numéro]} : impression du commandant, gardée hors de decklist/ (bulk edit Moxfield).
+    Écrit par homogeneise_sets.py (chaîne avec --commander) et par la page d'aperçu (apercu_prints.py)."""
+    try:
+        data = json.loads(COMMANDERS_FILE.read_text(encoding="utf-8"))
+    except OSError:
+        return {}
+    except ValueError as e:        # comme sets_config.json : ne jamais écraser un fichier mal édité
+        sys.exit(f"{COMMANDERS_FILE} invalide ({e}) : corrige le fichier puis relance.")
+    return {str(k): [str(x) for x in v] for k, v in data.items() if isinstance(v, list) and len(v) == 3}
+
+
+def set_commander(stem, name, set_code, num):
+    data = load_commanders()
+    data[stem] = [name, (set_code or "").upper(), num or ""]
+    COMMANDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    COMMANDERS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def save_config(cfg):

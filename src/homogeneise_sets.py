@@ -106,7 +106,7 @@ def muted(msg, **kw):
 # Sets bannis "en dernier recours seulement", favoris (PREFERRED_SETS) et set des
 # terrains de base : lus dans sets_config.json (modifiable avec sets_config.py).
 # ---------------------------------------------------------------------------
-from sets_config import load_config, CONFIG_FILE   # gérés par sets_config.py
+from sets_config import load_config, set_commander, CONFIG_FILE   # gérés par sets_config.py
 _CFG = load_config()
 BANNED_SETS = set(_CFG["interdits"])      # déconseillés : dernier recours
 HARD_BANNED_SETS = set(_CFG["bannis"])   # dernier recours absolu
@@ -601,6 +601,19 @@ def merge_duplicate_lines(lines):
     return out
 
 
+def pop_commander(lines, name):
+    """(ligne du commandant, autres lignes) : le commandant est homogénéisé avec le deck mais ne va pas
+    dans decklist/ (destinée au bulk edit de Moxfield). Première ligne du deck principal à son nom."""
+    norm = lambda n: n.strip().lower().replace(" // ", " / ")
+    for i, raw in enumerate(lines):
+        if raw.strip().rstrip(":").lower() in ("sideboard", "maybeboard"):
+            break
+        m = LINE_RE.match(raw)
+        if m and norm(m.group("name")) == norm(name):
+            return raw, lines[:i] + lines[i + 1:]
+    return None, lines
+
+
 def parse_deck(path):
     lines = []
     with open(path, encoding="utf-8") as f:
@@ -746,7 +759,8 @@ def main():
     tous = "--tous" in args
     out_dir = None
     out_name = None
-    for flag in ("--sortie", "--nom"):
+    commandant = None
+    for flag in ("--sortie", "--nom", "--commandant"):
         if flag in args:
             i = args.index(flag)
             if i + 1 >= len(args):
@@ -754,6 +768,8 @@ def main():
                 sys.exit(1)
             if flag == "--sortie":
                 out_dir = Path(args[i + 1])
+            elif flag == "--commandant":
+                commandant = args[i + 1]
             else:
                 out_name = args[i + 1]
             del args[i:i + 2]
@@ -783,7 +799,7 @@ def main():
 
     if len(args) != 1:
         error("Usage: python3 homogeneise_sets.py <decklist.txt> [--refresh] "
-              "[--no-clipboard] [--no-vault] [--tous] [--sortie DOSSIER] [--nom FICHIER]")
+              "[--no-clipboard] [--no-vault] [--tous] [--sortie DOSSIER] [--nom FICHIER] [--commandant NOM]")
         sys.exit(1)
 
     in_path = Path(args[0])
@@ -1029,6 +1045,11 @@ def main():
             f.write("\n".join(report_lines))
 
     updated_lines = merge_duplicate_lines(updated_lines)   # ex. 18 + 5 Island devenues (SOS) 268
+    if commandant:                       # son impression sert à la liste Tabletop Simulator du vault
+        cmd_line, updated_lines = pop_commander(updated_lines, commandant)
+        m = LINE_RE.match(cmd_line or "")
+        if m:                            # config/commandants.json, éditable aussi depuis la page d'aperçu
+            set_commander(updated_path.stem, m.group("name").strip(), m.group("set"), m.group("num"))
     with open(updated_path, "w", encoding="utf-8") as f:
         f.write("\n".join(updated_lines) + "\n")
 

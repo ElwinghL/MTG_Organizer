@@ -53,7 +53,7 @@ def steps(deck_file, explicit_commander=None):
     cards, side = vo.parse_deck(deck_file), vo.parse_deck(deck_file, side=True)
     tokens = vo.deck_tokens(cards + side + [(1, commander, None, None)] * bool(commander), find, links, prints,
                             forced=vo.load_config().get("jetons"))
-    lines, custom = vo.tts_list(commander, cards, find, side, tokens)
+    lines, custom = vo.tts_list(commander, cards, find, side, tokens, stem)
     identity = ("".join(c for c in "WUBRG" if c in ccard["identity"]) or "C") if ccard else None
     urls = vo.tts_urls(identity, stem, vo.ROOT / "config")
     label = f"Liste de {stem} ({'commandant : ' + commander if commander else 'commandant inconnu'})"

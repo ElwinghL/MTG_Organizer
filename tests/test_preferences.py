@@ -116,3 +116,29 @@ class ImpressionsEtJetonsChoisis(AvecFichierTemporaire):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Commandants(AvecFichierTemporaire):
+    """config/commandants.json : impression du commandant, hors de decklist/."""
+
+    def setUp(self):
+        super().setUp()
+        self._vrai_cmd = sc.COMMANDERS_FILE
+        sc.COMMANDERS_FILE = Path(self._dossier.name) / "commandants.json"
+
+    def tearDown(self):
+        sc.COMMANDERS_FILE = self._vrai_cmd
+        super().tearDown()
+
+    def test_ecrit_puis_relu_sans_toucher_aux_autres_decks(self):
+        sc.set_commander("A", "Arzakon", "mbc", "33")
+        sc.set_commander("K", "Karador, Ghost Chieftain", None, None)
+        sc.set_commander("A", "Arzakon", "pmbc", "1")
+        self.assertEqual(sc.load_commanders(), {"A": ["Arzakon", "PMBC", "1"],
+                                                "K": ["Karador, Ghost Chieftain", "", ""]})
+
+    def test_json_invalide_arrete_sans_ecraser(self):
+        sc.COMMANDERS_FILE.write_text("{oups", encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            sc.set_commander("A", "Arzakon", "mbc", "33")
+        self.assertEqual(sc.COMMANDERS_FILE.read_text(encoding="utf-8"), "{oups")

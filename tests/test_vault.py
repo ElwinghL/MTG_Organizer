@@ -212,6 +212,23 @@ class ImporteurTTS(unittest.TestCase):
                          ["Commander", "1 Kenrith, the Returned King", "", "Deck", "1 Sol Ring", "",
                           "Sideboard", "1 Krav, the Unredeemed (BBD) 4"])
 
+    def test_impression_du_commandant_choisie_par_la_chaine(self):
+        table = {"K": ["Kenrith, the Returned King", "ELD", "303"]}
+        self.assertEqual(vo.commander_entry("K", "kenrith, the returned king", table),
+                         (1, "Kenrith, the Returned King", "ELD", "303"))
+        self.assertEqual(vo.commander_entry("K", "Karador", table), (1, "Karador", None, None))   # autre commandant
+        self.assertEqual(vo.commander_entry("X", "Karador", table), (1, "Karador", None, None))   # deck absent
+
+    def test_deck_trie_par_type(self):
+        types = {"a": "Artifact Land", "b": "Sorcery // Land", "c": "Artifact Creature — Golem", "d": "Instant",
+                 "e": "Legendary Planeswalker — Ajani", "f": "Enchantment", "g": "Artifact"}
+        cartes = {n: {"name": n, "type": t} for n, t in types.items()}
+        with __import__("tempfile").TemporaryDirectory() as cfg:
+            L = vo.tts_block("G", None, [(1, n, None, None) for n in "abcdefg"], cartes.get, cfg)
+        i = L.index("```")
+        self.assertEqual(L[i + 1:L.index("```", i + 1)], [f"1 {n}" for n in "ecgfdba"])
+
+
 class JetonsDuDeck(unittest.TestCase):
     """Impression des jetons : set de jetons d'un set du deck (le plus utilisé), sinon celle liée par Scryfall."""
     LINKS = {("snc", "1"): [("tresor", "tsnc", "17")], ("cmm", "5"): [("tresor", "tcmm", "40")],

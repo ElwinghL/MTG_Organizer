@@ -1774,6 +1774,8 @@ def main():
         return c["name"].lower() if c else None
     new_lines = build_proposed_lines(entries, resolve, to_cut,
                                      Counter(c["name"] for c in adds + util_adds))
+    if cmd is not None and not cmd_in_list:      # homogénéisé avec le deck, puis sorti de la decklist (--commandant)
+        new_lines.insert(0, f"1 {cmd['name'].replace(' // ', ' / ')}")
     prop_path = rep_dir / f"{deck_path.stem}.manabase_proposee.txt"
     prop_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
 
@@ -1790,6 +1792,8 @@ def main():
         sys.exit(1)
     info(f"\nHomogénéisation des impressions ({prop_path.name}) ...\n")
     cmd_line = [sys.executable, str(script), str(prop_path), "--nom", deck_path.name]
+    if cmd is not None:
+        cmd_line += ["--commandant", cmd["name"]]
     if args.no_clipboard:
         cmd_line.append("--no-clipboard")
     if args.no_vault:

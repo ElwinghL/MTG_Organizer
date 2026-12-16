@@ -108,3 +108,18 @@ class ChoixDuDeck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PageDuDeckTriee(unittest.TestCase):
+    def test_commandant_types_sideboard_puis_jetons(self):
+        cartes = [(1, "Island", None, None, find("Island")), (1, "Fire / Ice", None, None, find("Fire / Ice")),
+                  (1, "Krav", None, None, {"name": "Krav", "type": "Creature"}),
+                  (1, "Sol Ring", None, None, find("Sol Ring")),
+                  (1, "Kenrith", None, None, {"name": "Kenrith", "type": "Legendary Creature"})]
+        page = ap.build_html(Path("d.txt"), [], cartes, {}, {}, "t", commander="kenrith", side={"krav"},
+                             tokens=[("k", "Treasure", "tcmm", "9")], tprints={"k": {"img": {}}}).split("<div class='grid'>")[1]
+        ordre = [x for x in ("Commandant", "Kenrith", "Artefacts", "Sol Ring", "Éphémères", "Fire / Ice",
+                             "Terrains", "Island", "Sideboard", "Krav", "Jetons", "Treasure")]
+        pos = [page.index(">" + x if x in ("Kenrith", "Krav", "Treasure") else x) for x in ordre]
+        self.assertEqual(pos, sorted(pos))
+        self.assertIn("data-key='k'", page)

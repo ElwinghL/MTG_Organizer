@@ -133,3 +133,17 @@ class ExportMoxfieldAvecSideboard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CommandantHorsDeLaDecklist(unittest.TestCase):
+    """Le commandant est homogénéisé avec le deck puis sorti de decklist/ (bulk edit Moxfield)."""
+
+    def test_sorti_du_deck_principal(self):
+        lignes = ["1 Karador, Ghost Chieftain (CMM) 342", "1 Sol Ring (CMM) 400", "SIDEBOARD:", "1 Krav (BBD) 4"]
+        self.assertEqual(hs.pop_commander(lignes, "karador, ghost chieftain"),
+                         ("1 Karador, Ghost Chieftain (CMM) 342", lignes[1:]))
+
+    def test_double_face_et_sideboard_ignore(self):
+        self.assertEqual(hs.pop_commander(["1 A / B (X) 1"], "A // B")[0], "1 A / B (X) 1")
+        lignes = ["1 Sol Ring", "SIDEBOARD:", "1 Krav (BBD) 4"]
+        self.assertEqual(hs.pop_commander(lignes, "Krav"), (None, lignes))
