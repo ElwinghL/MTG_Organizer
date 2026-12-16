@@ -12,8 +12,9 @@ Avec --cartes : une note par carte (<vault>/Cartes/<nom>.md : texte, liens, deck
 l'utilisent, liens [[wiki]] pour le graphe Obsidian).
 Avec --rulings : télécharge les rulings officiels (API Scryfall, mis en cache dans
 scryfall_data/rulings_cache.json) et les recopie dans les notes de cartes (--cartes).
-À chaque passage : <vault>/Code/ (une note par module, lue dans le source) et les couleurs
-du graphe (.obsidian/graph.json : le code d'un côté, les decks de l'autre).
+À chaque passage : <vault>/Types/ (une note par type de carte), <vault>/Code/ (une note par module, lue dans le source) et les couleurs
+du graphe (.obsidian/graph.json : code, decks, mots-clés, une couleur par type de carte) ; le vault
+s'ouvre sur la vue graphique globale (.obsidian/workspace.json, à générer Obsidian fermé).
 
 Usage :
     python3 vault_obsidian.py decklist/MonDeck.txt [autres.txt ...] [--vault vault]
@@ -50,6 +51,9 @@ TYPE_FR = {"Commandant": "Commandant", "Creature": "Créatures", "Planeswalker":
            "Instant": "Éphémères", "Sorcery": "Rituels", "Artifact": "Artefacts",
            "Enchantment": "Enchantements", "Battle": "Batailles", "Land": "Terrains",
            "Autre": "Autres"}
+TYPE_TAG = {"Creature": "creature", "Planeswalker": "planeswalker", "Instant": "instant", "Sorcery": "sorcery",
+            "Artifact": "artifact", "Enchantment": "enchantment", "Battle": "battle", "Land": "land",
+            "Autre": "other"}   # tag ASCII des notes de carte et de type (couleur dans le graphe)
 BAD_FILE = re.compile(r'[\\/:*?"<>|#^\[\]]')
 
 
@@ -136,7 +140,8 @@ def lookup(oracle, alias, n):
 
 def deck_commander(stem, explicit, cmd_mana, oracle, find):
     """(nom, carte) du commandant : donné, sinon --commander du dernier lancement de manabase
-    (historique), sinon rapports/<deck>.manabase.txt. Un nom partiel est complété (« Arzakon »)."""
+    (historique), sinon rapports/<deck>.manabase.txt,
+    sinon config/commandants.json. Un nom partiel est complété (« Arzakon »)."""
     commander = explicit
     if not commander and cmd_mana:
         _, o = split_cmd(cmd_mana["cmd"])
@@ -148,6 +153,8 @@ def deck_commander(stem, explicit, cmd_mana, oracle, find):
         if rp.exists():
             mm = re.search(r"commandant : (.+?)\)", rp.read_text(encoding="utf-8")[:600])
             commander = mm.group(1).strip() if mm else None
+    if not commander:   # deck jamais passé par manabase avec --commander : nom noté dans config/commandants.json
+        commander = load_commanders().get(stem, [None])[0]
     ccard = find(commander) if commander else None
     if commander and ccard is None:          # nom partiel (« Arzakon » -> « Arzakon, Primal Genius »)
         cl = commander.lower()
@@ -157,6 +164,13 @@ def deck_commander(stem, explicit, cmd_mana, oracle, find):
         if ccard:
             commander = ccard["name"]
     return commander, ccard
+
+
+def deck_identity(ccard, cards):
+    """Lettres WUBRG (« C » si incolore) : celles du commandant, sinon, commandant inconnu, celles des
+    non-terrains du deck (même déduction que manabase.py). cards peut contenir None (carte introuvable)."""
+    src = [ccard] if ccard else [c for c in cards if c and main_type(c) != "Land"]
+    return "".join(x for x in "WUBRG" if any(x in c["identity"] for c in src)) or "C"
 
 
 def last_manabase_cmd(deck_file):
@@ -191,7 +205,7 @@ def tts_list(commander, cards, find, side=(), tokens=(), stem=None):
     """(lignes, cartes maison exclues) de la liste à coller dans l'importeur TTS. Format vérifié à l'import
     (tests/tts/FORMAT.md) : en-têtes Arena Commander / Deck / Sideboard, un bloc chacun ; le commandant
     arrive alors dans une pile à part ; les jetons, rangés par type, vont dans le bloc Sideboard.
-    Deck et sideboard sont triés par type (TYPE_ORDER)."""
+    Deck et sideboard sont triés par type (SORT_ORDER)."""
     custom = []
 
     def tts_lines(entries):
@@ -246,18 +260,18 @@ def tts_block(identity, commander, cards, find, config_dir, moxfield=None, stem=
     return L
 
 
-TYPE_ORDER = [("Planeswalker", "Planeswalkers"), ("Battle", "Batailles"), ("Creature", "Créatures"),
+SORT_ORDER = [("Planeswalker", "Planeswalkers"), ("Battle", "Batailles"), ("Creature", "Créatures"),
               ("Artifact", "Artefacts"), ("Enchantment", "Enchantements"), ("Instant", "Éphémères"),
               ("Sorcery", "Rituels"), ("Land", "Terrains")]
 
 
 def type_rank(c):
-    """Rang de la carte dans TYPE_ORDER (len(TYPE_ORDER) : autre ou inconnue), d'après la face avant :
+    """Rang de la carte dans SORT_ORDER (len(SORT_ORDER) : autre ou inconnue), d'après la face avant :
     une créature-artefact est une créature, un artefact-terrain un terrain, un MDFC rituel // terrain un rituel."""
     t = (c or {}).get("type", "").split("//")[0].split("—")[0]
     if "Land" in t:
-        return len(TYPE_ORDER) - 1
-    return next((i for i, (k, _) in enumerate(TYPE_ORDER) if k in t), len(TYPE_ORDER))
+        return len(SORT_ORDER) - 1
+    return next((i for i, (k, _) in enumerate(SORT_ORDER) if k in t), len(SORT_ORDER))
 
 
 def main_type(c):
@@ -449,9 +463,20 @@ def card_keywords(c, all_kw):
     return sorted(set(kws))
 
 
+FIND = None   # recherche de carte du lancement en cours (main), pour card_link
+
+
+def card_link(name):
+    """Lien vers la note de la carte, nommée d'après le nom Scryfall : le nom de la decklist peut différer
+    (Moxfield « A / B » contre « A // B », nom alternatif), et un lien vers une note absente crée une note
+    vide au clic dans Obsidian. Carte introuvable : pas de note, donc pas de lien."""
+    c = FIND(name) if ARGS.cartes and FIND else None
+    return f"[[Cartes/{safe(c['name'])}|{name}]]" if c else name
+
+
 def card_line(q, name, c, st, num):
     """Ligne de la liste d'un deck : quantité, nom (lien vers la note si --cartes), Scryfall, EDHREC."""
-    nm = f"[[Cartes/{safe(name)}|{name}]]" if ARGS.cartes else name
+    nm = card_link(name)
     if c and c.get("custom"):
         return f"- {q} {nm} · _carte personnalisée_"
     c0 = c or {"name": name, "prints": []}
@@ -579,8 +604,8 @@ def main():
     ap.add_argument("--vault", default=str(ROOT / "vault"), help="dossier du vault (défaut : vault/)")
     ap.add_argument("--commander", help="commandant (sinon déduit de l'historique des options)")
     ap.add_argument("--reset", action="store_true",
-                    help="efface tout ce que le script a généré dans le vault (Decks/, Cartes/, Mots-cles/, Code/, "
-                         "Accueil.md) puis reconstruit tout de zéro depuis decklist/ (avec --cartes)")
+                    help="efface tout ce que le script a généré dans le vault (Decks/, Cartes/, Mots-cles/, Types/, "
+                         "Code/) puis reconstruit tout de zéro depuis decklist/ (avec --cartes)")
     ap.add_argument("--oui", action="store_true", help="avec --reset : pas de confirmation")
     ap.add_argument("--reset-historique", action="store_true",
                     help="avec --reset : efface aussi l'historique des options (.historique.jsonl)")
@@ -592,7 +617,7 @@ def main():
     if ARGS.reset:
         import shutil
         vroot = Path(ARGS.vault)
-        gen = [vroot / "Decks", vroot / "Cartes", vroot / "Mots-cles", vroot / "Code", vroot / "Accueil.md"]
+        gen = [vroot / "Decks", vroot / "Cartes", vroot / "Mots-cles", vroot / "Types", vroot / "Code"]
         if ARGS.reset_historique:
             gen.append(vroot / ".historique.jsonl")
         present = [p for p in gen if p.exists()]
@@ -666,6 +691,8 @@ def main():
 
     def find(n):
         return lookup(oracle, alias, n)
+    global FIND
+    FIND = find
 
     # Cartes introuvables : on cherche d'abord une version plus récente du bulk Scryfall
     # (nouveau set), on ré-indexe si besoin, puis on relance la détection.
@@ -691,6 +718,7 @@ def main():
     rcache_p = ROOT / "scryfall_data" / "rulings_cache.json"
     rcache = json.loads(rcache_p.read_text(encoding="utf-8")) if rcache_p.exists() else {}
     used = {}                                   # nom de carte -> [decks]
+    commanders = {}                             # nom Scryfall du commandant -> decks (hors decklist)
 
     for deck_file in ARGS.decks:
         stem = Path(deck_file).stem
@@ -698,7 +726,9 @@ def main():
         hist = load_history(deck_file)
         cmd_mana = last_manabase_cmd(deck_file)
         commander, ccard = deck_commander(stem, ARGS.commander, cmd_mana, oracle, find)
-        identity = "".join(c for c in "WUBRG" if ccard and c in ccard["identity"]) if ccard else ""
+        if ccard:   # le commandant n'est plus dans decklist/ : sans ça, pas de note de carte pour lui
+            used.setdefault(ccard["name"], []).append(stem)
+            commanders.setdefault(ccard["name"], set()).add(stem)
         side = parse_deck(deck_file, side=True)
         groups, total, missing = {}, 0, []
         for q, name, st, num in cards:
@@ -712,6 +742,7 @@ def main():
                 t = "Commandant"
             groups.setdefault(t, []).append((q, name, c, st, num))
             used.setdefault(name, []).append(stem)
+        identity = deck_identity(ccard, [c for g in groups.values() for _, _, c, _, _ in g])
 
         L = ["---",
              f"deck: \"{stem}\"",
@@ -719,12 +750,11 @@ def main():
              f"identite: \"{identity}\"",
              f"cartes: {total}",
              f"maj: {dt.date.today().isoformat()}",
-             "tags: [mtg, deck]", "---", "", f"# {stem}", ""]
+             "tags: [deck]", "---", "", f"# {stem}", ""]
         if commander:
-            L.append(f"**Commandant** : [[Cartes/{safe(commander)}|{commander}]]" if ARGS.cartes
-                     else f"**Commandant** : {commander}")
+            L.append(f"**Commandant** : {card_link(commander)}")
         if identity:
-            L.append(f"**Identité** : {identity}")
+            L.append(f"**Identité** : {identity}" + ("" if ccard else " (déduite des cartes du deck)"))
         if MOXFIELD.get(stem):
             L.append(f"**Moxfield** : {MOXFIELD[stem]}")
         L += [f"**Cartes** : {total}", ""]
@@ -739,8 +769,8 @@ def main():
         if fk:
             tg = [re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFD", c.lower()).encode("ascii", "ignore").decode()).strip("-") for c, _ in fk]
             for i_, l_ in enumerate(L):
-                if l_ == "tags: [mtg, deck]":
-                    L[i_] = "tags: [mtg, deck, " + ", ".join("finisseur-" + t for t in tg) + "]"
+                if l_ == "tags: [deck]":
+                    L[i_] = "tags: [deck, " + ", ".join("finisher-" + t for t in tg) + "]"
                     break
 
         L += ["## Options utilisées", ""]
@@ -781,7 +811,7 @@ def main():
         rapp_p = find_rep("manabase_proposee.rapport.txt", "rapport.txt")
         if rap or sets_p:
             rn = f"{stem} - rapport"
-            body = [f"---\ndeck: \"{stem}\"\ntags: [mtg, rapport]\n---\n\n# Rapport : {stem}\n",
+            body = [f"---\ndeck: \"{stem}\"\ntags: [report]\n---\n\n# Rapport : {stem}\n",
                     f"Retour : [[Decks/{safe(stem)}|{stem}]]\n", "# Manabase\n"]
             if rap:
                 body.append(synth_manabase(rap.read_text(encoding="utf-8")))
@@ -822,7 +852,7 @@ def main():
                 L.append(card_line(q, name, c, st, num))
                 used.setdefault(name, []).append(stem)
             L.append("")
-        L += tts_block((identity or "C") if ccard else None, commander, cards, find, ROOT / "config",
+        L += tts_block(identity if ccard else None, commander, cards, find, ROOT / "config",
                        MOXFIELD.get(stem), stem, side,
                        deck_tokens(cards + side + [(1, commander, None, None)] * bool(commander), find, *TOKENS,
                                    forced=load_config().get("jetons")))
@@ -835,7 +865,13 @@ def main():
     every_deck = list(dict.fromkeys(ARGS.decks + [str(p) for p in sorted(dl.glob("*.txt"))
                                                   if not is_report(p) and len(parse_deck(p)) >= 3]))
     card_decks, kw_cards, kw_decks, card_side = deck_membership(every_deck, find, all_kw)
+    for n, ds in commanders.items():
+        card_decks.setdefault(n, set()).update(ds)
+        for k in card_keywords(find(n), all_kw):
+            kw_cards.setdefault(k, set()).add(n)
+            kw_decks.setdefault(k, set()).update(ds)
     write_keyword_notes(vault, kw_cards, kw_decks, ARGS.cartes)
+    write_type_notes(vault, card_decks, find, ARGS.cartes)
     if ARGS.cartes:
         (vault / "Cartes").mkdir(exist_ok=True)
         if ARGS.rulings:
@@ -860,8 +896,9 @@ def main():
             written.add(c["name"])
             decks = card_decks.get(c["name"], set())
             L = ["---", f"carte: \"{c['name']}\"", f"type: \"{c['type']}\"",
-                 f"mv: {int(c['cmc'])}", "tags: [mtg, carte]", "---", "", f"# {c['name']}", "",
-                 f"*{c['type']}* · {c['cost'] or '—'}", "", c["text"].replace("\n", "\n\n"), ""]
+                 f"mv: {int(c['cmc'])}", f"tags: [card, {TYPE_TAG[main_type(c)]}]", "---", "",
+                 f"# {c['name']}", "",
+                 f"*{c['type']}* · {c['cost'] or '—'} · [[Types/{TYPE_FR[main_type(c)]}|{TYPE_FR[main_type(c)]}]]", "", c["text"].replace("\n", "\n\n"), ""]
             ck = card_keywords(c, all_kw)
             if ck:
                 L += ["**Mots-clés** : " + " · ".join(f"[[Mots-cles/{safe(k)}|{k}]]" for k in ck), ""]
@@ -884,7 +921,7 @@ def main():
         print(f"{len(written)} note(s) de carte dans {vault / 'Cartes'}")
     write_code_notes(vault)
     write_graph_colors(vault)
-    write_home(vault)
+    write_graph_startup(vault)
 
 
 ROLE_PATTERNS = {
@@ -1069,7 +1106,7 @@ def voltron_pieces(allc):
 
 
 def _names(ns, n=8):
-    ns = [f"[[Cartes/{safe(x)}|{x}]]" if ARGS.cartes else x for x in ns[:n]]
+    ns = [card_link(x) for x in ns[:n]]
     return ", ".join(ns)
 
 
@@ -1255,57 +1292,12 @@ def presentation_block(stem, ccard, groups, deck_kw, cfg_dir):
     return L
 
 
-def write_home(vault):
-    """Page d'accueil du vault : liste de TOUS les decks présents + mini-tutoriel."""
-    rows = []
-    for p in sorted((vault / "Decks").glob("*.md")):
-        txt = p.read_text(encoding="utf-8")
-        if "tags: [mtg, rapport]" in txt:
-            continue
-        fm = dict(re.findall(r'^(\w+): "?(.*?)"?$', txt.split("---")[1], re.M)) if txt.startswith("---") else {}
-        rap = vault / "Decks" / "Rapports" / f"{p.stem} - rapport.md"
-        rows.append((p.stem, fm.get("commandant", ""), fm.get("identite", ""), fm.get("cartes", ""),
-                     fm.get("maj", ""), rap.exists()))
-    kw = len(list((vault / "Mots-cles").glob("*.md"))) if (vault / "Mots-cles").is_dir() else 0
-    nc = len(list((vault / "Cartes").glob("*.md"))) if (vault / "Cartes").is_dir() else 0
-    L = ["---", "tags: [mtg, accueil]", "---", "", "# MTG Organizer : mes decks", "",
-         f"{len(rows)} deck(s) · {nc} note(s) de carte · {kw} mot(s)-clé(s)", "",
-         "## Decks", "",
-         "| Deck | Commandant | Couleurs | Cartes | Mis à jour | Rapport |", "|---|---|---|---|---|---|"]
-    for stem, cmd, ident, n, maj, rap in rows:
-        L.append(f"| [[Decks/{safe(stem)}\\|{stem}]] | {cmd} | {ident} | {n} | {maj} | "
-                 + (f"[[Decks/Rapports/{safe(stem)} - rapport\\|rapport]]" if rap else "") + " |")
-    if not rows:
-        L.append("| _(aucun deck : lance « Vault Obsidian » depuis le lanceur)_ | | | | | |")
-    L += ["", "## Explorer", "",
-          "- **Mots-clés** : dossier `Mots-cles/` (Landfall, Flying, Ward…), chaque note liste les cartes et decks concernés.",
-          "- **Cartes** : dossier `Cartes/` (texte, liens Scryfall/EDHREC, rulings, mots-clés, decks).",
-          "- **Code** : dossier `Code/` (une note par module du projet, générée depuis le source ; "
-          "point d'entrée : « Index du code »).",
-          "- **Graphe** : ouvre la vue graphe (Ctrl+G) pour voir quels decks partagent des cartes et des mots-clés. "
-          "Orange : decks, cartes, mots-clés ; bleu : le code, un îlot à part (aucun lien vers les decks).",
-          "", "## Mode d'emploi du vault", "",
-          "1. **Chaque deck** a une note `Decks/<deck>` : commandant, couleurs, **options utilisées** "
-          "(tableau, commande rejouable, historique), mots-clés du deck, liste par type avec liens Scryfall (S) et EDHREC (E).",
-          "2. **Le rapport** `Decks/Rapports/<deck> - rapport` résume la manabase (couleurs, synergies, terrains ajoutés) et les impressions (sets).",
-          "3. **Les rulings** sont dans les notes de cartes ; les liens **S** ouvrent la page Scryfall de la carte.",
-          "4. **Mise à jour** : le vault est régénéré en fin de chaîne `manabase` → `homogeneise_sets` → `vault_obsidian`. "
-          "Pour tous les decks d'un coup : « Vault Obsidian » avec `--scan --cartes --rulings`.",
-          "5. **Ne modifie pas ces notes à la main** : elles sont réécrites à chaque génération. "
-          "Mets tes notes perso dans un autre dossier du vault (ex. `Notes/`), jamais écrasé.",
-          "6. **Recherche** : la barre de recherche (Ctrl+Shift+F) et les propriétés (`commandant`, `identite`) "
-          "permettent de retrouver un deck ; `tag:#mtg` liste toutes les notes générées.",
-          "", "Tutoriel complet du projet : `TUTO.md` à la racine du dépôt.", ""]
-    (vault / "Accueil.md").write_text("\n".join(L), encoding="utf-8")
-    print(f"Page d'accueil : {vault / 'Accueil.md'}")
-
-
 def write_keyword_notes(vault, kw_cards, kw_decks, with_cards):
     d = vault / "Mots-cles"
     d.mkdir(parents=True, exist_ok=True)
     for k, names in kw_cards.items():
         q = urllib.parse.quote(f"keyword:{k}")
-        L = ["---", f"motcle: \"{k}\"", "tags: [mtg, mot-cle]", "---", "", f"# {k}", "",
+        L = ["---", f"motcle: \"{k}\"", "tags: [keyword]", "---", "", f"# {k}", "",
              f"[Règle (MTG Wiki)](https://mtg.wiki/page/{urllib.parse.quote(k.replace(' ', '_'))}) · "
              f"[Cartes avec ce mot-clé (Scryfall)](https://scryfall.com/search?q={q}) · "
              f"[EDHREC](https://edhrec.com/search?q={urllib.parse.quote(k)})", "",
@@ -1316,7 +1308,35 @@ def write_keyword_notes(vault, kw_cards, kw_decks, with_cards):
     print(f"{len(kw_cards)} note(s) de mot-clé dans {d}")
 
 
-GRAPH_GROUPS = [("tag:#code", 0x4A90D9), ("tag:#mtg", 0xE0A030)]   # bleu : code ; orange : decks, cartes
+def write_type_notes(vault, card_decks, find, with_cards):
+    """Une note par type de carte (<vault>/Types/<type>.md) : decks et cartes de ce type, d'après le type
+    principal (main_type) des cartes de toutes les decklists (card_decks : {nom Scryfall: decks})."""
+    d = vault / "Types"
+    d.mkdir(parents=True, exist_ok=True)
+    by_type = {}
+    for name, decks in card_decks.items():
+        by_type.setdefault(main_type(find(name)), []).append((name, decks))
+    for t, cards in by_type.items():
+        per_deck = {}
+        for _, decks in cards:
+            for x in decks:
+                per_deck[x] = per_deck.get(x, 0) + 1
+        L = ["---", f"typecarte: \"{t}\"", f"tags: [type, {TYPE_TAG[t]}]", "---", "", f"# {TYPE_FR[t]}", "",
+             f"{len(cards)} carte(s) différente(s) de ce type dans tes decks.", "", "## Decks", ""]
+        L += [f"- [[Decks/{safe(x)}|{x}]] ({n})" for x, n in sorted(per_deck.items())]
+        L += ["", "## Cartes", ""]
+        L += [(f"- [[Cartes/{safe(n)}|{n}]]" if with_cards else f"- {n}") for n, _ in sorted(cards)] + [""]
+        (d / f"{safe(TYPE_FR[t])}.md").write_text("\n".join(L), encoding="utf-8")
+    print(f"{len(by_type)} note(s) de type dans {d}")
+
+
+# Obsidian colore un nœud avec le PREMIER groupe qui correspond (code d'abord).
+GRAPH_GROUPS = [("tag:#code", 0x4A90D9), ("tag:#deck", 0xF1C40F), ("tag:#keyword", 0x3F51B5),
+                ("tag:#creature", 0x27AE60), ("tag:#planeswalker", 0x9B59B6),
+                ("tag:#instant", 0x48C9B0), ("tag:#sorcery", 0xC0392B),
+                ("tag:#artifact", 0xCDDC39), ("tag:#enchantment", 0xF5A0C8),
+                ("tag:#battle", 0xA0522D), ("tag:#land", 0xC8A165),
+                ("tag:#other", 0x666666), ("tag:#report", 0xE67E22)]
 
 
 def code_notes(paths, tests=()):
@@ -1391,9 +1411,27 @@ def write_graph_colors(vault):
     except ValueError:
         print(f"{p} illisible : couleurs du graphe non écrites.")
         return
-    ours = {q for q, _ in GRAPH_GROUPS}
+    ours = {q for q, _ in GRAPH_GROUPS} | {"tag:#mtg"}   # tag:#mtg : ancien groupe de ce script, retiré
     cfg["colorGroups"] = ([{"query": q, "color": {"a": 1, "rgb": c}} for q, c in GRAPH_GROUPS]
                           + [g for g in cfg.get("colorGroups", []) if g.get("query") not in ours])
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def write_graph_startup(vault):
+    """Obsidian rouvre la disposition de .obsidian/workspace.json : la zone principale y devient un seul
+    onglet, la vue graphique globale (panneaux latéraux gardés), pour que le vault s'ouvre sur le graphe."""
+    p = vault / ".obsidian" / "workspace.json"
+    try:
+        cfg = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    except ValueError:
+        print(f"{p} illisible : ouverture sur le graphe non réglée.")
+        return
+    leaf = "6d7467677261706b"     # identifiants fixes au format d'Obsidian (16 chiffres hexadécimaux)
+    cfg["main"] = {"id": "6d74676d61696e30", "type": "split", "direction": "vertical", "children": [
+        {"id": "6d74677461627330", "type": "tabs", "children": [
+            {"id": leaf, "type": "leaf", "state": {"type": "graph", "state": {}}}]}]}
+    cfg["active"] = leaf
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 

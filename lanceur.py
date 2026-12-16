@@ -106,7 +106,7 @@ SCRIPTS = [
                 "liste par type avec liens Scryfall (rulings) et EDHREC, rapport de manabase.",
         "deck": True,
         "options": [
-            ("--reset", "", "Efface tout le vault généré (Decks, Cartes, Mots-cles, Accueil) et le reconstruit de zéro depuis decklist/ (confirmation demandée)", False),
+            ("--reset", "", "Efface tout le vault généré (Decks, Cartes, Mots-cles, Types, Code) et le reconstruit de zéro depuis decklist/ (confirmation demandée)", False),
             ("--oui", "", "Avec --reset : sans confirmation", False),
             ("--reset-historique", "", "Avec --reset : efface aussi l'historique des options", False),
             ("--scan", "DOSSIER", "Traite TOUS les .txt de decklist/ (ou DOSSIER) sans rien refaire; le champ deck accepte aussi decklist/*.txt", False),

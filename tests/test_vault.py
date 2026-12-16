@@ -178,6 +178,53 @@ class Voltron(unittest.TestCase):
         self.assertEqual(vo.voltron_pieces(allc), ["Bonesplitter"])
 
 
+class IdentiteDuDeck(unittest.TestCase):
+    """Identité de la note de deck : vide autrefois quand le commandant était inconnu."""
+    TERRAIN = {"type": "Land", "identity": "R"}
+    SORT = {"type": "Instant", "identity": "UG"}
+
+    def test_celle_du_commandant(self):
+        self.assertEqual(vo.deck_identity({"type": "Creature", "identity": "WB"}, [self.SORT]), "WB")
+
+    def test_commandant_inconnu_deduite_des_non_terrains(self):
+        self.assertEqual(vo.deck_identity(None, [self.TERRAIN, None, self.SORT]), "UG")
+
+    def test_incolore(self):
+        self.assertEqual(vo.deck_identity({"type": "Artifact", "identity": ""}, []), "C")
+
+    def test_commandant_note_dans_commandants_json(self):
+        import json, tempfile
+        from pathlib import Path
+        import sets_config as sc
+        vrai = sc.COMMANDERS_FILE
+        with tempfile.TemporaryDirectory() as d:
+            sc.COMMANDERS_FILE = Path(d) / "commandants.json"
+            sc.COMMANDERS_FILE.write_text(json.dumps({"Deck_Sans_Rapport": ["Krav, the Unredeemed", "", ""]}))
+            try:
+                nom, carte = vo.deck_commander("Deck_Sans_Rapport", None, None, CARTES, find)
+            finally:
+                sc.COMMANDERS_FILE = vrai
+        self.assertEqual((nom, carte), ("Krav, the Unredeemed", CARTES["krav, the unredeemed"]))
+
+
+class ListeDuDeck(unittest.TestCase):
+    def test_lien_vers_la_note_au_nom_scryfall(self):
+        # « Fangorn Forest » (nom de la decklist) : la note est celle de Yavimaya ; un lien vers une note
+        # absente créait une note vide au clic (Cheerful Osteomancer / Raise Dead contre // Raise Dead)
+        import argparse
+        ancien = getattr(vo, "ARGS", None), vo.FIND
+        vo.ARGS, vo.FIND = argparse.Namespace(cartes=True), find
+        try:
+            self.assertEqual(vo.card_link("Fangorn Forest"), "[[Cartes/Yavimaya, Cradle of Growth|Fangorn Forest]]")
+            self.assertEqual(vo.card_link("Carte Inconnue"), "Carte Inconnue")
+        finally:
+            vo.ARGS, vo.FIND = ancien
+
+    def test_sections_de_la_note_de_deck_sont_des_types_connus(self):
+        # un TYPE_ORDER redéfini en paires (nom, libellé) vidait la liste des notes de deck
+        self.assertTrue(all(t in vo.TYPE_FR and (t == "Commandant" or t in vo.TYPE_TAG) for t in vo.TYPE_ORDER))
+
+
 class ImporteurTTS(unittest.TestCase):
     """Format vérifié par import réel (tests/tts/FORMAT.md, test 5) : « 1 Storm Crow (9ED) 100 », en-têtes Arena
     Commander / Deck / Sideboard séparés par une ligne vide, « A // B » pour une carte double face."""
@@ -301,9 +348,34 @@ class DocumentationDuCode(unittest.TestCase):
         g = self.tmp / ".obsidian" / "graph.json"
         g.parent.mkdir()
         g.write_text(json.dumps({"showTags": True, "colorGroups": [{"query": "path:Notes", "color": {"a": 1, "rgb": 1}},
-                                                                    {"query": "tag:#code", "color": {"a": 1, "rgb": 2}}]}))
+                                                                    {"query": "tag:#code", "color": {"a": 1, "rgb": 2}},
+                                                                    {"query": "tag:#mtg", "color": {"a": 1, "rgb": 3}}]}))
         vo.write_graph_colors(self.tmp)
         vo.write_graph_colors(self.tmp)
         cfg = json.loads(g.read_text())
         self.assertTrue(cfg["showTags"])
-        self.assertEqual(["tag:#code", "tag:#mtg", "path:Notes"], [x["query"] for x in cfg["colorGroups"]])
+        q = [x["query"] for x in cfg["colorGroups"]]
+        self.assertEqual((q[0], q[-1]), ("tag:#code", "path:Notes"))   # nos groupes d'abord, ceux de l'utilisateur gardés
+        self.assertIn("tag:#land", q)
+        self.assertNotIn("tag:#mtg", q)
+
+    def test_s_ouvre_sur_le_graphe_en_gardant_les_panneaux(self):
+        import json
+        w = self.tmp / ".obsidian" / "workspace.json"
+        w.parent.mkdir()
+        w.write_text(json.dumps({"left": {"id": "x"}, "main": {"id": "y", "children": []}, "active": "z"}))
+        vo.write_graph_startup(self.tmp)
+        cfg = json.loads(w.read_text())
+        self.assertEqual(cfg["left"], {"id": "x"})
+        leaf = cfg["main"]["children"][0]["children"][0]
+        self.assertEqual((leaf["state"]["type"], leaf["id"]), ("graph", cfg["active"]))
+
+    def test_une_note_par_type(self):
+        cartes = {"Forest": {"type": "Basic Land — Forest"}, "Elf": {"type": "Creature — Elf"},
+                  "Bear": {"type": "Artifact Creature — Bear"}}
+        vo.write_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A", "B"}, "Bear": {"B"}}, cartes.get, True)
+        self.assertEqual(sorted(p.name for p in (self.tmp / "Types").iterdir()), ["Créatures.md", "Terrains.md"])
+        t = (self.tmp / "Types" / "Créatures.md").read_text()
+        self.assertIn("tags: [type, creature]", t)
+        self.assertIn("- [[Decks/B|B]] (2)", t)
+        self.assertIn("- [[Cartes/Bear|Bear]]", t)

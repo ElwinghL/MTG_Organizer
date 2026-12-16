@@ -315,7 +315,7 @@ def _foot(deck_stem, token):
 
 
 def build_html(deck, decks, cards, pindex, cfg, token, commander=None, side=frozenset(), tokens=(), tprints=None):
-    """Page d'un deck : commandant, deck par type (vo.TYPE_ORDER), sideboard (side : noms en minuscules des
+    """Page d'un deck : commandant, deck par type (vo.SORT_ORDER), sideboard (side : noms en minuscules des
     cartes hors du deck), puis les jetons du deck [(clé, nom, set, num)], cliquables comme en mode Jetons."""
     esc = html.escape
     out = [_head(deck.stem, decks, deck), "<div class='grid'>"]
@@ -327,7 +327,7 @@ def build_html(deck, decks, cards, pindex, cfg, token, commander=None, side=froz
         if name in side:
             return 2, 0, "Sideboard"
         r = vo.type_rank(e[4])
-        return 1, r, (vo.TYPE_ORDER[r][1] if r < len(vo.TYPE_ORDER) else "Autres")
+        return 1, r, (vo.SORT_ORDER[r][1] if r < len(vo.SORT_ORDER) else "Autres")
 
     last = None
     for e in sorted(cards, key=lambda e: section(e)[:2]):
