@@ -171,7 +171,7 @@ Ne modifie pas les notes générées à la main : elles sont réécrites à chaq
 |---|---|
 | `apercu_prints.py` | Page locale des impressions d'un deck, en deux colonnes (deck à gauche, choix à droite) : origine de chaque impression (choisie, forcée, préférée, algo), choix d'une autre impression pour tous les decks (celle du commandant va dans `config/commandants.json`), ★ favori / neutre / ⚠ déconseillé / ⛔ banni par set. Mode « Jetons » : forcer l'impression d'un jeton sur tous les decks, ou laisser le choix automatique |
 | `equilibrage.py` | Comptes par fonction et retraits / ajouts proposés (voir [Équilibrage du deck](#équilibrage-du-deck)) |
-| `tts.py` | Copie la liste d'un deck pour l'importeur de Tabletop Simulator, puis, à chaque Entrée, le dos de carte et la commande `playmat` |
+| `tts.py` | Copie le dos de carte d'un deck, puis, à chaque Entrée, sa liste pour l'importeur de Tabletop Simulator et la commande `playmat` |
 | `sets_config.py` | Sets favoris / déconseillés / bannis, set des basiques (`liste`, `favori ajouter CODE`, `interdit ajouter CODE`, `banni ajouter CODE`, `terrains CODE`, `reinitialiser`) |
 | `scryfall_bulk.py` | Télécharge / met à jour les données (`--info`, `--refresh`, `--force`, `--diagnostic`) |
 | `cartes_custom.py` | Liste et vérifie `custom/` |
