@@ -29,3 +29,7 @@
 - Before changing any code or project file, list `.claude/chantiers/`. If a chantier there touches the same files, do not edit them in parallel: tell the user and wait.
 - Before starting a chantier, create `.claude/chantiers/<short-name>.md`: start date, problem, files touched, plan, status checklist. Keep the status up to date.
 - Commit only your own changes (stage your hunks with `git apply --cached` if another agent has uncommitted edits in the same file). Once the work is finished and committed, delete the chantier file.
+
+## End of session
+- When the user writes "Agent, terminé.": reply with a summary of the work done in the session (changes, commits, tests, what is left open, chantier files still present). Close any chantier of yours that is finished and committed. Claude cannot run `/compact` or end the session itself: finish the summary by asking the user to type `/compact`, then `/exit`.
+- How to address the user on a given PC lives in `.claude/rules/*.local.md` (gitignored, local only).

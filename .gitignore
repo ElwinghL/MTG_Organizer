@@ -37,3 +37,6 @@ scryfall_data/*
 .venv/
 __pycache__/
 *.pyc
+
+# Instructions Claude propres à un PC (nom de l'utilisateur...)
+.claude/rules/*.local.md
