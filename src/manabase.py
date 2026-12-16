@@ -254,6 +254,52 @@ def parse_deck(path):
     return entries
 
 
+def _set_qty(raw, qty):
+    """Remplace la quantité en tête de ligne, en gardant le format « 2x » s'il y est."""
+    return re.sub(r"^\s*\d+(x?)", lambda m: f"{qty}{m.group(1)}", raw, count=1)
+
+
+def build_proposed_lines(entries, resolve, to_cut, add_total):
+    """Lignes de la liste proposée : retraits appliqués, ajouts fusionnés.
+
+    entries : sortie de parse_deck ; resolve(nom) -> nom Scryfall en minuscules (ou None) ;
+    to_cut : {nom Scryfall minuscule: exemplaires à retirer} ; add_total : {nom Scryfall: nombre}.
+    Une carte ajoutée déjà présente dans le deck principal voit la quantité de sa première
+    ligne augmenter (set et numéro conservés) ; sinon elle va sur une nouvelle ligne avant le
+    sideboard, jamais dedans."""
+    to_cut = Counter(to_cut)
+    lines, kept = [], {}                 # kept : nom -> [index de la ligne, quantité]
+    side_at = None
+    for e in entries:
+        if e["name"] is None:
+            if e.get("side") and side_at is None:
+                side_at = len(lines)
+            lines.append(e["raw"])
+            continue
+        k = resolve(e["name"])
+        qty = e["qty"]
+        if k and to_cut[k] > 0:
+            cut_n = min(to_cut[k], qty)
+            to_cut[k] -= cut_n
+            qty -= cut_n
+            if not qty:
+                continue
+        if k and k not in kept:
+            kept[k] = [len(lines), qty]
+        lines.append(e["raw"] if qty == e["qty"] else _set_qty(e["raw"], qty))
+    added = []
+    for nm, n in add_total.items():
+        k = nm.lower()
+        if k in kept:
+            kept[k][1] += n
+            lines[kept[k][0]] = _set_qty(lines[kept[k][0]], kept[k][1])
+        else:
+            added.append(f"{n} {nm.replace(' // ', ' / ')}")
+    side_at = len(lines) if side_at is None else side_at
+    lines[side_at:side_at] = added
+    return lines
+
+
 def find_card(cards, alias, name):
     for n in (name, name.replace(" / ", " // "), name.split(" / ")[0], name.split(" // ")[0]):
         k = n.lower()
@@ -1720,28 +1766,12 @@ def main():
     to_cut = Counter(c["name"].lower() for c in cuts)
     for k_, (c_, q_) in dropped.items():      # terrains interdits retirés du deck
         to_cut[c_["name"].lower()] += q_
-    new_lines = []
-    side_at = None                       # les ajouts vont avant le sideboard, pas dedans
-    for e in entries:
-        if e["name"] is None:
-            if e["side"] and side_at is None:
-                side_at = len(new_lines)
-            new_lines.append(e["raw"])
-            continue
-        c = find_card(cards, alias, e["name"])
-        k = c["name"].lower() if c else None
-        if k in to_cut and to_cut[k] > 0:
-            cut_n = min(to_cut[k], e["qty"])
-            to_cut[k] -= cut_n
-            left = e["qty"] - cut_n
-            if left:
-                new_lines.append(re.sub(r"^\s*\d+x?", str(left), e["raw"], count=1))
-            continue
-        new_lines.append(e["raw"])
-    add_total = Counter(c["name"] for c in adds + util_adds)
-    added = [f"{n} {nm.replace(' // ', ' / ')}" for nm, n in add_total.items()]
-    side_at = len(new_lines) if side_at is None else side_at
-    new_lines[side_at:side_at] = added
+
+    def resolve(name):
+        c = find_card(cards, alias, name)
+        return c["name"].lower() if c else None
+    new_lines = build_proposed_lines(entries, resolve, to_cut,
+                                     Counter(c["name"] for c in adds + util_adds))
     prop_path = rep_dir / f"{deck_path.stem}.manabase_proposee.txt"
     prop_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
 

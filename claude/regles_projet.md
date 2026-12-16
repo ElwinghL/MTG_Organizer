@@ -14,3 +14,8 @@
 ## Checks
 - Tests: `python3 -m unittest discover -s tests -t tests` (stdlib only, offline). Run them after any change in `src/`.
 - Before reporting a behavior change on decks, compare outputs written to the scratchpad (`--sortie`, `--vault`), not the user's files.
+
+## Chantiers in progress (ESSENTIAL)
+- Before changing any code or project file, list `.claude/chantiers/`. If a chantier there touches the same files, do not edit them in parallel: tell the user and wait.
+- Before starting a chantier, create `.claude/chantiers/<short-name>.md`: start date, problem, files touched, plan, status checklist. Keep the status up to date.
+- Commit only your own changes (stage your hunks with `git apply --cached` if another agent has uncommitted edits in the same file). Once the work is finished and committed, delete the chantier file.

@@ -575,6 +575,30 @@ def _strip_markers(raw):
     return re.sub(r"(?:\s+\*[A-Za-z]+\*)+\s*$", "", raw)
 
 
+def merge_duplicate_lines(lines):
+    """Fusionne les lignes du deck principal qui désignent la même impression (même texte après
+    la quantité, set compris) : quantités additionnées, à la place de la première. Les lignes
+    sans set (cartes personnalisées, introuvables), non parsées et celles du sideboard ou du
+    maybeboard ne sont jamais fusionnées."""
+    out, first = [], {}
+    side = False
+    for raw in lines:
+        side = side or raw.strip().rstrip(":").lower() in ("sideboard", "maybeboard")
+        m = None if side else LINE_RE.match(raw)
+        if not m or not m.group("set"):
+            out.append(raw)
+            continue
+        key = raw[m.end("qty"):].lstrip("x").strip()
+        if key in first:
+            i, q = first[key]
+            first[key] = (i, q + int(m.group("qty")))
+            out[i] = re.sub(r"^\s*\d+", str(first[key][1]), out[i], count=1)
+            continue
+        first[key] = (len(out), int(m.group("qty")))
+        out.append(raw)
+    return out
+
+
 def parse_deck(path):
     lines = []
     with open(path, encoding="utf-8") as f:
@@ -786,7 +810,6 @@ def main():
 
     card_allowed = {}
     card_banned = {}
-    card_current = {}
 
     # Union des clés des deux index, pour proposer des suggestions même si
     # le nom correct se trouve uniquement dans le pool de repli.
@@ -798,7 +821,6 @@ def main():
         banned = lookup_prints(fallback_index, name)
         card_allowed[name] = allowed
         card_banned[name] = banned
-        card_current[name] = (entry["qty"], entry["set"], entry["num"], entry["raw"])
         if (allowed or banned) and name.lower() not in primary_index \
                 and name.lower() not in fallback_index:
             real = resolve_alias(name)
@@ -927,7 +949,8 @@ def main():
                     basics_changed += 1
             continue
 
-        qty, cur_set, cur_num, raw = card_current[name]
+        # valeurs de cette ligne-ci (un nom peut figurer sur plusieurs lignes)
+        qty, cur_set, cur_num, raw = entry["qty"], entry["set"], entry["num"], entry["raw"]
 
         if name not in coverage and (name.lower() in NEVER_SKIPPED or name.split(" / ")[0].lower() in NEVER_SKIPPED):
             updated_lines.append(f"{qty} {name}")       # n'existe que sous un cadre jamais utilisé : sans impression
@@ -1003,6 +1026,7 @@ def main():
                     f"{not_found} introuvables\n" + "=" * 80 + "\n")
             f.write("\n".join(report_lines))
 
+    updated_lines = merge_duplicate_lines(updated_lines)   # ex. 18 + 5 Island devenues (SOS) 268
     with open(updated_path, "w", encoding="utf-8") as f:
         f.write("\n".join(updated_lines) + "\n")
 
