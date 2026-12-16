@@ -20,7 +20,7 @@
 ## Checks
 - Tests: `python3 -m unittest discover -s tests -t tests` (stdlib only, offline). Run them after any change in `src/`.
 - Before reporting a behavior change on decks, compare outputs written to the scratchpad (`--sortie`, `--vault`), not the user's files.
-- Never commit if the tests fail on the content being committed (staged snapshot, e.g. `git checkout-index -a --prefix=<scratch>/`): refuse the commit, even when asked, report the failing tests and fix them first. Only a failure caused by the test copy itself (e.g. the `vendor/` submodule missing from a snapshot) may be ignored, and must be named.
+- Never commit if the tests fail on the content being committed (staged snapshot, e.g. `git checkout-index -a --prefix=<scratch>/`): refuse the commit, even when asked, report the failing tests and fix them first.
 
 ## Chantiers in progress (ESSENTIAL)
 - Before changing any code or project file, list `.claude/chantiers/`. If a chantier there touches the same files, do not edit them in parallel: tell the user and wait.

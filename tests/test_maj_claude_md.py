@@ -1,4 +1,4 @@
-"""Composition de CLAUDE.md : règles génériques (sous-module) puis règles du projet."""
+"""Composition de CLAUDE.md : règles génériques (.claude/regles_generiques.md) puis règles du projet."""
 import unittest
 
 import aide  # noqa: F401
@@ -21,7 +21,6 @@ class Composition(unittest.TestCase):
         self.assertIn(".claude/regles_projet.md", m.compose("A", "B"))
 
     def test_fichiers_reels_presents(self):
-        # le sous-module doit être initialisé (git submodule update --init)
         self.assertTrue(m.AMONT.exists(), m.AMONT)
         self.assertTrue(m.REGLES.exists(), m.REGLES)
 
