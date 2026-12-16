@@ -313,6 +313,23 @@ def card_keywords(c, all_kw):
     return sorted(set(kws))
 
 
+def deck_membership(deck_files, find, all_kw):
+    """Appartenance calculée sur TOUTES les decklists (pas seulement celles du lancement) :
+    {carte: decks}, {mot-clé: cartes}, {mot-clé: decks}. Clés = noms Scryfall des cartes."""
+    card_decks, kw_cards, kw_decks = {}, {}, {}
+    for f in deck_files:
+        stem = Path(f).stem
+        for _q, name, _s, _n in parse_deck(f):
+            c = find(name)
+            if c is None:
+                continue
+            card_decks.setdefault(c["name"], set()).add(stem)
+            for k in card_keywords(c, all_kw):
+                kw_cards.setdefault(k, set()).add(c["name"])
+                kw_decks.setdefault(k, set()).add(stem)
+    return card_decks, kw_cards, kw_decks
+
+
 def split_cmd(cmd):
     """(script, [(option, valeur)]) à partir de la ligne de commande enregistrée."""
     script = next((Path(a).name for a in cmd if a.endswith(".py")), "?")
@@ -515,7 +532,6 @@ def main():
     vault = Path(ARGS.vault)
     (vault / "Decks").mkdir(parents=True, exist_ok=True)
     all_kw = sorted({k for c in oracle.values() for k in c.get("kw", [])}, key=lambda k: -len(k))
-    kw_cards, kw_decks = {}, {}                # mot-clé -> cartes / decks (notes « Mots-clés »)
     docs = option_docs()
     rcache_p = ROOT / "scryfall_data" / "rulings_cache.json"
     rcache = json.loads(rcache_p.read_text(encoding="utf-8")) if rcache_p.exists() else {}
@@ -580,8 +596,6 @@ def main():
                 if c_:
                     for k_ in card_keywords(c_, all_kw):
                         deck_kw.setdefault(k_, []).append(name_)
-                        kw_cards.setdefault(k_, set()).add(name_)
-                        kw_decks.setdefault(k_, set()).add(stem)
         L += presentation_block(stem, ccard, groups, deck_kw, ROOT / "config")
         fk = FINISHER_TAGS.get(stem, [])
         if fk:
@@ -675,6 +689,10 @@ def main():
         (vault / "Decks" / f"{safe(stem)}.md").write_text("\n".join(L), encoding="utf-8")
         print(f"Note du deck : {vault / 'Decks' / (safe(stem) + '.md')}")
 
+    dl = ROOT / "decklist"
+    every_deck = list(dict.fromkeys(ARGS.decks + [str(p) for p in sorted(dl.glob("*.txt"))
+                                                  if not is_report(p) and len(parse_deck(p)) >= 3]))
+    card_decks, kw_cards, kw_decks = deck_membership(every_deck, find, all_kw)
     write_keyword_notes(vault, kw_cards, kw_decks, ARGS.cartes)
     if ARGS.cartes:
         (vault / "Cartes").mkdir(exist_ok=True)
@@ -692,10 +710,13 @@ def main():
                 print(f"  Repli API : {len(todo)} carte(s) à interroger (3 en parallèle, cadence limitée)...")
                 with ThreadPoolExecutor(max_workers=3) as ex:
                     list(ex.map(lambda cc: fetch_rulings(cc, rcache), todo))
-        for name, decks in used.items():
+        written = set()
+        for name in used:
             c = find(name)
-            if c is None:
+            if c is None or c["name"] in written:
                 continue
+            written.add(c["name"])
+            decks = card_decks.get(c["name"], set())
             L = ["---", f"carte: \"{c['name']}\"", f"type: \"{c['type']}\"",
                  f"mv: {int(c['cmc'])}", "tags: [mtg, carte]", "---", "", f"# {c['name']}", "",
                  f"*{c['type']}* · {c['cost'] or '—'}", "", c["text"].replace("\n", "\n\n"), ""]
@@ -717,14 +738,14 @@ def main():
         if ARGS.rulings:
             rcache_p.parent.mkdir(exist_ok=True)
             rcache_p.write_text(json.dumps(rcache, ensure_ascii=False), encoding="utf-8")
-        print(f"{len(used)} note(s) de carte dans {vault / 'Cartes'}")
+        print(f"{len(written)} note(s) de carte dans {vault / 'Cartes'}")
     write_home(vault)
 
 
 ROLE_PATTERNS = {
     "Ramp": r"search your library for [^.]*\b(?:basic land|land card)[^.]*onto the battlefield|put (?:a|up to \w+) lands? [^.]*onto the battlefield|\{T\}: Add \{|adds? (?:an additional|\w+ mana)",
-    "Pioche": r"\bdraws? (?:a|two|three|\w+) cards?\b|\bdraw a card\b",
-    "Suppression ciblée": r"(?:destroy|exile) target|deals? \d+ damage to (?:any|target)|gets? -\d+/-\d+|return target [^.]*to its owner's hand",
+    "Pioche": r"(?<!would )\bdraws? (?:a|two|three|\w+) cards?\b",   # « would draw » : rappel de Dredge
+    "Suppression ciblée": r"(?:destroy|exile) target (?!(?:[\w-]+ ){0,2}creatures? you control)|deals? \d+ damage to (?:any|target)|gets? -\d+/-\d+|return target [^.]*to its owner's hand",
     "Balayage": r"(?:destroy|exile) (?:all|each) (?:creature|nonland|permanent|artifact|enchantment)|each creature gets -",
     "Protection": r"hexproof|indestructible|protection from|counter target (?:spell|noncreature)|phase[sd]? out|prevent all (?:combat )?damage|can't be countered|regenerate",
     "Recursion": r"return [^.]*(?:card|permanent|creature)[^.]*from (?:your|a) graveyard|from your graveyard (?:onto|to)|play lands? from your graveyard",
@@ -893,8 +914,11 @@ def voltron_pieces(allc):
         for m in re.finditer(r"\+(\d+)/\+(\d+)", txt):
             s += int(m.group(1)) + int(m.group(2)) * 0.5
         s += 4 * bool(re.search(r"double strike", txt)) + 2 * bool(re.search(r"can't be blocked|menace|flying|trample", txt))
-        s += 2 * bool(re.search(r"hexproof|indestructible|shroud|protection from", txt)) + 2 * bool(re.search(r"additional combat|untap", txt))
+        s += 2 * bool(re.search(r"additional combat|untap", txt))
         s += 3 * bool(re.search(r"equipped creature (?:gets|has) [^.]*(?:for each|equal to)|enchanted creature gets [^.]*(?:for each|equal to)", txt))
+        if s == 0:                   # protection / célérité seule (Greaves, Boots, Darksteel Plate) : pas une pièce voltron
+            continue
+        s += 2 * bool(re.search(r"hexproof|indestructible|shroud|protection from", txt))
         res.append((s, n))
     return [n for s, n in sorted(res, key=lambda x: (-x[0], x[1]))]
 
@@ -1016,6 +1040,16 @@ def generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw,
     return L
 
 
+def detect_roles(spells):
+    """[(rôle, [noms])] des sorts (q, nom, carte) selon ROLE_PATTERNS."""
+    roles = []
+    for role, pat in ROLE_PATTERNS.items():
+        names = sorted({n for q, n, c in spells if re.search(pat, c["text"], re.I)})
+        if names:
+            roles.append((role, names))
+    return roles
+
+
 def presentation_block(stem, ccard, groups, deck_kw, cfg_dir):
     """Présentation du deck GÉNÉRÉE automatiquement (archétype, plan de jeu, wincon, type de jeu,
     points d'attention) + analyse chiffrée ; config/presentations/<deck>.md = notes personnelles ajoutées."""
@@ -1024,11 +1058,7 @@ def presentation_block(stem, ccard, groups, deck_kw, cfg_dir):
     spells = [(q, n, c) for q, n, c in allc if "Land" not in c["type"]]
     nspell = sum(q for q, *_ in spells)
     comp = {k: sum(q for q, *_ in groups[k]) for k in groups if k not in ("Land", "Commandant")}
-    roles = []
-    for role, pat in ROLE_PATTERNS.items():
-        names = sorted({n for q, n, c in spells if re.search(pat, c["text"], re.I)})
-        if names:
-            roles.append((role, names))
+    roles = detect_roles(spells)
     wins = sorted({n for q, n, c in allc if WIN_RE.search(c["text"])})
     total_gc = sum(q for q, n, c in allc if c.get("gc"))
     manual, replace = None, False
