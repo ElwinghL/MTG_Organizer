@@ -229,6 +229,7 @@ Decks, préférences, vault, rapports, données Scryfall et cartes maison (sauf 
 - [claude-token-efficient](https://github.com/drona23/claude-token-efficient) (drona23, licence MIT) : règles génériques de `CLAUDE.md`, copiées de son `CLAUDE.md` (version du 2026-06-15, commit 0d30a6d) dans `.claude/regles_generiques.md` ; sa licence est dans `.claude/regles_generiques.LICENSE`.
 - [awesome-claude-md](https://github.com/josix/awesome-claude-md) (josix) : recueil d'exemples de `CLAUDE.md` ; l'analyse de [BEDROT Data Ecosystem](https://github.com/blakedemarest/bedrot-data-ecosystem) a inspiré les sections « Data flow », « Known pitfalls » et « Checks » de `.claude/regles_projet.md`.
   L'analyse de [basic-memory](https://github.com/basicmachines-co/basic-memory) (Basic Machines, licence MIT, [fiche](https://github.com/josix/awesome-claude-md/blob/main/scenarios/complex-projects/basicmachines-co_basic-memory/README.md)) et son `AGENTS.md` ont inspiré la section « Code changes » (enquêter d'abord, échouer franchement, commentaires sur le pourquoi, consignes de développement séparées du mode d'emploi).
+- [user-3417 sur Printing Proxies](https://www.printingproxies.com/mtg-proxy-custom-card/?id=user-3417) : dos de carte en vitrail par identité de couleur, utilisés dans `config/tts.json`.
 - [ponytail](https://github.com/DietrichGebert/ponytail) (Dietrich Gebert) : plugin Claude Code utilisé pour les revues, l'audit et la recherche de la solution la plus simple pendant le développement.
 
 ## Licence
