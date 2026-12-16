@@ -22,7 +22,8 @@ Synergies détectées automatiquement dans le texte du deck (désactivables avec
     --landfall    beaucoup de landfall            -> fetchlands, karoos favorisés
     --perte-vie   déclencheurs « perd des PV »    -> terrains qui font perdre des PV
                   (shocks, pain, fetchs...) favorisés. Sans cette synergie, ces terrains restent
-                  autorisés (même à 3+ couleurs) mais subissent un malus
+                  autorisés (même à 3+ couleurs) mais subissent un malus (sauf les shocks :
+                  perte de PV optionnelle)
     --gain-vie    déclencheurs « gagne des PV »   -> terrains qui font gagner des PV
 
 Autres options :
@@ -434,6 +435,12 @@ def land_colors(c, identity):
 
 def land_status(c):
     st = tapped_status(c)
+    # Sans basiques, « engagé sauf si vous contrôlez deux terrains de base » (Canopy Vista,
+    # Prairie Stream...) entre toujours engagé.
+    if (st == "conditional" and NO_BASICS[0]
+            and re.search(r"enters?( the battlefield)? tapped unless you control [^.]*\bbasic lands?\b",
+                          c["text"], re.I)):
+        return "tapped"
     fs = fetch_spec(c)
     if fs:
         if fs["tapped"] or fs["slow"] or st == "tapped":
@@ -927,6 +934,8 @@ def land_bonus(c, syn):
     if loses_life(c):
         if syn["lifeloss"]:
             b += LIFELOSS_BONUS * syn["lifeloss"]["scale"]
+        elif re.search(r"you may pay \d+ life", c["text"], re.I) and not deals_damage_to_you(c, c["text"]):
+            pass                         # shock : perte de PV optionnelle et unique, pas de malus
         elif len(land_colors(c, IDENTITY)) > MAX_COLORS_HURTING:
             b -= LIFELOSS_MALUS_3C       # autorisé, mais la perte de PV n'est pas voulue
         else:
