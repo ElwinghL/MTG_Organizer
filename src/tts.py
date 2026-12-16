@@ -2,9 +2,8 @@
 """
 tts.py — prépare l'import d'un deck dans Tabletop Simulator, une étape à la fois :
 
-  1. la liste du deck (commandant, deck, sideboard, jetons) est copiée dans le presse-papier :
-     colle-la dans l'importeur ;
-  2. Entrée : l'URL du dos de carte est copiée ;
+  1. l'URL du dos de carte est copiée dans le presse-papier ;
+  2. Entrée : la liste du deck (commandant, deck, sideboard, jetons) est copiée : colle-la dans l'importeur ;
   3. Entrée : s'il y en a un, la commande « playmat URL » est copiée : colle-la dans le chat TTS.
 
 La liste est la même que dans la section « Tabletop Simulator » de la note du deck (vault_obsidian.py) ;
@@ -40,7 +39,7 @@ def choose_deck(files):
 
 
 def steps(deck_file, explicit_commander=None):
-    """[(libellé, texte à copier)] : liste, dos, puis playmat s'il existe."""
+    """[(libellé, texte à copier)] : dos, liste, puis playmat s'il existe."""
     import scryfall_bulk as sb
     with contextlib.redirect_stdout(io.StringIO()):          # messages d'index : inutiles ici
         oracle, alias = sb.get_shared_index()
@@ -59,10 +58,10 @@ def steps(deck_file, explicit_commander=None):
     label = f"Liste de {stem} ({'commandant : ' + commander if commander else 'commandant inconnu'})"
     if custom:
         label += f" ; cartes maison à ajouter à la main : {', '.join(custom)}"
-    out = [(label, "\n".join(lines) + "\n")]
-    out.append(("Dos de carte", urls["dos"]) if urls.get("dos")
-               else ("Dos de carte : aucune URL dans config/tts.json pour ce deck ni pour l'identité "
-                     f"« {identity or '?'} »", None))
+    out = [("Dos de carte", urls["dos"]) if urls.get("dos")
+           else ("Dos de carte : aucune URL dans config/tts.json pour ce deck ni pour l'identité "
+                 f"« {identity or '?'} »", None)]
+    out.append((label, "\n".join(lines) + "\n"))
     if urls.get("playmat"):
         out.append(("Playmat (commande à coller dans le chat TTS)", f"playmat {urls['playmat']}"))
     return out

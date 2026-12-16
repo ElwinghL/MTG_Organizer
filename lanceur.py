@@ -120,9 +120,9 @@ SCRIPTS = [
     {
         "file": "tts.py",
         "label": "Import Tabletop Simulator",
-        "desc": "Choisit un deck de decklist/ (ou tape son nom dans les options), copie sa liste pour "
-                "l'importeur TTS (commandant, deck, sideboard, jetons), puis, à chaque Entrée, l'URL du "
-                "dos de carte et la commande playmat (config/tts.json).",
+        "desc": "Choisit un deck de decklist/ (ou tape son nom dans les options), puis copie une étape "
+                "à chaque Entrée : l'URL du dos de carte, la liste pour l'importeur TTS (commandant, deck, "
+                "sideboard, jetons), puis la commande playmat (config/tts.json).",
         "deck": False,
         "options": [
             ("--commander", "NOM", "Commandant (sinon déduit de l'historique ou du rapport de manabase)", False),
