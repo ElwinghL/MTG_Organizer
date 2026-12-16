@@ -636,7 +636,7 @@ def main():
                 sys.exit(0)
         for p in present:
             shutil.rmtree(p) if p.is_dir() else p.unlink()
-        ARGS.cartes = True
+        ARGS.cartes = ARGS.rulings = True      # reconstruction complète : rulings recopiés comme dans la chaîne
         if not ARGS.decks and ARGS.scan is None:
             ARGS.scan = ""
 
@@ -870,7 +870,8 @@ def main():
         for k in card_keywords(find(n), all_kw):
             kw_cards.setdefault(k, set()).add(n)
             kw_decks.setdefault(k, set()).update(ds)
-    write_keyword_notes(vault, kw_cards, kw_decks, ARGS.cartes)
+    import scryfall_bulk as _sb
+    write_keyword_notes(vault, kw_cards, kw_decks, ARGS.cartes, _sb.download_comp_rules())
     write_type_notes(vault, card_decks, find, ARGS.cartes)
     if ARGS.cartes:
         (vault / "Cartes").mkdir(exist_ok=True)
@@ -1292,16 +1293,40 @@ def presentation_block(stem, ccard, groups, deck_kw, cfg_dir):
     return L
 
 
-def write_keyword_notes(vault, kw_cards, kw_decks, with_cards):
+def keyword_rule(cr, name):
+    """Texte des Comprehensive Rules (cr) sur un mot-clé, en paragraphes : sa règle (701 / 702), sinon
+    son entrée du glossaire, sinon la règle 207.2c s'il est un mot de capacité ; None si rien."""
+    m = re.search(rf"^70[12]\.\d+\. {re.escape(name)}$", cr, re.M | re.I)
+    if m:
+        nxt = re.compile(r"^\d{3}\.(?:\d+\.)? ", re.M).search(cr, m.end())   # règle suivante
+        return [p.strip() for p in cr[m.end():nxt.start() if nxt else None].split("\n\n") if p.strip()]
+    if "\nGlossary\n" in cr:
+        for block in cr[cr.rindex("\nGlossary\n"):].split("\n\n")[1:]:    # le 1er « Glossary » est le sommaire
+            head, _, rest = block.strip().partition("\n")
+            if head.lower() == name.lower() and rest:
+                return rest.split("\n")
+    m = re.search(r"^(207\.2c .*?) The ability words are (.*)\.$", cr, re.M)
+    if m and name.lower() in {w.removeprefix("and ").replace("’", "'") for w in m.group(2).split(", ")}:
+        return [m.group(1)]
+    return None
+
+
+def write_keyword_notes(vault, kw_cards, kw_decks, with_cards, cr=None):
+    """cr : texte des Comprehensive Rules (règle de chaque mot-clé recopiée dans sa note), None si indisponible."""
     d = vault / "Mots-cles"
     d.mkdir(parents=True, exist_ok=True)
     for k, names in kw_cards.items():
         q = urllib.parse.quote(f"keyword:{k}")
         L = ["---", f"motcle: \"{k}\"", "tags: [keyword]", "---", "", f"# {k}", "",
-             f"[Règle (MTG Wiki)](https://mtg.wiki/page/{urllib.parse.quote(k.replace(' ', '_'))}) · "
              f"[Cartes avec ce mot-clé (Scryfall)](https://scryfall.com/search?q={q}) · "
-             f"[EDHREC](https://edhrec.com/search?q={urllib.parse.quote(k)})", "",
-             f"## Cartes de tes decks ({len(names)})", ""]
+             f"[EDHREC](https://edhrec.com/search?q={urllib.parse.quote(k)})", "", "## Règle", ""]
+        rule = keyword_rule(cr, k) if cr else None
+        if rule:
+            L += [x for para in rule for x in (para, "")]
+        else:
+            L += ["_Règles complètes indisponibles (pas de connexion au premier lancement)._" if cr is None
+                  else "_Pas d'entrée dans les règles complètes._", ""]
+        L += [f"## Cartes de tes decks ({len(names)})", ""]
         L += [(f"- [[Cartes/{safe(n)}|{n}]]" if with_cards else f"- {n}") for n in sorted(names)]
         L += ["", "## Decks", ""] + [f"- [[Decks/{safe(x)}|{x}]]" for x in sorted(kw_decks.get(k, []))] + [""]
         (d / f"{safe(k)}.md").write_text("\n".join(L), encoding="utf-8")

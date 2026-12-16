@@ -203,6 +203,38 @@ def download_bulk_file(force_refresh=False, force=False):
 
 RULINGS_FILE = CACHE_FILE.with_name("scryfall_rulings.json")
 RULINGS_META = RULINGS_FILE.with_name(RULINGS_FILE.name + ".meta.json")
+RULES_PAGE = "https://magic.wizards.com/en/rules"
+COMP_RULES_FILE = CACHE_FILE.with_name("MagicCompRules.txt")
+COMP_RULES_META = COMP_RULES_FILE.with_name(COMP_RULES_FILE.name + ".meta.json")
+
+
+def download_comp_rules():
+    """Texte des Comprehensive Rules (fichier TXT de Wizards), en cache dans scryfall_data/.
+    Retéléchargé quand la page des règles publie un nouveau fichier (le nom porte la date).
+    Sans réseau : le cache, avec un avertissement ; sans cache non plus : None."""
+    try:
+        with urlopen(Request(RULES_PAGE, headers=HEADERS), timeout=20) as resp:
+            page = resp.read().decode("utf-8", "replace")
+        m = re.search(r'https://media\.wizards\.com/[^"<>]+?\.txt', page)
+        if not m:
+            raise RuntimeError(f"lien du fichier TXT introuvable sur {RULES_PAGE} (page modifiée ?)")
+        url = m.group(0).replace(" ", "%20")
+        meta = json.loads(COMP_RULES_META.read_text(encoding="utf-8")) if COMP_RULES_META.exists() else {}
+        if not COMP_RULES_FILE.exists() or meta.get("url") != url:
+            print(_c("36", "Téléchargement des règles complètes (Wizards)..."), flush=True)
+            with urlopen(Request(url, headers=HEADERS), timeout=60) as resp:
+                raw = resp.read()
+            COMP_RULES_FILE.parent.mkdir(parents=True, exist_ok=True)
+            COMP_RULES_FILE.write_bytes(raw)
+            COMP_RULES_META.write_text(json.dumps({"url": url}), encoding="utf-8")
+    except (OSError, RuntimeError) as e:          # OSError couvre les erreurs réseau d'urllib
+        if not COMP_RULES_FILE.exists():
+            print(_c("33", f"⚠ Règles complètes indisponibles ({e.__class__.__name__}: {e}) : "
+                           "notes de mots-clés sans texte de règle."), flush=True)
+            return None
+        print(_c("33", f"⚠ Règles complètes non vérifiées ({e.__class__.__name__}: {e}) : copie en cache utilisée."),
+              flush=True)
+    return COMP_RULES_FILE.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
 
 
 def download_rulings(force=False):

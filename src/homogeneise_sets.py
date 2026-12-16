@@ -1082,7 +1082,7 @@ def main():
         vscript = Path(__file__).resolve().with_name("vault_obsidian.py")
         if vscript.exists():
             info("\nMise à jour du vault Obsidian ...")
-            res = subprocess.run([sys.executable, str(vscript), str(updated_path), "--cartes"])
+            res = subprocess.run([sys.executable, str(vscript), str(updated_path), "--cartes", "--rulings"])
             if res.returncode != 0:
                 warn(f"vault_obsidian.py a échoué (code {res.returncode}).")
 

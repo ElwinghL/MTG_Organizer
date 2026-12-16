@@ -379,3 +379,72 @@ class DocumentationDuCode(unittest.TestCase):
         self.assertIn("tags: [type, creature]", t)
         self.assertIn("- [[Decks/B|B]] (2)", t)
         self.assertIn("- [[Cartes/Bear|Bear]]", t)
+
+
+# Extrait au format des Comprehensive Rules (fichier TXT de Wizards) : sommaire, règles, glossaire.
+CR = """Magic: The Gathering Comprehensive Rules
+
+These rules are effective as of November 6, 2026.
+
+Contents
+702. Keyword Abilities
+Glossary
+Credits
+
+207.2c An ability word appears in italics at the beginning of some abilities. Ability words have no special rules meaning. The ability words are adamant, landfall, and will of the council.
+
+702. Keyword Abilities
+
+702.9. Flying
+
+702.9a Flying is an evasion ability.
+
+Example: A creature with flying.
+
+702.10. Haste
+
+702.10a Haste is a static ability.
+
+703. Turn-Based Actions
+
+703.1. Rule.
+
+Glossary
+
+Flying
+Keyword ability. See rule 702.9.
+
+Multikicker
+Multikicker is a variant of the kicker keyword ability.
+
+Credits
+"""
+
+
+class ReglesMotsCles(unittest.TestCase):
+    def test_regle_complete_jusqu_a_la_suivante(self):
+        self.assertEqual(vo.keyword_rule(CR, "flying"),
+                         ["702.9a Flying is an evasion ability.", "Example: A creature with flying."])
+
+    def test_derniere_regle_de_la_section(self):
+        self.assertEqual(vo.keyword_rule(CR, "Haste"), ["702.10a Haste is a static ability."])
+
+    def test_glossaire_sinon(self):
+        self.assertEqual(vo.keyword_rule(CR, "Multikicker"), ["Multikicker is a variant of the kicker keyword ability."])
+
+    def test_mot_de_capacite(self):
+        r = vo.keyword_rule(CR, "Landfall")
+        self.assertEqual(r[0], "207.2c An ability word appears in italics at the beginning of some abilities. "
+                               "Ability words have no special rules meaning.")
+
+    def test_absent(self):
+        self.assertIsNone(vo.keyword_rule(CR, "Treasure"))
+
+    def test_note_de_mot_cle_sans_lien_wiki(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            vo.write_keyword_notes(Path(d), {"Flying": ["Bird"]}, {"Flying": ["A"]}, False, CR)
+            t = (Path(d) / "Mots-cles" / "Flying.md").read_text()
+        self.assertNotIn("mtg.wiki", t)
+        self.assertIn("## Règle\n\n702.9a Flying is an evasion ability.\n\nExample: A creature with flying.\n", t)
