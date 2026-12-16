@@ -40,6 +40,16 @@ GIFTED_MANA_RE = (r"(?:its controller|target opponent|that player|each opponent|
                   r"\s*(?:\([^)]*\))?")
 
 
+# Sujets des pioches laissées en Pioche par choix (docstring) : affichées « Pioche* » par equilibrage.py
+OTHERS_DRAW_RE = re.compile(r"(?:each player|that player|they|target player|a player) $", re.I)
+
+
+def draw_by_others(c):
+    """Vrai si toutes les pioches de la carte sont faites par « each / that / target / a player » ou « they »."""
+    ms = list(re.finditer(ROLE_PATTERNS["Pioche"], c["text"], re.I))
+    return bool(ms) and all(OTHERS_DRAW_RE.search(c["text"][max(0, m.start() - 20):m.start()]) for m in ms)
+
+
 def card_roles(c):
     """Clés de ROLE_PATTERNS dont le motif trouve le texte de la carte (Ramp : hors mana donné à un autre)."""
     gifted = re.sub(GIFTED_MANA_RE, "", c["text"], flags=re.I)

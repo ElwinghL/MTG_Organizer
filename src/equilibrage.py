@@ -41,7 +41,7 @@ sys.path.insert(0, str(HERE))
 
 from manabase import (LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, find_card,  # noqa: E402
                       is_land, parse_deck)
-from roles import ROLE_PATTERNS, card_roles  # noqa: E402
+from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
 from sets_config import load_config  # noqa: E402
 
 # thème et cœur sans maximum : beaucoup de cartes du plan du deck n'est pas un défaut
@@ -175,7 +175,8 @@ def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), fre
         picked = [x for x in pool if k in x[2] and x[1]["name"] not in seen][:need + ALTERNATIVES]
         for _, c, cats, fav, asym in picked:
             seen.add(c["name"])
-            out.append({"name": c["name"], "cats": sorted(cats), "rank": c["edhrec"], "fav": fav, "asym": asym})
+            out.append({"name": c["name"], "cats": sorted(cats), "rank": c["edhrec"], "fav": fav, "asym": asym,
+                        "star": draw_by_others(c)})
     # sans cela, un deck réduit à l'écran 2 (cartes du cœur retirées : aucune catégorie en manque) n'aurait
     # rien à ajouter et ne pourrait jamais revenir à sa taille
     room = {k: (b[k]["max"] - b[k]["n"]) if b[k]["max"] is not None else float("inf")
@@ -188,7 +189,8 @@ def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), fre
         for k in cats:
             room[k] -= 1
         seen.add(c["name"])
-        out.append({"name": c["name"], "cats": sorted(cats), "rank": c["edhrec"], "fav": fav, "asym": asym})
+        out.append({"name": c["name"], "cats": sorted(cats), "rank": c["edhrec"], "fav": fav, "asym": asym,
+                    "star": draw_by_others(c)})
     return out
 
 
@@ -216,7 +218,8 @@ def suggest_cuts(b, deck, cmd, themes, n_needed, keep=frozenset()):
     def take(k, c):
         used.add(c["name"])
         left[k] -= 1
-        out.append({"name": c["name"], "cats": [k], "rank": c.get("edhrec"), "asym": _asym(c, {k})})
+        out.append({"name": c["name"], "cats": [k], "rank": c.get("edhrec"), "asym": _asym(c, {k}),
+                    "star": draw_by_others(c)})
 
     for k, v in b.items():
         if v["max"] is not None:
@@ -277,7 +280,9 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
 
 def _roles(p):
     """Toutes les catégories de la carte, puis ses types favorisés (--favoriser-type)."""
-    labels = [LABELS[k] + (" asymétrique" if k == "mass" and p.get("asym") else "") for k in p["cats"]]
+    # « Pioche* » : ce n'est pas forcément soi qui pioche (cas listés dans la docstring de roles.py)
+    labels = [LABELS[k] + (" asymétrique" if k == "mass" and p.get("asym") else "")
+              + ("*" if k == "pioche" and p.get("star") else "") for k in p["cats"]]
     return ", ".join(labels) + (" · " + ", ".join(p["fav"]) if p.get("fav") else "")
 
 
@@ -610,6 +615,10 @@ def in_chain(prop_path, stem, cmd, oracle, alias, opts, target, interactive, rep
         c = find_card(oracle, alias, n)
         return c.get("edhrec") if c else None
 
+    def star(n):
+        c = find_card(oracle, alias, n)
+        return bool(c) and draw_by_others(c)
+
     changed, freed = False, set()
 
     def set_core(n, on):
@@ -642,7 +651,7 @@ def in_chain(prop_path, stem, cmd, oracle, alias, opts, target, interactive, rep
             return set(b[k]["cartes"]) | (protected if k == "coeur" else set())
 
         rows = [(k, {"name": n, "cats": [kk for kk in b if kk != "terrains" and n in b[kk]["cartes"]],
-                     "rank": rank(n)})
+                     "rank": rank(n), "star": star(n)})
                 for k in b if k != "terrains" for n in sorted(shown(k))]
         freed.clear()
         marked = choose_deck(rows, core, set_core)

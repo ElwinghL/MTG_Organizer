@@ -44,6 +44,13 @@ class RolesPartages(unittest.TestCase):
         self.assertNotIn("Pioche", roles.card_roles(carte("T", "Enchantment", tithe)))
         self.assertIn("Pioche", roles.card_roles(carte("S", "Enchantment", study)))
 
+    def test_pioche_etoile_quand_ce_n_est_pas_forcement_soi(self):
+        mine = carte("H", "Artifact", "At the beginning of each player's draw step, that player draws an additional card.")
+        arena = carte("P", "Enchantment", "At the beginning of your upkeep, you draw a card and you lose 1 life.")
+        self.assertTrue(roles.draw_by_others(mine))
+        self.assertFalse(roles.draw_by_others(arena))
+        self.assertEqual(eq._roles({"cats": ["pioche"], "star": True}), "Pioche*")
+
     def test_tresors_donnes_a_un_autre_pas_du_ramp(self):
         # An Offer You Can't Refuse : le texte de rappel du Trésor dit « Add one mana », mais pour l'adversaire
         rappel = " (They're artifacts with \"{T}, Sacrifice this token: Add one mana of any color.\")"
