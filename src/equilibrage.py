@@ -1,0 +1,712 @@
+#!/usr/bin/env python3
+"""
+equilibrage.py — compte les cartes d'un deck Commander par fonction et propose des retraits / ajouts.
+
+Catégories et fourchettes (cartes hors commandant), pour 99 cartes, multipliées par taille / 99 (--taille) :
+  terrains 36-40 (rapport seulement : manabase.py s'en charge), ramp 10-12, pioche 10-12,
+  removal ciblé 5-8, mass removal 1-3, utilitaire au moins 4 (cartes du thème donné par les options :
+  --tribal, --landfall, --gain-vie, --perte-vie, --mot-cle, --favoriser-type ; sans thème, pas de
+  fourchette), cœur au moins 25 (cartes sans aucune de ces fonctions). Thème et cœur n'ont pas de maximum.
+Une carte compte dans chacune de ses fonctions. Un commandant qui pioche abaisse la pioche de 1.
+
+Ajouts : cartes légales, dans l'identité, classées par rang EDHREC (bulk Scryfall), les
+polyvalentes favorisées ; jamais de Game Changer ni de carte bannie pour ce deck
+(touche b, « suggestions_bannies » de config/sets_config.json). Retraits : cartes à une seule fonction ; jamais le commandant, un
+terrain, une carte maison ni une carte du cœur du deck (touche c, « coeur » de config/sets_config.json).
+
+Seul, le script écrit rapports/<deck>.equilibrage.txt. Avec --interactif, deux écrans en boucle :
+suggestions à cocher (↑ ↓, Espace, → Scryfall, b = bannir la suggestion pour ce deck, c = cœur du deck,
+Entrée, Échap), puis tout le deck par catégorie (Espace = retirer, c = protéger / déprotéger) ; des cartes
+retirées ramènent aux suggestions. Échap sort en gardant ce qui a été validé. La liste modifiée va dans
+rapports/<deck>.equilibrage_propose.txt, sans toucher à decklist/ ni rien relancer.
+Dans la chaîne, manabase.py l'appelle avant l'homogénéisation, puis se relance sur la liste modifiée.
+
+Utilisation :
+    python3 src/equilibrage.py decklist/MonDeck.txt --commander "Nom" [--landfall] [--tribal Merfolk]
+    .venv/bin/python src/equilibrage.py decklist/MonDeck.txt --commander "Nom" --interactif
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from manabase import (LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, find_card,  # noqa: E402
+                      is_land, parse_deck)
+from roles import ROLE_PATTERNS, card_roles  # noqa: E402
+from sets_config import load_config  # noqa: E402
+
+# thème et cœur sans maximum : beaucoup de cartes du plan du deck n'est pas un défaut
+RANGES = {"terrains": (36, 40), "ramp": (10, 12), "pioche": (10, 12), "removal": (5, 8),
+          "mass": (1, 3), "utilitaire": (4, None), "coeur": (25, None)}
+# Planchers quand il faut faire de la place pour des ajouts : leurs cartes, spécifiques au deck, ont un rang
+# EDHREC global médiocre et partiraient en premier ; les fonctions descendent jusqu'à leur minimum
+ROOM_FLOOR = {"utilitaire": 12, "coeur": 30}
+LABELS = {"terrains": "Terrains", "ramp": "Ramp", "pioche": "Pioche", "removal": "Removal ciblé",
+          "mass": "Mass removal", "utilitaire": "Utilitaire", "coeur": "Cœur du deck"}
+ROLE_CAT = {"Ramp": "ramp", "Pioche": "pioche", "Suppression ciblée": "removal", "Balayage": "mass"}
+SUGGESTED = ("ramp", "pioche", "removal", "mass", "utilitaire")   # catégories où l'on propose des ajouts
+ALTERNATIVES = 2           # suggestions en plus du manque, pour laisser le choix
+# Balayage qui épargne son propre camp : « you don't control », « non-Dragon creatures »... (pas « nonland »
+# ni « nontoken », qui touchent tout le monde)
+ASYM_RE = re.compile(r"you don't control|your opponents control|an opponent controls"
+                     r"|\bnon-?(?!land\b|token\b)[\w-]+ creatures?|aren't of the chosen type", re.I)
+ASYM_FACTOR = 2            # rang EDHREC divisé par 2 pour un balayage asymétrique (ajouts)
+CARD_TYPES = ("creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle")
+# --favoriser-type T1 T2... : rang EDHREC divisé par 2 × (n − position), donc 2 pour le dernier type (ou un
+# seul), plus pour les premiers : l'ordre donné fixe la priorité sans écraser le classement
+FAVORED_FACTOR = 2
+
+
+def favored_keywords(opts):
+    """Types de --favoriser-type qui valent aussi --mot-cle. Pas « creature » : le mot est partout (removal
+    compris), le thème doit dire quelles créatures, avec --tribal ou --mot-cle ; sans eux, arrêt."""
+    if "creature" in opts.favoriser_type and not (opts.tribal or opts.mot_cle):
+        sys.exit("--favoriser-type creature : précise aussi les créatures visées, avec --tribal TYPE "
+                 "ou --mot-cle MOT (ex. --mot-cle mutate).")
+    return [t for t in opts.favoriser_type if t != "creature"]
+
+
+def theme_patterns(opts):
+    """Motifs des cartes « utilitaires » d'après les options de thème de la manabase."""
+    pats = []
+    for t in opts.tribal:
+        pats.append(re.compile(rf"\b{re.escape(t)}s?\b", re.I))
+    if opts.tribal:
+        pats.append(re.compile(r"of the chosen type", re.I))
+    if opts.landfall:
+        pats += [LANDFALL_RE, re.compile(r"play (?:an|two|\w+) additional lands?", re.I),
+                 re.compile(r"play lands? from your graveyard", re.I)]
+    if opts.gain_vie:
+        pats.append(LIFEGAIN_RE)
+    if opts.perte_vie:
+        pats.append(LIFELOSS_RE)
+    for m in opts.mot_cle + favored_keywords(opts):
+        pats.append(re.compile(rf"\b{re.escape(m)}\b", re.I))
+    return pats
+
+
+def is_land_card(c):
+    """Terrain, ou MDFC dont le verso est un terrain : compté avec les terrains (comme la manabase)."""
+    return is_land(c) or c.get("mdfc_land", False)
+
+
+def categories(c, themes):
+    if is_land_card(c):
+        return {"terrains"}
+    cats = {ROLE_CAT[r] for r in card_roles(c) if r in ROLE_CAT}
+    if any(p.search(c["text"]) for p in themes):
+        cats.add("utilitaire")
+    return cats or {"coeur"}
+
+
+def _counted(c, cmd):
+    return not c.get("custom") and not (cmd and c["name"] == cmd["name"])
+
+
+def bilan(deck, cmd, themes, size=99):
+    """{catégorie: {"n", "min", "max", "floor", "cartes"}} ; deck : [(qté, carte)]. Cartes maison et
+    commandant hors comptes. Sans thème, utilitaire sans bornes ; thème et cœur sans maximum.
+    Fourchettes et planchers (ROOM_FLOOR) calés sur 99 cartes, multipliés par size / 99 (--taille),
+    jamais sous 1."""
+    def sc(x):
+        return None if x is None else max(1, round(x * size / 99))
+    b = {k: {"n": 0, "min": sc(lo), "max": sc(hi), "floor": sc(ROOM_FLOOR.get(k)), "cartes": []}
+         for k, (lo, hi) in RANGES.items()}
+    if cmd and "Pioche" in card_roles(cmd):        # le commandant est une source de pioche de plus
+        b["pioche"]["min"] -= 1
+        b["pioche"]["max"] -= 1
+    if not themes:
+        b["utilitaire"]["min"] = None
+    for q, c in deck:
+        if not _counted(c, cmd):
+            continue
+        for k in categories(c, themes):
+            b[k]["n"] += q
+            b[k]["cartes"].append(c["name"])
+    return b
+
+
+def _deficits(b):
+    return {k: b[k]["min"] - b[k]["n"] for k in SUGGESTED
+            if b[k]["min"] is not None and b[k]["n"] < b[k]["min"]}
+
+
+def _asym(c, cats):
+    """Balayage asymétrique : l'épargne est dans la phrase même du balayage (The Meathook Massacre, symétrique,
+    parle des créatures adverses dans une autre phrase)."""
+    return "mass" in cats and any(re.search(ROLE_PATTERNS["Balayage"], ph, re.I) and ASYM_RE.search(ph)
+                                  for ph in re.split(r"[.\n]", c["text"]))
+
+
+def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), free=0):
+    """[{"name", "cats", "rank"}] : pour chaque catégorie sous son minimum, le manque + 2 cartes.
+    favored : types de carte (CARD_TYPES) favorisés, le premier en priorité.
+    free : places libres (deck sous sa taille) ; on complète jusqu'à free + 2 propositions avec les meilleures
+    cartes dont aucune fonction n'est à son maximum."""
+    pool = []
+    for c in oracle.values():
+        if (not c["type"] or c.get("custom") or c.get("gc") or not c.get("legal") or not c.get("edhrec")
+                or is_land_card(c) or not set(c["identity"]) <= identity
+                or c["name"].lower() in deck_keys or c["name"].lower() in banned):
+            continue
+        cats = categories(c, themes) - {"coeur"}
+        if cats:
+            score = c["edhrec"] / (1 + 0.5 * (len(cats) - 1))
+            asym = _asym(c, cats)
+            if asym:
+                score /= ASYM_FACTOR
+            words = set(c["type"].split("—")[0].lower().split())
+            fav = [t for t in favored if t in words]
+            if fav:
+                score /= FAVORED_FACTOR * (len(favored) - list(favored).index(fav[0]))
+            pool.append((score, c, cats, fav, asym))
+    pool.sort(key=lambda x: x[0])
+    out, seen = [], set()
+    for k, need in _deficits(b).items():
+        picked = [x for x in pool if k in x[2] and x[1]["name"] not in seen][:need + ALTERNATIVES]
+        for _, c, cats, fav, asym in picked:
+            seen.add(c["name"])
+            out.append({"name": c["name"], "cats": sorted(cats), "rank": c["edhrec"], "fav": fav, "asym": asym})
+    # sans cela, un deck réduit à l'écran 2 (cartes du cœur retirées : aucune catégorie en manque) n'aurait
+    # rien à ajouter et ne pourrait jamais revenir à sa taille
+    room = {k: (b[k]["max"] - b[k]["n"]) if b[k]["max"] is not None else float("inf")
+            for k in SUGGESTED if b[k]["min"] is not None}
+    for _, c, cats, fav, asym in pool:
+        if not free or len(out) >= free + ALTERNATIVES:
+            break
+        if c["name"] in seen or any(room.get(k, 0) <= 0 for k in cats):
+            continue
+        for k in cats:
+            room[k] -= 1
+        seen.add(c["name"])
+        out.append({"name": c["name"], "cats": sorted(cats), "rank": c["edhrec"], "fav": fav, "asym": asym})
+    return out
+
+
+def _worst_first(c):
+    r = c.get("edhrec")
+    return (r is None, -(r or 0))     # rang le moins bon d'abord, cartes sans rang en dernier
+
+
+def suggest_cuts(b, deck, cmd, themes, n_needed, keep=frozenset()):
+    """[{"name", "cats", "rank"}] : excédents d'abord, puis de quoi faire n_needed places sans faire
+    passer une catégorie sous son minimum. Seulement des cartes à une seule fonction (hors cœur).
+    keep : noms en minuscules des cartes du cœur de ce deck (touche c), jamais retirées."""
+    single = []
+    for _q, c in deck:
+        if not _counted(c, cmd) or is_land_card(c) or c["name"].lower() in keep:
+            continue
+        cats = categories(c, themes)
+        if len(cats) == 1 and "terrains" not in cats:
+            single.append((next(iter(cats)), c))
+    # cœur en dernier : retiré seulement pour faire de la place ; balayage asymétrique après les symétriques
+    single.sort(key=lambda x: (x[0] == "coeur", _asym(x[1], {x[0]}), _worst_first(x[1])))
+    left = {k: v["n"] for k, v in b.items()}
+    out, used = [], set()
+
+    def take(k, c):
+        used.add(c["name"])
+        left[k] -= 1
+        out.append({"name": c["name"], "cats": [k], "rank": c.get("edhrec"), "asym": _asym(c, {k})})
+
+    for k, v in b.items():
+        if v["max"] is not None:
+            for kk, c in single:
+                if kk == k and left[k] > v["max"] and c["name"] not in used:
+                    take(k, c)
+    room = len(out) + n_needed           # places à libérer pour les ajouts, en plus des excédents
+    for kk, c in single:
+        if len(out) >= room:
+            break
+        lo = b[kk]["floor"] if b[kk]["floor"] is not None else b[kk]["min"]
+        if c["name"] not in used and lo is not None and left[kk] - 1 >= lo:
+            take(kk, c)
+    return out
+
+
+def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
+    """Tout le calcul, sans écran : (bilan, ajouts, retraits, notes, entrées, total)."""
+    entries = parse_deck(list_path)
+    deck, notes, total = [], [], 0
+    for e in entries:
+        if e["name"] is None:
+            continue
+        c = find_card(oracle, alias, e["name"])
+        if cmd and c is not None and c["name"] == cmd["name"]:
+            continue                   # ligne du commandant ajoutée par la manabase : hors des 99
+        total += e["qty"]
+        if c is None:
+            notes.append(f"Introuvable dans l'index (ignorée) : {e['name']}")
+        elif c.get("custom"):
+            notes.append(f"Carte maison (hors comptes, jamais retirée) : {e['name']}")
+        else:
+            deck.append((e["qty"], c))
+    if cmd:
+        identity = set(cmd["identity"])
+    else:
+        notes.append("Commandant inconnu : pioche non ajustée, identité déduite des cartes du deck.")
+        identity = set().union(*(set(c["identity"]) for _, c in deck if not is_land_card(c)))
+    identity &= set("WUBRG")
+    cfg = load_config()
+    banned = cfg["suggestions_bannies"].get(stem, []) if stem else []
+    core = cfg["coeur"].get(stem, []) if stem else []
+    if core:
+        notes.append("Cœur du deck (jamais proposé au retrait, config/sets_config.json) : " + ", ".join(core))
+    for n in banned:
+        if find_card(oracle, alias, n) is None:
+            notes.append(f"suggestions_bannies : « {n} » ne correspond à aucune carte (faute de frappe ?)")
+    themes = theme_patterns(opts)
+    b = bilan(deck, cmd, themes, target)
+    keys = {c["name"].lower() for _, c in deck} | ({cmd["name"].lower()} if cmd else set())
+    free = max(0, target - total)          # places libres : servent avant tout retrait « pour faire de la place »
+    adds = suggest_adds(b, oracle, keys, identity, themes, {n.lower() for n in banned}, opts.favoriser_type, free)
+    cuts = suggest_cuts(b, deck, cmd, themes, max(0, sum(_deficits(b).values()) - free), {n.lower() for n in core})
+    if total != target:
+        notes.append(f"Le deck compte {total} cartes pour une cible de {target}.")
+    return b, adds, cuts, notes, entries, total
+
+
+def _roles(p):
+    """Toutes les catégories de la carte, puis ses types favorisés (--favoriser-type)."""
+    labels = [LABELS[k] + (" asymétrique" if k == "mass" and p.get("asym") else "") for k in p["cats"]]
+    return ", ".join(labels) + (" · " + ", ".join(p["fav"]) if p.get("fav") else "")
+
+
+def _fit(text, width):
+    return text if len(text) <= width else text[:max(0, width - 1)] + "…"
+
+
+def _row_line(p, checked, cols, name_max, roles_max=40):
+    """Ligne de l'écran à cocher, à la largeur du terminal (cols) : le nom prend au plus la moitié de la
+    place utile, les fonctions le reste, le rang EDHREC est calé à droite ; un texte trop long est coupé."""
+    rank = f"#{p['rank']}" if p["rank"] else ""
+    avail = cols - 15                            # « [x] », espaces et rang (7 colonnes)
+    name_w = min(name_max, max(10, avail // 2))
+    roles_w = min(roles_max, max(5, avail - name_w))
+    return (f"  [{'x' if checked else ' '}] {_fit(p['name'], name_w):<{name_w}} "
+            f"{_fit(_roles(p), roles_w):<{roles_w}} {rank:>7}\n")
+
+
+def _fmt(p):
+    return f"  {p['name']:<36} {_roles(p):<28} {'#' + str(p['rank']) if p['rank'] else 'sans rang'}"
+
+
+def write_report(path, stem, b, adds, cuts, notes, total, target):
+    L = [f"Équilibrage — {stem}", f"Cartes : {total} (cible {target})", "", "Catégories", "----------"]
+    for k, v in b.items():
+        rng = (f"{v['min']}-{v['max']}" if v["max"] is not None else f"≥ {v['min']}") if v["min"] is not None \
+            else "sans fourchette (aucune option de thème)"
+        flag = ""
+        if v["min"] is not None and v["n"] < v["min"]:
+            flag = "  ⚠ manque " + str(v["min"] - v["n"])
+        elif v["max"] is not None and v["n"] > v["max"]:
+            flag = "  ⚠ excédent " + str(v["n"] - v["max"])
+        L.append(f"  {LABELS[k]:<14} {v['n']:>3}   ({rng}){flag}")
+    L += ["", "Ajouts proposés (rang EDHREC)", "-----------------------------"]
+    L += [_fmt(p) for p in adds] or ["  aucun"]
+    L += ["", "Retraits proposés", "-----------------"]
+    L += [_fmt(p) for p in cuts] or ["  aucun"]
+    if notes:
+        L += ["", "Remarques", "---------"] + [f"  {n}" for n in notes]
+    for k, v in b.items():
+        L += ["", f"{LABELS[k]} ({v['n']})", "-" * 20] + [f"  {n}" for n in sorted(v["cartes"])]
+    Path(path).write_text("\n".join(L) + "\n", encoding="utf-8")
+
+
+def total_after(total, cuts_sel, adds_sel):
+    return total - len(cuts_sel) + len(adds_sel)
+
+
+def _state_line(b):
+    parts = []
+    for k, v in b.items():
+        if v["min"] is None:
+            continue
+        rng = f"{v['min']}-{v['max']}" if v["max"] is not None else f"≥{v['min']}"
+        bad = v["n"] < v["min"] or (v["max"] is not None and v["n"] > v["max"])
+        parts.append(f"{LABELS[k]} {v['n']}/{rng}{' ⚠' if bad else ''}")
+    return "  ".join(parts)
+
+
+def _give_focus_back(win, active, activate, wait=0.1, tries=50):
+    """Attend (5 s au plus) que le navigateur prenne le focus, puis le rend à la fenêtre win."""
+    for _ in range(tries):
+        if active() != win:
+            break
+        time.sleep(wait)
+    activate(win)
+
+
+def open_keep_focus(url):
+    """Ouvre url dans le navigateur sans quitter le terminal : sous X11 avec xdotool, la fenêtre active
+    reprend le focus que le navigateur lui vole. Ailleurs (Wayland, pas de xdotool) le navigateur le garde."""
+    def xdo(*a):
+        return subprocess.run(["xdotool", *a], capture_output=True, text=True).stdout.strip()
+    win = xdo("getactivewindow") if shutil.which("xdotool") and os.environ.get("DISPLAY") else ""
+    if shutil.which("xdg-open"):
+        # sorties du navigateur jetées : elles s'imprimeraient par-dessus l'écran plein terminal
+        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    else:
+        webbrowser.open(url)
+    if win:
+        threading.Thread(target=_give_focus_back, daemon=True,
+                         args=(win, lambda: xdo("getactivewindow"), lambda w: xdo("windowactivate", w))).start()
+
+
+def _pt():
+    """Classes prompt_toolkit des écrans ; absent (hors venv du lanceur) : arrêt avec la marche à suivre."""
+    try:
+        from prompt_toolkit import Application
+        from prompt_toolkit.application import get_app
+        from prompt_toolkit.key_binding import KeyBindings
+        from prompt_toolkit.layout import HSplit, Layout, Window
+        from prompt_toolkit.layout.controls import FormattedTextControl
+    except ImportError:
+        sys.exit("L'écran d'équilibrage a besoin de prompt_toolkit (installé dans le venv du lanceur) : "
+                 "lance depuis le lanceur, ou ajoute --sans-equilibrage.")
+    return Application, get_app, KeyBindings, Layout, Window, FormattedTextControl, HSplit
+
+
+def _run(text, footer, kb, pt_input, pt_output):
+    """text : liste qui défile ; footer : rappel des touches et message, toujours visibles en bas."""
+    Application, _g, _k, Layout, Window, FormattedTextControl, HSplit = _pt()
+    # wrap_lines : la ligne d'état (comptes par catégorie) revient à la ligne sur un terminal étroit
+    # show_cursor=False : le curseur, placé sur la ligne choisie par [SetCursorPosition], ne sert qu'à faire défiler
+    body = Window(FormattedTextControl(text, show_cursor=False), wrap_lines=True)
+    foot = Window(FormattedTextControl(footer), wrap_lines=True, dont_extend_height=True)
+    Application(layout=Layout(HSplit([body, foot])), key_bindings=kb,
+                full_screen=True, input=pt_input, output=pt_output).run()
+
+
+def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, open_url=None, on_core=None,
+           msg=""):
+    """Écran 1, liste à cocher : (noms retirés, noms ajoutés) ; None si Échap (sortie de la boucle).
+    Aucune proposition : pas d'écran, ([], []).
+    ↑ ↓ naviguer, Espace cocher, → ouvrir la carte sur Scryfall (open_url, défaut : open_keep_focus),
+    b bannir (on_ban(nom), ligne retirée), c carte du cœur du deck (retraits seulement : on_core(nom),
+    ligne retirée ; touche absente sans on_core), Entrée valider (même si le compte est faux : l'appelant
+    refait alors des propositions), Échap ou Ctrl+C : sortie, rien de cet écran n'est appliqué.
+    msg : message affiché à l'ouverture."""
+    if not adds and not cuts:
+        return [], []
+    _a, get_app, KeyBindings, *_ = _pt()
+    from vault_obsidian import scry_url
+    open_url = open_url or open_keep_focus
+    rows = [["cut", p] for p in cuts] + [["add", p] for p in adds]
+    checked, st = set(), {"i": 0, "msg": msg, "result": None}
+
+    def selection():
+        return ([p["name"] for k, p in rows if k == "cut" and p["name"] in checked],
+                [p["name"] for k, p in rows if k == "add" and p["name"] in checked])
+
+    def text():
+        cs, ad = selection()
+        cols = get_app().output.get_size().columns          # relu à chaque affichage : suit le redimensionnement
+        name_max = max((len(p["name"]) for _, p in rows), default=10)
+        roles_max = max((len(_roles(p)) for _, p in rows), default=5)
+        out = [("bold", f"Équilibrage : {total_after(total, cs, ad)} / {target}\n"), ("", _state_line(b) + "\n")]
+        section = None
+        for i, (k, p) in enumerate(rows):
+            if k != section:
+                section = k
+                out.append(("bold", "\nRetirer\n" if k == "cut" else "\nAjouter\n"))
+            line = _row_line(p, p["name"] in checked, cols, name_max, roles_max)
+            if i == st["i"]:
+                out.append(("[SetCursorPosition]", ""))     # la fenêtre défile pour garder la ligne visible
+            out.append(("reverse" if i == st["i"] else "", line))
+        return out
+
+    def footer():
+        out = [("", "↑↓ naviguer  Espace cocher  → Scryfall  b bannir  c cœur du deck  Entrée valider  Échap sortir")]
+        if st["msg"]:
+            out.append(("fg:ansired", "\n" + st["msg"]))
+        return out
+
+    kb = KeyBindings()
+
+    @kb.add("up")
+    def _(e):
+        st["i"] = max(0, st["i"] - 1)
+
+    @kb.add("down")
+    def _(e):
+        st["i"] = min(len(rows) - 1, st["i"] + 1)
+
+    @kb.add("space")
+    def _(e):
+        if rows:
+            checked.symmetric_difference_update({rows[st["i"]][1]["name"]})
+            st["msg"] = ""
+
+    @kb.add("right")
+    def _(e):
+        if rows:
+            open_url(scry_url({"name": rows[st["i"]][1]["name"]}))
+
+    @kb.add("b")
+    def _(e):
+        if not rows:
+            return
+        name = rows.pop(st["i"])[1]["name"]
+        on_ban(name)
+        st["i"] = min(st["i"], max(0, len(rows) - 1))
+        st["msg"] = f"{name} : bannie des suggestions de ce deck (config/sets_config.json)."
+
+    if on_core:
+        @kb.add("c")
+        def _(e):
+            if not rows:
+                return
+            kind, p = rows[st["i"]]
+            if kind != "cut":
+                st["msg"] = "c : seulement pour une carte du deck (section Retirer)."
+                return
+            rows.pop(st["i"])
+            checked.discard(p["name"])
+            on_core(p["name"])
+            st["i"] = min(st["i"], max(0, len(rows) - 1))
+            st["msg"] = f"{p['name']} : cœur du deck, plus jamais proposée au retrait (config/sets_config.json)."
+
+    @kb.add("enter")
+    def _(e):
+        st["result"] = selection()     # compte faux : in_chain applique et repropose de quoi combler
+        e.app.exit()
+
+    @kb.add("escape")
+    @kb.add("c-c")
+    def _(e):
+        e.app.exit()
+
+    _run(text, footer, kb, pt_input, pt_output)
+    return st["result"]
+
+
+def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=None):
+    """Écran 2, tout le deck par catégorie : noms marqués pour retrait (Entrée) ; None si Échap.
+    rows : [(catégorie, {"name", "cats", "rank"})], une ligne par catégorie où la carte compte ; la marquer
+    la marque partout. core : noms du cœur protégé (touche c de l'écran 1). Touches : ↑ ↓, Espace marquer
+    (carte du cœur : la sort seulement du cœur, sans la retirer du deck), c protéger / déprotéger
+    (on_core(nom, protégée), écrit aussitôt), → Scryfall, Entrée, Échap."""
+    if not rows:
+        return []
+    _a, get_app, KeyBindings, *_ = _pt()
+    from vault_obsidian import scry_url
+    open_url = open_url or open_keep_focus
+    core = {n.lower() for n in core}
+    marked, st = set(), {"i": 0, "msg": "", "result": None}
+
+    def shown(p):
+        return dict(p, name=p["name"] + (" (cœur)" if p["name"].lower() in core else ""))
+
+    def text():
+        cols = get_app().output.get_size().columns
+        name_max = max(len(shown(p)["name"]) for _, p in rows)
+        roles_max = max(len(_roles(p)) for _, p in rows)
+        names = {p["name"] for _, p in rows}
+        out = [("bold", f"Deck complet : {len(names)} cartes (hors terrains), {len(marked)} à retirer\n")]
+        section = None
+        for i, (k, p) in enumerate(rows):
+            if k != section:
+                section = k
+                out.append(("bold", f"\n{LABELS[k]}\n"))
+            if i == st["i"]:
+                out.append(("[SetCursorPosition]", ""))     # défilement, comme dans choose
+            out.append(("reverse" if i == st["i"] else "", _row_line(shown(p), p["name"] in marked, cols,
+                                                                     name_max, roles_max)))
+        return out
+
+    def footer():
+        out = [("", "↑↓ naviguer  Espace retirer  c cœur oui/non  → Scryfall  "
+                    "Entrée suivant (suggestions si des cartes sont retirées, sinon fin)  "
+                    "Échap sortir en gardant les choix validés")]
+        if st["msg"]:
+            out.append(("fg:ansired", "\n" + st["msg"]))
+        return out
+
+    kb = KeyBindings()
+
+    @kb.add("up")
+    def _(e):
+        st["i"] = max(0, st["i"] - 1)
+
+    @kb.add("down")
+    def _(e):
+        st["i"] = min(len(rows) - 1, st["i"] + 1)
+
+    def toggle_core(name):
+        on = name.lower() not in core
+        on_core(name, on)
+        core.symmetric_difference_update({name.lower()})
+        st["msg"] = f"{name} : " + ("cœur du deck, plus jamais proposée au retrait." if on
+                                    else "n'est plus protégée (cœur du deck).")
+
+    @kb.add("space")
+    def _(e):
+        name = rows[st["i"]][1]["name"]
+        if name.lower() in core:
+            # retirer une carte du cœur la rend seulement proposable au retrait : le bilan suivant décide
+            toggle_core(name)
+        else:
+            marked.symmetric_difference_update({name})
+
+    @kb.add("right")
+    def _(e):
+        open_url(scry_url({"name": rows[st["i"]][1]["name"]}))
+
+    @kb.add("c")
+    def _(e):
+        toggle_core(rows[st["i"]][1]["name"])
+
+    @kb.add("enter")
+    def _(e):
+        st["result"] = list(dict.fromkeys(p["name"] for _, p in rows if p["name"] in marked))
+        e.app.exit()
+
+    @kb.add("escape")
+    @kb.add("c-c")
+    def _(e):
+        e.app.exit()
+
+    _run(text, footer, kb, pt_input, pt_output)
+    return st["result"]
+
+
+def in_chain(prop_path, stem, cmd, oracle, alias, opts, target, interactive, rep_dir):
+    """Étape d'équilibrage : rapport, puis, si interactive, la boucle des deux écrans. Écran 1 (suggestions),
+    puis écran 2 (tout le deck) ; des cartes retirées ou sorties du cœur à l'écran 2 : bilan refait, retour à
+    l'écran 1 ; aucune : fin. Échap sort de la boucle en gardant ce qui a été validé. Renvoie la liste modifiée
+    (rep_dir/<deck>.equilibrage_propose.txt) s'il y a eu des changements, sinon None. Ne relance rien : la
+    relance de la manabase est l'affaire de l'appelant (chaîne)."""
+    from manabase import build_proposed_lines
+    from sets_config import ban_suggestion, mark_core, unmark_core
+    b, adds, cuts, notes, entries, total = analyse(prop_path, cmd, oracle, alias, opts, target, stem)
+    report = Path(rep_dir) / f"{stem}.equilibrage.txt"
+    write_report(report, stem, b, adds, cuts, notes, total, target)
+    print(f"Rapport d'équilibrage : {report}")
+    if not interactive:
+        return None
+    new = Path(rep_dir) / f"{stem}.equilibrage_propose.txt"
+
+    def resolve(n):
+        c = find_card(oracle, alias, n)
+        return c["name"].lower() if c else None
+
+    def apply(entries, cut_names, add_names):
+        lines = build_proposed_lines(entries, resolve, {n.lower(): 1 for n in cut_names}, {n: 1 for n in add_names})
+        new.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return analyse(new, cmd, oracle, alias, opts, target, stem)
+
+    def rank(n):
+        c = find_card(oracle, alias, n)
+        return c.get("edhrec") if c else None
+
+    changed, freed = False, set()
+
+    def set_core(n, on):
+        (mark_core if on else unmark_core)(stem, n)
+        (freed.discard if on else freed.add)(n)
+
+    msg = ""
+    while True:
+        picked = choose(b, adds, cuts, total, target, lambda n: ban_suggestion(stem, n),
+                        on_core=lambda n: mark_core(stem, n), msg=msg)
+        msg = ""
+        if picked is None:
+            break
+        if picked[0] or picked[1]:
+            b, adds, cuts, notes, entries, total = apply(entries, *picked)
+            changed = True
+        elif total != target:              # rien de coché mais des bannies ou du cœur : bilan refait quand même
+            b, adds, cuts, notes, entries, total = analyse(new if changed else prop_path, cmd, oracle, alias,
+                                                           opts, target, stem)
+        if total != target and (adds or cuts):
+            # compte faux après validation : l'écran revient avec de quoi combler, bannies exclues par analyse
+            msg = f"Le deck a {total} cartes au lieu de {target} : nouvelles propositions pour combler."
+            continue
+        core = load_config()["coeur"].get(stem, [])
+        protected = {n for k in b if k != "terrains" for n in b[k]["cartes"]
+                     if n.lower() in {c.lower() for c in core}}
+
+        def shown(k):
+            # protégées avec c : listées aussi sous « Cœur du deck », en plus de leurs fonctions
+            return set(b[k]["cartes"]) | (protected if k == "coeur" else set())
+
+        rows = [(k, {"name": n, "cats": [kk for kk in b if kk != "terrains" and n in b[kk]["cartes"]],
+                     "rank": rank(n)})
+                for k in b if k != "terrains" for n in sorted(shown(k))]
+        freed.clear()
+        marked = choose_deck(rows, core, set_core)
+        if marked is None or not (marked or freed):    # Échap, ou rien de retiré ni sorti du cœur : fin
+            break
+        if marked:
+            b, adds, cuts, notes, entries, total = apply(entries, marked, [])
+            changed = True
+        else:                              # cartes sorties du cœur : le bilan refait peut les proposer au retrait
+            b, adds, cuts, notes, entries, total = analyse(new if changed else prop_path, cmd, oracle, alias,
+                                                           opts, target, stem)
+    if not changed:
+        return None
+    print(f"Équilibrage : liste modifiée ({total} cartes pour {target}) -> {new}")
+    return new
+
+
+def relaunch_args(argv, deck_arg, new_path, name):
+    """Options de la relance unique de manabase.py sur la liste équilibrée : même deck (--nom),
+    sans écran, sans nouvel équilibrage (garde-fou contre la boucle)."""
+    out, swapped = [], False
+    for a in argv:
+        if a == deck_arg and not swapped:
+            out.append(new_path)
+            swapped = True
+        elif a != "--interactif":
+            out.append(a)
+    return out + ["--sans-equilibrage", "--nom", name]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("deck", help="decklist (chemin, ou nom d'un deck de decklist/)")
+    ap.add_argument("--commander", help="commandant (identité, pioche du commandant)")
+    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE")
+    ap.add_argument("--landfall", action="store_true")
+    ap.add_argument("--gain-vie", action="store_true")
+    ap.add_argument("--perte-vie", action="store_true")
+    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT")
+    ap.add_argument("--favoriser-type", action="append", default=[], choices=CARD_TYPES,
+                    help="type de carte favorisé dans les ajouts (cumulable)")
+    ap.add_argument("--taille", type=int, default=99, help="taille du deck sans commandant (défaut 99)")
+    ap.add_argument("--interactif", action="store_true",
+                    help="retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt")
+    a = ap.parse_args(argv)
+    import scryfall_bulk as sb
+    try:
+        deck_path = Path(a.deck) if Path(a.deck).exists() else sb.find_deck(a.deck)
+    except ValueError as e:
+        sys.exit(str(e))
+    oracle, alias = sb.get_shared_index()
+    cmd = None
+    if a.commander:
+        cmd = find_card(oracle, alias, a.commander)
+        if cmd is None:
+            sys.exit(f"Commandant introuvable : {a.commander}")
+    rep_dir = sb.reports_dir()
+    # seul, rien n'est relancé : la decklist n'est pas modifiée, la liste cochée reste dans rapports/
+    new = in_chain(deck_path, deck_path.stem, cmd, oracle, alias, a, a.taille, a.interactif, rep_dir)
+    print((rep_dir / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
+    if new:
+        print(f"Liste modifiée : {new} (decklist/ inchangé)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

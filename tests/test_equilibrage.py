@@ -1,0 +1,691 @@
+"""Équilibrage d'un deck : rôles, catégories, suggestions, rapport, écran, branchement dans la chaîne."""
+import argparse
+import tempfile
+import unittest
+from pathlib import Path
+
+from aide import carte
+import roles
+import vault_obsidian as vo
+import equilibrage as eq
+
+
+def opts(**kw):
+    base = dict(tribal=[], landfall=False, gain_vie=False, perte_vie=False, mot_cle=[], favoriser_type=[])
+    return argparse.Namespace(**{**base, **kw})
+
+
+RAMP = "{T}: Add {G}."
+PIOCHE = "Draw a card."
+REMOVAL = "Destroy target creature."
+MASS = "Destroy all creatures."
+TERRAIN = carte("Forest", "Basic Land — Forest", "({T}: Add {G}.)", "G", edhrec=500)
+
+
+class RolesPartages(unittest.TestCase):
+    def test_roles_multiples(self):
+        c = carte("Elfe Savant", "Creature — Elf", "{T}: Add {G}.\nWhen this enters, draw a card.")
+        self.assertEqual(roles.card_roles(c), {"Ramp", "Pioche"})
+
+    def test_pioche_additionnelle(self):
+        c = carte("Sylvan Library", "Enchantment", "At the beginning of your draw step, you may draw two additional cards.")
+        self.assertIn("Pioche", roles.card_roles(c))
+
+    def test_balayages_asymetriques_reconnus(self):
+        for t in ("Destroy all non-Dragon creatures.",
+                  "Overload {6}{U}\nReturn each nonland permanent you don't control to its owner's hand.",
+                  "Destroy all creatures your opponents control."):
+            self.assertIn("Balayage", roles.card_roles(carte("B", "Sorcery", t)), t)
+
+    def test_pioche_d_un_adversaire_pas_de_la_pioche(self):
+        # Smothering Tithe : c'est l'adversaire qui pioche ; Rhystic Study : c'est soi
+        tithe = "Whenever an opponent draws a card, that player may pay {2}. If they don't, you create a Treasure token."
+        study = "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}."
+        self.assertNotIn("Pioche", roles.card_roles(carte("T", "Enchantment", tithe)))
+        self.assertIn("Pioche", roles.card_roles(carte("S", "Enchantment", study)))
+
+    def test_tresors_donnes_a_un_autre_pas_du_ramp(self):
+        # An Offer You Can't Refuse : le texte de rappel du Trésor dit « Add one mana », mais pour l'adversaire
+        rappel = " (They're artifacts with \"{T}, Sacrifice this token: Add one mana of any color.\")"
+        donne = "Counter target noncreature spell. Its controller creates two Treasure tokens." + rappel
+        soi = "Whenever this creature attacks a player, if no opponent has more life than that player, " \
+              "you create two Treasure tokens." + rappel
+        self.assertNotIn("Ramp", roles.card_roles(carte("A", "Instant", donne)))
+        self.assertIn("Ramp", roles.card_roles(carte("G", "Creature", soi)))
+
+    def test_vault_utilise_le_meme_dictionnaire(self):
+        self.assertIs(vo.ROLE_PATTERNS, roles.ROLE_PATTERNS)
+
+
+class RangEdhrec(unittest.TestCase):
+    def test_index_garde_le_meilleur_rang_des_impressions(self):
+        import gzip, json, tempfile, contextlib, io
+        from pathlib import Path
+        import scryfall_bulk as sb
+        base = {"name": "Rhystic Study", "lang": "en", "layout": "normal", "type_line": "Enchantment",
+                "oracle_text": "", "color_identity": ["U"], "legalities": {"commander": "legal"}}
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "bulk.jsonl.gz"
+            with gzip.open(f, "wt", encoding="utf-8") as g:
+                for st, rk in (("pcy", 50), ("jmp", 46), ("sld", None)):
+                    c = dict(base, set=st, collector_number="1")
+                    if rk:
+                        c["edhrec_rank"] = rk
+                    g.write(json.dumps(c) + "\n")
+                g.write(json.dumps(dict(base, name="Sans Rang", set="x", collector_number="2")) + "\n")
+            vrai, sb.CACHE_FILE = sb.CACHE_FILE, f
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    oracle, _ = sb._build_shared_raw()
+            finally:
+                sb.CACHE_FILE = vrai
+        self.assertEqual((oracle["rhystic study"]["edhrec"], oracle["sans rang"]["edhrec"]), (46, None))
+
+
+class Categories(unittest.TestCase):
+    def test_carte_polyvalente_dans_deux_categories(self):
+        c = carte("Elfe Savant", "Creature — Elf", RAMP + " " + PIOCHE)
+        self.assertEqual(eq.categories(c, []), {"ramp", "pioche"})
+
+    def test_terrain_et_mdfc_seulement_terrains(self):
+        mdfc = dict(carte("Sorcier // Terrain", "Sorcery", PIOCHE), mdfc_land=True)
+        self.assertEqual((eq.categories(TERRAIN, []), eq.categories(mdfc, [])), ({"terrains"}, {"terrains"}))
+
+    def test_sans_role_ni_theme_coeur(self):
+        self.assertEqual(eq.categories(carte("Ours", "Creature — Bear", ""), []), {"coeur"})
+
+    def test_landfall_utilitaire(self):
+        c = carte("Explorer", "Sorcery", "You may play an additional land this turn.")
+        self.assertEqual(eq.categories(c, eq.theme_patterns(opts(landfall=True))), {"utilitaire"})
+        self.assertEqual(eq.categories(c, eq.theme_patterns(opts())), {"coeur"})
+
+    def test_type_favorise_vaut_mot_cle(self):
+        c = carte("Ecolier", "Creature — Human", "Whenever you cast an instant spell, scry 1.")
+        self.assertEqual(eq.categories(c, eq.theme_patterns(opts(favoriser_type=["instant"]))), {"utilitaire"})
+
+    def test_creature_favorisee_n_est_pas_un_mot_cle(self):
+        removal = carte("Coup", "Instant", "Destroy target creature.")
+        th = eq.theme_patterns(opts(favoriser_type=["creature"], mot_cle=["mutate"]))
+        self.assertEqual(eq.categories(removal, th), {"removal"})
+
+    def test_creature_favorisee_exige_tribal_ou_mot_cle(self):
+        with self.assertRaises(SystemExit) as e:
+            eq.favored_keywords(opts(favoriser_type=["creature"]))
+        self.assertIn("--tribal", str(e.exception))
+        self.assertEqual(eq.favored_keywords(opts(favoriser_type=["creature", "instant"], tribal=["Elf"])),
+                         ["instant"])
+
+    def test_tribal_type_choisi(self):
+        th = eq.theme_patterns(opts(tribal=["Merfolk"]))
+        lord = carte("Seigneur", "Creature — Merfolk", "Other Merfolk you control get +1/+1.")
+        choisi = carte("Banniere", "Artifact", "Creatures of the chosen type get +1/+1.")
+        self.assertEqual((eq.categories(lord, th), eq.categories(choisi, th)), ({"utilitaire"}, {"utilitaire"}))
+
+
+class Bilan(unittest.TestCase):
+    def test_commandant_qui_pioche_abaisse_la_pioche(self):
+        cmd = carte("Chef", "Legendary Creature — Human", "Whenever you attack, draw a card.")
+        b = eq.bilan([(1, carte("Divination", "Sorcery", PIOCHE))], cmd, [])
+        self.assertEqual((b["pioche"]["min"], b["pioche"]["max"], b["pioche"]["n"]), (9, 11, 1))
+
+    def test_quantites_et_bornes(self):
+        b = eq.bilan([(36, TERRAIN), (2, carte("Ours", "Creature — Bear", ""))], None, [])
+        self.assertEqual((b["terrains"]["n"], b["coeur"]["n"], b["coeur"]["max"]), (36, 2, None))
+        self.assertEqual((b["utilitaire"]["min"], b["utilitaire"]["max"]), (None, None))   # sans thème
+
+
+def oracle_de(*cartes):
+    return {c["name"].lower(): c for c in cartes}
+
+
+class Suggestions(unittest.TestCase):
+    def deck_sans_pioche(self):
+        return [(1, carte("Ours", "Creature — Bear", "", "G"))]
+
+    def test_suggestions_filtrees(self):
+        bonne = carte("Bonne Pioche", "Sorcery", PIOCHE, "U", edhrec=10)
+        exclues = [
+            carte("Changer", "Sorcery", PIOCHE, "U", gc=True, edhrec=1),
+            carte("Bannie", "Sorcery", PIOCHE, "U", edhrec=2),
+            carte("Illegale", "Sorcery", PIOCHE, "U", legal=False, edhrec=3),
+            carte("Rouge", "Sorcery", PIOCHE, "R", edhrec=4),
+            carte("Terrain Pioche", "Land", PIOCHE, "U", edhrec=5),
+            carte("Deja La", "Sorcery", PIOCHE, "U", edhrec=6),
+            dict(carte("Maison", "Sorcery", PIOCHE, "U", edhrec=7), custom=True),
+            carte("Sans Rang", "Sorcery", PIOCHE, "U"),
+        ]
+        b = eq.bilan(self.deck_sans_pioche(), None, [])
+        adds = eq.suggest_adds(b, oracle_de(bonne, *exclues), {"deja la"}, {"U", "G"}, [], {"bannie"})
+        self.assertEqual([a["name"] for a in adds], ["Bonne Pioche"])
+
+    def test_entree_reversible_sans_type_ignoree(self):
+        # « Sol Ring // Sol Ring » (impression réversible) : entrée d'index sans type, pas une vraie carte
+        rev = dict(carte("Sol Ring // Sol Ring", "", "{T}: Add {C}{C}.", "", edhrec=1))
+        b = eq.bilan(self.deck_sans_pioche(), None, [])
+        self.assertEqual(eq.suggest_adds(b, oracle_de(rev), set(), {"U", "G"}, [], set()), [])
+
+    def test_suggestions_classees_polyvalence(self):
+        simple = carte("Simple", "Sorcery", PIOCHE, "U", edhrec=10)
+        double = carte("Double", "Creature — Elf", RAMP + " " + PIOCHE, "G", edhrec=14)
+        ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]   # ramp au minimum : seule la pioche manque
+        b = eq.bilan(ramps, None, [])
+        adds = eq.suggest_adds(b, oracle_de(simple, double), set(), {"U", "G"}, [], set())
+        self.assertEqual([a["name"] for a in adds], ["Double", "Simple"])   # 14 / 1,5 < 10
+
+    def test_types_favorises_remontent(self):
+        simple = carte("Simple", "Sorcery", PIOCHE, "U", edhrec=10)
+        bete = carte("Bete", "Artifact Creature — Golem", PIOCHE, "U", edhrec=15)
+        ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]   # seule la pioche manque
+        b = eq.bilan(ramps, None, [])
+        sans = eq.suggest_adds(b, oracle_de(simple, bete), set(), {"U"}, [], set())
+        avec = eq.suggest_adds(b, oracle_de(simple, bete), set(), {"U"}, [], set(), {"creature"})
+        self.assertEqual([a["name"] for a in sans], ["Simple", "Bete"])
+        self.assertEqual([a["name"] for a in avec], ["Bete", "Simple"])   # 15 / 2 < 10
+
+    def test_ordre_des_types_favorises(self):
+        ephemere = carte("Ephemere", "Instant", PIOCHE, "U", edhrec=10)
+        bete = carte("Bete", "Enchantment Creature — Golem", PIOCHE, "U", edhrec=15)
+        ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]   # seule la pioche manque
+        b = eq.bilan(ramps, None, [])
+        def noms(fav):
+            return [a["name"] for a in eq.suggest_adds(b, oracle_de(ephemere, bete), set(), {"U"}, [], set(), fav)]
+        self.assertEqual(noms(["creature", "instant"]), ["Bete", "Ephemere"])    # 15 / 4 < 10 / 2
+        self.assertEqual(noms(["instant", "creature"]), ["Ephemere", "Bete"])    # 10 / 4 < 15 / 2
+        bete_aff = eq.suggest_adds(b, oracle_de(bete), set(), {"U"}, [], set(), ["enchantment", "creature"])[0]
+        self.assertEqual(bete_aff["fav"], ["enchantment", "creature"])             # dans l'ordre donné
+
+    def test_balayage_asymetrique_favorise_et_affiche(self):
+        sym = carte("Sym", "Sorcery", MASS, "W", edhrec=10)
+        asym = carte("Asym", "Sorcery", "Destroy all creatures your opponents control.", "W", edhrec=15)
+        adds = eq.suggest_adds(eq.bilan([], None, []), oracle_de(sym, asym), set(), {"W"}, [], set())
+        masses = [a for a in adds if a["cats"] == ["mass"]]
+        self.assertEqual([a["name"] for a in masses], ["Asym", "Sym"])            # 15 / 2 < 10
+        self.assertIn("Mass removal asymétrique", eq._roles(masses[0]))
+        self.assertEqual(eq._roles(masses[1]), "Mass removal")
+        meathook = carte("Meathook", "Enchantment", "When this enters, each creature gets -X/-X until end of turn.\n"
+                         "Whenever a creature your opponents control dies, you gain 1 life.")
+        self.assertFalse(eq._asym(meathook, {"mass"}))               # l'asymétrie doit être dans la phrase du balayage
+
+    def test_places_libres_comblees(self):
+        # deck équilibré mais sous sa taille : assez d'ajouts pour combler (+ 2), sans fonction au-dessus de son max
+        cands = [carte(f"P{i}", "Sorcery", PIOCHE, "U", edhrec=i + 1) for i in range(3)] + \
+                [carte(f"R{i}", "Artifact", RAMP, "U", edhrec=i + 10) for i in range(5)]
+        deck = [(1, carte(f"D{i}", "Sorcery", PIOCHE, "U")) for i in range(12)]      # pioche 12 = max
+        deck += [(1, carte(f"A{i}", "Artifact", RAMP, "U")) for i in range(10)]     # ramp 10 = min
+        adds = eq.suggest_adds(eq.bilan(deck, None, []), oracle_de(*cands), set(), {"U"}, [], set(), free=3)
+        self.assertEqual([a["name"] for a in adds], ["R0", "R1"])        # 2 places de ramp avant son max (12)
+
+    def test_manque_plus_deux_alternatives(self):
+        cands = [carte(f"P{i}", "Sorcery", PIOCHE, "U", edhrec=i + 1) for i in range(20)]
+        deck = [(1, carte(f"D{i}", "Sorcery", PIOCHE, "U")) for i in range(7)]   # pioche 7, min 10
+        adds = eq.suggest_adds(eq.bilan(deck, None, []), oracle_de(*cands), set(), {"U"}, [], set())
+        self.assertEqual(sum("pioche" in a["cats"] for a in adds), 5)
+
+
+class Retraits(unittest.TestCase):
+    def test_retraits_jamais_commandant_terrain_maison_coeur(self):
+        cmd = carte("Chef", "Legendary Creature — Human", MASS, edhrec=9000)
+        masses = [carte(f"M{i}", "Sorcery", MASS, edhrec=100 + i) for i in range(5)]   # 5 > max 3
+        deck = [(1, cmd), (1, TERRAIN), (1, carte("Ours", "Creature — Bear", "", edhrec=99999)),
+                (1, dict(carte("Maison", "Sorcery", MASS), custom=True))] + [(1, m) for m in masses]
+        cuts = eq.suggest_cuts(eq.bilan(deck, cmd, []), deck, cmd, [], 0)
+        self.assertEqual([c["name"] for c in cuts], ["M4", "M3"])   # excédent 2, rang le moins bon d'abord
+
+    def test_retrait_ne_passe_pas_sous_le_minimum(self):
+        ramps = [carte(f"R{i}", "Artifact", RAMP, edhrec=10 + i) for i in range(10)]   # ramp 10 = min
+        cuts = eq.suggest_cuts(eq.bilan([(1, r) for r in ramps], None, []), [(1, r) for r in ramps], None, [], 3)
+        self.assertEqual(cuts, [])
+
+    def test_coeur_retire_seulement_au_dessus_de_30_et_en_dernier(self):
+        ramps = [carte(f"R{i}", "Artifact", RAMP, edhrec=10 + i) for i in range(11)]   # 11, min 10
+        coeur = [carte(f"Ours{i}", "Creature — Bear", "", edhrec=99999 - i) for i in range(32)]
+        deck = [(1, r) for r in ramps] + [(1, c) for c in coeur]
+        cuts = eq.suggest_cuts(eq.bilan(deck, None, []), deck, None, [], 5)
+        self.assertEqual([c["name"] for c in cuts], ["R10", "Ours0", "Ours1"])   # cœur ramené à 30, pas plus
+
+    def test_theme_et_coeur_sans_maximum(self):
+        th = eq.theme_patterns(opts(landfall=True))
+        lf = [carte(f"L{i}", "Creature — Elemental", "Landfall — Whenever a land you control enters, gain 1 life.",
+                    edhrec=5000 + i) for i in range(20)]
+        ours = [carte(f"Ours{i}", "Creature — Bear", "", edhrec=9000 + i) for i in range(40)]
+        deck = [(1, c) for c in lf + ours]
+        b = eq.bilan(deck, None, th)
+        self.assertEqual((b["utilitaire"]["max"], b["coeur"]["max"]), (None, None))
+        self.assertEqual(eq.suggest_cuts(b, deck, None, th, 0), [])     # aucun excédent à retirer
+
+    def test_type_favorise_affiche(self):
+        bete = carte("Bete", "Artifact Creature — Golem", PIOCHE + " " + REMOVAL, "U", edhrec=15)
+        ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]
+        adds = eq.suggest_adds(eq.bilan(ramps, None, []), oracle_de(bete), set(), {"U"}, [], set(), {"creature"})
+        self.assertEqual((adds[0]["cats"], adds[0]["fav"]), (["pioche", "removal"], ["creature"]))
+        self.assertIn("Pioche, Removal ciblé · creature", eq._fmt(adds[0]))
+
+    def test_theme_garde_son_maximum_pour_faire_de_la_place(self):
+        th = eq.theme_patterns(opts(landfall=True))
+        lf = [carte(f"L{i}", "Creature — Elemental", "Landfall — Whenever a land you control enters, gain 1 life.",
+                    edhrec=5000 + i) for i in range(14)]   # utilitaire 14, max 12
+        deck = [(1, c) for c in lf]
+        cuts = eq.suggest_cuts(eq.bilan(deck, None, th), deck, None, th, 6)
+        self.assertEqual([c["name"] for c in cuts], ["L13", "L12"])   # excédent seulement
+
+    def test_carte_du_coeur_jamais_retiree(self):
+        masses = [carte(f"M{i}", "Sorcery", MASS, edhrec=100 + i) for i in range(5)]   # 5 > max 3
+        deck = [(1, m) for m in masses]
+        cuts = eq.suggest_cuts(eq.bilan(deck, None, []), deck, None, [], 0, keep={"m4"})
+        self.assertEqual([c["name"] for c in cuts], ["M3", "M2"])
+
+    def test_balayage_symetrique_retire_avant_l_asymetrique(self):
+        masses = [carte(f"M{i}", "Sorcery", MASS, edhrec=100 + i) for i in range(3)]
+        asym = carte("Asym", "Sorcery", "Destroy all creatures your opponents control.", edhrec=9999)
+        deck = [(1, c) for c in masses + [asym]]                                   # 4 > max 3
+        cuts = eq.suggest_cuts(eq.bilan(deck, None, []), deck, None, [], 0)
+        self.assertEqual([c["name"] for c in cuts], ["M2"])                        # pas Asym, pire rang
+
+    def test_polyvalente_jamais_retiree(self):
+        multi = [carte(f"X{i}", "Creature — Elf", MASS + " " + PIOCHE, edhrec=10 + i) for i in range(5)]
+        deck = [(1, m) for m in multi]
+        self.assertEqual(eq.suggest_cuts(eq.bilan(deck, None, []), deck, None, [], 0), [])
+
+
+class Analyse(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        import sets_config as sc
+        self.sc, self.vrai = sc, sc.CONFIG_FILE
+        sc.CONFIG_FILE = self.tmp / "sets_config.json"
+        sc.CONFIG_FILE.write_text('{"suggestions_bannies": {"deck": ["Carte Fantome"], "autre": ["Pioche Verte"]}}',
+                                  encoding="utf-8")
+
+    def tearDown(self):
+        self.sc.CONFIG_FILE = self.vrai
+
+    def lancer(self, lignes, cmd=None, target=99):
+        f = self.tmp / "deck.txt"
+        f.write_text("\n".join(lignes) + "\n", encoding="utf-8")
+        ours = carte("Ours", "Creature — Bear", "", "G", edhrec=500)
+        maison = dict(carte("Maison", "Sorcery", PIOCHE, "G"), custom=True)
+        oracle = oracle_de(ours, maison, TERRAIN, carte("Pioche Verte", "Sorcery", PIOCHE, "G", edhrec=3))
+        return eq.analyse(f, cmd, oracle, {}, opts(), target, "deck")
+
+    def test_introuvable_et_maison_signalees_hors_comptes(self):
+        b, adds, cuts, notes, entries, total = self.lancer(["1 Ours", "1 Maison", "1 Inconnue"])
+        self.assertEqual((b["coeur"]["n"], b["pioche"]["n"], total), (1, 0, 3))
+        self.assertTrue(any("Inconnue" in n for n in notes) and any("Maison" in n for n in notes))
+        self.assertNotIn("Maison", [c["name"] for c in cuts])
+
+    def test_commandant_inconnu_aucun_ajustement_et_signale(self):
+        b, adds, cuts, notes, *_ = self.lancer(["1 Ours"])
+        self.assertEqual(b["pioche"]["min"], 10)
+        self.assertTrue(any("commandant" in n.lower() for n in notes))
+        self.assertEqual([a["name"] for a in adds], ["Pioche Verte"])   # identité déduite : vert
+
+    def test_bannie_seulement_pour_son_deck(self):
+        adds = self.lancer(["1 Ours"])[1]
+        self.assertEqual([a["name"] for a in adds], ["Pioche Verte"])        # bannie pour « autre » seulement
+
+    def test_nom_banni_sans_carte_signale(self):
+        notes = self.lancer(["1 Ours"])[3]
+        self.assertTrue(any("Carte Fantome" in n for n in notes))
+
+    def test_ligne_du_commandant_hors_compte(self):
+        # la liste proposée par la manabase commence par le commandant (pour l'homogénéisation)
+        cmd = carte("Chef", "Legendary Creature — Human", "", "G", edhrec=50)
+        f = self.tmp / "deck.txt"
+        f.write_text("1 Chef\n1 Ours\n", encoding="utf-8")
+        oracle = oracle_de(cmd, carte("Ours", "Creature — Bear", "", "G", edhrec=500))
+        b, adds, cuts, notes, entries, total = eq.analyse(f, cmd, oracle, {}, opts(), 1)
+        self.assertEqual((total, b["coeur"]["n"]), (1, 1))
+
+    def test_coeur_du_deck_lu_dans_la_config(self):
+        self.sc.mark_core("deck", "Ours")
+        b, adds, cuts, notes, *_ = self.lancer(["40 Ours"], target=40)        # cœur 40 > 30 : retirable
+        self.assertNotIn("Ours", [c["name"] for c in cuts])
+        self.assertTrue(any("Ours" in n and "cœur" in n.lower() for n in notes))
+
+    def test_places_libres_avant_retraits_pour_faire_de_la_place(self):
+        # balayage : manque 1 ; une place libre (98 cartes pour 99) : pas de ramp retiré pour faire de la place
+        cartes = ([carte(f"R{i}", "Artifact", RAMP, "G", edhrec=10 + i) for i in range(11)]
+                  + [carte(f"P{i}", "Sorcery", PIOCHE, "G", edhrec=10 + i) for i in range(10)]
+                  + [carte(f"K{i}", "Instant", REMOVAL, "G", edhrec=10 + i) for i in range(5)])
+        f = self.tmp / "deck.txt"
+        f.write_text("".join(f"1 {c['name']}\n" for c in cartes) + "72 Ours\n", encoding="utf-8")
+        oracle = oracle_de(*cartes, carte("Ours", "Creature — Bear", "", "G", edhrec=500),
+                           carte("Rasage", "Sorcery", MASS, "G", edhrec=5))
+        cuts = eq.analyse(f, None, oracle, {}, opts(), 99, "deck")[2]
+        self.assertEqual(cuts, [])
+        self.assertEqual(len(eq.analyse(f, None, oracle, {}, opts(), 98, "deck")[2]), 1)   # complet : 1 retrait
+
+    def test_taille_400(self):
+        b, adds, cuts, notes, entries, total = self.lancer(["399 Ours"], target=399)
+        self.assertEqual((b["coeur"]["n"], total), (399, 399))
+        self.assertEqual((b["ramp"]["min"], b["ramp"]["max"], b["coeur"]["min"]), (40, 48, 101))   # × 399 / 99
+
+    def test_fourchettes_proportionnelles_a_la_taille(self):
+        th = eq.theme_patterns(opts(landfall=True))
+        b = eq.bilan([], None, th, 198)                                       # deck deux fois plus grand
+        self.assertEqual({k: (v["min"], v["max"]) for k, v in b.items()},
+                         {"terrains": (72, 80), "ramp": (20, 24), "pioche": (20, 24), "removal": (10, 16),
+                          "mass": (2, 6), "utilitaire": (8, None), "coeur": (50, None)})
+        self.assertEqual((b["utilitaire"]["floor"], b["coeur"]["floor"]), (24, 60))
+        petit = eq.bilan([], None, [], 59)                                     # jamais 0 pour une fonction
+        self.assertEqual((petit["mass"]["min"], petit["ramp"]["min"]), (1, 6))
+
+    def test_rapport_ecrit(self):
+        b, adds, cuts, notes, entries, total = self.lancer(["1 Ours"])
+        r = self.tmp / "r.txt"
+        eq.write_report(r, "MonDeck", b, adds, cuts, notes, total, 99)
+        t = r.read_text(encoding="utf-8")
+        self.assertIn("10-12", t)
+        self.assertIn("Pioche Verte", t)
+
+
+try:
+    import prompt_toolkit  # noqa: F401  (venv du lanceur seulement)
+    PT = True
+except ImportError:
+    PT = False
+
+
+class Ecran(unittest.TestCase):
+    CUTS = [{"name": "X", "cats": ["coeur"], "rank": 9000}]
+    ADDS = [{"name": "Y", "cats": ["pioche"], "rank": 5}, {"name": "Z", "cats": ["pioche"], "rank": 6}]
+
+    def test_total_apres_selection(self):
+        self.assertEqual(eq.total_after(99, ["X"], []), 98)
+        self.assertEqual(eq.total_after(99, ["X"], ["Y"]), 99)
+
+    def test_coeur_et_absence_d_ecran(self):
+        self.assertEqual(eq.choose(eq.bilan([], None, []), [], [], 99, 99, print, on_core=print), ([], []))
+
+    def test_ligne_a_la_largeur_du_terminal(self):
+        p = {"name": "Nom De Carte Vraiment Tres Long Pour Un Terminal", "cats": ["pioche", "removal"],
+             "rank": 12345, "fav": ["creature"]}
+        for cols in (50, 80, 200):
+            line = eq._row_line(p, False, cols, 48)
+            self.assertLessEqual(len(line.rstrip("\n")), cols)
+            self.assertTrue(line.rstrip().endswith("#12345"))
+        self.assertIn("…", eq._row_line(p, False, 50, 48))
+        self.assertIn(p["name"] + " ", eq._row_line(p, True, 200, 48))       # assez large : rien coupé
+        self.assertIn("Pioche, Removal ciblé · creature", eq._row_line(p, True, 200, 48))
+
+    def test_aucune_proposition_pas_d_ecran(self):
+        self.assertEqual(eq.choose(eq.bilan([], None, []), [], [], 99, 99, print), ([], []))
+
+    def test_sans_prompt_toolkit_message_clair(self):
+        import sys
+        ancien = sys.modules.get("prompt_toolkit")
+        sys.modules["prompt_toolkit"] = None          # import impossible, comme hors du venv
+        try:
+            with self.assertRaises(SystemExit) as e:
+                eq.choose(eq.bilan([], None, []), self.ADDS, self.CUTS, 99, 99, print)
+        finally:
+            if ancien is None:
+                del sys.modules["prompt_toolkit"]
+            else:
+                sys.modules["prompt_toolkit"] = ancien
+        self.assertIn("--sans-equilibrage", str(e.exception))
+
+    def clavier(self, touches, open_url=None, coeur=None):
+        from prompt_toolkit.input import create_pipe_input
+        from prompt_toolkit.output import DummyOutput
+        bannies = []
+        with create_pipe_input() as inp:
+            inp.send_text(touches)
+            res = eq.choose(eq.bilan([], None, []), list(self.ADDS), list(self.CUTS), 99, 99, bannies.append,
+                            pt_input=inp, pt_output=DummyOutput(), open_url=open_url,
+                            on_core=coeur.append if coeur is not None else None)
+        return res, bannies
+
+    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    def test_c_marque_le_coeur_et_retire_la_ligne(self):
+        coeur = []
+        # c sur X (retrait) : mémorisé, ligne retirée ; c sur Y (ajout, désormais en tête) : ignoré ;
+        # Espace coche Y, Échap
+        res, _ = self.clavier("cc \x1b", coeur=coeur)
+        self.assertEqual((coeur, res), (["X"], None))                 # Échap : sortie, rien de validé ici
+
+    def test_focus_rendu_au_terminal(self):
+        vues, rendues = iter(["T", "T", "navigateur"]), []
+        eq._give_focus_back("T", lambda: next(vues), rendues.append, wait=0)
+        self.assertEqual(rendues, ["T"])
+        self.assertIsNone(next(vues, None))          # attend que le navigateur ait pris le focus
+
+    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    def test_fleche_droite_ouvre_scryfall(self):
+        ouverts = []
+        self.clavier("\x1b[B\x1b[C\x1b", open_url=ouverts.append)   # ↓ sur Y, → , Échap
+        self.assertEqual(ouverts, ["https://scryfall.com/search?q=%21%22Y%22"])
+
+    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    def test_cocher_bannir_valider(self):
+        # Espace coche X (retrait), ↓ va sur Y, b le bannit (Z prend sa place), Espace coche Z, Entrée
+        self.assertEqual(self.clavier(" \x1b[Bb \r"), ((["X"], ["Z"]), ["Y"]))
+
+    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    def test_entree_rend_la_selection_meme_si_compte_faux(self):
+        # X seule cochée : 98 cartes ; c'est in_chain qui repropose de quoi combler
+        self.assertEqual(self.clavier(" \r"), ((["X"], []), []))
+
+
+class EcranDeck(unittest.TestCase):
+    ROWS = [("pioche", {"name": "X", "cats": ["pioche", "removal"], "rank": 5}),
+            ("removal", {"name": "X", "cats": ["pioche", "removal"], "rank": 5}),
+            ("coeur", {"name": "Y", "cats": ["coeur"], "rank": 9})]
+
+    def clavier(self, touches):
+        from prompt_toolkit.input import create_pipe_input
+        from prompt_toolkit.output import DummyOutput
+        coeur = []
+        with create_pipe_input() as inp:
+            inp.send_text(touches)
+            res = eq.choose_deck(self.ROWS, ["Y"], lambda n, on: coeur.append((n, on)),
+                                 pt_input=inp, pt_output=DummyOutput())
+        return res, coeur
+
+    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    def test_marquer_deproteger_valider(self):
+        # Espace Espace sur X (pioche) : marquée puis démarquée ; ↓ X (removal), Espace : marquée (partout) ;
+        # ↓ Y : c la déprotège ; Entrée
+        self.assertEqual(self.clavier("  \x1b[B \x1b[Bc\r"), (["X"], [("Y", False)]))
+
+    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    def test_espace_sur_le_coeur_le_retire_du_coeur_seulement(self):
+        # ↓↓ Y (cœur) : Espace la sort du cœur sans la marquer pour retrait
+        self.assertEqual(self.clavier("\x1b[B\x1b[B \r"), ([], [("Y", False)]))
+
+    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    def test_c_bascule_et_echap_sort(self):
+        # c protège X, Espace sur X (désormais du cœur) la sort du cœur, c la protège de nouveau
+        self.assertEqual(self.clavier("c c\x1b"), (None, [("X", True), ("X", False), ("X", True)]))
+
+    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    def test_defile_vers_la_ligne_choisie(self):
+        # terminal de 15 lignes, 60 cartes : la 51e doit apparaître à l'écran une fois atteinte,
+        # le rappel des touches aussi alors que la fin de la liste ne l'est jamais
+        import io
+        from prompt_toolkit.input import create_pipe_input
+        from prompt_toolkit.output.vt100 import Vt100_Output
+        from prompt_toolkit.data_structures import Size
+        buf = io.StringIO()
+        out = Vt100_Output(buf, lambda: Size(rows=15, columns=80), term="xterm")
+        rows = [("pioche", {"name": f"Carte{i:02d}", "cats": ["pioche"], "rank": i}) for i in range(60)]
+        with create_pipe_input() as inp:
+            inp.send_text("\x1b[B" * 50 + "\r")
+            eq.choose_deck(rows, [], lambda n, on: None, pt_input=inp, pt_output=out)
+        self.assertIn("Carte50", buf.getvalue())
+        self.assertNotIn("Carte59", buf.getvalue())
+        self.assertIn("naviguer", buf.getvalue())       # rappel des touches fixé en bas, hors de la liste
+
+    def test_texte_des_lignes(self):
+        self.assertIn("X", eq._row_line(self.ROWS[0][1], True, 80, 10))
+
+
+class Chaine(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        import sets_config as sc
+        self.sc, self.vrai = sc, sc.CONFIG_FILE
+        sc.CONFIG_FILE = self.tmp / "sets_config.json"
+        self.liste = self.tmp / "X.manabase_proposee.txt"
+        self.liste.write_text("1 Chef\n1 Ours\n1 Forest\n", encoding="utf-8")
+        self.cmd = carte("Chef", "Legendary Creature — Human", "", "G", edhrec=50)
+        self.oracle = oracle_de(self.cmd, carte("Ours", "Creature — Bear", "", "G", edhrec=500), TERRAIN,
+                                carte("Pioche Verte", "Sorcery", PIOCHE, "G", edhrec=3))
+
+    def tearDown(self):
+        self.sc.CONFIG_FILE = self.vrai
+
+    def lancer(self, interactive, choix=None, deck=None):
+        """choix / deck : réponses successives des écrans 1 et 2 (testés à part : Ecran, EcranDeck)."""
+        if choix is not None:
+            seq1, seq2 = iter(choix if isinstance(choix, list) else [choix]), iter(deck or [[]])
+            for nom, seq in (("choose", seq1), ("choose_deck", seq2)):
+                self.addCleanup(setattr, eq, nom, getattr(eq, nom))
+                setattr(eq, nom, lambda *a, _s=seq, **k: next(_s))
+        return eq.in_chain(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, interactive, self.tmp)
+
+    def test_boucle_retrait_deck_puis_nouvel_ajout(self):
+        new = self.lancer(True, [([], []), ([], ["Pioche Verte"])], deck=[["Ours"], []])
+        t = new.read_text(encoding="utf-8")
+        self.assertIn("Pioche Verte", t)
+        self.assertNotIn("Ours", t)
+
+    def test_sortie_du_coeur_relance_le_bilan(self):
+        # écran 2 : Ours sortie du cœur, rien de retiré ; le bilan est refait et l'écran 1 revient
+        self.sc.mark_core("X", "Ours")
+        vus, deck = [], iter([lambda f: (f("Ours", False), [])[1], lambda f: []])
+        for nom, fn in (("choose", lambda *a, **k: vus.append(1) or ([], [])),
+                        ("choose_deck", lambda rows, core, f, **k: next(deck)(f))):
+            self.addCleanup(setattr, eq, nom, getattr(eq, nom))
+            setattr(eq, nom, fn)
+        self.assertIsNone(eq.in_chain(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True, self.tmp))
+        self.assertEqual(len(vus), 2)
+        self.assertNotIn("Ours", self.sc.load_config()["coeur"].get("X", []))
+
+    def test_carte_protegee_listee_sous_coeur_a_l_ecran_2(self):
+        self.liste.write_text("1 Chef\n1 Pioche Verte\n1 Forest\n", encoding="utf-8")
+        self.sc.mark_core("X", "Pioche Verte")
+        vues = []
+        for nom, fn in (("choose", lambda *a, **k: ([], [])),
+                        ("choose_deck", lambda rows, *a, **k: vues.extend(rows) or [])):
+            self.addCleanup(setattr, eq, nom, getattr(eq, nom))
+            setattr(eq, nom, fn)
+        eq.in_chain(self.liste, "X", self.cmd, self.oracle, {}, opts(), 3, True, self.tmp)
+        self.assertEqual(sorted(k for k, p in vues if p["name"] == "Pioche Verte"), ["coeur", "pioche"])
+
+    def test_compte_faux_l_ecran_revient_avec_de_nouvelles_propositions(self):
+        # Ours retirée sans ajout : le deck a une carte de moins, l'écran 1 revient avec Pioche Verte
+        vus, rep1 = [], iter([(["Ours"], []), ([], ["Pioche Verte"])])
+        for nom, fn in (("choose", lambda b, adds, *a, msg="", **k: vus.append(([p["name"] for p in adds], msg))
+                         or next(rep1)),
+                        ("choose_deck", lambda *a, **k: [])):
+            self.addCleanup(setattr, eq, nom, getattr(eq, nom))
+            setattr(eq, nom, fn)
+        new = eq.in_chain(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True, self.tmp)
+        self.assertEqual(len(vus), 2)
+        self.assertIn("Pioche Verte", vus[1][0])
+        self.assertIn("au lieu de 2", vus[1][1])
+        self.assertIn("Pioche Verte", new.read_text(encoding="utf-8"))
+
+    def test_echap_garde_les_choix_valides(self):
+        new = self.lancer(True, [(["Ours"], ["Pioche Verte"])], deck=[None])      # Échap à l'écran 2
+        t = new.read_text(encoding="utf-8")
+        self.assertIn("Pioche Verte", t)
+        self.assertNotIn("Ours", t)
+
+    def test_echap_d_entree_pas_de_liste(self):
+        self.assertIsNone(self.lancer(True, [None]))
+
+    def test_rapport_seul_sans_interactif(self):
+        self.assertIsNone(self.lancer(False))
+        self.assertTrue((self.tmp / "X.equilibrage.txt").exists())
+
+    def test_aucun_choix_pas_de_nouvelle_liste(self):
+        self.assertIsNone(self.lancer(True, ([], [])))
+
+    def test_seul_interactif_ecrit_la_liste_sans_relance(self):
+        import scryfall_bulk as sb
+        vus = {}
+        for mod, nom, val in [(sb, "get_shared_index", lambda: (self.oracle, {})),
+                              (sb, "reports_dir", lambda: self.tmp),
+                              (eq, "choose", lambda *a, **k: (["Ours"], ["Pioche Verte"])),
+                              (eq, "choose_deck", lambda *a, **k: [])]:
+            self.addCleanup(setattr, mod, nom, getattr(mod, nom))
+            setattr(mod, nom, val)
+        deck = self.tmp / "Deck.txt"
+        deck.write_text("1 Ours\n1 Forest\n", encoding="utf-8")
+        self.assertEqual(eq.main([str(deck), "--commander", "Chef", "--taille", "2", "--interactif"]), 0)
+        self.assertEqual((self.tmp / "Deck.equilibrage_propose.txt").read_text(encoding="utf-8"),
+                         "1 Forest\n1 Pioche Verte\n")                    # ajouts en fin de liste
+        self.assertEqual(deck.read_text(encoding="utf-8"), "1 Ours\n1 Forest\n")    # decklist intacte
+
+    def test_choix_appliques(self):
+        new = self.lancer(True, (["Ours"], ["Pioche Verte"]))
+        self.assertEqual(new, self.tmp / "X.equilibrage_propose.txt")
+        self.assertEqual(new.read_text(encoding="utf-8").split("\n")[:3], ["1 Chef", "1 Forest", "1 Pioche Verte"])
+
+    def test_relance_args(self):
+        argv = ["originaux/X.txt", "--commander", "Chef", "--landfall", "--interactif", "--no-clipboard"]
+        self.assertEqual(eq.relaunch_args(argv, "originaux/X.txt", "/r/X.equilibrage_propose.txt", "X.txt"),
+                         ["/r/X.equilibrage_propose.txt", "--commander", "Chef", "--landfall", "--no-clipboard",
+                          "--sans-equilibrage", "--nom", "X.txt"])
+
+
+class RelanceTousEtLanceur(unittest.TestCase):
+    def test_relance_tous_interactif_par_defaut(self):
+        import relance_tous as rt
+        cmd = rt.deck_command(Path("decklist/X.txt"), ["--landfall"], False)
+        self.assertEqual(cmd[2:], ["decklist/X.txt", "--landfall", "--no-clipboard", "--interactif"])
+
+    def test_relance_tous_sans_equilibrage(self):
+        import relance_tous as rt
+        self.assertEqual(rt.deck_command(Path("decklist/X.txt"), [], True)[-1], "--sans-equilibrage")
+
+    def test_options_d_historique_ignorees(self):
+        import relance_tous as rt
+        self.assertTrue({"--interactif", "--sans-equilibrage"} <= rt.DROP)
+
+    def lanceur(self):
+        import importlib.util
+        from aide import RACINE
+        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_lanceur_completion_valeurs(self):
+        la = self.lanceur()
+        lists = {"--mot-cle": ["instant", "Flying"], "--favoriser-type": ["creature", "instant"]}
+        self.assertEqual(la.option_values("--landfall --mot-cle IN", lists), ("IN", ["instant"]))
+        self.assertEqual(la.option_values("--favoriser-type ", lists), ("", ["creature", "instant"]))
+        self.assertIsNone(la.option_values("--mot-cle energy ", lists))   # valeur finie : options
+        self.assertIsNone(la.option_values("--landfall ins", lists))      # option sans liste
+
+    def test_lanceur_entree_equilibrage_sur_decklist(self):
+        la = self.lanceur()
+        eq_s = next(s for s in la.SCRIPTS if s["file"] == "equilibrage.py")
+        self.assertEqual(eq_s["deck_dir"], "decklist")
+        cmd = la.build_command(eq_s, "decklist/X.txt", "--landfall")
+        self.assertEqual(cmd[2:], ["decklist/X.txt", "--landfall"])          # rapport seul : pas d'--interactif
+        opts_eq = {o for o, *_ in eq_s["options"]}
+        self.assertTrue({"--commander", "--favoriser-type", "--taille"} <= opts_eq)
+
+    def test_aide_manabase_documente_chaque_option(self):
+        import re
+        from aide import RACINE
+        src = (RACINE / "src" / "manabase.py").read_text(encoding="utf-8")
+        doc = src.split('"""')[1]
+        main = src[src.index("def main():"):src.index("args = ap.parse_args()")]
+        flags = set(re.findall(r'add_argument\(\s*"(--[\w-]+)"(?![^\n]*SUPPRESS)', main))
+        self.assertEqual(sorted(f for f in flags if f not in doc), [])
+        self.assertIn("description=__doc__", main)
+
+    def test_lanceur_ajoute_interactif(self):
+        la = self.lanceur()
+        mana = next(s for s in la.SCRIPTS if s["file"] == "manabase.py")
+        self.assertEqual(la.build_command(mana, "originaux/X.txt", "--landfall")[-1], "--interactif")
+        self.assertNotIn("--interactif", la.build_command(mana, "originaux/X.txt", "--sans-equilibrage"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -44,6 +44,7 @@ ROOT = HERE.parent if HERE.name == "src" else HERE
 sys.path.insert(0, str(HERE))
 
 from scryfall_bulk import LINE_RE  # noqa: E402  (lecteur de ligne commun)
+from roles import ROLE_PATTERNS  # noqa: E402
 from sets_config import load_commanders, load_config  # noqa: E402
 TYPE_ORDER = ["Commandant", "Creature", "Planeswalker", "Instant", "Sorcery", "Artifact",
               "Enchantment", "Battle", "Land"]
@@ -925,15 +926,6 @@ def main():
     write_graph_startup(vault)
 
 
-ROLE_PATTERNS = {
-    "Ramp": r"search your library for [^.]*\b(?:basic land|land card)[^.]*onto the battlefield|put (?:a|up to \w+) lands? [^.]*onto the battlefield|\{T\}: Add \{|adds? (?:an additional|\w+ mana)",
-    "Pioche": r"(?<!would )\bdraws? (?:a|two|three|\w+) cards?\b",   # « would draw » : rappel de Dredge
-    "Suppression ciblée": r"(?:destroy|exile) target (?!(?:[\w-]+ ){0,2}creatures? you control)|deals? \d+ damage to (?:any|target)|gets? -\d+/-\d+|return target [^.]*to its owner's hand",
-    "Balayage": r"(?:destroy|exile) (?:all|each) (?:creature|nonland|permanent|artifact|enchantment)|each creature gets -",
-    "Protection": r"hexproof|indestructible|protection from|counter target (?:spell|noncreature)|phase[sd]? out|prevent all (?:combat )?damage|can't be countered|regenerate",
-    "Recursion": r"return [^.]*(?:card|permanent|creature)[^.]*from (?:your|a) graveyard|from your graveyard (?:onto|to)|play lands? from your graveyard",
-    "Recherche (tutor)": r"search your library for (?:a|an|up to \w+) (?!basic land|land card|Plains|Island|Swamp|Mountain|Forest)",
-}
 WIN_RE = re.compile(r"you win the game|each opponent loses|target opponent loses|loses? the game|"
                     r"deals? (?:\d+|x) damage to each opponent", re.I)
 

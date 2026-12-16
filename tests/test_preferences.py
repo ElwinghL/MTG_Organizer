@@ -114,6 +114,46 @@ class ImpressionsEtJetonsChoisis(AvecFichierTemporaire):
         self.assertEqual((cfg["impressions"], cfg["jetons"]), ({"sol ring": ["trc", "499"]}, {"k": ["t", "1", "T"]}))
 
 
+class SuggestionsBannies(AvecFichierTemporaire):
+    """« b » dans l'écran d'équilibrage : carte bannie des suggestions, pour ce deck seulement."""
+
+    def test_suggestion_bannie_par_deck_sans_doublon(self):
+        sc.ban_suggestion("Karador", "Sol Ring")
+        sc.ban_suggestion("Karador", "sol ring")
+        sc.ban_suggestion("Goby", "Divination")
+        self.assertEqual(sc.load_config()["suggestions_bannies"], {"Karador": ["Sol Ring"], "Goby": ["Divination"]})
+
+    def test_reinitialiser_garde_les_suggestions_bannies(self):
+        sc.ban_suggestion("Goby", "Divination")
+        sc.main(["reinitialiser"])
+        self.assertEqual(sc.load_config()["suggestions_bannies"], {"Goby": ["Divination"]})
+
+    def test_ancien_format_liste(self):
+        self.ecrire('{"suggestions_bannies": []}')                 # vide : ignoré
+        self.assertEqual(sc.load_config()["suggestions_bannies"], {})
+        self.ecrire('{"suggestions_bannies": ["Sol Ring"]}')       # des noms : à qui ? arrêt
+        with self.assertRaises(SystemExit) as e:
+            sc.load_config()
+        self.assertIn("par deck", str(e.exception))
+
+    def test_coeur_par_deck_sans_doublon(self):
+        sc.mark_core("Karador", "Sol Ring")
+        sc.mark_core("Karador", "sol ring")
+        sc.mark_core("Goby", "Divination")
+        self.assertEqual(sc.load_config()["coeur"], {"Karador": ["Sol Ring"], "Goby": ["Divination"]})
+
+    def test_reinitialiser_garde_le_coeur(self):
+        sc.mark_core("Karador", "Sol Ring")
+        sc.main(["reinitialiser"])
+        self.assertEqual(sc.load_config()["coeur"], {"Karador": ["Sol Ring"]})
+
+    def test_json_invalide_arrete_sans_reecrire(self):
+        self.ecrire("{pas du json")
+        with self.assertRaises(SystemExit):
+            sc.ban_suggestion("Karador", "Sol Ring")
+        self.assertEqual(sc.CONFIG_FILE.read_text(encoding="utf-8"), "{pas du json")
+
+
 if __name__ == "__main__":
     unittest.main()
 

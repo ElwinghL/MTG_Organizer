@@ -6,7 +6,8 @@ lanceur.py — menu interactif en terminal pour lancer les scripts du projet.
 
 Écran en deux colonnes :
   à gauche   1. le script (↑ ↓)
-             2. le fichier texte du deck (Tab : uniquement les .txt du dossier originaux/)
+             2. le fichier texte du deck, seulement pour les scripts qui en prennent un
+                (Tab : les .txt de originaux/, ou de decklist/ pour l'équilibrage)
              3. les options (autocomplétion : options, noms de commandants,
                 types de créature pour --tribal, codes de set)
   à droite   l'aide du script choisi : toutes ses options, celles déjà saisies
@@ -35,6 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 # Les scripts sont dans <racine>/src (sinon, à côté du lanceur).
 HERE = ROOT / "src" if (ROOT / "src").is_dir() else ROOT
+sys.path.insert(0, str(HERE))      # scryfall_bulk, equilibrage... importés par le menu
 STATE_FILE = ROOT / "config" / "lanceur.json"          # options mémorisées du lanceur
 _OLD_STATE_FILE = Path.home() / ".mtg_lanceur.json"    # ancien emplacement (migré au 1er lancement)
 
@@ -72,6 +74,8 @@ SCRIPTS = [
             ("--libre", "", "Ne verrouille aucun terrain (sauf basiques, Temple of the False God, Reliquary Tower)", False),
             ("--mot-cle", "MOT", "Type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)", True),
             ("--allow-game-changers", "", "Autorise les Game Changers", False),
+            ("--favoriser-type", "TYPE", "Équilibrage : favorise ce type dans les ajouts (creature, instant, sorcery, artifact, enchantment, planeswalker, battle ; cumulable, le 1er donné en priorité ; vaut aussi --mot-cle TYPE, sauf creature : avec --tribal ou --mot-cle)", True),
+            ("--sans-equilibrage", "", "Saute l'équilibrage (comptes par fonction, retraits / ajouts à cocher)", False),
             ("--sans-dependance-types", "", "Exclut les terrains dépendant des types de base", False),
             ("--sims", "N", "Parties simulées (défaut 5000, 0 = aucune)", False),
             ("--iterations", "N", "Itérations du recuit simulé (défaut 5000)", False),
@@ -82,6 +86,26 @@ SCRIPTS = [
             ("--no-homogeneise", "", "Ne lance pas l'homogénéisation ensuite", False),
             ("--no-vault", "", "Ne met pas à jour le vault Obsidian en fin de chaîne", False),
             ("--no-clipboard", "", "Pas de copie dans le presse-papier", False),
+        ],
+    },
+    {
+        "file": "equilibrage.py",
+        "label": "Équilibrage du deck",
+        "desc": "Compte les cartes d'un deck de decklist/ par fonction (ramp, pioche, removal, balayages, "
+                "thème, cœur) et écrit rapports/<deck>.equilibrage.txt avec les retraits / ajouts proposés. "
+                "Avec --interactif, liste à cocher ; la liste modifiée est écrite dans rapports/, rien n'est relancé.",
+        "deck": True,
+        "deck_dir": "decklist",
+        "options": [
+            ("--commander", "NOM", "Commandant : identité de couleur, pioche du commandant (sinon déduite des cartes)", False),
+            ("--tribal", "TYPE", "Thème : cartes qui renforcent ce type de créature (Utilitaire)", True),
+            ("--landfall", "", "Thème : landfall, terrains en plus par tour, terrains depuis le cimetière", False),
+            ("--gain-vie", "", "Thème : gain de PV", False),
+            ("--perte-vie", "", "Thème : perte de PV", False),
+            ("--mot-cle", "MOT", "Thème : cartes dont le texte cite ce mot", True),
+            ("--favoriser-type", "TYPE", "Favorise ce type dans les ajouts (cumulable, le 1er donné en priorité ; vaut aussi --mot-cle TYPE, sauf creature : avec --tribal ou --mot-cle)", True),
+            ("--taille", "N", "Taille du deck sans commandant (défaut 99)", False),
+            ("--interactif", "", "Retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt (decklist/ inchangé)", False),
         ],
     },
     {
@@ -208,18 +232,17 @@ SCRIPTS = [
 # ---------------------------------------------------------------------------
 
 def load_card_data():
-    """Renvoie (noms de commandants, types de créature, codes de set). Vides si
-    pas de cache."""
-    sys.path.insert(0, str(HERE))
+    """Renvoie (noms de commandants, types de créature, codes de set, mots-clés Scryfall).
+    Vides si pas de cache."""
     try:
         from scryfall_bulk import CACHE_FILE, get_shared_index
         if not CACHE_FILE.exists():
-            return [], [], []
+            return [], [], [], []
         with contextlib.redirect_stdout(io.StringIO()):
             oracle, _alias = get_shared_index()
     except Exception:
-        return [], [], []
-    names, ctypes, sets = set(), set(), set()
+        return [], [], [], []
+    names, ctypes, sets, kws = set(), set(), set(), set()
     for ci in oracle.values():
         t = ci["type"]
         if "Legendary" in t and ("Creature" in t or "Planeswalker" in t
@@ -230,7 +253,17 @@ def load_card_data():
         if "Creature" in t and "—" in t:
             ctypes.update(w for w in t.split("—", 1)[1].split() if w.isalpha())
         sets.update(p["set"] for p in ci["prints"])
-    return sorted(names), sorted(ctypes), sorted(sets)
+        kws.update(k.lower() for k in ci.get("kw", ()))
+    return sorted(names), sorted(ctypes), sorted(sets), sorted(kws)
+
+
+def option_values(before, lists):
+    """(texte à remplacer, valeurs proposées) quand le curseur suit une option à valeurs
+    (--tribal, --mot-cle...) de `lists` ; None sinon."""
+    m = re.search(r"(--[\w-]+)\s+(\"?)([^\"\s]*)$", before)
+    if not m or m.group(1) not in lists:
+        return None
+    return m.group(2) + m.group(3), [v for v in lists[m.group(1)] if v.lower().startswith(m.group(3).lower())]
 
 
 def split_args(text):
@@ -245,10 +278,10 @@ def split_args(text):
 SOURCE_DIR = "originaux"       # decks d'origine (exports Moxfield avant modification) : seul dossier proposé
 
 
-def root_txt_files():
-    """Fichiers .txt du dossier originaux/ (chemins relatifs à la racine), triés."""
+def root_txt_files(folder=SOURCE_DIR):
+    """Fichiers .txt d'un dossier de la racine (originaux/ par défaut), chemins relatifs, triés."""
     try:
-        return sorted(f"{SOURCE_DIR}/{p.name}" for p in (ROOT / SOURCE_DIR).glob("*.txt") if p.is_file())
+        return sorted(f"{folder}/{p.name}" for p in (ROOT / folder).glob("*.txt") if p.is_file())
     except OSError:
         return []
 
@@ -294,6 +327,8 @@ def build_command(script, deck, args_text):
     if script["deck"] and deck.strip():
         cmd.append(deck.strip().strip("\"'"))
     cmd += split_args(args_text)
+    if script["file"] == "manabase.py" and "--sans-equilibrage" not in cmd and "--interactif" not in cmd:
+        cmd.append("--interactif")      # depuis le lanceur, l'équilibrage propose ses changements à cocher
     return cmd
 
 
@@ -380,16 +415,16 @@ def ensure_prompt_toolkit():
     return True
 
 
-def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None):
+def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, keywords=()):
     """Affiche le menu. Renvoie la commande à lancer (liste) ou None si on quitte.
     Met à jour `state` (script, deck, args)."""
     from prompt_toolkit import Application
     from prompt_toolkit.completion import Completer, Completion
-    from prompt_toolkit.filters import has_focus
+    from prompt_toolkit.filters import Condition, has_focus
     from prompt_toolkit.formatted_text import FormattedText
     from prompt_toolkit.key_binding import KeyBindings
-    from prompt_toolkit.layout import (Dimension, FloatContainer, Float, HSplit, Layout,
-                                       VSplit, Window)
+    from prompt_toolkit.layout import (ConditionalContainer, Dimension, FloatContainer, Float, HSplit,
+                                       Layout, VSplit, Window)
     from prompt_toolkit.layout.controls import FormattedTextControl
     from prompt_toolkit.data_structures import Point
     from prompt_toolkit.layout.menus import CompletionsMenu
@@ -439,6 +474,10 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None):
             if c.lower().startswith(word.lower()):
                 yield Completion(c, start_position=-len(word), display_meta=meta)
 
+    from equilibrage import CARD_TYPES
+    value_lists = {"--tribal": ctypes, "--favoriser-type": CARD_TYPES,
+                   "--mot-cle": sorted(set(CARD_TYPES) | set(keywords))}
+
     class ArgsCompleter(Completer):
         def get_completions(self, document, complete_event):
             before = document.text_before_cursor
@@ -446,7 +485,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None):
                 yield from sets_config_completions(before)
                 return
             m = re.search(r"--commander\s+(\"?)([^\"]*)$", before)
-            if m and cur()["file"] == "manabase.py":
+            if m and cur()["file"] in ("manabase.py", "equilibrage.py"):
                 raw = m.group(0).split(None, 1)[1] if len(m.group(0).split(None, 1)) > 1 else ""
                 words = m.group(2).lower().split()
                 hits = [n for n in names if all(w in n.lower() for w in words)]
@@ -455,12 +494,12 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None):
                     yield Completion(f'"{n}"', start_position=-len(raw),
                                      display=n)
                 return
-            m = re.search(r"--tribal\s+(\"?)([^\"\s]*)$", before)
-            if m and cur()["file"] == "manabase.py":
-                raw = m.group(1) + m.group(2)
-                for t in ctypes:
-                    if t.lower().startswith(m.group(2).lower()):
-                        yield Completion(t, start_position=-len(raw))
+            vals = (option_values(before, value_lists)
+                    if cur()["file"] in ("manabase.py", "equilibrage.py") else None)
+            if vals:
+                raw, hits = vals
+                for v in hits:
+                    yield Completion(f'"{v}"' if " " in v else v, start_position=-len(raw), display=v)
                 return
             word = re.search(r"(\S*)$", before).group(1)
             if word and not word.startswith("-"):
@@ -472,19 +511,23 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None):
                                      display_meta=(arg + "  " if arg else "") + desc)
 
     class DeckCompleter(Completer):
-        """Propose uniquement les .txt du dossier originaux/ : aucun parcours de l'arborescence."""
+        """Propose uniquement les .txt du dossier du script (originaux/, ou decklist/ pour l'équilibrage) :
+        aucun parcours de l'arborescence."""
         def get_completions(self, document, complete_event):
             typed = document.text_before_cursor
-            for name in root_txt_files():
+            folder = cur().get("deck_dir", SOURCE_DIR)
+            for name in root_txt_files(folder):
                 if typed.lower() in name.lower():
                     yield Completion(deck_arg(name), start_position=-len(typed),
-                                     display=name, display_meta="decks d'origine")
+                                     display=name, display_meta=f"{folder}/")
 
     # --- Widgets ------------------------------------------------------------
-    deck_box = TextArea(text=state.get("deck", ""), height=1, multiline=False,
+    # wrap_lines=False : sinon le texte qui remplit le cadre passe sur une 2e ligne invisible, le
+    # curseur n'a plus de position et le menu de complétion s'ouvre en haut à gauche du terminal.
+    deck_box = TextArea(text=state.get("deck", ""), height=1, multiline=False, wrap_lines=False,
                         completer=DeckCompleter(), complete_while_typing=True,
                         prompt="  ", style="class:input")
-    args_box = TextArea(text=state.get("args", ""), height=1, multiline=False,
+    args_box = TextArea(text=state.get("args", ""), height=1, multiline=False, wrap_lines=False,
                         completer=ArgsCompleter(), complete_while_typing=True,
                         prompt="  ", style="class:input")
 
@@ -568,9 +611,11 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None):
             frags.append(("class:opt", f"{opt}{(' ' + arg) if arg else ''}\n"))
             frags.append(("class:desc", f"     {desc}\n"))
         if s["deck"]:
-            txts = root_txt_files()
+            folder = s.get("deck_dir", SOURCE_DIR)
+            txts = root_txt_files(folder)
             frags.append(("", "\n"))
-            frags.append(("class:h2", " Decks d'origine : dossier originaux/ (Tab dans le champ 2)\n"))
+            frags.append(("class:h2", (" Decks d'origine : dossier originaux/" if folder == SOURCE_DIR
+                                       else f" Decks : dossier {folder}/") + " (Tab dans le champ 2)\n"))
             if not txts:
                 frags.append(("class:desc", "     (aucun)\n"))
             chosen = deck_box.text.strip().strip("\"'")
@@ -622,11 +667,9 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None):
         return Window(FormattedTextControl(FormattedText([("class:label", text)])),
                       height=1)
 
-    deck_label = Window(FormattedTextControl(
-        lambda: FormattedText([("class:label",
-                                " 2. Fichier texte du deck"
-                                + ("" if cur()["deck"] else "  (non utilisé par ce script)"))])),
-        height=1)
+    uses_deck = Condition(lambda: cur()["deck"])
+    options_label = Window(FormattedTextControl(lambda: FormattedText([
+        ("class:label", f" {3 if cur()['deck'] else 2}. Options  (Tab = autocomplétion)")])), height=1)
 
     def toggle_memo():
         if remembering():
@@ -649,9 +692,9 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None):
     left = HSplit([
         label(" 1. Script  (↑ ↓)"),
         Frame(script_list),
-        deck_label,
-        Frame(deck_box),
-        label(" 3. Options  (Tab = autocomplétion)"),
+        ConditionalContainer(HSplit([label(" 2. Fichier texte du deck"), Frame(deck_box)]),
+                             filter=uses_deck),
+        options_label,
         Frame(args_box),
         memo_toggle,
         Window(height=Dimension(weight=1)),
@@ -799,8 +842,8 @@ def main():
     state.pop("args", None)
     while True:
         print("Chargement de l'autocomplétion (noms de cartes)...", flush=True)
-        names, ctypes, sets = load_card_data()
-        cmd = run_menu(state, names, ctypes, sets)
+        names, ctypes, sets, kws = load_card_data()
+        cmd = run_menu(state, names, ctypes, sets, keywords=kws)
         save_state(state)
         if cmd is None:
             break

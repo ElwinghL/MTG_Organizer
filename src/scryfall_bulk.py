@@ -412,9 +412,13 @@ def _build_shared_raw():
                     "identity": set(c.get("color_identity") or []),
                     "legal": (c.get("legalities") or {}).get("commander") == "legal",
                     "gc": bool(c.get("game_changer")),
+                    "edhrec": None,                  # meilleur rang EDHREC des impressions (equilibrage.py)
                     "mdfc_land": back_is_land,
                     "prints": [],
                 }
+            rank = c.get("edhrec_rank")
+            if rank and (info["edhrec"] is None or rank < info["edhrec"]):
+                info["edhrec"] = rank
             info["prints"].append({
                 "set": set_code,
                 "num": c.get("collector_number", ""),

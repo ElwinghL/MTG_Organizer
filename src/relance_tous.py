@@ -11,6 +11,7 @@ relancé sans option (le commandant est alors déduit par manabase.py) et signal
   --dry                  affiche les commandes sans rien lancer
   --opts "..."           options ajoutées à TOUS les decks (ex. "--sans-degats")
   --stop                 s'arrête au premier échec (défaut : continue et récapitule)
+  --sans-equilibrage     saute l'équilibrage ; sinon, pour chaque deck, retraits / ajouts à cocher (Échap : aucun)
 Le presse-papier n'est jamais touché ; l'historique est complété à chaque relance.
 """
 import argparse
@@ -24,7 +25,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent if HERE.name == "src" else HERE
-DROP = {"--no-vault", "--no-homogeneise", "--no-clipboard"}      # chaîne complète forcée
+DROP = {"--no-vault", "--no-homogeneise", "--no-clipboard",      # chaîne complète forcée
+        "--interactif", "--sans-equilibrage"}                     # équilibrage : décidé par --sans-equilibrage ici
 
 
 def load_history():
@@ -64,6 +66,12 @@ def log(cmd):
         pass
 
 
+def deck_command(deck, full, sans_equilibrage):
+    """Commande manabase.py d'un deck : équilibrage interactif sauf avec --sans-equilibrage."""
+    return [sys.executable, str(HERE / "manabase.py"), str(deck), *full, "--no-clipboard",
+            "--sans-equilibrage" if sans_equilibrage else "--interactif"]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--seulement", nargs="+", default=[])
@@ -71,6 +79,7 @@ def main():
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--opts", default="", help="options ajoutées à tous les decks")
     ap.add_argument("--stop", action="store_true")
+    ap.add_argument("--sans-equilibrage", action="store_true", help="saute l'équilibrage (sinon interactif)")
     argv, i = [], 1
     while i < len(sys.argv):                   # --opts "--x" : valeur commençant par -- acceptée
         if sys.argv[i] == "--opts" and i + 1 < len(sys.argv):
@@ -102,7 +111,7 @@ def main():
 
     res, t0 = [], time.time()
     for n, (d, opts, full) in enumerate(plan, 1):
-        cmd = [sys.executable, str(HERE / "manabase.py"), str(d), *full, "--no-clipboard"]
+        cmd = deck_command(d, full, a.sans_equilibrage)
         print(f"\n{'=' * 78}\n[{n}/{len(plan)}] {d.stem}\n$ python3 manabase.py {d.name} {' '.join(shlex.quote(x) for x in full)}\n{'=' * 78}", flush=True)
         log([x for x in cmd if x != "--no-clipboard"])
         t = time.time()

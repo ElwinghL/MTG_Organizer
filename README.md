@@ -45,13 +45,14 @@ Les decks d'origine vont dans `originaux/` : les scripts écrivent la version mo
 
 ## La chaîne principale
 
-`manabase.py` → `homogeneise_sets.py` → `vault_obsidian.py`
+`manabase.py` → `equilibrage.py` → `homogeneise_sets.py` → `vault_obsidian.py`
 
 1. **Mana base** : optimise les terrains (recuit simulé + simulation Monte Carlo), ajoute des utilitaires de mana si le deck a de la place, écrit `rapports/<deck>.manabase.txt` et une liste proposée.
-2. **Homogénéiser les sets** : choisit les impressions pour minimiser le nombre de sets différents (basiques SOS, foils évités, sets favoris/interdits respectés). La liste finale va dans `decklist/` et dans le presse-papier : colle-la dans Moxfield. L'impression du commandant est notée à part, dans `config/commandants.json`.
-3. **Vault Obsidian** : met à jour les notes du deck (voir [Vault Obsidian](#vault-obsidian)).
+2. **Équilibrage** : compte les cartes par fonction et propose des retraits / ajouts (voir [Équilibrage du deck](#équilibrage-du-deck)). Depuis le lanceur, les changements cochés sont appliqués et la manabase est relancée une fois sur la liste modifiée.
+3. **Homogénéiser les sets** : choisit les impressions pour minimiser le nombre de sets différents (basiques SOS, foils évités, sets favoris/interdits respectés). La liste finale va dans `decklist/` et dans le presse-papier : colle-la dans Moxfield. L'impression du commandant est notée à part, dans `config/commandants.json`.
+4. **Vault Obsidian** : met à jour les notes du deck (voir [Vault Obsidian](#vault-obsidian)).
 
-`--no-homogeneise` coupe après l'étape 1, `--no-vault` saute l'étape 3, `--no-clipboard` évite la copie.
+`--no-homogeneise` coupe après l'étape 1, `--sans-equilibrage` saute l'étape 2, `--no-vault` saute l'étape 4, `--no-clipboard` évite la copie.
 
 `homogeneise_sets.py --tous` (ou l'option dans le lanceur) refait **seulement** l'homogénéisation de tous les decks de `decklist/`, sur place : ni rapports, ni vault, ni presse-papier. Utile après un changement de sets favoris ou d'impressions forcées (sauvegarde `decklist/` avant si besoin : les fichiers sont réécrits).
 
@@ -72,9 +73,11 @@ Les decks d'origine vont dans `originaux/` : les scripts écrivent la version mo
 | `--biland "Nom" "Nom"…` | Impose ces terrains, même avec `--bilands-engages` (exceptions) |
 | `--libre` | Ne verrouille aucun terrain, sauf basiques, Temple of the False God, Reliquary Tower |
 | `--allow-game-changers` | Autorise les Game Changers dans les propositions |
+| `--favoriser-type TYPE` | Équilibrage : favorise ce type de carte dans les ajouts (`creature`, `instant`, `sorcery`, `artifact`, `enchantment`, `planeswalker`, `battle`) ; répétable, le premier donné est le plus favorisé ; vaut aussi `--mot-cle TYPE`, sauf `creature` (le mot est dans tout le removal), qui exige `--tribal TYPE` ou `--mot-cle MOT` pour dire quelles créatures |
 | `--sims N` `--iterations N` `--restarts N` `--seed N` | Réglages de précision / reproductibilité |
 | `--bonus-multi X` | Poids des terrains multicolores |
 | `--refresh` | Met à jour les données Scryfall |
+| `--interactif` / `--sans-equilibrage` | Équilibrage : retraits / ajouts à cocher (ajouté automatiquement par le lanceur) / étape sautée. Sans l'un ni l'autre : rapport d'équilibrage seulement |
 
 Exemple :
 ```bash
@@ -89,10 +92,37 @@ python3 src/manabase.py originaux/MonDeck.txt --commander "Chat Plot de Paille" 
 - **Imposés** : Urborg et Bojuka Bog si noir, Yavimaya, Cradle of Growth si vert.
 - Les terrains qui copient l'effet du commandant sont écartés ; Solar Transformer et les cartes d'énergie ne sont proposés qu'avec `--mot-cle energy`.
 - **Terrains interdits** : un terrain interdit déjà présent est retiré du deck.
+- **Suggestions bannies** : `suggestions_bannies` dans `config/sets_config.json`, une liste par deck (`{"<deck>": ["Carte", …]}`, nom du fichier sans `.txt`, noms anglais), remplie par la touche **b** de l'écran d'équilibrage ou à la main : ces cartes ne sont plus jamais suggérées pour ce deck.
+- **Cœur des decks** : `coeur` dans `config/sets_config.json`, `{"<deck>": ["Carte", …]}` (nom du fichier sans `.txt`), rempli par la touche **c** de l'écran d'équilibrage ou à la main : ces cartes ne sont jamais proposées au retrait dans ce deck. Pour en retirer une, enlève-la de la liste.
 - **Terrains bannis pour tous les decks** : liste `terrains_bannis` (noms anglais) dans `config/sets_config.json`, par exemple `"terrains_bannis": ["Tarnished Citadel"]`. Ces terrains ne sont jamais proposés et sont retirés d'un deck qui les contient. Un nom qui ne correspond à aucune carte est signalé au lancement.
 - **Impressions** : certaines cartes ont une impression imposée (Sol Ring, Arcane Signet, Counterspell…) ; les préférences de `config/sets_config.json` fixent l'ordre ; une carte va de préférence dans un set déjà utilisé par le deck ; foil seul, art illisible et sets bannis ne servent qu'en dernier recours.
 - **Cadre futuriste jamais utilisé** : les impressions au cadre futuriste de Future Sight (frame `future`, ex. Spellwild Ouphe FUT 151) ne sont jamais choisies, même en dernier recours. Une carte qui n'existe que sous ce cadre est écrite sans set (`1 Spellwild Ouphe`) et signalée dans le rapport. La règle est `NEVER_FRAMES` dans `src/homogeneise_sets.py`.
 - **Présentation d'un deck** : générée automatiquement (archétype, conditions de victoire). Un fichier `config/presentations/<deck>.md` s'y ajoute en « Notes personnelles », ou remplace le texte généré s'il commence par `mode: remplace`.
+
+## Équilibrage du deck
+
+`equilibrage.py` compte les cartes (hors commandant) par fonction et les compare à des fourchettes, données ici pour 99 cartes et multipliées par taille / 99 avec `--taille` (arrondies, jamais sous 1 ; les planchers de retrait aussi) :
+
+| Catégorie | Fourchette | Remarque |
+|---|---|---|
+| Terrains | 36 à 40 | signalé seulement : la manabase s'en charge |
+| Ramp | 10 à 12 | |
+| Pioche | 10 à 12 | un commandant qui pioche compte pour 1 |
+| Removal ciblé | 5 à 8 | |
+| Mass removal | 1 à 3 | |
+| Utilitaire | 4 minimum, pas de maximum | cartes du thème donné par les options : `--tribal TYPE` (cartes qui renforcent ce type ou « le type choisi »), `--landfall` (landfall, terrains en plus par tour, terrains depuis le cimetière), `--gain-vie`, `--perte-vie`, `--mot-cle` ; sans option de thème, pas de fourchette |
+| Cœur du deck | 25 minimum, pas de maximum | cartes sans aucune de ces fonctions |
+
+Les fonctions sont repérées sur le texte des cartes. Une carte peut en avoir plusieurs et compte alors dans chacune.
+
+- **Ajouts proposés** : pour chaque catégorie sous son minimum, le manque + 2 cartes, légales, dans l'identité du commandant, classées par rang EDHREC (données Scryfall), les cartes polyvalentes favorisées, ainsi que les types donnés par `--favoriser-type`, dans l'ordre donné : avec n types, le rang est divisé par 2 × n pour le premier, … , par 2 pour le dernier (un seul type : par 2). Les balayages **asymétriques** (qui épargnent ton camp : « you don't control », « your opponents control », « non-Dragon creatures », « aren't of the chosen type », dans la phrase même du balayage) ont leur rang divisé par 2 et s'affichent « Mass removal asymétrique » ; en retrait, les balayages symétriques partent avant eux. Chaque proposition affiche toutes ses fonctions (« Pioche, Removal ciblé ») et, après « · », ses types favorisés. Jamais de Game Changer, de terrain ni de carte bannie pour ce deck (`suggestions_bannies`).
+- **Retraits proposés** : l'excédent des fonctions au-dessus de leur maximum (le thème et le cœur n'en ont pas : beaucoup de cartes du plan du deck n'est pas un défaut), puis de quoi faire de la place sans faire passer une fonction sous son minimum, ni le thème sous 12 cartes, ni le cœur sous 30. Seulement des cartes à une seule fonction, les moins bien classées d'abord ; jamais le commandant, un terrain ni une carte maison.
+- **Rapport** : `rapports/<deck>.equilibrage.txt`, toujours écrit.
+- **Écran à cocher** (`--interactif`, depuis le lanceur ou `relance_tous.py`) : ↑ ↓ pour naviguer, Espace pour cocher, → pour ouvrir la carte sur Scryfall dans le navigateur (le terminal garde le focus sous X11 si `xdotool` est installé), **b** pour bannir la carte des suggestions de ce deck (ajoutée à `suggestions_bannies` dans `config/sets_config.json`), **c** sur une carte à retirer pour la déclarer du cœur de ce deck (plus jamais proposée au retrait ; mémorisée dans `coeur` de `config/sets_config.json`, par deck), Entrée pour valider et passer à l'écran suivant ; si le deck n'a pas sa taille (par exemple des ajouts bannis), les choix cochés sont appliqués et l'écran revient avec de nouvelles propositions pour combler, cartes bannies exclues. Échap pour sortir.
+- **Écran « deck complet »**, toujours après le premier : toutes les cartes comptées, par catégorie comme dans le rapport (hors terrains, commandant et cartes maison ; une carte à plusieurs fonctions apparaît dans chacune ; une carte protégée avec **c** apparaît aussi sous « Cœur du deck »). Espace marque une carte à retirer (partout où elle apparaît) ; sur une carte du cœur, Espace la sort seulement du cœur, sans la retirer du deck : le bilan suivant décide s'il faut la proposer au retrait. **c** protège ou déprotège (cœur du deck, marqué « (cœur) »), → ouvre Scryfall. Entrée : des cartes marquées sont retirées ou sorties du cœur, le bilan est refait et l'écran des suggestions revient (les places libres passent avant tout retrait, et assez d'ajouts sont proposés pour les remplir) ; ni l'un ni l'autre, c'est fini. La liste défile avec la ligne choisie, le rappel des touches reste en bas.
+- **La boucle** : suggestions → deck complet → suggestions… jusqu'à un écran « deck complet » validé sans retrait. Échap, à n'importe quel écran, sort de la boucle en gardant ce qui a été validé par Entrée (le deck peut alors rester sous sa taille). Les changements sont écrits dans `rapports/<deck>.equilibrage_propose.txt` ; dans la chaîne, la manabase est ensuite relancée une seule fois sur cette liste, sans nouvel équilibrage ; lancé seul, rien n'est relancé.
+
+Seul : `python3 src/equilibrage.py decklist/MonDeck.txt --commander "Nom" [--landfall] [--tribal Merfolk]` écrit le rapport et ne modifie rien. Avec `--interactif` (entrée « Équilibrage du deck » du lanceur, ou le Python du venv), l'écran à cocher s'ouvre et la liste modifiée est écrite dans `rapports/<deck>.equilibrage_propose.txt`, sans toucher à `decklist/` ni rien relancer.
 
 ## Relancer tous les decks d'un coup
 
@@ -105,6 +135,7 @@ Pour chaque `decklist/*.txt`, rejoue la chaîne **manabase → homogeneise_sets 
 | `--seulement NOM...` / `--sauf NOM...` | Filtre sur le nom du deck |
 | `--opts "--sans-degats"` | Ajoute des options à tous les decks |
 | `--stop` | S'arrête au premier échec |
+| `--sans-equilibrage` | Saute l'équilibrage (sinon, écran à cocher pour chaque deck qui a des propositions ; Échap passe au suivant) |
 
 ## Cartes personnalisées
 
@@ -139,6 +170,7 @@ Ne modifie pas les notes générées à la main : elles sont réécrites à chaq
 | Script | Rôle |
 |---|---|
 | `apercu_prints.py` | Page locale des impressions d'un deck, en deux colonnes (deck à gauche, choix à droite) : origine de chaque impression (choisie, forcée, préférée, algo), choix d'une autre impression pour tous les decks (celle du commandant va dans `config/commandants.json`), ★ favori / neutre / ⚠ déconseillé / ⛔ banni par set. Mode « Jetons » : forcer l'impression d'un jeton sur tous les decks, ou laisser le choix automatique |
+| `equilibrage.py` | Comptes par fonction et retraits / ajouts proposés (voir [Équilibrage du deck](#équilibrage-du-deck)) |
 | `tts.py` | Copie la liste d'un deck pour l'importeur de Tabletop Simulator, puis, à chaque Entrée, le dos de carte et la commande `playmat` |
 | `sets_config.py` | Sets favoris / déconseillés / bannis, set des basiques (`liste`, `favori ajouter CODE`, `interdit ajouter CODE`, `banni ajouter CODE`, `terrains CODE`, `reinitialiser`) |
 | `scryfall_bulk.py` | Télécharge / met à jour les données (`--info`, `--refresh`, `--force`, `--diagnostic`) |
