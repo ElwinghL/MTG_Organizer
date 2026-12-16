@@ -33,6 +33,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -40,6 +41,7 @@ ROOT = HERE.parent if HERE.name == "src" else HERE
 sys.path.insert(0, str(HERE))
 
 from scryfall_bulk import LINE_RE  # noqa: E402  (lecteur de ligne commun)
+from sets_config import load_config  # noqa: E402
 TYPE_ORDER = ["Commandant", "Creature", "Planeswalker", "Instant", "Sorcery", "Artifact",
               "Enchantment", "Battle", "Land"]
 TYPE_FR = {"Commandant": "Commandant", "Creature": "Créatures", "Planeswalker": "Planeswalkers",
@@ -53,15 +55,18 @@ def safe(name):
     return BAD_FILE.sub("-", name).strip()
 
 
-def parse_deck(path):
-    cards = []
+def parse_deck(path, side=False):
+    """Cartes du deck, ou avec side=True celles après SIDEBOARD: / MAYBEBOARD: (hors du deck)."""
+    cards, in_side = [], False
     for raw in Path(path).read_text(encoding="utf-8").splitlines():
         if not raw.strip() or raw.lstrip().startswith(("//", "#")):
             continue
-        if raw.strip().rstrip(":").lower() in ("sideboard", "commander", "maybeboard"):
+        header = raw.strip().rstrip(":").lower()
+        if header in ("sideboard", "commander", "maybeboard"):
+            in_side = in_side or header != "commander"
             continue
         m = LINE_RE.match(raw)
-        if m:
+        if m and in_side == side:
             cards.append((int(m.group(1)), m.group(2).strip(), m.group(3), m.group(4)))
     return cards
 
@@ -83,18 +88,126 @@ def moxfield_links(config_dir, set_stem=None, set_url=None):
     return links
 
 
-def tts_block(identity, commander, cards, find, config_dir, moxfield=None, stem=None):
-    """Section « Tabletop Simulator » : dos et playmat (config/tts.json : entrée du deck, sinon de son
-    identité) + liste à coller dans l'importeur TTS. identity = lettres WUBRG, "C" pour incolore,
-    None si commandant inconnu."""
+def deck_token_prints(entries, find, links, prints, forced=None):
+    """[(jeton, nom, set, num)] des jetons créés par les cartes (q, nom, set, num), un par jeton (l'importeur
+    TTS en crée un exemplaire par jeton). Impression : celle forcée dans les préférences (« jetons »), sinon
+    le set de jetons d'un set du deck (« tcmm » pour CMM), le plus utilisé d'abord, sinon celle que Scryfall
+    lie à la carte. Cartes sans set : première impression connue de la carte."""
+    forced = forced or {}
+    use = Counter((st or "").lower() for _q, _n, st, _nm in entries if st)
+    linked = {}
+    for _q, name, st, num in entries:
+        c = find(name)
+        where = ((st or "").lower(), num or "")
+        if where not in links and c:
+            where = next(((p["set"], p["num"]) for p in c.get("prints", []) if (p["set"], p["num"]) in links), None)
+        for key, s, n in links.get(where, ()):
+            linked.setdefault(key, (s, n))
+
+    def score(key, s_n):
+        s = s_n[0]
+        return (use[s[1:]] if s.startswith("t") else use[s], s_n == linked[key])
+
+    out = []
+    for key in sorted(linked, key=lambda k: prints[k]["name"]):
+        if key in forced:
+            s, n = forced[key][0], forced[key][1]
+        else:
+            s, n = max(prints[key]["prints"], key=lambda s_n: score(key, s_n))
+            if score(key, (s, n))[0] == 0:
+                s, n = linked[key]
+        out.append((key, prints[key]["name"], s, n))
+    return out
+
+
+def deck_tokens(entries, find, links, prints, forced=None):
+    """Lignes « 1 Nom (SET) num » de deck_token_prints, pour l'importeur TTS."""
+    return [f"1 {name} ({s.upper()}) {n}" for _k, name, s, n in deck_token_prints(entries, find, links, prints, forced)]
+
+
+def lookup(oracle, alias, n):
+    """Carte de l'index d'après un nom de decklist (alias, « A / B » de Moxfield, face avant seule)."""
+    k = re.sub(r"\s+/{1,2}\s+", " // ", n.lower().strip())     # « A / B » (Moxfield) -> « A // B »
+    return (oracle.get(k) or oracle.get(alias.get(k, "")) or oracle.get(k.split(" // ")[0])
+            or oracle.get(alias.get(k.split(" // ")[0], "")))
+
+
+def deck_commander(stem, explicit, cmd_mana, oracle, find):
+    """(nom, carte) du commandant : donné, sinon --commander du dernier lancement de manabase
+    (historique), sinon rapports/<deck>.manabase.txt. Un nom partiel est complété (« Arzakon »)."""
+    commander = explicit
+    if not commander and cmd_mana:
+        _, o = split_cmd(cmd_mana["cmd"])
+        commander = next((v for k, v in o if k == "--commander"), None)
+    if not commander:
+        rp = ROOT / "rapports" / f"{stem}.manabase.txt"
+        if not rp.exists():
+            rp = Path("rapports") / f"{stem}.manabase.txt"
+        if rp.exists():
+            mm = re.search(r"commandant : (.+?)\)", rp.read_text(encoding="utf-8")[:600])
+            commander = mm.group(1).strip() if mm else None
+    ccard = find(commander) if commander else None
+    if commander and ccard is None:          # nom partiel (« Arzakon » -> « Arzakon, Primal Genius »)
+        cl = commander.lower()
+        cand = sorted((k for k in oracle if k.startswith(cl + ",") or k.startswith(cl + " //")
+                       or k.startswith(cl + " ")), key=len)
+        ccard = oracle[cand[0]] if cand else None
+        if ccard:
+            commander = ccard["name"]
+    return commander, ccard
+
+
+def last_manabase_cmd(deck_file):
+    """Dernier lancement de manabase.py sur ce deck (historique du lanceur), ou None."""
+    return next((e for e in reversed(load_history(deck_file)) if any("manabase" in a for a in e["cmd"])), None)
+
+
+def tts_urls(identity, stem, config_dir):
+    """{"dos": URL, "playmat": URL} de config/tts.json : entrée du deck, sinon de son identité
+    (lettres WUBRG, "C" pour incolore, None si commandant inconnu)."""
     p = Path(config_dir) / "tts.json"
     try:
         conf = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
-        urls = {**{k: v for k, v in conf.get(identity or "", {}).items() if v},
+        return {**{k: v for k, v in conf.get(identity or "", {}).items() if v},
                 **{k: v for k, v in conf.get(stem or "", {}).items() if v}}   # le deck prime sur l'identité
     except (ValueError, OSError) as e:
         print(f"  config/tts.json illisible ({e.__class__.__name__}: {e}) : section TTS sans images.")
-        urls = {}
+        return {}
+
+
+def tts_list(commander, cards, find, side=(), tokens=()):
+    """(lignes, cartes maison exclues) de la liste à coller dans l'importeur TTS. Format vérifié à l'import
+    (tests/tts/FORMAT.md) : en-têtes Arena Commander / Deck / Sideboard, un bloc chacun ; le commandant
+    arrive alors dans une pile à part ; les jetons, rangés par type, vont dans le bloc Sideboard."""
+    custom = []
+
+    def tts_lines(entries):
+        out = []
+        for q, name, st, num in entries:
+            c = find(name)
+            if c and c.get("custom"):
+                custom.append(name)
+            else:
+                tts_name = name.replace(" / ", " // ")  # l'importeur TTS veut « A // B » (Moxfield écrit « A / B »)
+                out.append(f"{q} {tts_name}" + (f" ({st}) {num}" if st and num else f" ({st})" if st else ""))
+        return out
+
+    is_cmd = lambda e: commander and e[1].lower() == commander.lower()
+    lines = []
+    if commander:
+        cmd = [e for e in cards if is_cmd(e)] or [(1, commander, None, None)]
+        lines += ["Commander"] + tts_lines(cmd) + ["", "Deck"]
+    lines += tts_lines([e for e in cards if not is_cmd(e)])
+    if side or tokens:
+        lines += ["", "Sideboard"] + tts_lines(side)
+    if tokens:                                    # « // » : ligne ignorée par l'importeur
+        lines += ["// Jetons"] + list(tokens)
+    return lines, custom
+
+
+def tts_block(identity, commander, cards, find, config_dir, moxfield=None, stem=None, side=(), tokens=()):
+    """Section « Tabletop Simulator » de la note du deck : dos, playmat et liste pour l'importeur."""
+    urls = tts_urls(identity, stem, config_dir)
     L = ["## Tabletop Simulator", ""]
     for key, label in (("dos", "Dos de carte"), ("playmat", "Playmat")):
         url = urls.get(key)
@@ -105,20 +218,15 @@ def tts_block(identity, commander, cards, find, config_dir, moxfield=None, stem=
         L += [f"**{label}** : {url}", "", f"![{label}]({url})", ""]
         if key == "playmat":
             L += ["Commande à coller dans le chat TTS :", "", "```", f"playmat {url}", "```", ""]
-    lines, custom = [], []
-    if commander and not any(n.lower() == commander.lower() for _, n, _, _ in cards):
-        lines.append(f"1 {commander}")
-    for q, name, st, num in cards:
-        c = find(name)
-        if c and c.get("custom"):
-            custom.append(name)
-        else:
-            lines.append(f"{q} {name}" + (f" ({st}) {num}" if st and num else f" ({st})" if st else ""))
+    lines, custom = tts_list(commander, cards, find, side, tokens)
     if moxfield:
-        L += [f"Lien à coller dans l'importeur : {moxfield}", "", "Ou, sans Moxfield, la liste (commandant en premier) :", ""]
+        L += [f"Lien à coller dans l'importeur : {moxfield}", "", "Ou, sans Moxfield, la liste :", ""]
     else:
-        L += ["Liste à coller dans l'importeur (commandant en premier) :", ""]
+        L += ["Liste à coller dans l'importeur :", ""]
     L += ["```"] + lines + ["```", ""]
+    if stem:
+        L += [f"Ou, dans un terminal : `python3 src/tts.py {stem}` copie la liste, puis le dos et le playmat, "
+              "un par un.", ""]
     if custom:
         L += ["_Cartes maison non incluses, à ajouter à la main : " + ", ".join(custom) + "._", ""]
     return L
@@ -313,12 +421,26 @@ def card_keywords(c, all_kw):
     return sorted(set(kws))
 
 
+def card_line(q, name, c, st, num):
+    """Ligne de la liste d'un deck : quantité, nom (lien vers la note si --cartes), Scryfall, EDHREC."""
+    nm = f"[[Cartes/{safe(name)}|{name}]]" if ARGS.cartes else name
+    if c and c.get("custom"):
+        return f"- {q} {nm} · _carte personnalisée_"
+    c0 = c or {"name": name, "prints": []}
+    return f"- {q} {nm} · [S]({scry_url(c0, st, num)}) · [E]({edhrec_url(name)})"
+
+
 def deck_membership(deck_files, find, all_kw):
     """Appartenance calculée sur TOUTES les decklists (pas seulement celles du lancement) :
-    {carte: decks}, {mot-clé: cartes}, {mot-clé: decks}. Clés = noms Scryfall des cartes."""
-    card_decks, kw_cards, kw_decks = {}, {}, {}
+    {carte: decks}, {mot-clé: cartes}, {mot-clé: decks}, {carte: decks où elle n'est qu'au
+    sideboard}. Clés = noms Scryfall des cartes ; le sideboard ne compte pas pour les mots-clés."""
+    card_decks, kw_cards, kw_decks, card_side = {}, {}, {}, {}
     for f in deck_files:
         stem = Path(f).stem
+        for _q, name, _s, _n in parse_deck(f, side=True):
+            c = find(name)
+            if c is not None:
+                card_side.setdefault(c["name"], set()).add(stem)
         for _q, name, _s, _n in parse_deck(f):
             c = find(name)
             if c is None:
@@ -327,7 +449,11 @@ def deck_membership(deck_files, find, all_kw):
             for k in card_keywords(c, all_kw):
                 kw_cards.setdefault(k, set()).add(c["name"])
                 kw_decks.setdefault(k, set()).add(stem)
-    return card_decks, kw_cards, kw_decks
+    for name, decks in list(card_side.items()):
+        decks -= card_decks.get(name, set())
+        if not decks:
+            del card_side[name]
+    return card_decks, kw_cards, kw_decks, card_side
 
 
 def split_cmd(cmd):
@@ -503,20 +629,21 @@ def main():
 
     import scryfall_bulk as sb
     oracle, alias = sb.get_shared_index()            # télécharge le bulk s'il manque
+    global TOKENS
+    TOKENS = sb.get_token_index()
     real = [c for c in oracle.values() if not c.get("custom")]
     if real and not all("oid" in c and "kw" in c for c in real[:200]):
         print("Index Scryfall ancien (sans identifiants Oracle / mots-clés) : reconstruction forcée.")
         oracle, alias = sb.get_shared_index(force=True)
 
     def find(n):
-        k = re.sub(r"\s+/{1,2}\s+", " // ", n.lower().strip())     # « A / B » (Moxfield) -> « A // B »
-        return (oracle.get(k) or oracle.get(alias.get(k, "")) or oracle.get(k.split(" // ")[0])
-                or oracle.get(alias.get(k.split(" // ")[0], "")))
+        return lookup(oracle, alias, n)
 
     # Cartes introuvables : on cherche d'abord une version plus récente du bulk Scryfall
     # (nouveau set), on ré-indexe si besoin, puis on relance la détection.
     def unknown_cards():
-        return sorted({n for d in ARGS.decks for _q, n, _s, _nm in parse_deck(d) if find(n) is None})
+        return sorted({n for d in ARGS.decks for s in (False, True)
+                       for _q, n, _s, _nm in parse_deck(d, side=s) if find(n) is None})
 
     miss = unknown_cards()
     if miss:
@@ -541,27 +668,10 @@ def main():
         stem = Path(deck_file).stem
         cards = parse_deck(deck_file)
         hist = load_history(deck_file)
-        cmd_mana = next((e for e in reversed(hist) if any("manabase" in a for a in e["cmd"])), None)
-        commander = ARGS.commander
-        if not commander and cmd_mana:
-            _, o = split_cmd(cmd_mana["cmd"])
-            commander = next((v for k, v in o if k == "--commander"), None)
-        if not commander:
-            rp = ROOT / "rapports" / f"{stem}.manabase.txt"
-            if not rp.exists():
-                rp = Path("rapports") / f"{stem}.manabase.txt"
-            if rp.exists():
-                mm = re.search(r"commandant : (.+?)\)", rp.read_text(encoding="utf-8")[:600])
-                commander = mm.group(1).strip() if mm else None
-        ccard = find(commander) if commander else None
-        if commander and ccard is None:          # nom partiel (« Arzakon » -> « Arzakon, Primal Genius »)
-            cl = commander.lower()
-            cand = sorted((k for k in oracle if k.startswith(cl + ",") or k.startswith(cl + " //")
-                           or k.startswith(cl + " ")), key=len)
-            ccard = oracle[cand[0]] if cand else None
-            if ccard:
-                commander = ccard["name"]
+        cmd_mana = last_manabase_cmd(deck_file)
+        commander, ccard = deck_commander(stem, ARGS.commander, cmd_mana, oracle, find)
         identity = "".join(c for c in "WUBRG" if ccard and c in ccard["identity"]) if ccard else ""
+        side = parse_deck(deck_file, side=True)
         groups, total, missing = {}, 0, []
         for q, name, st, num in cards:
             c = find(name)
@@ -671,19 +781,23 @@ def main():
                 continue
             n = sum(q for q, *_ in groups[t])
             L += [f"### {TYPE_FR[t]} ({n})", ""]
-            for q, name, c, st, num in sorted(groups[t], key=lambda x: x[1].lower()):
-                if ARGS.cartes:
-                    nm = f"[[Cartes/{safe(name)}|{name}]]"
-                else:
-                    nm = name
-                if c and c.get("custom"):
-                    L.append(f"- {q} {nm} · _carte personnalisée_")
-                else:
-                    c0 = c or {"name": name, "prints": []}
-                    L.append(f"- {q} {nm} · [S]({scry_url(c0, st, num)}) · [E]({edhrec_url(name)})")
+            L += [card_line(q, name, c, st, num)
+                  for q, name, c, st, num in sorted(groups[t], key=lambda x: x[1].lower())]
+            L.append("")
+        if side:
+            L += [f"## Sideboard ({sum(q for q, *_ in side)})", "",
+                  "_Hors du deck : absent des comptes et de la présentation ; pile à part dans l'import TTS._", ""]
+            for q, name, st, num in sorted(side, key=lambda x: x[1].lower()):
+                c = find(name)
+                if c is None:
+                    missing.append(name)
+                L.append(card_line(q, name, c, st, num))
+                used.setdefault(name, []).append(stem)
             L.append("")
         L += tts_block((identity or "C") if ccard else None, commander, cards, find, ROOT / "config",
-                       MOXFIELD.get(stem), stem)
+                       MOXFIELD.get(stem), stem, side,
+                       deck_tokens(cards + side + [(1, commander, None, None)] * bool(commander), find, *TOKENS,
+                                   forced=load_config().get("jetons")))
         if missing:
             L += ["## Cartes introuvables dans l'index", ""] + [f"- {m}" for m in missing] + [""]
         (vault / "Decks" / f"{safe(stem)}.md").write_text("\n".join(L), encoding="utf-8")
@@ -692,7 +806,7 @@ def main():
     dl = ROOT / "decklist"
     every_deck = list(dict.fromkeys(ARGS.decks + [str(p) for p in sorted(dl.glob("*.txt"))
                                                   if not is_report(p) and len(parse_deck(p)) >= 3]))
-    card_decks, kw_cards, kw_decks = deck_membership(every_deck, find, all_kw)
+    card_decks, kw_cards, kw_decks, card_side = deck_membership(every_deck, find, all_kw)
     write_keyword_notes(vault, kw_cards, kw_decks, ARGS.cartes)
     if ARGS.cartes:
         (vault / "Cartes").mkdir(exist_ok=True)
@@ -733,7 +847,8 @@ def main():
                         L += ["## Rulings", "", "_Aucun ruling._", ""]
             else:
                 L += ["_Carte personnalisée._", ""]
-            L += ["## Decks", ""] + [f"- [[Decks/{safe(d)}|{d}]]" for d in sorted(set(decks))] + [""]
+            L += (["## Decks", ""] + [f"- [[Decks/{safe(d)}|{d}]]" for d in sorted(decks)]
+                  + [f"- [[Decks/{safe(d)}|{d}]] (sideboard)" for d in sorted(card_side.get(c["name"], ()))] + [""])
             (vault / "Cartes" / f"{safe(c['name'])}.md").write_text("\n".join(L), encoding="utf-8")
         if ARGS.rulings:
             rcache_p.parent.mkdir(exist_ok=True)

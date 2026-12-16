@@ -7,12 +7,15 @@ import scryfall_bulk as sb
 import vault_obsidian as vo
 
 A, B = FIXTURES / "vault_deck_a.txt", FIXTURES / "vault_deck_b.txt"
+SB = FIXTURES / "moxfield_sideboard.txt"
 
 CARTES = {
     "sol ring": {"name": "Sol Ring", "kw": [], "text": ""},
     "yavimaya, cradle of growth": {"name": "Yavimaya, Cradle of Growth", "kw": [], "text": ""},
     "mist dancer": {"name": "Mist Dancer", "kw": ["Flying"], "text": "Flying"},
     "llanowar elves": {"name": "Llanowar Elves", "kw": [], "text": ""},
+    "krav, the unredeemed": {"name": "Krav, the Unredeemed", "kw": [], "text": ""},
+    "regna's sanction": {"name": "Regna's Sanction", "kw": ["Flying"], "text": ""},
 }
 ALIAS = {"fangorn forest": "yavimaya, cradle of growth"}
 
@@ -51,10 +54,10 @@ class NomsDeFichiers(unittest.TestCase):
 
 class AppartenanceAuxDecks(unittest.TestCase):
     def setUp(self):
-        self.cartes, self.kw_cartes, self.kw_decks = vo.deck_membership([A, B], find, ["Flying"])
+        self.cartes, self.kw_cartes, self.kw_decks, self.side = vo.deck_membership([A, B, SB], find, ["Flying"])
 
     def test_carte_commune_liste_les_deux_decks(self):
-        self.assertEqual(self.cartes["Sol Ring"], {"vault_deck_a", "vault_deck_b"})
+        self.assertEqual(self.cartes["Sol Ring"], {"vault_deck_a", "vault_deck_b", "moxfield_sideboard"})
 
     def test_nom_alternatif_regroupe_sous_le_nom_scryfall(self):
         self.assertEqual(self.cartes["Yavimaya, Cradle of Growth"], {"vault_deck_a", "vault_deck_b"})
@@ -71,10 +74,22 @@ class AppartenanceAuxDecks(unittest.TestCase):
         self.assertEqual(self.kw_decks["Flying"], {"vault_deck_a"})
 
     def test_ordre_des_decks_sans_effet(self):
-        self.assertEqual(vo.deck_membership([B, A], find, ["Flying"])[0], self.cartes)
+        self.assertEqual(vo.deck_membership([SB, B, A], find, ["Flying"]), (self.cartes, self.kw_cartes,
+                                                                           self.kw_decks, self.side))
 
     def test_aucun_deck(self):
-        self.assertEqual(vo.deck_membership([], find, ["Flying"]), ({}, {}, {}))
+        self.assertEqual(vo.deck_membership([], find, ["Flying"]), ({}, {}, {}, {}))
+
+    def test_sideboard_a_part(self):
+        self.assertEqual(self.side, {"Krav, the Unredeemed": {"moxfield_sideboard"},
+                                     "Regna's Sanction": {"moxfield_sideboard"}})
+        self.assertNotIn("Krav, the Unredeemed", self.cartes)
+
+    def test_carte_du_deck_et_du_sideboard_comptee_dans_le_deck(self):
+        self.assertNotIn("Sol Ring", self.side)
+
+    def test_mots_cles_du_sideboard_ignores(self):
+        self.assertNotIn("moxfield_sideboard", self.kw_decks["Flying"])
 
 
 def sort(name, text, type_line="Sorcery"):
@@ -161,6 +176,80 @@ class Voltron(unittest.TestCase):
     def test_protection_seule_pas_voltron(self):
         allc = [(1, c["name"], c) for c in (GREAVES, PARIAH, SPLITTER)]
         self.assertEqual(vo.voltron_pieces(allc), ["Bonesplitter"])
+
+
+class ImporteurTTS(unittest.TestCase):
+    """Format vérifié par import réel (tests/tts/FORMAT.md, test 5) : « 1 Storm Crow (9ED) 100 », en-têtes Arena
+    Commander / Deck / Sideboard séparés par une ligne vide, « A // B » pour une carte double face."""
+
+    def liste(self, cartes, commandant=None, side=()):
+        import tempfile
+        with tempfile.TemporaryDirectory() as cfg:
+            L = vo.tts_block("G", commandant, cartes, find, cfg, side=side)
+        i = L.index("```")
+        return L[i + 1:L.index("```", i + 1)]
+
+    def test_format_arena_sans_commandant(self):
+        self.assertEqual(self.liste([(1, "Sol Ring", "CMM", "400")]), ["1 Sol Ring (CMM) 400"])
+
+    def test_double_face_avec_deux_barres(self):
+        self.assertEqual(self.liste([(1, "Blazing Firesinger / Seething Song", "SOS", "109")]),
+                         ["1 Blazing Firesinger // Seething Song (SOS) 109"])
+
+    def test_commandant_absent_de_la_liste(self):
+        self.assertEqual(self.liste([(1, "Sol Ring", None, None)], "Kenrith, the Returned King"),
+                         ["Commander", "1 Kenrith, the Returned King", "", "Deck", "1 Sol Ring"])
+
+    def test_commandant_de_la_liste_sorti_du_deck_avec_son_impression(self):
+        cartes = [(1, "Llanowar Elves", "M19", "314"), (1, "Kenrith, the Returned King", "PLST", "ELD-303")]
+        self.assertEqual(self.liste(cartes, "kenrith, the returned king"),
+                         ["Commander", "1 Kenrith, the Returned King (PLST) ELD-303", "", "Deck",
+                          "1 Llanowar Elves (M19) 314"])
+
+    def test_sideboard(self):
+        self.assertEqual(self.liste([(1, "Sol Ring", None, None)], "Kenrith, the Returned King",
+                                    side=[(1, "Krav, the Unredeemed", "BBD", "4")]),
+                         ["Commander", "1 Kenrith, the Returned King", "", "Deck", "1 Sol Ring", "",
+                          "Sideboard", "1 Krav, the Unredeemed (BBD) 4"])
+
+class JetonsDuDeck(unittest.TestCase):
+    """Impression des jetons : set de jetons d'un set du deck (le plus utilisé), sinon celle liée par Scryfall."""
+    LINKS = {("snc", "1"): [("tresor", "tsnc", "17")], ("cmm", "5"): [("tresor", "tcmm", "40")],
+             ("ltc", "3"): [("anneau", "tltr", "H13")], ("m19", "2"): [("ours", "tm19", "8")]}
+    PRINTS = {"tresor": {"name": "Treasure", "prints": [("tsnc", "17"), ("tcmm", "40"), ("tkhm", "19")]},
+              "anneau": {"name": "The Ring // The Ring Tempts You", "prints": [("tltr", "H13")]},
+              "ours": {"name": "Bear", "prints": [("tm19", "8")]}}
+    CARTES = {"maker": {"name": "Maker", "prints": [{"set": "m19", "num": "2"}]}}
+
+    def jetons(self, entries):
+        return vo.deck_tokens(entries, lambda n: self.CARTES.get(n.lower()), self.LINKS, self.PRINTS)
+
+    def test_set_du_deck_prefere(self):
+        self.assertEqual(self.jetons([(1, "A", "SNC", "1"), (1, "B", "KHM", "7"), (1, "C", "KHM", "8")]),
+                         ["1 Treasure (TKHM) 19"])
+
+    def test_un_seul_exemplaire_par_jeton(self):
+        self.assertEqual(self.jetons([(1, "A", "SNC", "1"), (1, "B", "CMM", "5")]), ["1 Treasure (TSNC) 17"])
+
+    def test_sinon_impression_liee_par_scryfall(self):
+        self.assertEqual(self.jetons([(1, "G", "LTC", "3")]), ["1 The Ring // The Ring Tempts You (TLTR) H13"])
+
+    def test_carte_sans_set_premiere_impression_connue(self):
+        self.assertEqual(self.jetons([(1, "Maker", None, None)]), ["1 Bear (TM19) 8"])
+
+    def test_jeton_force_prime(self):
+        self.assertEqual(vo.deck_tokens([(1, "A", "SNC", "1")], lambda n: None, self.LINKS, self.PRINTS,
+                                        forced={"tresor": ["tkhm", "19", "Treasure"]}), ["1 Treasure (TKHM) 19"])
+
+    def test_carte_sans_jeton_ou_inconnue(self):
+        self.assertEqual(self.jetons([(1, "Sol Ring", "CMM", "400"), (1, "Zzz", None, None)]), [])
+
+    def test_jetons_dans_le_bloc_sideboard_apres_un_commentaire(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as cfg:
+            L = vo.tts_block("G", None, [(1, "Sol Ring", None, None)], find, cfg, tokens=["1 Bear (TM19) 8"])
+        self.assertEqual(L[L.index("```") + 1:L.index("```", L.index("```") + 1)],
+                         ["1 Sol Ring", "", "Sideboard", "// Jetons", "1 Bear (TM19) 8"])
 
 
 if __name__ == "__main__":

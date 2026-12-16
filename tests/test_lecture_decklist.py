@@ -1,10 +1,14 @@
 """Lecture des decklists (format Moxfield) : les deux lecteurs (manabase, homogeneise) doivent
-lire les mêmes lignes de la même façon, y compris les lignes tordues de fixtures/deck_cas_limites.txt."""
+lire les mêmes lignes de la même façon, y compris les lignes tordues de fixtures/deck_cas_limites.txt.
+fixtures/moxfield_sideboard.txt est un vrai export Moxfield (Kenrith) avec sideboard, sans la ligne du
+commandant (il est donné au script par --commander), complété de deux cas :
+une carte à la fois dans le deck et au sideboard (Sol Ring), une carte foil au sideboard."""
 import unittest
 
 from aide import FIXTURES
 import manabase as mb
 import homogeneise_sets as hs
+import vault_obsidian as vo
 
 DECK = FIXTURES / "deck_cas_limites.txt"
 
@@ -94,6 +98,37 @@ class MarqueursMoxfield(unittest.TestCase):
     def test_etoile_dans_le_nom_conservee(self):
         # seul un marqueur en FIN de ligne est retiré
         self.assertEqual(hs._strip_markers("1 *Fake* Card (X) 1"), "1 *Fake* Card (X) 1")
+
+
+class ExportMoxfieldAvecSideboard(unittest.TestCase):
+    EXPORT = FIXTURES / "moxfield_sideboard.txt"
+    SIDE = [(1, "Regna's Sanction"), (1, "Krav, the Unredeemed"), (1, "Sol Ring")]
+
+    def test_manabase_et_vault_lisent_les_memes_99_cartes(self):
+        mana = [(e["qty"], e["name"]) for e in mb.parse_deck(self.EXPORT) if e["name"]]
+        vault = [(q, n) for q, n, _s, _nm in vo.parse_deck(self.EXPORT)]
+        self.assertEqual(sum(q for q, _n in mana), 99)
+        self.assertEqual(mana, vault)
+
+    def test_vault_lit_le_sideboard_a_part(self):
+        self.assertEqual([(q, n) for q, n, _s, _nm in vo.parse_deck(self.EXPORT, side=True)], self.SIDE)
+
+    def test_homogeneise_harmonise_aussi_le_sideboard(self):
+        lignes = hs.parse_deck(self.EXPORT)
+        cartes = [(int(l["qty"]), l["name"]) for l in lignes if l["parsed"]]
+        mana = [(e["qty"], e["name"]) for e in mb.parse_deck(self.EXPORT) if e["name"]]
+        self.assertEqual(cartes, mana + self.SIDE)
+        self.assertIn({"raw": "SIDEBOARD:", "parsed": False}, lignes)
+
+    def test_numero_the_list_et_foil(self):
+        cartes = {n: (s, nm) for _q, n, s, nm in vo.parse_deck(self.EXPORT)}
+        self.assertEqual(cartes["Bonder's Ornament"], ("PLST", "C20-67"))
+        self.assertEqual(cartes["Breena, the Demagogue"], ("C21", "1"))
+        self.assertEqual(vo.parse_deck(self.EXPORT, side=True)[1][2:], ("BBD", "4"))
+
+    def test_derniere_ligne_sans_saut_de_ligne(self):
+        self.assertFalse(self.EXPORT.read_bytes().endswith(b"\n"))
+        self.assertEqual(vo.parse_deck(self.EXPORT, side=True)[-1][1], "Sol Ring")
 
 
 if __name__ == "__main__":

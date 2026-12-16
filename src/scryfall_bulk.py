@@ -86,6 +86,25 @@ def decklist_dir():
     return d
 
 
+def deck_files():
+    """Decklists de decklist/ (les rapports sont dans rapports/)."""
+    return sorted(decklist_dir().glob("*.txt"))
+
+
+def find_deck(arg, files=None):
+    """Deck d'après un chemin existant, sinon un nom exact puis un début de nom (sans casse) dans
+    decklist/. ValueError si aucun ou plusieurs."""
+    if Path(arg).is_file():
+        return Path(arg)
+    files = deck_files() if files is None else files
+    a = arg.lower().removesuffix(".txt")
+    found = [p for p in files if p.stem.lower() == a] or [p for p in files if p.stem.lower().startswith(a)]
+    if len(found) != 1:
+        raise ValueError(f"deck « {arg} » : " + (", ".join(p.stem for p in found) if found else "aucun")
+                         + ". Précise le nom.")
+    return found[0]
+
+
 def _default_cache_path():
     """<racine>/scryfall_data/scryfall_default_cards.jsonl.gz. Un ancien cache
     (à côté des scripts, à la racine ou dans le dossier courant) est déplacé là,
@@ -439,6 +458,95 @@ def get_shared_index(force=False):
     data = _build_shared_raw()
     save_index("shared", sig, data)
     return _add_custom_cards(data)
+
+
+TOKEN_LAYOUTS = {"token", "double_faced_token", "emblem"}
+
+
+def _build_token_raw():
+    """Jetons et emblèmes, à part de l'index partagé (qui les exclut) :
+    links[(set, num) d'une carte] = [(jeton, set, num) de l'impression liée par Scryfall (all_parts)]
+    (un lien all_parts compte s'il mène à une carte de TOKEN_LAYOUTS, quel que soit son « component »)
+    prints[jeton] = {"name": nom, "prints": [(set, num)], "img": {(set, num): petite image}},
+    jeton = oracle_id (ou nom, à défaut)."""
+    print(_c("36", "Indexation des jetons (une seule fois par fichier Scryfall)..."), flush=True)
+    raw_links, by_id, prints = {}, {}, {}
+    with gzip.open(CACHE_FILE, "rt", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip().rstrip(",")
+            if not line or line in ("[", "]"):
+                continue
+            try:
+                c = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if c.get("lang", "en") != "en" or c.get("digital"):
+                continue
+            where = ((c.get("set") or "").lower(), c.get("collector_number", ""))
+            if c.get("layout") in TOKEN_LAYOUTS:
+                key = c.get("oracle_id") or c.get("name", "")
+                by_id[c.get("id")] = (key,) + where
+                tok = prints.setdefault(key, {"name": c.get("name", ""), "prints": [], "img": {}})
+                tok["prints"].append(where)
+                iu = c.get("image_uris") or ((c.get("card_faces") or [{}])[0].get("image_uris")) or {}
+                tok["img"][where] = iu.get("small", "")
+            else:
+                # lien vers un jeton, quel que soit son libellé (The Ring est un « combo_piece »)
+                ids = [p["id"] for p in c.get("all_parts") or [] if p.get("id") != c.get("id")]
+                if ids:
+                    raw_links[where] = ids
+    links = {}
+    for where, ids in raw_links.items():
+        found = [by_id[i] for i in ids if i in by_id]
+        if found:
+            links[where] = found
+    return links, prints
+
+
+def get_token_index():
+    """(links, prints) des jetons, voir _build_token_raw. Reconstruit seulement si le bulk a changé."""
+    if not CACHE_FILE.exists():
+        download_bulk_file()
+    sig = make_signature(_build_token_raw, TOKEN_LAYOUTS)
+    data = load_index("tokens", sig)
+    if data is None:
+        data = _build_token_raw()
+        save_index("tokens", sig, data)
+    return data
+
+
+def _build_print_raw():
+    """Pour la page d'aperçu : {(set, numéro): (nom du set, date de sortie, URL de la petite image)}.
+    La grande image a la même URL avec /normal/ au lieu de /small/."""
+    print(_c("36", "Indexation des images (une seule fois par fichier Scryfall)..."), flush=True)
+    out = {}
+    with gzip.open(CACHE_FILE, "rt", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip().rstrip(",")
+            if not line or line in ("[", "]"):
+                continue
+            try:
+                c = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if c.get("layout") in SKIP_LAYOUTS or c.get("lang", "en") != "en":
+                continue
+            iu = c.get("image_uris") or ((c.get("card_faces") or [{}])[0].get("image_uris")) or {}
+            out[((c.get("set") or "").lower(), c.get("collector_number", ""))] = (
+                c.get("set_name", ""), c.get("released_at", ""), iu.get("small", ""))
+    return out
+
+
+def get_print_index():
+    """Index de _build_print_raw. Reconstruit seulement si le bulk a changé."""
+    if not CACHE_FILE.exists():
+        download_bulk_file()
+    sig = make_signature(_build_print_raw, SKIP_LAYOUTS)
+    data = load_index("prints", sig)
+    if data is None:
+        data = _build_print_raw()
+        save_index("prints", sig, data)
+    return data
 
 
 # Champs d'une carte Scryfall lus par _build_shared_raw (toujours présents sur une carte simple)

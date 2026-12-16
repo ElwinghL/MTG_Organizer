@@ -1,0 +1,85 @@
+1 Abandoned Campground (DSK) 255
+1 Abraded Bluffs (OTJ) 251
+1 Abzan Banner (KTK) 215
+1 Adarkar Wastes (TDC) 338
+1 Aether Syphon (DFT) 38
+1 Alhammarret's Archive (ORI) 221
+1 Alpine Meadow (KHM) 248
+1 Arcane Sanctum (DSC) 259
+1 Arctic Flats (CSP) 143
+1 Arctic Treeline (KHM) 249
+1 Argent Dais (MH3) 20
+1 Argoth, Sanctum of Nature (BRO) 256
+1 Ballot Broker (CN2) 13
+1 Battlefield Forge (TDC) 340
+1 Biblioplex Assistant (STX) 251
+1 Bite of the Black Rose (CNS) 26
+1 Bonder's Ornament (PLST) C20-67
+1 Bounty Board (OTC) 73
+1 Brago's Representative (PLST) CNS-14
+1 Breena, the Demagogue (C21) 1 *F*
+1 Capital Punishment (CN2) 40
+1 Circuit Mender (BLC) 267
+1 Círdan the Shipwright (LTC) 50
+1 Clockwork Fox (CLB) 308
+1 Coercive Portal (CNS) 56
+1 Command Tower (BLC) 130
+1 Commander's Sphere (DSC) 244
+1 Council Guardian (CNS) 15
+1 Council's Judgment (OTC) 79
+1 Crosis's Catacombs (DMR) 242
+1 Crumbling Necropolis (LCC) 326
+1 Custodi Squire (PLST) CNS-18
+1 Dromar's Cavern (DMR) 246
+1 Elrond of the White Council (LTC) 51
+1 Emissary Green (CLU) 5
+1 Erestor of the Council (LTC) 53
+1 Expropriate (CN2) 30
+1 Forcemage Advocate (JUD) 116
+1 Frontier Bivouac (TDM) 256
+1 Galadriel, Elven-Queen (LTC) 3
+1 Gluntch, the Bestower (CLB) 422
+1 Grudge Keeper (CNS) 28
+1 Illusion of Choice (CN2) 31
+1 Lieutenants of the Guard (PLST) CN2-16
+1 Magister of Worth (C21) 223
+1 Master of Ceremonies (NCC) 18
+1 Mavinda, Students' Advocate (STX) 21
+1 Messenger Jays (PLST) CN2-35
+1 Mob Verdict (MKC) 33
+1 Mystic Monastery (PIP) 275
+1 Nullmage Advocate (JUD) 126
+1 Opulent Palace (TDM) 264
+1 Orchard Elemental (CN2) 68
+1 Path of the Schemer (MOC) 115
+1 Pir's Whim (BBD) 73
+1 Plea for Power (LTC) 195
+1 Pulsemage Advocate (JUD) 19
+1 Reliquary Tower (DSC) 295
+1 Rith's Grove (DMR) 255
+1 Sail into the West (LTC) 68
+1 Seaside Citadel (BLC) 329
+1 Selvala's Stampede (TDC) 269
+1 Shieldmage Advocate (JUD) 22
+5 Snow-Covered Forest (KHM) 284
+6 Snow-Covered Island (KHM) 279
+1 Snow-Covered Mountain (KHM) 282
+8 Snow-Covered Plains (KHM) 277
+4 Snow-Covered Swamp (KHM) 281
+1 Sol Ring (TDC) 106
+1 Split Decision (GN3) 39
+1 Spurnmage Advocate (JUD) 27
+1 Tempting Contract (C21) 405
+1 The Valeyard (WHO) 165
+1 Tivit, Seller of Secrets (NCC) 10
+1 Trap the Trespassers (LTC) 25
+1 Travel Through Caradhras (LTC) 44
+1 Truth or Consequences (WHO) 163
+1 Tyrant's Choice (CNS) 30
+1 Vivien, Monsters' Advocate (IKO) 277
+1 Wizard Class (BLC) 112
+
+SIDEBOARD:
+1 Regna's Sanction (BBD) 30
+1 Krav, the Unredeemed (BBD) 4 *F*
+1 Sol Ring (TDC) 106
