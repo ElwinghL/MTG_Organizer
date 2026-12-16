@@ -72,7 +72,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir
+from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir, LINE_RE
 from sets_config import load_config as load_prefs
 import manabase_optim as mo
 
@@ -237,10 +237,6 @@ def title(s):
 # ---------------------------------------------------------------------------
 # Deck
 # ---------------------------------------------------------------------------
-LINE_RE = re.compile(
-    r"^\s*(?P<qty>\d+)x?\s+(?P<name>.+?)"
-    r"(?:\s+\((?P<set>[A-Za-z0-9]+)\)(?:\s+(?P<num>[^\s*]\S*))?)?"
-    r"(?:\s+\*[A-Za-z]+\*)*\s*$")
 
 
 def parse_deck(path):

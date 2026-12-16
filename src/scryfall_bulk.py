@@ -46,6 +46,13 @@ from urllib.request import urlopen, Request
 
 BULK_INFO_URL = "https://api.scryfall.com/bulk-data"
 CACHE_NAME = "scryfall_default_cards.jsonl.gz"
+
+# Ligne de decklist Moxfield (« 1x Sol Ring (CMM) 400 *F* *E* ») : set, numéro et marqueurs
+# facultatifs. Seul lecteur de ligne du projet (manabase, homogeneise_sets, vault_obsidian).
+LINE_RE = re.compile(
+    r"^\s*(?P<qty>\d+)x?\s+(?P<name>.+?)"
+    r"(?:\s+\((?P<set>[A-Za-z0-9]+)\)(?:\s+(?P<num>[^\s*]\S*))?)?"
+    r"(?:\s+\*[A-Za-z]+\*)*\s*$")
 HEADERS = {"User-Agent": "DeckTools/1.0", "Accept": "application/json"}
 
 _USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")

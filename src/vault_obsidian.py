@@ -39,7 +39,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent if HERE.name == "src" else HERE
 sys.path.insert(0, str(HERE))
 
-LINE_RE = re.compile(r"^\s*(\d+)x?\s+(.+?)(?:\s+\(([A-Za-z0-9]+)\)\s*(\S+)?)?\s*(?:\*[A-Za-z]\*)?\s*$")
+from scryfall_bulk import LINE_RE  # noqa: E402  (lecteur de ligne commun)
 TYPE_ORDER = ["Commandant", "Creature", "Planeswalker", "Instant", "Sorcery", "Artifact",
               "Enchantment", "Battle", "Land"]
 TYPE_FR = {"Commandant": "Commandant", "Creature": "Créatures", "Planeswalker": "Planeswalkers",

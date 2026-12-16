@@ -56,7 +56,7 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import urlopen, Request
-from scryfall_bulk import CACHE_FILE, HEADERS, download_bulk_file, get_shared_index, reports_dir, decklist_dir  # index partagé
+from scryfall_bulk import CACHE_FILE, HEADERS, LINE_RE, download_bulk_file, get_shared_index, reports_dir, decklist_dir  # index partagé
 from urllib.error import HTTPError, URLError
 
 # ---------------------------------------------------------------------------
@@ -306,12 +306,6 @@ def is_readable_land_print(card):
 ALIASES = {}
 
 
-# Édition / numéro / marqueurs Moxfield (*F* foil, *E* etched...) facultatifs : seul le NOM compte.
-LINE_RE = re.compile(
-    r"^\s*(?P<qty>\d+)x?\s+(?P<name>.+?)"
-    r"(?:\s+\((?P<set>[A-Za-z0-9]+)\)(?:\s+(?P<num>[^\s*]\S*))?)?"
-    r"(?:\s+\*[A-Za-z]+\*)*\s*$"
-)
 
 SKIP_NAMES = {"island", "plains", "swamp", "mountain", "forest", "wastes"}
 
