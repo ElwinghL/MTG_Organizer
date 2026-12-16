@@ -2,6 +2,19 @@
 
 Partagé par vault_obsidian.py (composition et présentation des decks) et equilibrage.py
 (comptage par catégorie) : une seule définition des rôles.
+
+Classements tranchés carte par carte (docstring : reprise dans la note Code/roles du vault)
+- Hors Ramp : jetons de mana créés par un autre joueur (An Offer You Can't Refuse, Buy Your Silence,
+  Wanted Scoundrels). Reste Ramp : « that player, you create » (Guild Artisan).
+- Hors Pioche : pioche d'un adversaire, du contrôleur ou du propriétaire d'une autre carte
+  (Smothering Tithe, Fate Unraveler, Prophesied End, Master of the Feast, Apple of Eden, Isu Relic).
+- Laissés en Pioche par choix, alors que ce n'est pas forcément soi qui pioche :
+  - « each player draws », pioche symétrique (Nekusar, the Mindrazer ; Círdan the Shipwright ; Fascination) ;
+  - « that player draws », surtout la pioche de chaque joueur à son tour (Kami of the Crescent Moon,
+    Glademuse) et la cible d'un effet (Lodestone Bauble) ;
+  - « they draw », sens variable (Wildfire Howl, Mishra's Command, Coiling Rebirth) ;
+  - « target player draws », soi en pratique (Stroke of Genius, Mind Spiral) ;
+  - « a player draws », punition de la pioche des autres (Phyrexian Tyranny, Booby Trap, Norn's Decree).
 """
 import re
 
