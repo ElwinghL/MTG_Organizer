@@ -2,7 +2,7 @@
 """
 scryfall_bulk.py — téléchargement et mise à jour (cache) de la base Scryfall.
 
-Module partagé par homogeneise_sets.py et analyse_manabase.py, utilisable
+Module partagé par homogeneise_sets.py et manabase.py, utilisable
 aussi seul :
 
     python3 scryfall_bulk.py              # télécharge si le cache est absent
@@ -121,12 +121,6 @@ def get_bulk_info():
                     "size": entry.get("size") or entry.get("compressed_size") or 0,
                     "updated_at": entry.get("updated_at")}
     raise RuntimeError("'default_cards' introuvable dans bulk-data.")
-
-
-def get_bulk_download_url():
-    """Compatibilité : (url, taille)."""
-    i = get_bulk_info()
-    return i["url"], i["size"]
 
 
 def _read_meta():

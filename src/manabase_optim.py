@@ -18,7 +18,7 @@ La recherche (recuit simulé + montée de colline exhaustive) utilise (3) comme
 fonction objectif, et le résultat est ensuite comparé avec (5).
 
 Bibliothèque standard uniquement. Ce module ne connaît pas Scryfall : il
-travaille sur des structures simples construites par analyse_manabase.py.
+travaille sur des structures simples construites par manabase.py.
 """
 
 import math

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-manabase.py — optimise la mana base d'un deck Commander (remplace analyse_manabase.py).
+manabase.py — optimise la mana base d'un deck Commander.
 
 Chaîne complète : données Scryfall (scryfall_bulk.py, téléchargées dans
 scryfall_data/) -> analyse + optimisation -> homogénéisation des impressions
