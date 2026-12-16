@@ -254,3 +254,39 @@ class JetonsDuDeck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DocumentationDuCode(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.tmp = Path(tempfile.mkdtemp())
+        (self.tmp / "alpha.py").write_text('"""alpha.py — lit les [[wiki]] des decks."""\nimport json\n'
+                                           'def f():\n    """Fait f.\n    Suite."""\n    import beta\n')
+        (self.tmp / "beta.py").write_text("class B: pass\n")
+        (self.tmp / "test_a.py").write_text("import alpha\n")
+        self.notes = vo.code_notes([self.tmp / "alpha.py", self.tmp / "beta.py"], [self.tmp / "test_a.py"])
+
+    def test_liens_seulement_entre_modules_du_projet(self):
+        a = self.notes["alpha"]
+        self.assertIn("- [[Code/beta|beta]]", a)                     # import local, dans une fonction
+        self.assertNotIn("Code/json", a)                             # bibliothèque standard : pas de note
+        self.assertIn("```text\nalpha.py — lit les [[wiki]] des decks.\n```", a)   # bloc : pas de lien vers « wiki »
+        self.assertIn("- `f` (ligne 3) : Fait f.", a)
+        self.assertIn("- `tests/test_a.py`", a)
+        self.assertNotIn("## Tests", self.notes["beta"])
+
+    def test_index(self):
+        self.assertIn("| [[Code/alpha\\|alpha]] | lit les [[wiki]] des decks. |", self.notes["Index du code"])
+
+    def test_couleurs_du_graphe_gardent_les_reglages(self):
+        import json
+        g = self.tmp / ".obsidian" / "graph.json"
+        g.parent.mkdir()
+        g.write_text(json.dumps({"showTags": True, "colorGroups": [{"query": "path:Notes", "color": {"a": 1, "rgb": 1}},
+                                                                    {"query": "tag:#code", "color": {"a": 1, "rgb": 2}}]}))
+        vo.write_graph_colors(self.tmp)
+        vo.write_graph_colors(self.tmp)
+        cfg = json.loads(g.read_text())
+        self.assertTrue(cfg["showTags"])
+        self.assertEqual(["tag:#code", "tag:#mtg", "path:Notes"], [x["query"] for x in cfg["colorGroups"]])

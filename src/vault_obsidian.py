@@ -12,6 +12,8 @@ Avec --cartes : une note par carte (<vault>/Cartes/<nom>.md : texte, liens, deck
 l'utilisent, liens [[wiki]] pour le graphe Obsidian).
 Avec --rulings : télécharge les rulings officiels (API Scryfall, mis en cache dans
 scryfall_data/rulings_cache.json) et les recopie dans les notes de cartes (--cartes).
+À chaque passage : <vault>/Code/ (une note par module, lue dans le source) et les couleurs
+du graphe (.obsidian/graph.json : le code d'un côté, les decks de l'autre).
 
 Usage :
     python3 vault_obsidian.py decklist/MonDeck.txt [autres.txt ...] [--vault vault]
@@ -551,7 +553,7 @@ def main():
     ap.add_argument("--vault", default=str(ROOT / "vault"), help="dossier du vault (défaut : vault/)")
     ap.add_argument("--commander", help="commandant (sinon déduit de l'historique des options)")
     ap.add_argument("--reset", action="store_true",
-                    help="efface tout ce que le script a généré dans le vault (Decks/, Cartes/, Mots-cles/, "
+                    help="efface tout ce que le script a généré dans le vault (Decks/, Cartes/, Mots-cles/, Code/, "
                          "Accueil.md) puis reconstruit tout de zéro depuis decklist/ (avec --cartes)")
     ap.add_argument("--oui", action="store_true", help="avec --reset : pas de confirmation")
     ap.add_argument("--reset-historique", action="store_true",
@@ -564,7 +566,7 @@ def main():
     if ARGS.reset:
         import shutil
         vroot = Path(ARGS.vault)
-        gen = [vroot / "Decks", vroot / "Cartes", vroot / "Mots-cles", vroot / "Accueil.md"]
+        gen = [vroot / "Decks", vroot / "Cartes", vroot / "Mots-cles", vroot / "Code", vroot / "Accueil.md"]
         if ARGS.reset_historique:
             gen.append(vroot / ".historique.jsonl")
         present = [p for p in gen if p.exists()]
@@ -854,6 +856,8 @@ def main():
             rcache_p.parent.mkdir(exist_ok=True)
             rcache_p.write_text(json.dumps(rcache, ensure_ascii=False), encoding="utf-8")
         print(f"{len(written)} note(s) de carte dans {vault / 'Cartes'}")
+    write_code_notes(vault)
+    write_graph_colors(vault)
     write_home(vault)
 
 
@@ -1250,7 +1254,10 @@ def write_home(vault):
     L += ["", "## Explorer", "",
           "- **Mots-clés** : dossier `Mots-cles/` (Landfall, Flying, Ward…), chaque note liste les cartes et decks concernés.",
           "- **Cartes** : dossier `Cartes/` (texte, liens Scryfall/EDHREC, rulings, mots-clés, decks).",
-          "- **Graphe** : ouvre la vue graphe (Ctrl+G) pour voir quels decks partagent des cartes et des mots-clés.",
+          "- **Code** : dossier `Code/` (une note par module du projet, générée depuis le source ; "
+          "point d'entrée : « Index du code »).",
+          "- **Graphe** : ouvre la vue graphe (Ctrl+G) pour voir quels decks partagent des cartes et des mots-clés. "
+          "Orange : decks, cartes, mots-clés ; bleu : le code, un îlot à part (aucun lien vers les decks).",
           "", "## Mode d'emploi du vault", "",
           "1. **Chaque deck** a une note `Decks/<deck>` : commandant, couleurs, **options utilisées** "
           "(tableau, commande rejouable, historique), mots-clés du deck, liste par type avec liens Scryfall (S) et EDHREC (E).",
@@ -1281,6 +1288,88 @@ def write_keyword_notes(vault, kw_cards, kw_decks, with_cards):
         L += ["", "## Decks", ""] + [f"- [[Decks/{safe(x)}|{x}]]" for x in sorted(kw_decks.get(k, []))] + [""]
         (d / f"{safe(k)}.md").write_text("\n".join(L), encoding="utf-8")
     print(f"{len(kw_cards)} note(s) de mot-clé dans {d}")
+
+
+GRAPH_GROUPS = [("tag:#code", 0x4A90D9), ("tag:#mtg", 0xE0A030)]   # bleu : code ; orange : decks, cartes
+
+
+def code_notes(paths, tests=()):
+    """{module: note Code/<module>.md} lues dans le source : docstring, modules du projet importés
+    (liens [[Code/...]] entre notes de code seulement : un îlot à part des decks dans le graphe),
+    fonctions et classes de premier niveau, fichiers de tests qui importent le module."""
+    import ast
+    trees = {p.stem: (p, ast.parse(p.read_text(encoding="utf-8"))) for p in paths}
+
+    def imported(tree):
+        out = set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                out |= {a.name.split(".")[0] for a in n.names}
+            elif isinstance(n, ast.ImportFrom) and n.module:
+                out.add(n.module.split(".")[0])
+        return out
+
+    tested = {}
+    for t in tests:
+        for m in imported(ast.parse(t.read_text(encoding="utf-8"))):
+            tested.setdefault(m, []).append(t.name)
+    notes = {}
+    for m, (p, tree) in trees.items():
+        rel = p.relative_to(ROOT) if p.is_relative_to(ROOT) else p
+        doc = ast.get_docstring(tree) or "(pas de docstring)"
+        L = ["---", "tags: [code, module]", f'fichier: "{rel}"', "---", "", f"# {m}", "", f"`{rel}`", "",
+             "```text", doc, "```", ""]                     # bloc de code : un [[...]] du docstring ne crée pas de lien
+        deps = sorted((imported(tree) & trees.keys()) - {m})
+        if deps:
+            L += ["## Utilise", ""] + [f"- [[Code/{d}|{d}]]" for d in deps] + [""]
+        defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
+        if defs:
+            L += ["## Fonctions et classes", ""]
+            for n in defs:
+                d = (ast.get_docstring(n) or "").split("\n")[0]
+                L.append(f"- `{n.name}` (ligne {n.lineno})" + (f" : {d}" if d else ""))
+            L.append("")
+        if m in tested:
+            L += ["## Tests", ""] + [f"- `tests/{t}`" for t in sorted(tested[m])] + [""]
+        notes[m] = "\n".join(L)
+    idx = ["---", "tags: [code, index]", "---", "", "# Code du projet", "",
+           "Notes générées depuis le source à chaque passage de vault_obsidian.py : ne pas les modifier à la main.", "",
+           "| Module | Rôle |", "|---|---|"]
+    for m, (p, tree) in trees.items():
+        first = (ast.get_docstring(tree) or "").strip().split("\n")[0]
+        first = re.sub(rf"^{re.escape(p.name)}\s*\S\s*", "", first)    # « tts.py — prépare... » -> « prépare... »
+        idx.append(f"| [[Code/{m}\\|{m}]] | {first} |")
+    notes["Index du code"] = "\n".join(idx + [""])
+    return notes
+
+
+def write_code_notes(vault):
+    d = vault / "Code"
+    d.mkdir(parents=True, exist_ok=True)
+    notes = code_notes(sorted((ROOT / "src").glob("*.py")) + [ROOT / "lanceur.py"],
+                       sorted((ROOT / "tests").glob("test_*.py")))
+    for old in d.glob("*.md"):                                  # module supprimé ou renommé
+        if old.stem not in notes:
+            old.unlink()
+    for m, txt in notes.items():
+        (d / f"{m}.md").write_text(txt, encoding="utf-8")
+    print(f"{len(notes)} note(s) de code dans {d}")
+
+
+def write_graph_colors(vault):
+    """Groupes de couleur du graphe Obsidian (.obsidian/graph.json) : code d'un côté, decks et cartes de
+    l'autre. Garde les autres réglages et groupes de l'utilisateur."""
+    p = vault / ".obsidian" / "graph.json"
+    try:
+        cfg = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    except ValueError:
+        print(f"{p} illisible : couleurs du graphe non écrites.")
+        return
+    ours = {q for q, _ in GRAPH_GROUPS}
+    cfg["colorGroups"] = ([{"query": q, "color": {"a": 1, "rgb": c}} for q, c in GRAPH_GROUPS]
+                          + [g for g in cfg.get("colorGroups", []) if g.get("query") not in ours])
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
