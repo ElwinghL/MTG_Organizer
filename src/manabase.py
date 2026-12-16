@@ -241,14 +241,16 @@ def title(s):
 
 def parse_deck(path):
     entries = []
+    side = False                 # après SIDEBOARD: / MAYBEBOARD: : lignes gardées, hors du deck
     for raw in Path(path).read_text(encoding="utf-8").splitlines():
         if not raw.strip():
             continue
-        m = LINE_RE.match(raw)
+        side = side or raw.strip().rstrip(":").lower() in ("sideboard", "maybeboard")
+        m = None if side else LINE_RE.match(raw)
         if m:
             entries.append({"raw": raw, "qty": int(m["qty"]), "name": m["name"].strip()})
         else:
-            entries.append({"raw": raw, "qty": 0, "name": None})
+            entries.append({"raw": raw, "qty": 0, "name": None, "side": side})
     return entries
 
 
@@ -1719,8 +1721,11 @@ def main():
     for k_, (c_, q_) in dropped.items():      # terrains interdits retirés du deck
         to_cut[c_["name"].lower()] += q_
     new_lines = []
+    side_at = None                       # les ajouts vont avant le sideboard, pas dedans
     for e in entries:
         if e["name"] is None:
+            if e["side"] and side_at is None:
+                side_at = len(new_lines)
             new_lines.append(e["raw"])
             continue
         c = find_card(cards, alias, e["name"])
@@ -1734,8 +1739,9 @@ def main():
             continue
         new_lines.append(e["raw"])
     add_total = Counter(c["name"] for c in adds + util_adds)
-    for nm, n in add_total.items():
-        new_lines.append(f"{n} {nm.replace(' // ', ' / ')}")
+    added = [f"{n} {nm.replace(' // ', ' / ')}" for nm, n in add_total.items()]
+    side_at = len(new_lines) if side_at is None else side_at
+    new_lines[side_at:side_at] = added
     prop_path = rep_dir / f"{deck_path.stem}.manabase_proposee.txt"
     prop_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
 
