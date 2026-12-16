@@ -1410,8 +1410,10 @@ def main():
             libre_free.add(key)
     if excl or locked_excluded:
         title("Terrains exclus de l'optimisation")
+        if excl:                                 # détail par raison : rapport seulement, trop long en console
+            muted(f"  {sum(excl.values())} terrain(s) jamais proposé(s) (détail par raison dans le rapport).")
         for reason, n in excl.most_common():
-            out(f"  {n:>3} terrain(s) jamais proposé(s) : {reason}")
+            REPORT.append(f"  {n:>3} terrain(s) jamais proposé(s) : {reason}")
         for key, reason in locked_excluded.items():
             out(f"  déjà dans le deck, verrouillé : {lands[key][0]['name']}  ({reason})")
     fam_counts = Counter(family_of(c) for c in candidates if family_of(c))
