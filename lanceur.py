@@ -95,7 +95,7 @@ SCRIPTS = [
                 "thème, cœur) et écrit rapports/<deck>.equilibrage.txt avec les retraits / ajouts proposés. "
                 "Avec --interactif, liste à cocher ; la liste modifiée est écrite dans rapports/, rien n'est relancé.",
         "deck": True,
-        "deck_dir": "decklist",
+        "deck_dir": ("decklist", "originaux"),   # originaux/ : équilibrer avant la manabase
         "options": [
             ("--commander", "NOM", "Commandant : identité de couleur, pioche du commandant (sinon déduite des cartes)", False),
             ("--tribal", "TYPE", "Thème : cartes qui renforcent ce type de créature (Utilitaire)", True),
@@ -284,6 +284,12 @@ def root_txt_files(folder=SOURCE_DIR):
         return sorted(f"{folder}/{p.name}" for p in (ROOT / folder).glob("*.txt") if p.is_file())
     except OSError:
         return []
+
+
+def deck_dirs(script):
+    """Dossiers où chercher le deck du script : "deck_dir" (un nom ou un tuple), originaux/ par défaut."""
+    d = script.get("deck_dir", SOURCE_DIR)
+    return (d,) if isinstance(d, str) else d
 
 
 def deck_arg(name):
@@ -515,8 +521,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         aucun parcours de l'arborescence."""
         def get_completions(self, document, complete_event):
             typed = document.text_before_cursor
-            folder = cur().get("deck_dir", SOURCE_DIR)
-            for name in root_txt_files(folder):
+            for name in [n for f in deck_dirs(cur()) for n in root_txt_files(f)]:
                 if typed.lower() in name.lower():
                     yield Completion(deck_arg(name), start_position=-len(typed),
                                      display=name, display_meta=f"{folder}/")
@@ -611,11 +616,12 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
             frags.append(("class:opt", f"{opt}{(' ' + arg) if arg else ''}\n"))
             frags.append(("class:desc", f"     {desc}\n"))
         if s["deck"]:
-            folder = s.get("deck_dir", SOURCE_DIR)
-            txts = root_txt_files(folder)
+            folders = deck_dirs(s)
+            txts = [n for f in folders for n in root_txt_files(f)]
             frags.append(("", "\n"))
-            frags.append(("class:h2", (" Decks d'origine : dossier originaux/" if folder == SOURCE_DIR
-                                       else f" Decks : dossier {folder}/") + " (Tab dans le champ 2)\n"))
+            frags.append(("class:h2", (" Decks d'origine : dossier originaux/" if folders == (SOURCE_DIR,)
+                                       else " Decks : " + ", ".join(f"{f}/" for f in folders))
+                          + " (Tab dans le champ 2)\n"))
             if not txts:
                 frags.append(("class:desc", "     (aucun)\n"))
             chosen = deck_box.text.strip().strip("\"'")

@@ -671,7 +671,8 @@ class RelanceTousEtLanceur(unittest.TestCase):
     def test_lanceur_entree_equilibrage_sur_decklist(self):
         la = self.lanceur()
         eq_s = next(s for s in la.SCRIPTS if s["file"] == "equilibrage.py")
-        self.assertEqual(eq_s["deck_dir"], "decklist")
+        self.assertEqual(la.deck_dirs(eq_s), ("decklist", "originaux"))
+        self.assertEqual(la.deck_dirs({}), ("originaux",))
         cmd = la.build_command(eq_s, "decklist/X.txt", "--landfall")
         self.assertEqual(cmd[2:], ["decklist/X.txt", "--landfall"])          # rapport seul : pas d'--interactif
         opts_eq = {o for o, *_ in eq_s["options"]}
