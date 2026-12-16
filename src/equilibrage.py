@@ -5,12 +5,13 @@ equilibrage.py — compte les cartes d'un deck Commander par fonction et propose
 Catégories et fourchettes (cartes hors commandant), pour 99 cartes, multipliées par taille / 99 (--taille) :
   terrains 36-40 (rapport seulement : manabase.py s'en charge), ramp 10-12, pioche 10-12,
   removal ciblé 5-8, mass removal 1-3, utilitaire au moins 4 (cartes du thème donné par les options :
-  --tribal, --landfall, --gain-vie, --perte-vie, --mot-cle, --favoriser-type ; sans thème, pas de
+  --tribal, --landfall, --gain-vie, --perte-vie, --mot-cle ; sans thème, pas de
   fourchette), cœur au moins 25 (cartes sans aucune de ces fonctions). Thème et cœur n'ont pas de maximum.
 Une carte compte dans chacune de ses fonctions. Un commandant qui pioche abaisse la pioche de 1.
 
 Ajouts : cartes légales, dans l'identité, classées par rang EDHREC (bulk Scryfall), les
-polyvalentes favorisées ; jamais de Game Changer ni de carte bannie pour ce deck
+polyvalentes favorisées ; valeur de mana bornée par --cout-min / --cout-max (tous les ajouts, ramp compris) ;
+jamais de Game Changer ni de carte bannie pour ce deck
 (touche b, « suggestions_bannies » de config/sets_config.json). Retraits : cartes à une seule fonction ; jamais le commandant, un
 terrain, une carte maison ni une carte du cœur du deck (touche c, « coeur » de config/sets_config.json).
 
@@ -66,15 +67,6 @@ CARD_TYPES = ("creature", "instant", "sorcery", "artifact", "enchantment", "plan
 FAVORED_FACTOR = 2
 
 
-def favored_keywords(opts):
-    """Types de --favoriser-type qui valent aussi --mot-cle. Pas « creature » : le mot est partout (removal
-    compris), le thème doit dire quelles créatures, avec --tribal ou --mot-cle ; sans eux, arrêt."""
-    if "creature" in opts.favoriser_type and not (opts.tribal or opts.mot_cle):
-        sys.exit("--favoriser-type creature : précise aussi les créatures visées, avec --tribal TYPE "
-                 "ou --mot-cle MOT (ex. --mot-cle mutate).")
-    return [t for t in opts.favoriser_type if t != "creature"]
-
-
 def theme_patterns(opts):
     """Motifs des cartes « utilitaires » d'après les options de thème de la manabase."""
     pats = []
@@ -89,7 +81,9 @@ def theme_patterns(opts):
         pats.append(LIFEGAIN_RE)
     if opts.perte_vie:
         pats.append(LIFELOSS_RE)
-    for m in opts.mot_cle + favored_keywords(opts):
+    # --favoriser-type n'est pas un mot-clé : il ne touche qu'au classement des ajouts (pas au thème,
+    # ni aux terrains de la manabase : « artifact » y remplaçait 20 Islands par des terrains-artefacts)
+    for m in opts.mot_cle:
         pats.append(re.compile(rf"\b{re.escape(m)}\b", re.I))
     return pats
 
@@ -147,16 +141,18 @@ def _asym(c, cats):
                                   for ph in re.split(r"[.\n]", c["text"]))
 
 
-def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), free=0):
+def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), free=0, cmc=(None, None)):
     """[{"name", "cats", "rank"}] : pour chaque catégorie sous son minimum, le manque + 2 cartes.
     favored : types de carte (CARD_TYPES) favorisés, le premier en priorité.
+    cmc : (min, max) de valeur de mana des ajouts, None = pas de borne (--cout-min / --cout-max).
     free : places libres (deck sous sa taille) ; on complète jusqu'à free + 2 propositions avec les meilleures
     cartes dont aucune fonction n'est à son maximum."""
     pool = []
     for c in oracle.values():
         if (not c["type"] or c.get("custom") or c.get("gc") or not c.get("legal") or not c.get("edhrec")
                 or is_land_card(c) or not set(c["identity"]) <= identity
-                or c["name"].lower() in deck_keys or c["name"].lower() in banned):
+                or c["name"].lower() in deck_keys or c["name"].lower() in banned
+                or (cmc[0] is not None and c["cmc"] < cmc[0]) or (cmc[1] is not None and c["cmc"] > cmc[1])):
             continue
         cats = categories(c, themes) - {"coeur"}
         if cats:
@@ -238,8 +234,15 @@ def suggest_cuts(b, deck, cmd, themes, n_needed, keep=frozenset()):
 
 def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
     """Tout le calcul, sans écran : (bilan, ajouts, retraits, notes, entrées, total)."""
+    lo, hi = opts.cout_min, opts.cout_max
+    if lo is not None and hi is not None and lo > hi:
+        sys.exit(f"--cout-min {lo} plus grand que --cout-max {hi} : aucun ajout possible.")
     entries = parse_deck(list_path)
     deck, notes, total = [], [], 0
+    if lo is not None or hi is not None:
+        notes.append("Ajouts limités à une valeur de mana " + " et ".join(
+            x for x in (f"≥ {lo}" if lo is not None else "", f"≤ {hi}" if hi is not None else "") if x)
+            + " (--cout-min / --cout-max, ramp compris).")
     for e in entries:
         if e["name"] is None:
             continue
@@ -271,7 +274,8 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
     b = bilan(deck, cmd, themes, target)
     keys = {c["name"].lower() for _, c in deck} | ({cmd["name"].lower()} if cmd else set())
     free = max(0, target - total)          # places libres : servent avant tout retrait « pour faire de la place »
-    adds = suggest_adds(b, oracle, keys, identity, themes, {n.lower() for n in banned}, opts.favoriser_type, free)
+    adds = suggest_adds(b, oracle, keys, identity, themes, {n.lower() for n in banned}, opts.favoriser_type, free,
+                        (lo, hi))
     cuts = suggest_cuts(b, deck, cmd, themes, max(0, sum(_deficits(b).values()) - free), {n.lower() for n in core})
     if total != target:
         notes.append(f"Le deck compte {total} cartes pour une cible de {target}.")
@@ -693,6 +697,8 @@ def main(argv=None):
     ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT")
     ap.add_argument("--favoriser-type", action="append", default=[], choices=CARD_TYPES,
                     help="type de carte favorisé dans les ajouts (cumulable)")
+    ap.add_argument("--cout-min", type=int, metavar="N", help="valeur de mana minimale des ajouts proposés")
+    ap.add_argument("--cout-max", type=int, metavar="N", help="valeur de mana maximale des ajouts proposés")
     ap.add_argument("--taille", type=int, default=99, help="taille du deck sans commandant (défaut 99)")
     ap.add_argument("--interactif", action="store_true",
                     help="retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt")

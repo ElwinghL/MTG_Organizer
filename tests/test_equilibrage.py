@@ -11,7 +11,8 @@ import equilibrage as eq
 
 
 def opts(**kw):
-    base = dict(tribal=[], landfall=False, gain_vie=False, perte_vie=False, mot_cle=[], favoriser_type=[])
+    base = dict(tribal=[], landfall=False, gain_vie=False, perte_vie=False, mot_cle=[], favoriser_type=[],
+                cout_min=None, cout_max=None)
     return argparse.Namespace(**{**base, **kw})
 
 
@@ -106,21 +107,10 @@ class Categories(unittest.TestCase):
         self.assertEqual(eq.categories(c, eq.theme_patterns(opts(landfall=True))), {"utilitaire"})
         self.assertEqual(eq.categories(c, eq.theme_patterns(opts())), {"coeur"})
 
-    def test_type_favorise_vaut_mot_cle(self):
+    def test_type_favorise_n_est_pas_un_mot_cle(self):
+        # --favoriser-type ne touche qu'au classement des ajouts, jamais au thème
         c = carte("Ecolier", "Creature — Human", "Whenever you cast an instant spell, scry 1.")
-        self.assertEqual(eq.categories(c, eq.theme_patterns(opts(favoriser_type=["instant"]))), {"utilitaire"})
-
-    def test_creature_favorisee_n_est_pas_un_mot_cle(self):
-        removal = carte("Coup", "Instant", "Destroy target creature.")
-        th = eq.theme_patterns(opts(favoriser_type=["creature"], mot_cle=["mutate"]))
-        self.assertEqual(eq.categories(removal, th), {"removal"})
-
-    def test_creature_favorisee_exige_tribal_ou_mot_cle(self):
-        with self.assertRaises(SystemExit) as e:
-            eq.favored_keywords(opts(favoriser_type=["creature"]))
-        self.assertIn("--tribal", str(e.exception))
-        self.assertEqual(eq.favored_keywords(opts(favoriser_type=["creature", "instant"], tribal=["Elf"])),
-                         ["instant"])
+        self.assertEqual(eq.categories(c, eq.theme_patterns(opts(favoriser_type=["instant"]))), {"coeur"})
 
     def test_tribal_type_choisi(self):
         th = eq.theme_patterns(opts(tribal=["Merfolk"]))
@@ -148,6 +138,22 @@ def oracle_de(*cartes):
 class Suggestions(unittest.TestCase):
     def deck_sans_pioche(self):
         return [(1, carte("Ours", "Creature — Bear", "", "G"))]
+
+    def test_cout_min_et_max(self):
+        bon = carte("Gros", "Sorcery", PIOCHE, "G", edhrec=5)
+        bon["cmc"] = 6
+        petit = carte("Petit", "Sorcery", PIOCHE, "G", edhrec=1)
+        petit["cmc"] = 2
+        b = eq.bilan([], None, [])
+        noms = lambda cmc: [p["name"] for p in eq.suggest_adds(b, oracle_de(bon, petit), set(), set("G"), [],
+                                                                set(), cmc=cmc)]
+        self.assertEqual(noms((5, None)), ["Gros"])
+        self.assertEqual(noms((None, 3)), ["Petit"])
+        self.assertEqual(noms((None, None)), ["Petit", "Gros"])
+
+    def test_cout_min_superieur_au_max_arrete(self):
+        with self.assertRaises(SystemExit):
+            eq.analyse(Path("inutile.txt"), None, {}, {}, opts(cout_min=5, cout_max=3), 99)
 
     def test_suggestions_filtrees(self):
         bonne = carte("Bonne Pioche", "Sorcery", PIOCHE, "U", edhrec=10)

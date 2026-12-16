@@ -68,9 +68,9 @@ Autres options :
 Équilibrage (comptes par fonction, retraits / ajouts proposés ; voir equilibrage.py) :
     --favoriser-type TYPE  favorise ce type de carte dans les ajouts (creature, instant,
                       sorcery, artifact, enchantment, planeswalker, battle ; répétable,
-                      le premier donné est le plus favorisé) ;
-                      vaut aussi --mot-cle TYPE, sauf creature, qui exige --tribal ou
-                      --mot-cle pour dire quelles créatures
+                      le premier donné est le plus favorisé) ; ne vaut pas --mot-cle :
+                      sans effet sur les terrains ni sur le thème
+    --cout-min N / --cout-max N  valeur de mana min / max des ajouts proposés (tous, ramp compris)
     --interactif      retraits / ajouts à cocher dans un écran (ajouté par le lanceur) ;
                       sans lui, rapport seulement
     --sans-equilibrage  saute l'équilibrage
@@ -1175,6 +1175,8 @@ def main():
     ap.add_argument("--favoriser-type", action="append", default=[], metavar="TYPE",
                     choices=__import__("equilibrage").CARD_TYPES,
                     help="équilibrage : type de carte favorisé dans les ajouts (cumulable)")
+    ap.add_argument("--cout-min", type=int, metavar="N", help="équilibrage : valeur de mana minimale des ajouts")
+    ap.add_argument("--cout-max", type=int, metavar="N", help="équilibrage : valeur de mana maximale des ajouts")
     ap.add_argument("--sans-dependance-types", action="store_true")
     for k in FAMILIES:
         ap.add_argument(f"--{k}", action="store_true")
@@ -1210,9 +1212,7 @@ def main():
     ap.add_argument("--sans-equilibrage", action="store_true", help="saute l'équilibrage (equilibrage.py)")
     ap.add_argument("--nom", help="nom du deck quand l'entrée est une liste intermédiaire (relance après équilibrage)")
     args = ap.parse_args()
-    # un type favorisé par l'équilibrage vaut aussi mot-clé (terrains qui le citent, utilitaires)
-    KEYWORDS[:] = list(dict.fromkeys(k.strip().lower() for k in args.mot_cle
-                                     + __import__("equilibrage").favored_keywords(args) if k.strip()))
+    KEYWORDS[:] = list(dict.fromkeys(k.strip().lower() for k in args.mot_cle if k.strip()))
 
     deck_path = Path(args.deck).resolve()
     deck_name = args.nom or deck_path.name        # rapports, decklist/ et vault gardent le nom du deck
