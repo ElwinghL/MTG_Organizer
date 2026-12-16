@@ -6,21 +6,145 @@ Ce que fait le projet, à partir d'une decklist :
 
 1. **optimise la base de mana** : choisit les terrains qui maximisent la probabilité de jouer ses sorts dans les temps (simulation) ;
 2. **harmonise les impressions** : choisit un set cohérent pour chaque carte, selon tes préférences ;
-3. **génère un vault Obsidian** : une note par deck (présentation, rapport), par carte, par mot-clé, avec les rulings.
+3. **génère un vault Obsidian** : une note par deck (présentation, rapport), par carte, par mot-clé, par type de carte, avec les rulings ;
 4. **prépare l'import dans Tabletop Simulator** : chaque note de deck donne le dos de carte et le playmat associés à son identité de couleur ou au deck lui-même (`config/tts.json`), la commande `playmat` prête à coller dans le chat de TTS, et le lien Moxfield ou la liste à donner à l'importeur (commandant, deck, sideboard et jetons, dans le format vérifié par des imports réels : `tests/tts/FORMAT.md`). `tts.py` copie ces éléments un par un.
 
-Le mode d'emploi détaillé (toutes les options) est dans [TUTO.md](TUTO.md).
+Tout se pilote depuis le **lanceur** ; chaque script reste utilisable seul en ligne de commande.
 
-## Démarrage
+## Premier lancement
 
+1. `python3 lanceur.py` : le lanceur est un menu interactif. Il a besoin de `prompt_toolkit` : s'il manque, il crée tout seul un venv `.venv/` et l'y installe.
+2. Entrée **Données Scryfall** : télécharge le fichier de cartes et prépare l'index (quelques minutes la première fois, ~8 s ensuite). Sans lui, rien d'autre ne fonctionne (autocomplétion des noms comprise).
+3. Mets une decklist dans `originaux/` (seul dossier proposé par le lanceur).
+
+Les scripts de `src/` n'utilisent que la bibliothèque standard et se lancent aussi directement :
+`python3 src/manabase.py originaux/MonDeck.txt --commander "Nom du commandant"`
+
+## Organisation des dossiers
+
+| Dossier | Contenu |
+|---|---|
+| `originaux/` | decks d'origine (exports Moxfield bruts, un `.txt` par deck), jamais modifiés ; c'est là que le lanceur va chercher les decks |
+| `decklist/` | decks modifiés par les outils : la version de référence, lue par le vault |
+| `rapports/` | rapports générés (base de mana, sets choisis, aperçu des impressions) |
+| `scryfall_data/` | données Scryfall : cartes, rulings, index et caches |
+| `config/` | préférences : sets favoris / interdits / bannis (`sets_config.json`), mémoire du lanceur (`lanceur.json`), notes de présentation des decks (`presentations/`), commandant et son impression par deck (`commandants.json`), dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`) |
+| `custom/` | cartes maison (une par `.txt`, modèle : `custom/_modele.txt`) |
+| `vault/` | vault Obsidian généré (`./obsidian.sh` l'ouvre) |
+| `src/` | les scripts ; `lanceur.py` est à la racine |
+
+Format d'une decklist : une carte par ligne, `1 Sol Ring (CMM) 400` (le set et le numéro sont facultatifs). Le commandant n'est pas dans la liste : on le donne avec `--commander`.
+
+Les decks d'origine vont dans `originaux/` : les scripts écrivent la version modifiée dans `decklist/`, `originaux/` garde la trace de départ. Aucun `.txt` ne doit traîner à la racine.
+
+## Le lanceur
+
+- Choisis un script, saisis le fichier du deck (Tab complète), puis les options (Tab complète aussi).
+- **F5** lance. **F2** active la mémoire des options : elles sont retenues **par fichier de deck**, puis par script, dans `config/lanceur.json` (l'ancien `~/.mtg_lanceur.json` est repris automatiquement).
+- Chaque exécution est historisée dans `vault/.historique.jsonl` (sert à documenter le deck).
+
+## La chaîne principale
+
+`manabase.py` → `homogeneise_sets.py` → `vault_obsidian.py`
+
+1. **Mana base** : optimise les terrains (recuit simulé + simulation Monte Carlo), ajoute des utilitaires de mana si le deck a de la place, écrit `rapports/<deck>.manabase.txt` et une liste proposée.
+2. **Homogénéiser les sets** : choisit les impressions pour minimiser le nombre de sets différents (basiques SOS, foils évités, sets favoris/interdits respectés). La liste finale va dans `decklist/` et dans le presse-papier : colle-la dans Moxfield. L'impression du commandant est notée à part, dans `config/commandants.json`.
+3. **Vault Obsidian** : met à jour les notes du deck (voir [Vault Obsidian](#vault-obsidian)).
+
+`--no-homogeneise` coupe après l'étape 1, `--no-vault` saute l'étape 3, `--no-clipboard` évite la copie.
+
+`homogeneise_sets.py --tous` (ou l'option dans le lanceur) refait **seulement** l'homogénéisation de tous les decks de `decklist/`, sur place : ni rapports, ni vault, ni presse-papier. Utile après un changement de sets favoris ou d'impressions forcées (sauvegarde `decklist/` avant si besoin : les fichiers sont réécrits).
+
+### Options de la manabase (principales)
+
+| Option | Effet |
+|---|---|
+| `--commander NOM` | Fixe l'identité couleur (cartes personnalisées comprises) |
+| `--taille N` | Taille du deck sans commandant (défaut 99) |
+| `--gate` `--cave` `--lair` `--desert` `--planet` `--town` | Maximise une famille de terrains. Avec `--gate` : Maze's End et Gond Gate sont imposés à partir de 10 Gates, et tous les terrains de type Gate sont acceptés |
+| `--landfall` `--perte-vie` `--gain-vie` | Force une synergie (sinon détectée automatiquement) |
+| `--no-auto` | Désactive la détection automatique |
+| `--tribal TYPE` / `--no-tribal` | Autorise / interdit les terrains liés à un type de créature |
+| `--mot-cle MOT` | Favorise les terrains qui citent un mot-clé (`devotion`, `energy`, `instant`…) |
+| `--sans-degats` | Exclut (et retire du deck) les terrains qui infligent des dégâts ou font perdre de la vie : painlands (Caves of Koilos…), Horizon lands, Ancient Tomb, City of Brass, Mana Confluence. Les shocklands (payer 2 vies à l'entrée) ne sont pas touchés |
+| `--sans-basiques` / `--avec-basiques` | Aucun terrain de base (exclut aussi les terrains qui cherchent des basiques : Evolving Wilds, Landscapes…) et favorise duals / triomes / shocks, cibles du ramp « par type » (Farseek, Nature's Lore, Three Visits). Activé **automatiquement** quand le ramp cherche par type et pas « basic land » et que le deck n'a pas de basiques ; `--avec-basiques` l'empêche |
+| `--bilands-engages [PRIX]` | Exclut (et retire du deck) les terrains de 2+ couleurs qui entrent **non engagés** et dont l'impression la moins chère coûte au moins PRIX $ (défaut 10 $ : duals d'origine, Mana Confluence, City of Brass…). L'optimiseur les remplace par des terrains qui entrent engagés ou moins chers (prix Scryfall) |
+| `--biland "Nom" "Nom"…` | Impose ces terrains, même avec `--bilands-engages` (exceptions) |
+| `--libre` | Ne verrouille aucun terrain, sauf basiques, Temple of the False God, Reliquary Tower |
+| `--allow-game-changers` | Autorise les Game Changers dans les propositions |
+| `--sims N` `--iterations N` `--restarts N` `--seed N` | Réglages de précision / reproductibilité |
+| `--bonus-multi X` | Poids des terrains multicolores |
+| `--refresh` | Met à jour les données Scryfall |
+
+Exemple :
 ```bash
-python3 lanceur.py
+python3 src/manabase.py originaux/MonDeck.txt --commander "Chat Plot de Paille" \
+    --gate --landfall --libre --mot-cle devotion --tribal Shapeshifter
 ```
 
-- Le lanceur est un menu interactif. Il a besoin de `prompt_toolkit` : s'il manque, il crée tout seul un venv `.venv/` et l'y installe.
-- Les scripts de `src/` n'utilisent que la bibliothèque standard et se lancent aussi directement :
-  `python3 src/manabase.py decklist/MonDeck.txt --commander "Nom du commandant"`
-- Au premier lancement, télécharge les données Scryfall (entrée **Données Scryfall** du lanceur) : quelques minutes, puis l'index est réutilisé.
+### Règles appliquées automatiquement
+
+- **Plancher de basiques** (sauf mode sans basiques) : au moins 3 par couleur (plus s'il y a beaucoup de cartes qui cherchent des basiques), même si la liste n'a aucun terrain.
+- **Pentacolore** : les terrains incolores sont pénalisés, les bi/trilands favorisés (surtout sans ramp de basiques), les Thriving légèrement pénalisés.
+- **Imposés** : Urborg et Bojuka Bog si noir, Yavimaya, Cradle of Growth si vert.
+- Les terrains qui copient l'effet du commandant sont écartés ; Solar Transformer et les cartes d'énergie ne sont proposés qu'avec `--mot-cle energy`.
+- **Terrains interdits** : un terrain interdit déjà présent est retiré du deck.
+- **Terrains bannis pour tous les decks** : liste `terrains_bannis` (noms anglais) dans `config/sets_config.json`, par exemple `"terrains_bannis": ["Tarnished Citadel"]`. Ces terrains ne sont jamais proposés et sont retirés d'un deck qui les contient. Un nom qui ne correspond à aucune carte est signalé au lancement.
+- **Impressions** : certaines cartes ont une impression imposée (Sol Ring, Arcane Signet, Counterspell…) ; les préférences de `config/sets_config.json` fixent l'ordre ; une carte va de préférence dans un set déjà utilisé par le deck ; foil seul, art illisible et sets bannis ne servent qu'en dernier recours.
+- **Cadre futuriste jamais utilisé** : les impressions au cadre futuriste de Future Sight (frame `future`, ex. Spellwild Ouphe FUT 151) ne sont jamais choisies, même en dernier recours. Une carte qui n'existe que sous ce cadre est écrite sans set (`1 Spellwild Ouphe`) et signalée dans le rapport. La règle est `NEVER_FRAMES` dans `src/homogeneise_sets.py`.
+- **Présentation d'un deck** : générée automatiquement (archétype, conditions de victoire). Un fichier `config/presentations/<deck>.md` s'y ajoute en « Notes personnelles », ou remplace le texte généré s'il commence par `mode: remplace`.
+
+## Relancer tous les decks d'un coup
+
+Entrée « Relancer tous les decks » du lanceur, ou `python3 src/relance_tous.py`.
+Pour chaque `decklist/*.txt`, rejoue la chaîne **manabase → homogeneise_sets → vault** avec les options du dernier lancement de `manabase.py` (lues dans `vault/.historique.jsonl`). Un deck sans historique est relancé sans option (signalé). Le presse-papier n'est pas touché ; un récapitulatif (✔/✘, durée) clôt le run.
+
+| Option | Effet |
+|---|---|
+| `--dry` | Affiche les decks et options sans rien lancer |
+| `--seulement NOM...` / `--sauf NOM...` | Filtre sur le nom du deck |
+| `--opts "--sans-degats"` | Ajoute des options à tous les decks |
+| `--stop` | S'arrête au premier échec |
+
+## Cartes personnalisées
+
+Un fichier `.txt` par carte dans `custom/` (voir `custom/_modele.txt`). Entrée **Cartes personnalisées** du lanceur : liste et valide. Elles sont rajoutées à l'index à **chaque chargement / refresh**, donc utilisables comme commandant ou dans une decklist. Elles ne sont jamais modifiées par l'homogénéisation. Un changeling est automatiquement de tous les types de créature. Relis leurs textes : ce sont des traductions saisies à la main.
+
+## Vault Obsidian
+
+Ouvre le dossier `vault/` comme vault dans Obsidian, ou lance `./obsidian.sh` : il enregistre le vault dans la configuration d'Obsidian si besoin (Obsidian doit alors être fermé) puis l'ouvre. Le vault s'ouvre sur la vue graphique globale (Ctrl+G pour y revenir).
+
+- `Decks/<deck>.md` : commandant, identité, **options utilisées** (tableau + commande rejouable + historique), **présentation générée automatiquement** (archétype, plan de jeu, condition de victoire, type de jeu, points d'attention, analyse chiffrée ; tes notes dans `config/presentations/<deck>.md` y sont ajoutées), liste par type avec liens **Scryfall** (rulings en bas de page) et **EDHREC**. Sans `--commander`, le commandant est lu dans l'historique, le rapport de manabase ou `config/commandants.json`.
+- `Decks/Rapports/<deck> - rapport.md` : **synthèse** des rapports (manabase : couleurs, synergies, résultat, terrains ajoutés ; sets : sets retenus, cartes en set banni). Les fichiers de `rapports/` ne sont jamais traités comme des decks.
+- Section **Tabletop Simulator** de chaque note de deck : le dos de carte et le playmat du deck, la commande `playmat <url>` à coller dans le chat de TTS, puis le lien Moxfield ou la liste à coller dans l'importeur (commandant en premier, cartes triées par type, cartes maison exclues et signalées). `python3 src/tts.py` copie ces éléments un par un. Les URL se règlent dans `config/tts.json` :
+  - une entrée par identité, lettres dans l'ordre WUBRG (`"WBG"` pour Abzan, `"C"` pour incolore) : `"WBG": {"dos": "https://…/dos.png", "playmat": "https://…/playmat.png"}` ;
+  - une entrée au nom d'un deck (`"Karador_Landfall": {"playmat": "https://…"}`) remplace celle de son identité, pour un playmat ou un dos propre à ce deck ;
+  - une URL vide est ignorée. L'URL doit être l'adresse directe de l'image (clic droit sur l'image, « Copier l'adresse de l'image »), publique pour que les autres joueurs la voient : une image que tu crées doit donc être hébergée en ligne.
+- `Cartes/<carte>.md` (option `--cartes`, activée dans la chaîne) : texte, liens, type, decks qui l'utilisent → graphe Obsidian.
+- `Mots-cles/<mot-clé>.md` : une note par mot-clé présent dans tes decks (Landfall, Flying, Ward…), avec liens règle (MTG Wiki), recherche Scryfall, cartes et decks concernés. Les mots-clés viennent de Scryfall ; ceux des cartes personnalisées sont repérés dans leur texte.
+- `Types/<type>.md` : une fiche par type de carte (Créatures, Terrains…), avec les decks et les cartes de ce type.
+- `Code/` : une note par module du projet, générée depuis le source (point d'entrée : « Index du code »).
+- **Graphe** : chaque note porte un tag (`deck`, `card`, `keyword`, `type`, `report`, `code`, et un par type de carte : `creature`, `land`, `artifact`…), chacun avec sa couleur. Le code forme un îlot à part. Génère le vault avec Obsidian fermé : en se fermant, Obsidian réécrit `.obsidian/graph.json` et `workspace.json`.
+
+Options de `vault_obsidian.py` :
+- `--rulings` (avec `--cartes`) : recopie les rulings officiels. Un seul fichier bulk est téléchargé (`scryfall_data/scryfall_rulings.json`, mis à jour seulement si Scryfall a une nouvelle version) ; repli sur l'API carte par carte (5 requêtes en parallèle) si le bulk est indisponible.
+- `--scan [DOSSIER]` : documente d'un coup tous les `.txt` de `decklist/` (jamais ceux de `originaux/`), ou du dossier indiqué. Les options sont retrouvées dans l'historique du lanceur, sinon dans la mémoire F2 du lanceur, sinon seul le commandant est lu dans le rapport de manabase.
+- `--reset` : efface tout ce que le script a généré (`Decks/`, `Cartes/`, `Mots-cles/`, `Types/`, `Code/`) puis reconstruit tout de zéro depuis `decklist/` (confirmation demandée, `--oui` pour la sauter). Tes autres notes (ex. `Notes/`), `.obsidian/` et l'historique des options ne sont pas touchés ; `--reset-historique` efface aussi l'historique.
+- `--moxfield URL` (un seul deck) : associe la decklist à son deck Moxfield, enregistré dans `config/moxfield.json` (`{"Karador_Landfall": "https://moxfield.com/decks/…"}`, modifiable à la main). Le lien s'affiche en tête de la note et devient, dans la section Tabletop Simulator, la première chose à coller dans l'importeur. Moxfield n'a pas d'API publique pour modifier un deck : la liste à jour se recopie toujours à la main sur Moxfield.
+
+Ne modifie pas les notes générées à la main : elles sont réécrites à chaque génération. Mets tes notes perso dans un autre dossier du vault (ex. `Notes/`), jamais écrasé.
+
+## Autres scripts
+
+| Script | Rôle |
+|---|---|
+| `apercu_prints.py` | Page locale des impressions d'un deck, en deux colonnes (deck à gauche, choix à droite) : origine de chaque impression (choisie, forcée, préférée, algo), choix d'une autre impression pour tous les decks (celle du commandant va dans `config/commandants.json`), ★ favori / neutre / ⚠ déconseillé / ⛔ banni par set. Mode « Jetons » : forcer l'impression d'un jeton sur tous les decks, ou laisser le choix automatique |
+| `tts.py` | Copie la liste d'un deck pour l'importeur de Tabletop Simulator, puis, à chaque Entrée, le dos de carte et la commande `playmat` |
+| `sets_config.py` | Sets favoris / déconseillés / bannis, set des basiques (`liste`, `favori ajouter CODE`, `interdit ajouter CODE`, `banni ajouter CODE`, `terrains CODE`, `reinitialiser`) |
+| `scryfall_bulk.py` | Télécharge / met à jour les données (`--info`, `--refresh`, `--force`, `--diagnostic`) |
+| `cartes_custom.py` | Liste et vérifie `custom/` |
+| `manabase_optim.py` | Moteur d'optimisation de la manabase |
+| `maj_claude_md.py` | Régénère `CLAUDE.md` (voir plus bas) |
 
 ## Dépendance à Scryfall
 
@@ -38,30 +162,13 @@ python3 src/scryfall_bulk.py --diagnostic
 
 Il teste chaque accès sans rien télécharger, vérifie que les champs de carte lus par le projet existent toujours, signale un cache local périmé, et renvoie le code 1 en cas d'échec (utilisable dans un script ou une tâche planifiée).
 
-## Organisation des dossiers
+## Dépannage
 
-| Dossier | Contenu |
-|---|---|
-| `originaux/` | decks d'origine (exports Moxfield bruts), jamais modifiés ; c'est là que le lanceur va chercher les decks |
-| `decklist/` | decks modifiés par les outils : la version de référence, lue par le vault |
-| `rapports/` | rapports générés (base de mana, sets choisis, aperçu des impressions) |
-| `scryfall_data/` | données Scryfall : cartes, rulings, index et caches |
-| `config/` | préférences : sets favoris / interdits / bannis, mémoire du lanceur, notes de présentation des decks, dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`) |
-| `custom/` | cartes maison (une par `.txt`, modèle : `custom/_modele.txt`) |
-| `vault/` | vault Obsidian généré (`./obsidian.sh` l'ouvre) |
-| `src/` | les scripts |
-
-Aucun `.txt` ne doit traîner à la racine : les decks vont dans `originaux/`.
-
-## Les scripts
-
-- `manabase.py` : optimise la base de mana, puis enchaîne automatiquement les deux suivants.
-- `homogeneise_sets.py` : choisit les impressions ; `--tous` refait tous les decks de `decklist/`.
-- `vault_obsidian.py` : construit le vault Obsidian.
-- `relance_tous.py` : rejoue toute la chaîne sur tous les decks, avec les options déjà utilisées (`--dry` pour voir sans lancer).
-- `apercu_prints.py` : page locale des impressions d'un deck : origine de chaque impression (choisie, forcée, préférée, algo), choix d'une autre impression pour tous les decks, favori / banni d'un set. Mode « Jetons » : forcer l'impression d'un jeton sur tous les decks, ou laisser le choix automatique.
-- `tts.py` : copie la liste d'un deck pour l'importeur de Tabletop Simulator, puis, à chaque Entrée, le dos de carte et la commande `playmat`.
-- `sets_config.py`, `cartes_custom.py`, `scryfall_bulk.py`, `manabase_optim.py` : configuration, cartes maison, données Scryfall, moteur d'optimisation.
+- *« Index introuvable »* : lance **Données Scryfall**.
+- *Téléchargement ou rulings en échec* : lance **Données Scryfall** avec `--diagnostic` (voir ci-dessus).
+- *Carte introuvable* : vérifie l'orthographe anglaise ; les cartes custom doivent être dans `custom/`.
+- *Moxfield refuse la liste* : n'y mets pas de lignes de commentaire (`//` est rejeté) ; utilise la note du vault pour documenter.
+- *Le vault n'a pas les options d'un ancien deck* : relance la manabase une fois depuis le lanceur, ou complète la note à la main.
 
 ## Tests
 
@@ -81,17 +188,9 @@ python3 src/maj_claude_md.py         # montre le diff, écrit après confirmatio
 
 Le diff est toujours affiché avant l'écriture : toute modification devient une consigne pour Claude, elle doit être relue.
 
-## Règles appliquées automatiquement
-
-- **Impressions** : jamais de cadre « futuriste » ; certaines cartes ont une impression imposée (Sol Ring, Arcane Signet, Counterspell…) ; les préférences de `config/sets_config.json` fixent l'ordre ; une carte va de préférence dans un set déjà utilisé par le deck ; foil seul, art illisible et sets bannis ne servent qu'en dernier recours.
-- **Base de mana** : un minimum de terrains de base par couleur, sauf avec `--sans-basiques`. Ce mode s'active seul si la ramp cherche des terrains par type et que le deck n'a pas de basiques. Les decks cinq couleurs favorisent les bi/tri-lands.
-- **Terrains** : un terrain interdit déjà présent est retiré. Les options `--sans-degats`, `--bilands-engages [PRIX]` et `--biland NOM` affinent le choix, et `--gate` / `--town` gèrent les thèmes Gates / Towns (Gond Gate et Maze's End imposés à partir de 10 Gates).
-- **Présentation d'un deck** : générée automatiquement (archétype, conditions de victoire). Un fichier `config/presentations/<deck>.md` s'y ajoute en « Notes personnelles », ou remplace le texte généré s'il commence par `mode: remplace`.
-
 ## Données personnelles et git
 
 Decks, préférences, vault, rapports, données Scryfall et cartes maison (sauf le modèle) sont exclus par `.gitignore` : seul le code est versionné. Du vault, seul le dossier vide `vault/` est publié ; ses sous-dossiers sont recréés par `vault_obsidian.py`.
-
 
 ## Crédits
 

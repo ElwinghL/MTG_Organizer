@@ -15,7 +15,7 @@
 - Investigate first: read the code or reproduce the problem before stating a root cause or a fix.
 - Fail fast: no silent fallback and no broad `except` that hides an error; an unexpected state stops the script with a clear message (as for an invalid `config/*.json`).
 - Comments explain why (what triggers the case, what it prevents), never restate the code.
-- This file holds guidance for working on the code. How to use the tools belongs in `README.md` and `TUTO.md`.
+- This file holds guidance for working on the code. How to use the tools belongs in `README.md`.
 
 ## Checks
 - Tests: `python3 -m unittest discover -s tests -t tests` (stdlib only, offline). Run them after any change in `src/`.
