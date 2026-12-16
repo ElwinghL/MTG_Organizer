@@ -307,6 +307,7 @@ def can_pay(sources, pips, cmc):
         return False
     if not pips:
         return True
+    sources = [s for s in sources for _ in range(s[1])]    # {G}{G} : deux symboles G payables
     match = {}
 
     def try_pip(pi, seen):
