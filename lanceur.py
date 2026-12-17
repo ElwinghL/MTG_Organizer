@@ -141,6 +141,8 @@ SCRIPTS = [
             ("--tous", "", "Refait SEULEMENT l'homogénéisation de tous les decks de decklist/ (sur place, sans rapports ni vault) ; pas de fichier à choisir", False),
             ("--sortie", "DOSSIER", "Dossier de la liste à jour (défaut : decklist/)", False),
             ("--nom", "FICHIER", "Nom du fichier de sortie (défaut : celui de départ)", False),
+            ("--illustration", "MOT", "Privilégie les illustrations au motif Scryfall art:MOT (ex. cat) ; "
+             "rapport d'arbitrage rapports/<deck>.illustration.txt", False),
         ],
     },
     {
@@ -151,7 +153,7 @@ SCRIPTS = [
         "deck": True,
         "deck_dir": "decklist",                  # la note documente la liste finale, pas l'export brut
         "options": [
-            ("--reset", "", "Efface tout le vault généré (Decks, Cartes, Mots-cles, Types, Code) et le reconstruit de zéro depuis decklist/ (confirmation demandée)", False),
+            ("--reset", "", "Efface tout le vault généré (Decks, Cartes, Mots-cles, Types, Types-creatures, Code) et le reconstruit de zéro depuis decklist/ (confirmation demandée)", False),
             ("--oui", "", "Avec --reset : sans confirmation", False),
             ("--reset-historique", "", "Avec --reset : efface aussi l'historique des options", False),
             ("--scan", "DOSSIER", "Traite TOUS les .txt de decklist/ (ou DOSSIER) sans rien refaire; le champ deck accepte aussi decklist/*.txt", False),

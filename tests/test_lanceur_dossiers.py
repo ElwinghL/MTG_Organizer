@@ -14,6 +14,8 @@ class DossiersDesDecks(unittest.TestCase):
         self.assertEqual(dirs["homogeneise_sets.py"], ("decklist", "originaux"))
         self.assertEqual(dirs["manabase.py"], ("originaux", "decklist"))
         self.assertEqual(dirs["chaine.py"], ("originaux",))
+        hs = next(s for s in la.SCRIPTS if s["file"] == "homogeneise_sets.py")
+        self.assertIn("--illustration", {o for o, *_ in hs["options"]})
 
 
 if __name__ == "__main__":

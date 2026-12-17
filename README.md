@@ -59,6 +59,8 @@ Options de `chaine.py` : `--no-homogeneise` coupe après l'étape 2, `--sans-equ
 
 `homogeneise_sets.py --tous` (ou l'option dans le lanceur) refait **seulement** l'homogénéisation de tous les decks de `decklist/`, sur place : ni rapports, ni vault, ni presse-papier. Utile après un changement de sets favoris ou d'impressions forcées (sauvegarde `decklist/` avant si besoin : les fichiers sont réécrits).
 
+`homogeneise_sets.py --illustration MOT` (ex. `cat`) privilégie les illustrations portant l'étiquette Scryfall `art:MOT` : chaque carte qui existe avec ce motif ne garde que ces impressions (mêmes critères que d'habitude : sets bannis, cadres, foils seuls exclus), puis les sets sont réduits comme d'habitude ; une impression forcée reste prioritaire. La recherche se fait en ligne une seule fois par mot (cache `scryfall_data/illustrations.json`, `--refresh` pour la refaire). Le rapport `rapports/<deck>.illustration.txt` donne le coût en sets, pour chaque carte l'impression retenue et celle qu'elle aurait eue sans le motif, et les impressions avec motif écartées avec la raison : pour revenir sur un choix, force l'impression voulue (page d'aperçu). Les étiquettes Scryfall sont saisies par des bénévoles : une illustration peut montrer le motif sans être étiquetée.
+
 ### Options de la manabase (principales, aussi acceptées par la chaîne)
 
 | Option | Effet |
@@ -170,13 +172,14 @@ Ouvre le dossier `vault/` comme vault dans Obsidian, ou lance `./obsidian.sh` : 
 - `Cartes/<carte>.md` (option `--cartes`, activée dans la chaîne) : texte, liens, type, decks qui l'utilisent → graphe Obsidian ; rulings recopiés (option `--rulings`, activée dans la chaîne et avec `--reset`).
 - `Mots-cles/<mot-clé>.md` : une note par mot-clé présent dans tes decks (Landfall, Flying, Ward…), avec le **texte de sa règle** recopié des règles complètes de Wizards (sa règle 701 / 702, sinon son entrée du glossaire, sinon la mention « mot de capacité »), liens Scryfall et EDHREC, cartes et decks concernés. Le fichier des règles est mis en cache dans `scryfall_data/MagicCompRules.txt` et retéléchargé quand Wizards en publie une nouvelle version. Les mots-clés viennent de Scryfall ; ceux des cartes personnalisées sont repérés dans leur texte.
 - `Types/<type>.md` : une fiche par type de carte (Créatures, Terrains…), avec les decks et les cartes de ce type.
+- `Types-creatures/<type>.md` : une fiche par type de créature présent dans tes decks (Merfolk, Time Lord…), reliée aux cartes de ce type (couleur unique dans le graphe). Les notes de carte portent aussi ces types en tags (`merfolk`, `time-lord`) ; un changelin maison n'a que les types écrits sur sa carte.
 - `Code/` : une note par module du projet, générée depuis le source (point d'entrée : « Index du code »).
 - **Graphe** : chaque note porte un tag (`deck`, `card`, `keyword`, `type`, `report`, `code`, et un par type de carte : `creature`, `land`, `artifact`…), chacun avec sa couleur. Le code forme un îlot à part. Génère le vault avec Obsidian fermé : en se fermant, Obsidian réécrit `.obsidian/graph.json` et `workspace.json`.
 
 Options de `vault_obsidian.py` :
 - `--rulings` (avec `--cartes`) : recopie les rulings officiels. Un seul fichier bulk est téléchargé (`scryfall_data/scryfall_rulings.json`, mis à jour seulement si Scryfall a une nouvelle version) ; repli sur l'API carte par carte (5 requêtes en parallèle) si le bulk est indisponible.
 - `--scan [DOSSIER]` : documente d'un coup tous les `.txt` de `decklist/` (jamais ceux de `originaux/`), ou du dossier indiqué. Les options sont retrouvées dans l'historique du lanceur, sinon dans la mémoire F2 du lanceur, sinon seul le commandant est lu dans le rapport de manabase.
-- `--reset` : efface tout ce que le script a généré (`Decks/`, `Cartes/`, `Mots-cles/`, `Types/`, `Code/`) puis reconstruit tout de zéro depuis `decklist/` (confirmation demandée, `--oui` pour la sauter). Tes autres notes (ex. `Notes/`), `.obsidian/` et l'historique des options ne sont pas touchés ; `--reset-historique` efface aussi l'historique.
+- `--reset` : efface tout ce que le script a généré (`Decks/`, `Cartes/`, `Mots-cles/`, `Types/`, `Types-creatures/`, `Code/`) puis reconstruit tout de zéro depuis `decklist/` (confirmation demandée, `--oui` pour la sauter). Tes autres notes (ex. `Notes/`), `.obsidian/` et l'historique des options ne sont pas touchés ; `--reset-historique` efface aussi l'historique.
 - `--moxfield URL` (un seul deck) : associe la decklist à son deck Moxfield, enregistré dans `config/moxfield.json` (`{"Karador_Landfall": "https://moxfield.com/decks/…"}`, modifiable à la main). Le lien s'affiche en tête de la note et devient, dans la section Tabletop Simulator, la première chose à coller dans l'importeur. Moxfield n'a pas d'API publique pour modifier un deck : la liste à jour se recopie toujours à la main sur Moxfield.
 
 Ne modifie pas les notes générées à la main : elles sont réécrites à chaque génération. Mets tes notes perso dans un autre dossier du vault (ex. `Notes/`), jamais écrasé.
@@ -201,6 +204,7 @@ Le projet dépend entièrement de [Scryfall](https://scryfall.com) : toutes les 
 
 - `api.scryfall.com/bulk-data` : liste des fichiers bulk ;
 - fichiers bulk `default_cards` (environ 80 Mo) et `rulings`, téléchargés dans `scryfall_data/` ;
+- `cards/search` avec `art:MOT`, seulement pour `--illustration MOT` (résultat gardé dans `scryfall_data/illustrations.json`) ;
 - en repli seulement : `cards/named` (nom introuvable localement) et `cards/{set}/{numéro}/rulings` (si le bulk des rulings échoue).
 
 Une fois le bulk téléchargé, les scripts fonctionnent hors ligne avec ce cache. Si Scryfall change d'URL ou de format, l'index peut se construire avec des champs vides sans erreur visible. Pour vérifier :
