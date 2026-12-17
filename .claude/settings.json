@@ -1,12 +1,5 @@
 {
   "permissions": {
-    "deny": [
-      "Skill(superpowers:test-driven-development)",
-      "Skill(superpowers:test-driven-development *)",
-      "Read(./.env)",
-      "Read(./.env.*)",
-      "Bash(rm -rf *)"
-    ],
     "allow": [
       "Bash(grep *)",
       "Bash(rg *)",
@@ -22,11 +15,14 @@
       "Bash(git diff *)",
       "Bash(git log *)",
       "Bash(git push *)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Bash(rm -rf *)"
     ]
   },
   "enabledPlugins": {
-    "superpowers@claude-plugins-official": true,
-    "obsidian@obsidian-skills": true,
     "ponytail@ponytail": true
   },
   "extraKnownMarketplaces": {
@@ -50,5 +46,8 @@
         "sendNames": false
       }
     }
+  },
+  "env": {
+    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-sonnet-5-5"
   }
 }
