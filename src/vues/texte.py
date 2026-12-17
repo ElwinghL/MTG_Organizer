@@ -1,6 +1,7 @@
-"""Vue texte des rapports : données du cœur (dict) -> lignes (texte, couleur ANSI, où).
+"""Vue texte des rapports : données du cœur (dict) -> lignes. Manabase : (texte, couleur ANSI, où) ;
 où : "tout" (console et fichier rapport), "console" (notes grises), "fichier" (détail trop long pour la console).
-Aucun calcul de règle ici : verdicts, plafonds et totaux viennent du cœur."""
+équilibrage : lignes de texte simples (fichier seulement). Aucun calcul de règle ici : verdicts, plafonds et totaux
+viennent du cœur."""
 
 VERDICT_COLOR = {"OK": "32", "SOUS-ALIMENTÉE": "31;1", "sur-alimentée": "33"}
 EFFECT_LABELS = {"landfall": "Landfall -> fetchlands et karoos favorisés",
@@ -147,4 +148,52 @@ def manabase_lignes(r):
             dtxt = f"{'+' if d >= 0 else ''}{d:.1f} pt" if pct else f"{'+' if d >= 0 else ''}{d:.2f}"
             out(f"{m['metrique']:<42}{fb:>9}{fa:>9}{dtxt:>9}", colr)
         out("  Jeu en solitaire, sans interaction. Repère comparatif, pas une prédiction.", MUTED, "console")
+    return L
+
+
+CATEGORIE_LABELS = {"terrains": "Terrains", "ramp": "Ramp", "pioche": "Pioche", "removal": "Removal ciblé",
+                    "mass": "Mass removal", "protection": "Protection", "tutor": "Tutor", "recursion": "Recursion",
+                    "selection": "Sélection", "impulse": "Impulse draw", "jetons": "Jetons",
+                    "compteurs": "Compteurs +1", "clones": "Clones", "reduction": "Réduc. de coût",
+                    "gratuit": "Lancement grat.", "anthem": "Anthem", "mots": "Mots-clés donnés",
+                    "copie": "Copie de sort", "blink": "Blink", "tour": "Tour supp.", "combat": "Combat supp.",
+                    "drain": "Drain", "vie": "Gain de vie", "aristocrates": "Aristocrates", "mill": "Mill",
+                    "selfmill": "Self-mill", "exilcim": "Exil cimetière", "stax": "Stax",
+                    "attaque": "Attaque forcée", "utilitaire": "Utilitaire", "coeur": "Cœur du deck"}
+
+
+def fonctions(p):
+    """Toutes les catégories d'une proposition, puis ses types favorisés (--favoriser-type) ; « desc » si
+    donné (écran des terrains de manabase.py : description du terrain)."""
+    if "desc" in p:
+        return p["desc"]
+    # « Pioche* » : ce n'est pas forcément soi qui pioche (cas listés dans la docstring de roles.py)
+    labels = [CATEGORIE_LABELS[k] + (" asymétrique" if k == "mass" and p.get("asym") else "")
+              + ("*" if k == "pioche" and p.get("star") else "") for k in p["cats"]]
+    return ", ".join(labels) + (" · " + ", ".join(p["fav"]) if p.get("fav") else "")
+
+
+def ligne_proposition(p):
+    return f"  {p['name']:<36} {fonctions(p):<28} {'#' + str(p['rank']) if p['rank'] else 'sans rang'}"
+
+
+def equilibrage_lignes(r):
+    """Rapport d'équilibrage (equilibrage.report_data) -> lignes du fichier rapports/<deck>.equilibrage.txt."""
+    L = [f"Équilibrage — {r['deck']}", f"Cartes : {r['cartes']} (cible {r['cible']})", "", "Catégories", "----------"]
+    for c in r["categories"]:
+        if c["min"] is None:
+            rng = "sans fourchette" + (" (aucune option de thème)" if c["sans_theme"] else "")
+        else:
+            rng = f"{c['min']}-{c['max']}" if c["max"] is not None else f"≥ {c['min']}"
+        flag = (f"  ⚠ manque {c['manque']}" if c["manque"] else "") + (f"  ⚠ excédent {c['excedent']}"
+                                                                        if c["excedent"] else "")
+        L.append(f"  {CATEGORIE_LABELS[c['cle']]:<16} {c['n']:>3}   ({rng}){flag}")
+    L += ["", "Ajouts proposés (rang EDHREC)", "-----------------------------"]
+    L += [ligne_proposition(p) for p in r["ajouts"]] or ["  aucun"]
+    L += ["", "Retraits proposés", "-----------------"]
+    L += [ligne_proposition(p) for p in r["retraits"]] or ["  aucun"]
+    if r["notes"]:
+        L += ["", "Remarques", "---------"] + [f"  {n}" for n in r["notes"]]
+    for c in r["categories"]:
+        L += ["", f"{CATEGORIE_LABELS[c['cle']]} ({c['n']})", "-" * 20] + [f"  {n}" for n in c["cartes"]]
     return L

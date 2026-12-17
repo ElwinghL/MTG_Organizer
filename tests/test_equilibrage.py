@@ -1,5 +1,6 @@
 """Équilibrage d'un deck : rôles, catégories, suggestions, rapport, écran, branchement dans la chaîne."""
 import argparse
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,8 @@ from aide import carte
 import roles
 import vault_obsidian as vo
 import equilibrage as eq
+import manabase as mb
+import vues.texte as vt
 
 
 def opts(**kw):
@@ -50,7 +53,7 @@ class RolesPartages(unittest.TestCase):
         arena = carte("P", "Enchantment", "At the beginning of your upkeep, you draw a card and you lose 1 life.")
         self.assertTrue(roles.draw_by_others(mine))
         self.assertFalse(roles.draw_by_others(arena))
-        self.assertEqual(eq._roles({"cats": ["pioche"], "star": True}), "Pioche*")
+        self.assertEqual(vt.fonctions({"cats": ["pioche"], "star": True}), "Pioche*")
 
     def test_tresors_donnes_a_un_autre_pas_du_ramp(self):
         # An Offer You Can't Refuse : le texte de rappel du Trésor dit « Add one mana », mais pour l'adversaire
@@ -306,8 +309,8 @@ class Suggestions(unittest.TestCase):
         adds = eq.suggest_adds(eq.bilan([], None, []), oracle_de(sym, asym), set(), {"W"}, [], set())
         masses = [a for a in adds if a["cats"] == ["mass"]]
         self.assertEqual([a["name"] for a in masses], ["Asym", "Sym"])            # 15 / 2 < 10
-        self.assertIn("Mass removal asymétrique", eq._roles(masses[0]))
-        self.assertEqual(eq._roles(masses[1]), "Mass removal")
+        self.assertIn("Mass removal asymétrique", vt.fonctions(masses[0]))
+        self.assertEqual(vt.fonctions(masses[1]), "Mass removal")
         meathook = carte("Meathook", "Enchantment", "When this enters, each creature gets -X/-X until end of turn.\n"
                          "Whenever a creature your opponents control dies, you gain 1 life.")
         self.assertFalse(eq._asym(meathook, {"mass"}))               # l'asymétrie doit être dans la phrase du balayage
@@ -364,7 +367,7 @@ class Retraits(unittest.TestCase):
         ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]
         adds = eq.suggest_adds(eq.bilan(ramps, None, []), oracle_de(bete), set(), {"U"}, [], set(), {"creature"})
         self.assertEqual((adds[0]["cats"], adds[0]["fav"]), (["pioche", "removal"], ["creature"]))
-        self.assertIn("Pioche, Removal ciblé · creature", eq._fmt(adds[0]))
+        self.assertIn("Pioche, Removal ciblé · creature", vt.ligne_proposition(adds[0]))
 
     def test_theme_garde_son_maximum_pour_faire_de_la_place(self):
         th = eq.theme_patterns(opts(landfall=True))
@@ -504,11 +507,25 @@ class Analyse(unittest.TestCase):
 
     def test_rapport_ecrit(self):
         b, adds, cuts, notes, entries, total = self.lancer(["1 Ours"])
-        r = self.tmp / "r.txt"
-        eq.write_report(r, "MonDeck", b, adds, cuts, notes, total, 99)
+        r = self.tmp / "MonDeck.equilibrage.txt"
+        eq.write_report(r, eq.report_data("MonDeck", b, adds, cuts, notes, total, 99), None, opts())
         t = r.read_text(encoding="utf-8")
         self.assertIn("10-12", t)
         self.assertIn("Pioche Verte", t)
+
+    def test_rapport_json(self):
+        b, adds, cuts, notes, entries, total = self.lancer(["1 Ours"])
+        eq.write_report(self.tmp / "MonDeck.equilibrage.txt", eq.report_data("MonDeck", b, adds, cuts, notes, total, 99),
+                        carte("Chef", "Legendary Creature", ""), opts(landfall=True))
+        d = json.loads((self.tmp / "MonDeck.equilibrage.json").read_text(encoding="utf-8"))
+        self.assertEqual((d["version"], d["commandant"], d["options"]["landfall"]), (1, "Chef", True))
+        self.assertEqual(d["empreinte"], mb.options_hash(d["options"]))
+        r = d["rapport"]
+        self.assertEqual((r["cartes"], r["cible"]), (1, 99))
+        self.assertIn("Pioche Verte", [p["name"] for p in r["ajouts"]])
+        pioche = next(c for c in r["categories"] if c["cle"] == "pioche")
+        self.assertEqual((pioche["n"], pioche["manque"], pioche["excedent"]), (0, 10, 0))
+        self.assertNotIn("attaque", [c["cle"] for c in r["categories"]])      # sans fourchette et vide : cachée
 
 
 try:
@@ -675,6 +692,58 @@ class Chaine(unittest.TestCase):
                 self.addCleanup(setattr, eq, nom, getattr(eq, nom))
                 setattr(eq, nom, lambda *a, _s=seq, **k: next(_s))
         return eq.in_chain(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, interactive, self.tmp)
+
+    def test_session_pilotee_sans_ecran(self):
+        # ce que fera la vue web : écran 1, écran 2, fin, sans prompt_toolkit
+        s = eq.EquilibrageSession(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, self.tmp)
+        sc = s.screen()
+        self.assertEqual(sc["ecran"], "suggestions")
+        self.assertIn("Pioche Verte", [p["name"] for p in sc["adds"]])
+        s.submit((["Ours"], ["Pioche Verte"]))
+        sc = s.screen()
+        self.assertEqual(sc["ecran"], "deck")
+        self.assertIn("Pioche Verte", {p["name"] for _, p in sc["rows"]})
+        s.submit_deck([])
+        self.assertTrue(s.done)
+        self.assertIn("Pioche Verte", s.result().read_text(encoding="utf-8"))
+
+    def journal(self):
+        return [json.loads(x) for x in (self.tmp / "journal_choix.jsonl").read_text(encoding="utf-8").splitlines()]
+
+    def test_choix_journalises(self):
+        # une ligne par carte et par décision, à côté de config/sets_config.json : de quoi croiser plus tard
+        oracle = oracle_de(*self.oracle.values(), carte("Pioche Bis", "Sorcery", PIOCHE, "G", edhrec=4))
+        s = eq.EquilibrageSession(self.liste, "X", self.cmd, oracle, {}, opts(landfall=True), 2, self.tmp)
+        sc = s.screen()
+        proposes = [p["name"] for p in sc["adds"]]
+        self.assertGreater(len(proposes), 1)
+        s.submit(([], ["Pioche Verte"]))
+        s.set_core("Pioche Verte", True)
+        s.submit_deck([])
+        session, *choix = self.journal()
+        self.assertEqual((session["type"], session["v"], session["outil"], session["deck"], session["commandant"],
+                          session["couleurs"], session["options"]["landfall"]),
+                         ("session", 1, "equilibrage", "X", "Chef", "G", True))
+        self.assertEqual(session["empreinte"], mb.options_hash(session["options"]))
+        self.assertTrue(all(c["session"] == session["id"] and c["type"] == "choix" for c in choix))
+        vu = {(c["ecran"], c["carte"], c["sens"]): c["action"] for c in choix}
+        self.assertEqual(vu[("suggestions", "Pioche Verte", "ajout")], "cochee")
+        self.assertEqual({vu[("suggestions", n, "ajout")] for n in proposes if n != "Pioche Verte"}, {"ignoree"})
+        self.assertEqual(vu[("deck", "Pioche Verte", "retrait")], "coeur")
+        self.assertEqual(len([c for c in choix if c["ecran"] == "suggestions" and c["sens"] == "ajout"]),
+                         len(proposes))
+        pv = next(c for c in choix if c["carte"] == "Pioche Verte" and c["ecran"] == "suggestions")
+        self.assertEqual((pv["rang"], pv["categories"]), (3, ["pioche"]))
+
+    def test_echap_ne_journalise_que_bannies_et_coeur(self):
+        s = eq.EquilibrageSession(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, self.tmp)
+        s.submit(None)
+        self.assertFalse((self.tmp / "journal_choix.jsonl").exists())      # rien de choisi : rien d'écrit
+        s = eq.EquilibrageSession(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, self.tmp)
+        s.ban("Pioche Verte")
+        s.submit(None)
+        self.assertEqual([(c["carte"], c["action"]) for c in self.journal() if c["type"] == "choix"],
+                         [("Pioche Verte", "bannie")])
 
     def test_boucle_retrait_deck_puis_nouvel_ajout(self):
         new = self.lancer(True, [([], []), ([], ["Pioche Verte"])], deck=[["Ours"], []])

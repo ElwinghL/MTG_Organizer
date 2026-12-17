@@ -1752,7 +1752,8 @@ class LandSession:
     l'est, run est relancé pour retirer le surplus (choix gardés en keep, ajouts décochés refusés pour la
     session) et l'écran revient ; si plus rien n'est retirable d'office, tous les terrains du deck sont à cocher.
     Seul Échap sort avant. ban (tous les decks), exclude (ce deck) et retire (un imposé, de ce deck et du deck :
-    propositions refaites) viennent des touches b, e et r.
+    propositions refaites) viennent des touches b, e et r. Chaque écran validé écrit ses choix au journal
+    (journal_choix.py).
     Usage : tant que not done, afficher screen(), puis submit(coches) ; res = dernier résultat de run,
     prop_path = liste choisie."""
 
@@ -1763,6 +1764,9 @@ class LandSession:
         self.keep, self.refuse, self.msg, self.pre = {}, set(), "", True
         self.option = None                 # case d'acceptation, cochée par la vue (option["checked"])
         self.retired = []
+        self.banned, self.excluded = [], []    # touches b et e depuis le dernier écran validé (journal)
+        from journal_choix import Journal
+        self.journal = Journal("terrains", self.stem, res["cmd"], args)
         self.done = False
 
     def deck_lands(self, path):
@@ -1791,21 +1795,41 @@ class LandSession:
     def ban(self, n):
         from sets_config import ban_land
         ban_land(n)
+        self.banned.append(n)
         return f"{n} : banni de la manabase, pour tous les decks (config/sets_config.json)."
 
     def exclude(self, n):
         from sets_config import exclude_land
         exclude_land(self.stem, n)
+        self.excluded.append(n)
 
     def retire(self, n):
         from sets_config import retire_land
         retire_land(self.stem, n)
         self.retired.append(n)
 
+    def _journal(self, picked, retired):
+        """Choix de cet écran (Échap : seulement b, e et r, déjà écrits dans config/sets_config.json)."""
+        lignes, vus = [], set()
+        for sens, props, coches in (("ajout", self.res["adds"], picked[1] if picked else ()),
+                                    ("retrait", self.res["cuts"], picked[0] if picked else ())):
+            for n in props:
+                action = ("bannie" if n in self.banned else "exclue" if n in self.excluded
+                          else "cochee" if n in coches else "ignoree" if picked is not None else None)
+                if action:
+                    vus.add(n)
+                    lignes.append({"carte": n, "sens": sens, "action": action, "precochee": self.pre})
+        # imposés (hors propositions) : bannis ou retirés de ce deck
+        lignes += [{"carte": n, "sens": "retrait", "action": a}
+                   for a, names in (("bannie", self.banned), ("retiree", retired)) for n in names if n not in vus]
+        self.journal.choix("terrains", lignes)
+        self.banned, self.excluded = [], []
+
     def submit(self, picked):
         """picked : (retraits cochés, ajouts cochés), ou None (Échap : la liste d'entrée de cet écran)."""
         res, cap, retired = self.res, self.res["land_cap"], self.retired
         self.retired = []
+        self._journal(picked, retired)
         if picked is None:
             res["apply"](Counter(), Counter(), res["prop_path"])
             self.done = True

@@ -3,6 +3,7 @@ choose_lands (changements cochés appliqués, nouvelles propositions tant que le
 run est remplacé par un faux : pas d'index Scryfall ni d'optimisation ; la configuration écrite
 (touches b et r) est un fichier temporaire."""
 import argparse
+import json
 import tempfile
 import unittest
 from collections import Counter
@@ -127,7 +128,7 @@ class Boucle(unittest.TestCase):
         apply(cuts, adds, prop)
         return {"prop_path": prop, "rep_dir": self.tmp, "cuts": Counter(cuts), "adds": Counter(adds),
                 "desc": {}, "apply": apply, "total": sum(deck.values()), "state": "",
-                "imposed": [(n, "imposé") for n in imposed], "land_cap": cap}
+                "imposed": [(n, "imposé") for n in imposed], "land_cap": cap, "cmd": None}
 
     def lancer(self, premier, reponses, suivants):
         """reponses : (retraits, ajouts) cochés, ou un callable(on_retire) ; suivants : résultats des relances."""
@@ -219,6 +220,18 @@ class Boucle(unittest.TestCase):
         sc["option"]["checked"] = True
         s.submit(([], []))
         self.assertEqual((s.done, s.res["prop_path"].read_text(encoding="utf-8")), (True, "5 Island\n"))
+
+    def test_choix_journalises(self):
+        s = mb.LandSession(argparse.Namespace(taille=5), "Deck.txt", CARDS, {},
+                           self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1, "Autre Terrain": 1}))
+        s.exclude("Autre Terrain")
+        s.submit((["Island"], ["Watery Grave"]))
+        session, *choix = (json.loads(x) for x in
+                           (self.tmp / "journal_choix.jsonl").read_text(encoding="utf-8").splitlines())
+        self.assertEqual((session["outil"], session["deck"], session["commandant"]), ("terrains", "Deck", None))
+        self.assertEqual(sorted((c["carte"], c["sens"], c["action"], c["precochee"]) for c in choix),
+                         [("Autre Terrain", "ajout", "exclue", True), ("Island", "retrait", "cochee", True),
+                          ("Watery Grave", "ajout", "cochee", True)])
 
     def test_echap_garde_la_liste_d_entree(self):
         r = self.lancer(self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}), [None], [])

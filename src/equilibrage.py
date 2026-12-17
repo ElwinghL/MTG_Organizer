@@ -15,7 +15,7 @@ jamais de Game Changer ni de carte bannie pour ce deck
 (touche b, « suggestions_bannies » de config/sets_config.json). Retraits : cartes à une seule fonction ; jamais le commandant, un
 terrain, une carte maison ni une carte du cœur du deck (touche c, « coeur » de config/sets_config.json).
 
-Seul, le script écrit rapports/<deck>.equilibrage.txt. Avec --interactif, deux écrans en boucle :
+Seul, le script écrit rapports/<deck>.equilibrage.txt (et .json : données, options). Avec --interactif, deux écrans :
 suggestions à cocher (↑ ↓, Espace, → Scryfall, b = bannir la suggestion pour ce deck, c = cœur du deck,
 Entrée, Échap), puis tout le deck par catégorie (Espace = retirer, c = protéger / déprotéger) ; des cartes
 retirées ramènent aux suggestions. Échap sort en gardant ce qui a été validé. La liste modifiée va dans
@@ -28,6 +28,7 @@ Utilisation :
     .venv/bin/python src/equilibrage.py decklist/MonDeck.txt --commander "Nom" --interactif
 """
 import argparse
+import json
 import os
 import re
 from collections import Counter
@@ -43,10 +44,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from manabase import (LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, find_card,  # noqa: E402
-                      is_land, parse_deck)
+                      is_land, options_hash, parse_deck)
 from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
 from scryfall_bulk import lien  # noqa: E402
 from sets_config import load_config  # noqa: E402
+from journal_choix import Journal  # noqa: E402
+import vues.texte as vt  # noqa: E402
+# shortcut: écrans encore ici, ils passent dans vues/terminal.py à la tâche 2.3
+from vues.texte import CATEGORIE_LABELS as LABELS, fonctions as _roles  # noqa: E402
 
 # Catégories sans fourchette (FREE) : affichées et comptées comme des fonctions (une carte qui pioche et force
 # l'attaque n'est plus à fonction unique, donc plus proposée au retrait), mais ni ajout ni retrait pour les remplir ;
@@ -60,14 +65,6 @@ RANGES = {"terrains": (36, 40), "ramp": (10, 12), "pioche": (10, 12), "removal":
 # Planchers quand il faut faire de la place pour des ajouts : leurs cartes, spécifiques au deck, ont un rang
 # EDHREC global médiocre et partiraient en premier ; les fonctions descendent jusqu'à leur minimum
 ROOM_FLOOR = {"utilitaire": 12, "coeur": 30}
-LABELS = {"terrains": "Terrains", "ramp": "Ramp", "pioche": "Pioche", "removal": "Removal ciblé",
-          "mass": "Mass removal", "protection": "Protection", "tutor": "Tutor", "recursion": "Recursion",
-          "selection": "Sélection", "impulse": "Impulse draw", "jetons": "Jetons", "compteurs": "Compteurs +1",
-          "clones": "Clones", "reduction": "Réduc. de coût", "gratuit": "Lancement grat.", "anthem": "Anthem",
-          "mots": "Mots-clés donnés", "copie": "Copie de sort", "blink": "Blink", "tour": "Tour supp.",
-          "combat": "Combat supp.", "drain": "Drain", "vie": "Gain de vie", "aristocrates": "Aristocrates",
-          "mill": "Mill", "selfmill": "Self-mill", "exilcim": "Exil cimetière", "stax": "Stax",
-          "attaque": "Attaque forcée", "utilitaire": "Utilitaire", "coeur": "Cœur du deck"}
 ROLE_CAT = {"Ramp": "ramp", "Pioche": "pioche", "Suppression ciblée": "removal", "Balayage": "mass",
             "Protection": "protection", "Recherche (tutor)": "tutor", "Recursion": "recursion",
             "Impulse draw": "impulse", "Jetons de créature": "jetons", "Réduction de coût": "reduction",
@@ -362,17 +359,6 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
     return b, adds, cuts, notes, entries, total
 
 
-def _roles(p):
-    """Toutes les catégories de la carte, puis ses types favorisés (--favoriser-type) ; « desc » si
-    donné (écran des terrains de manabase.py : description du terrain)."""
-    if "desc" in p:
-        return p["desc"]
-    # « Pioche* » : ce n'est pas forcément soi qui pioche (cas listés dans la docstring de roles.py)
-    labels = [LABELS[k] + (" asymétrique" if k == "mass" and p.get("asym") else "")
-              + ("*" if k == "pioche" and p.get("star") else "") for k in p["cats"]]
-    return ", ".join(labels) + (" · " + ", ".join(p["fav"]) if p.get("fav") else "")
-
-
 def _fit(text, width):
     return text if len(text) <= width else text[:max(0, width - 1)] + "…"
 
@@ -393,31 +379,32 @@ def _row_line(p, checked, cols, name_max, roles_max=40):
             f"{_fit(_roles(p), roles_w):<{roles_w}} {rank:>7}\n")
 
 
-def _fmt(p):
-    return f"  {p['name']:<36} {_roles(p):<28} {'#' + str(p['rank']) if p['rank'] else 'sans rang'}"
+REPORT_JSON_VERSION = 1
 
 
-def write_report(path, stem, b, adds, cuts, notes, total, target):
-    L = [f"Équilibrage — {stem}", f"Cartes : {total} (cible {target})", "", "Catégories", "----------"]
-    shown = {k: v for k, v in b.items() if v["n"] or k not in FREE}     # sans fourchette et vide : rien à dire
-    for k, v in shown.items():
-        rng = (f"{v['min']}-{v['max']}" if v["max"] is not None else f"≥ {v['min']}") if v["min"] is not None \
-            else "sans fourchette" + (" (aucune option de thème)" if k == "utilitaire" else "")
-        flag = ""
-        if v["min"] is not None and v["n"] < v["min"]:
-            flag = "  ⚠ manque " + str(v["min"] - v["n"])
-        elif v["max"] is not None and v["n"] > v["max"]:
-            flag = "  ⚠ excédent " + str(v["n"] - v["max"])
-        L.append(f"  {LABELS[k]:<16} {v['n']:>3}   ({rng}){flag}")
-    L += ["", "Ajouts proposés (rang EDHREC)", "-----------------------------"]
-    L += [_fmt(p) for p in adds] or ["  aucun"]
-    L += ["", "Retraits proposés", "-----------------"]
-    L += [_fmt(p) for p in cuts] or ["  aucun"]
-    if notes:
-        L += ["", "Remarques", "---------"] + [f"  {n}" for n in notes]
-    for k, v in shown.items():
-        L += ["", f"{LABELS[k]} ({v['n']})", "-" * 20] + [f"  {n}" for n in sorted(v["cartes"])]
-    Path(path).write_text("\n".join(L) + "\n", encoding="utf-8")
+def report_data(stem, b, adds, cuts, notes, total, target):
+    """Rapport d'équilibrage en données (sérialisable en JSON) : la vue texte (vues/texte.py) le met en forme."""
+    cats = []
+    for k, v in b.items():
+        if not v["n"] and k in FREE:
+            continue                       # sans fourchette et vide : rien à dire
+        cats.append({"cle": k, "n": v["n"], "min": v["min"], "max": v["max"],
+                     "sans_theme": k == "utilitaire" and v["min"] is None,
+                     "manque": max(0, v["min"] - v["n"]) if v["min"] is not None else 0,
+                     "excedent": max(0, v["n"] - v["max"]) if v["max"] is not None else 0,
+                     "cartes": sorted(v["cartes"])})
+    return {"deck": stem, "cartes": total, "cible": target, "categories": cats, "ajouts": adds, "retraits": cuts,
+            "notes": notes}
+
+
+def write_report(path, data, cmd, opts):
+    """path : rapports/<deck>.equilibrage.txt ; les données vont à côté, en .json, avec les options et leur empreinte."""
+    path = Path(path)
+    path.write_text("\n".join(vt.equilibrage_lignes(data)) + "\n", encoding="utf-8")
+    options = {k: v for k, v in vars(opts).items() if k != "deck"}
+    path.with_suffix(".json").write_text(json.dumps(
+        {"version": REPORT_JSON_VERSION, "commandant": cmd["name"] if cmd is not None else None, "options": options,
+         "empreinte": options_hash(options), "rapport": data}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
 def total_after(total, cuts_sel, adds_sel):
@@ -729,87 +716,164 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
     return st["result"]
 
 
-def in_chain(prop_path, stem, cmd, oracle, alias, opts, target, interactive, rep_dir):
-    """Étape d'équilibrage : rapport, puis, si interactive, la boucle des deux écrans. Écran 1 (suggestions),
-    puis écran 2 (tout le deck) ; des cartes retirées ou sorties du cœur à l'écran 2 : bilan refait, retour à
-    l'écran 1 ; aucune : fin. Échap sort de la boucle en gardant ce qui a été validé. Renvoie la liste modifiée
-    (rep_dir/<deck>.equilibrage_propose.txt) s'il y a eu des changements, sinon None. Ne relance rien : la
-    relance de la manabase est l'affaire de l'appelant (chaîne)."""
-    from manabase import build_proposed_lines
-    from sets_config import ban_suggestion, mark_core, unmark_core
-    b, adds, cuts, notes, entries, total = analyse(prop_path, cmd, oracle, alias, opts, target, stem)
-    report = Path(rep_dir) / f"{stem}.equilibrage.txt"
-    write_report(report, stem, b, adds, cuts, notes, total, target)
-    print(f"Rapport d'équilibrage : {lien(report)}")
-    if not interactive:
-        return None
-    new = Path(rep_dir) / f"{stem}.equilibrage_propose.txt"
+class EquilibrageSession:
+    """Logique des deux écrans d'équilibrage, sans affichage (vue terminal : in_chain ; plus tard la vue web).
+    Écran « suggestions » (retraits / ajouts proposés), puis écran « deck » (tout le deck par catégorie) ; des
+    cartes retirées ou sorties du cœur à l'écran deck : bilan refait, retour aux suggestions ; aucune : fin.
+    Un compte faux après validation des suggestions : l'écran revient avec de quoi combler. None (Échap) : fin,
+    en gardant ce qui a été validé. ban et protect viennent des touches b et c de l'écran suggestions, set_core
+    de la touche c de l'écran deck. Chaque écran validé écrit ses choix au journal (journal_choix.py).
+    Usage : tant que not done, afficher screen() puis submit(coches) ou submit_deck(marquées) selon
+    screen()["ecran"] ; result() = liste modifiée (rep_dir/<deck>.equilibrage_propose.txt) ou None."""
 
-    def resolve(n):
-        c = find_card(oracle, alias, n)
+    def __init__(self, prop_path, stem, cmd, oracle, alias, opts, target, rep_dir):
+        self.prop_path, self.stem, self.cmd, self.oracle, self.alias = prop_path, stem, cmd, oracle, alias
+        self.opts, self.target = opts, target
+        self.new = Path(rep_dir) / f"{stem}.equilibrage_propose.txt"
+        self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse(prop_path)
+        self.ecran, self.msg, self.changed, self.done, self.freed = "suggestions", "", False, False, set()
+        self.banned, self.cored = [], []   # touches b et c depuis le dernier écran validé (journal)
+        self.journal = Journal("equilibrage", stem, cmd, opts)
+
+    def _analyse(self, path):
+        return analyse(path, self.cmd, self.oracle, self.alias, self.opts, self.target, self.stem)
+
+    def _redo(self):
+        """Bilan refait sur la liste courante (bannies, cœur changés) sans rien appliquer."""
+        self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse(
+            self.new if self.changed else self.prop_path)
+
+    def _apply(self, cut_names, add_names):
+        from manabase import build_proposed_lines
+        lines = build_proposed_lines(self.entries, self._resolve, {n.lower(): 1 for n in cut_names},
+                                     {n: 1 for n in add_names})
+        self.new.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.changed = True
+        self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse(self.new)
+
+    def _resolve(self, n):
+        c = find_card(self.oracle, self.alias, n)
         return c["name"].lower() if c else None
 
-    def apply(entries, cut_names, add_names):
-        lines = build_proposed_lines(entries, resolve, {n.lower(): 1 for n in cut_names}, {n: 1 for n in add_names})
-        new.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return analyse(new, cmd, oracle, alias, opts, target, stem)
+    def report(self):
+        return report_data(self.stem, self.b, self.adds, self.cuts, self.notes, self.total, self.target)
 
-    def rank(n):
-        c = find_card(oracle, alias, n)
-        return c.get("edhrec") if c else None
+    def _info(self, name):
+        """Rang et catégories d'une carte du deck (écran deck), pour le journal."""
+        c = find_card(self.oracle, self.alias, name)
+        return {"rang": c.get("edhrec") if c else None,
+                "categories": [k for k in self.b if k != "terrains" and name in self.b[k]["cartes"]]}
 
-    def star(n):
-        c = find_card(oracle, alias, n)
-        return bool(c) and draw_by_others(c)
+    def ban(self, name):
+        from sets_config import ban_suggestion
+        ban_suggestion(self.stem, name)
+        self.banned.append(name)
 
-    changed, freed = False, set()
+    def protect(self, name):
+        from sets_config import mark_core
+        mark_core(self.stem, name)
+        self.cored.append(name)
 
-    def set_core(n, on):
-        (mark_core if on else unmark_core)(stem, n)
-        (freed.discard if on else freed.add)(n)
+    def set_core(self, name, on):
+        from sets_config import mark_core, unmark_core
+        (mark_core if on else unmark_core)(self.stem, name)
+        (self.freed.discard if on else self.freed.add)(name)
+        if on:
+            self.cored.append(name)
+        elif name in self.cored:
+            self.cored.remove(name)
 
-    msg = ""
-    while True:
-        picked = choose(b, adds, cuts, total, target, lambda n: ban_suggestion(stem, n),
-                        on_core=lambda n: mark_core(stem, n), msg=msg)
-        msg = ""
-        if picked is None:
-            break
-        if picked[0] or picked[1]:
-            b, adds, cuts, notes, entries, total = apply(entries, *picked)
-            changed = True
-        elif total != target:              # rien de coché mais des bannies ou du cœur : bilan refait quand même
-            b, adds, cuts, notes, entries, total = analyse(new if changed else prop_path, cmd, oracle, alias,
-                                                           opts, target, stem)
-        if total != target and (adds or cuts):
-            # compte faux après validation : l'écran revient avec de quoi combler, bannies exclues par analyse
-            msg = f"Le deck a {total} cartes au lieu de {target} : nouvelles propositions pour combler."
-            continue
-        core = load_config()["coeur"].get(stem, [])
-        protected = {n for k in b if k != "terrains" for n in b[k]["cartes"]
-                     if n.lower() in {c.lower() for c in core}}
+    def _deck_rows(self):
+        core = {c.lower() for c in load_config()["coeur"].get(self.stem, [])}
+        b = self.b
+        protected = {n for k in b if k != "terrains" for n in b[k]["cartes"] if n.lower() in core}
 
         def shown(k):
             # protégées avec c : listées aussi sous « Cœur du deck », en plus de leurs fonctions
             return set(b[k]["cartes"]) | (protected if k == "coeur" else set())
 
-        rows = [(k, {"name": n, "cats": [kk for kk in b if kk != "terrains" and n in b[kk]["cartes"]],
-                     "rank": rank(n), "star": star(n)})
-                for k in b if k != "terrains" for n in sorted(shown(k))]
-        freed.clear()
-        marked = choose_deck(rows, core, set_core)
-        if marked is None or not (marked or freed):    # Échap, ou rien de retiré ni sorti du cœur : fin
-            break
+        def row(k, n):
+            c = find_card(self.oracle, self.alias, n)
+            return (k, {"name": n, "cats": [kk for kk in b if kk != "terrains" and n in b[kk]["cartes"]],
+                        "rank": c.get("edhrec") if c else None, "star": bool(c) and draw_by_others(c)})
+        return [row(k, n) for k in b if k != "terrains" for n in sorted(shown(k))]
+
+    def screen(self):
+        if self.ecran == "suggestions":
+            return {"ecran": "suggestions", "b": self.b, "adds": self.adds, "cuts": self.cuts, "total": self.total,
+                    "target": self.target, "msg": self.msg}
+        return {"ecran": "deck", "rows": self._deck_rows(), "core": load_config()["coeur"].get(self.stem, [])}
+
+    def submit(self, picked):
+        """picked : (noms retirés, noms ajoutés) cochés à l'écran suggestions, None = Échap."""
+        self.msg = ""
+        lignes = []
+        for sens, props, coches in (("ajout", self.adds, picked[1] if picked else ()),
+                                    ("retrait", self.cuts, picked[0] if picked else ())):
+            for p in props:
+                n = p["name"]
+                # Échap : rien n'est appliqué, seules les touches b et c (déjà écrites) comptent
+                action = ("bannie" if n in self.banned else "coeur" if n in self.cored else "cochee" if n in coches
+                          else "ignoree" if picked is not None else None)
+                if action:
+                    lignes.append({"carte": n, "sens": sens, "action": action, "rang": p["rank"],
+                                   "categories": p["cats"]})
+        self.journal.choix("suggestions", lignes)
+        self.banned, self.cored = [], []
+        if picked is None:
+            self.done = True
+            return
+        if picked[0] or picked[1]:
+            self._apply(*picked)
+        elif self.total != self.target:    # rien de coché mais des bannies ou du cœur : bilan refait quand même
+            self._redo()
+        if self.total != self.target and (self.adds or self.cuts):
+            # compte faux après validation : l'écran revient avec de quoi combler, bannies exclues par analyse
+            self.msg = f"Le deck a {self.total} cartes au lieu de {self.target} : nouvelles propositions pour combler."
+            return
+        self.freed.clear()
+        self.ecran = "deck"
+
+    def submit_deck(self, marked):
+        """marked : noms marqués pour retrait à l'écran deck, None = Échap."""
+        self.journal.choix("deck", [{"carte": n, "sens": "retrait", "action": a, **self._info(n)}
+                                    for a, names in (("retiree", marked or []), ("coeur", self.cored),
+                                                     ("decoeur", sorted(self.freed))) for n in names])
+        self.cored = []
+        if marked is None or not (marked or self.freed):    # Échap, ou rien de retiré ni sorti du cœur : fin
+            self.done = True
+            return
         if marked:
-            b, adds, cuts, notes, entries, total = apply(entries, marked, [])
-            changed = True
+            self._apply(marked, [])
         else:                              # cartes sorties du cœur : le bilan refait peut les proposer au retrait
-            b, adds, cuts, notes, entries, total = analyse(new if changed else prop_path, cmd, oracle, alias,
-                                                           opts, target, stem)
-    if not changed:
+            self._redo()
+        self.ecran = "suggestions"
+
+    def result(self):
+        return self.new if self.changed else None
+
+
+def in_chain(prop_path, stem, cmd, oracle, alias, opts, target, interactive, rep_dir):
+    """Étape d'équilibrage : rapport, puis, si interactive, les deux écrans (logique : EquilibrageSession).
+    Renvoie la liste modifiée (rep_dir/<deck>.equilibrage_propose.txt) s'il y a eu des changements, sinon None.
+    Ne relance rien : la relance de la manabase est l'affaire de l'appelant (chaîne)."""
+    s = EquilibrageSession(prop_path, stem, cmd, oracle, alias, opts, target, rep_dir)
+    report = Path(rep_dir) / f"{stem}.equilibrage.txt"
+    write_report(report, s.report(), cmd, opts)
+    print(f"Rapport d'équilibrage : {lien(report)}")
+    if not interactive:
         return None
-    print(f"Équilibrage : liste modifiée ({total} cartes pour {target}) -> {lien(new)}")
-    return new
+    while not s.done:
+        sc = s.screen()
+        if sc["ecran"] == "suggestions":
+            s.submit(choose(sc["b"], sc["adds"], sc["cuts"], sc["total"], sc["target"], s.ban, on_core=s.protect,
+                            msg=sc["msg"]))
+        else:
+            s.submit_deck(choose_deck(sc["rows"], sc["core"], s.set_core))
+    if s.result() is None:
+        return None
+    print(f"Équilibrage : liste modifiée ({s.total} cartes pour {target}) -> {lien(s.new)}")
+    return s.new
 
 
 def main(argv=None):
