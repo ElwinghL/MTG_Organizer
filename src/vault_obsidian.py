@@ -6,7 +6,7 @@ Pour chaque decklist : une note <vault>/Decks/<deck>.md avec
   - les OPTIONS utilisées : dernière commande rejouable de chaque script (historique du lanceur) ;
   - la liste des cartes par type, chacune avec un lien Scryfall (page de la carte, où
     figurent les rulings) et un lien EDHREC ; les cartes personnalisées sont signalées ;
-  - le rapport de manabase (rapports/<deck>.manabase.txt) dans une note jointe.
+  - le rapport de manabase (rapports/<deck>.manabase.json) dans une note jointe.
 Avec --cartes : une note par carte (<vault>/Cartes/<nom>.md : texte, liens, decks qui
 l'utilisent, liens [[wiki]] pour le graphe Obsidian).
 Avec --rulings : télécharge les rulings officiels (API Scryfall, mis en cache dans
@@ -24,7 +24,7 @@ Usage :
 --scan : reprend tous les .txt de decklist/ (ou du dossier indiqué), jamais ceux de la racine sans rien refaire. Les options sont retrouvées, par
 ordre de priorité, dans l'historique du lanceur (vault/.historique.jsonl), dans la mémoire des
 options du lanceur (config/lanceur.json) et, à défaut, le commandant est lu dans le rapport
-de manabase (rapports/<deck>.manabase.txt).
+de manabase (rapports/<deck>.manabase.json).
 """
 import argparse
 import datetime as dt
@@ -140,19 +140,17 @@ def lookup(oracle, alias, n):
 
 def deck_commander(stem, explicit, cmd_mana, oracle, find):
     """(nom, carte) du commandant : donné, sinon --commander du dernier lancement de manabase
-    (historique), sinon rapports/<deck>.manabase.txt,
+    (historique), sinon rapports/<deck>.manabase.json,
     sinon config/commandants.json. Un nom partiel est complété (« Arzakon »)."""
     commander = explicit
     if not commander and cmd_mana:
         _, o = split_cmd(cmd_mana["cmd"])
         commander = next((v for k, v in o if k == "--commander"), None)
     if not commander:
-        rp = ROOT / "rapports" / f"{stem}.manabase.txt"
-        if not rp.exists():
-            rp = Path("rapports") / f"{stem}.manabase.txt"
-        if rp.exists():
-            mm = re.search(r"commandant : (.+?)\)", rp.read_text(encoding="utf-8")[:600])
-            commander = mm.group(1).strip() if mm else None
+        rp = next((p for p in (ROOT / "rapports" / f"{stem}.manabase.json",
+                               Path("rapports") / f"{stem}.manabase.json") if p.exists()), None)
+        if rp:
+            commander = load_manabase_json(rp)["commandant"]
     if not commander:   # deck jamais passé par manabase avec --commander : nom noté dans config/commandants.json
         commander = load_commanders().get(stem, [None])[0]
     ccard = find(commander) if commander else None
@@ -357,73 +355,75 @@ def is_report(path):
     return bool(REPORT_RE.search(p.name)) or p.parent.name == "rapports"
 
 
-def split_sections(text):
-    """{titre: [lignes]} d'un rapport (titre souligné par des tirets)."""
-    lines = text.splitlines()
-    secs, cur, head = {}, "_", []
-    secs[cur] = []
-    for i, ln in enumerate(lines):
-        if i + 1 < len(lines) and re.fullmatch(r"-{3,}", lines[i + 1].strip()) and ln.strip():
-            cur = ln.strip(); secs[cur] = []
-        elif re.fullmatch(r"-{3,}", ln.strip()):
-            continue
-        else:
-            secs.setdefault(cur, []).append(ln)
-    return secs
+MANABASE_JSON_VERSION = 1
 
 
-def synth_manabase(text):
-    """Synthèse markdown du rapport de manabase (sans la longue liste des exclusions)."""
-    sec = split_sections(text)
-    L = []
-    first = [x for x in sec.get("_", []) if x.strip()]
-    for x in first[1:3]:
-        L.append(f"- {x.strip()}")
-    ov = [x.strip() for x in sec.get("Vue d'ensemble", []) if x.strip()]
-    if ov:
-        L += ["", "## Vue d'ensemble", ""] + [f"- {x}" for x in ov]
-    col = [x for x in sec.get("Couleurs : besoin vs sources", []) if x.strip()]
-    if len(col) > 1:
-        L += ["", "## Couleurs : besoin vs sources", "",
-              "| Couleur | Symboles | Idéal | Cible | Sources | Ratio | Verdict |", "|---|---|---|---|---|---|---|"]
-        for x in col[1:]:
-            p = x.split()
-            if len(p) >= 7:
-                L.append("| " + " | ".join(p[:7]) + " |")
-    syn = [x.strip() for x in sec.get("Synergies retenues pour l'optimisation", []) if x.strip()]
-    if syn:
-        L += ["", "## Synergies retenues", ""] + [f"- {x}" for x in syn]
-    ex = [x.strip() for x in sec.get("Terrains exclus de l'optimisation", []) if x.strip()]
-    if ex:
-        tot = sum(int(m.group(1)) for x in ex for m in [re.match(r"(\d+) terrain", x)] if m)
-        L += ["", "## Terrains exclus", "", f"{tot} terrains écartés. Principales raisons :", ""]
-        L += [f"- {x.replace('terrain(s) jamais proposé(s) : ', '')}" for x in ex[:5]]
-    ech = sec.get("Échanges proposés", [])
-    stats = [x.strip() for x in ech if x.strip() and not x.lstrip().startswith("+")
-             and "→" in x and not x.strip().startswith(("Avant", "Blanc", "Bleu", "Noir", "Rouge", "Vert", "Incolore"))]
-    adds = [x.strip()[2:].strip() for x in ech if x.lstrip().startswith("+ ")]
-    if stats:
-        L += ["", "## Résultat", ""] + [f"- {x}" for x in stats]
-    src = [x.strip() for x in ech if re.match(r"\s*(Blanc|Bleu|Noir|Rouge|Vert|Incolore)\s+\d", x)]
-    if src:
-        L += ["", "### Sources par couleur (avant → après)", ""] + [f"- {x}" for x in src]
-    if adds:
-        cats = {"Basiques": [], "Gates": [], "Fetchs / terrains qui cherchent": [], "Autres": []}
-        for a in adds:
-            m = re.match(r"(\d+) (.+?)\s+\((.*)\)", a)
-            q, nm, info = (m.group(1), m.group(2), m.group(3)) if m else ("1", a, "")
-            k = ("Basiques" if "basique" in info else "Gates" if "Gate" in info
-                 else "Fetchs / terrains qui cherchent" if "fetch" in info else "Autres")
-            cats[k].append(f"{q} {nm}")
-        L += ["", "## Terrains ajoutés", ""]
-        for k, v in cats.items():
-            if v:
-                L.append(f"- **{k}** ({sum(int(x.split()[0]) for x in v)}) : " + ", ".join(v))
-    taille = [x.strip() for x in sec.get("Taille du deck : " + next(
-        (t.split(': ', 1)[1] for t in sec if t.startswith("Taille du deck")), ""), []) if x.strip()]
-    for t, v in sec.items():
-        if t.startswith("Taille du deck"):
-            L += ["", f"## {t}", ""] + [f"- {x.strip()}" for x in v if x.strip()]
+def load_manabase_json(path):
+    """Données de rapports/<deck>.manabase.json ; une version inconnue arrête le script (format changé :
+    le vault doit être mis à jour, pas deviner)."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("version") != MANABASE_JSON_VERSION:
+        sys.exit(f"{path} : version {data.get('version')!r} inconnue (attendue : {MANABASE_JSON_VERSION}). "
+                 "Mettre à jour vault_obsidian.py ou relancer la manabase.")
+    return data
+
+
+def synth_manabase(data):
+    """Synthèse markdown du rapport de manabase, lue dans les données JSON (pas dans le texte)."""
+    r = data["rapport"]
+    v, x, t = r["vue"], r["echanges"], r["taille"]
+    pct = "{:.1%}".format
+    L = [f"- Identité : {' '.join(r['identite']) or 'aucune'}"
+         + (f" · commandant : {data['commandant']}" if data.get("commandant") else ""),
+         f"- Score (sorts jouables à la courbe) : {pct(x['score_avant'])} → {pct(x['score_apres'])}",
+         f"- Terrains : {v['terrains']} ({v['basiques']} basiques), conseillé ~{v['terrains_conseilles']} · "
+         f"cailloux / créatures de mana : {v['cailloux']}"
+         f"{', Leyline of the Guildpact ×' + str(v['leyline']) if v['leyline'] else ''}"
+         f"{', médaillons ×' + str(v['medaillons_qte']) + ' (' + ', '.join(v['medaillons']) + ')' if v['medaillons'] else ''}"
+         f" · MV moyenne {v['mv_moyenne']:.2f} · "
+         f"ramp / pioche à bas coût : {v['ramp']}",
+         f"- Taille du deck : {t['cartes']} / {t['cible']}", ""]
+    after = {c["nom"]: c for c in r["avant_apres"]}
+    L += ["## Couleurs", "", "| Couleur | Symboles | Cible | Sources avant | Sources après | Verdict après |",
+          "|---|---|---|---|---|---|"]
+    for c in r["couleurs"]:
+        a = after.get(c["nom"])
+        L.append(f"| {c['nom']} | {c['symboles']:.0f} | {c['cible']:.0f} | {c['sources']:.1f} | "
+                 f"{a['apres']:.1f} | {a['verdict']} |" if a else
+                 f"| {c['nom']} | {c['symboles']:.0f} | {c['cible']:.0f} | {c['sources']:.1f} | | {c['verdict']} |")
+    s = r["synergies"]
+    syn = ([f"Famille {f['nom'].capitalize()} ({'forcée' if f['forcee'] else 'détectée'}, {f['cartes']} carte(s))"
+            for f in s["familles"]]
+           + [f"{e['effet'].capitalize()} ({'forcé' if e['force'] else 'détecté'}, {e['cartes']} carte(s))"
+              for e in s["effets"]]
+           + ([f"Mots-clés : {', '.join(s['mots_cles'])}"] if s["mots_cles"] else []))
+    L += ["", "## Synergies retenues", ""] + ([f"- {x_}" for x_ in syn] or ["Aucune."])
+    L += ["", "## Échanges proposés", ""]
+    if x["retraits"] or x["ajouts"]:
+        L += [f"- **−{c['qte']}** {c['nom']}" for c in x["retraits"]]
+        L += [f"- **+{c['qte']}** {c['nom']} _{c['desc']}_" for c in x["ajouts"]]
+    else:
+        L.append("Aucun échange : la mana base est déjà cohérente.")
+    if r["utilitaires"] and r["utilitaires"]["ajouts"]:
+        L += ["", "## Utilitaires de mana ajoutés", ""]
+        L += [f"- **+1** {c['nom']} (MV {c['mv']}, {c['desc']})" for c in r["utilitaires"]["ajouts"]]
+    if r["basiques_finaux"]:
+        L += ["", "Basiques finaux : " + ", ".join(f"{b['nom']} {b['qte']}" for b in r["basiques_finaux"])]
+    if r["exclus"] or r["verrouilles"] or r["retires"]:
+        L += ["", "## Terrains exclus", ""]
+        if r["exclus"]:
+            L += [f"{sum(e['terrains'] for e in r['exclus'])} terrains jamais proposés. Principales raisons :", ""]
+            L += [f"- {e['terrains']} : {e['raison']}" for e in r["exclus"][:5]]
+        if r["retires"] or r["verrouilles"]:
+            L += ["", "Déjà dans le deck :", ""]
+            L += [f"- **Retiré** {d['nom']} ×{d['qte']} ({d['raison']})" for d in r["retires"]]
+            L += [f"- Gardé : {d['nom']} ({d['raison']})" for d in r["verrouilles"]]
+    sim = r["simulation"]
+    if sim:
+        L += ["", f"## Simulation ({sim['parties']} parties)", "", "| Métrique | Avant | Après |", "|---|---|---|"]
+        for m in sim["lignes"]:
+            f = pct if m["type"] == "pct" else "{:.2f}".format
+            L.append(f"| {m['metrique']} | {f(m['avant'])} | {f(m['apres'])} |")
     return "\n".join(L) + "\n"
 
 
@@ -795,15 +795,19 @@ def main():
                         return p
             return None
 
-        rap = find_rep("manabase.txt")
+        rap = find_rep("manabase.json")
+        old_txt = find_rep("manabase.txt")
         sets_p = find_rep("manabase_proposee.sets_choisis.txt", "sets_choisis.txt")
         rapp_p = find_rep("manabase_proposee.rapport.txt", "rapport.txt")
-        if rap or sets_p:
+        if rap or old_txt or sets_p:
             rn = f"{stem} - rapport"
             body = [f"---\ndeck: \"{stem}\"\ntags: [report]\n---\n\n# Rapport : {stem}\n",
                     f"Retour : [[Decks/{safe(stem)}|{stem}]]\n", "# Manabase\n"]
             if rap:
-                body.append(synth_manabase(rap.read_text(encoding="utf-8")))
+                body.append(synth_manabase(load_manabase_json(rap)))
+            elif old_txt:                        # rapport d'avant le JSON : pas de relecture du texte
+                body.append("_Rapport de manabase à régénérer : relancer la manabase sur ce deck "
+                            f"(le vault lit `rapports/{stem}.manabase.json`)._\n")
             else:
                 body.append("_Pas de rapport de manabase._\n")
             if sets_p:

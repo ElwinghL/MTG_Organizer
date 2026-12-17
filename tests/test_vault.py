@@ -203,6 +203,49 @@ class IdentiteDuDeck(unittest.TestCase):
         self.assertEqual((nom, carte), ("Krav, the Unredeemed", CARTES["krav, the unredeemed"]))
 
 
+class RapportManabaseJson(unittest.TestCase):
+    """La note de rapport et le commandant viennent de rapports/<deck>.manabase.json, plus du texte."""
+
+    def data(self, **k):
+        from test_rapport_texte import rapport
+        return {"version": 1, "commandant": "Krav, the Unredeemed", "options": {}, "empreinte": "x",
+                "rapport": rapport(**k)}
+
+    def test_note_depuis_les_donnees(self):
+        note = vo.synth_manabase(self.data(echanges={
+            "score_avant": 0.8, "score_apres": 0.85, "multicolores": [0, 1], "familles": [], "fetch_pv": None,
+            "retraits": [{"nom": "Plains", "qte": 1}], "ajouts": [{"nom": "Mistveil Plains", "qte": 1, "desc": "dual"}]}))
+        for attendu in ("commandant : Krav, the Unredeemed", "80.0% → 85.0%", "- **−1** Plains",
+                        "- **+1** Mistveil Plains _dual_", "| Blanc | 0 | 0 | 12.0 | | aucun symbole, sources inutiles ? |",
+                        "- **+1** Mind Stone (MV 2, caillou)", "7 terrains jamais proposés.",
+                        "cailloux / créatures de mana : 2, médaillons ×1 (Pearl Medallion)"):
+            self.assertIn(attendu, note)
+
+    def test_version_inconnue_arrete(self):
+        import json, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "Deck.manabase.json"
+            f.write_text(json.dumps({"version": 2}), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                vo.load_manabase_json(f)
+
+    def test_commandant_lu_dans_le_json(self):
+        import json, os, tempfile
+        from pathlib import Path
+        avant = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "rapports").mkdir()
+            (Path(d) / "rapports" / "Deck_Json_Seul.manabase.json").write_text(json.dumps(self.data()),
+                                                                                encoding="utf-8")
+            os.chdir(d)
+            try:
+                nom, carte = vo.deck_commander("Deck_Json_Seul", None, None, CARTES, find)
+            finally:
+                os.chdir(avant)
+        self.assertEqual((nom, carte), ("Krav, the Unredeemed", CARTES["krav, the unredeemed"]))
+
+
 class ListeDuDeck(unittest.TestCase):
     def test_lien_vers_la_note_au_nom_scryfall(self):
         # « Fangorn Forest » (nom de la decklist) : la note est celle de Yavimaya ; un lien vers une note
