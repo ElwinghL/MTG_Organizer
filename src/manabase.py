@@ -1157,6 +1157,7 @@ def candidate_lands(cards, in_deck, identity, ctx, syn, allow_gc, no_type_dep):
 
 
 def main():
+    import equilibrage     # pas en tête du module : equilibrage importe manabase
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck")
     ap.add_argument("--commander")
@@ -1173,7 +1174,7 @@ def main():
                     help="type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)")
     ap.add_argument("--allow-game-changers", action="store_true")
     ap.add_argument("--favoriser-type", action="append", default=[], metavar="TYPE",
-                    choices=__import__("equilibrage").CARD_TYPES,
+                    choices=equilibrage.CARD_TYPES,
                     help="équilibrage : type de carte favorisé dans les ajouts (cumulable)")
     ap.add_argument("--cout-min", type=int, metavar="N", help="équilibrage : valeur de mana minimale des ajouts")
     ap.add_argument("--cout-max", type=int, metavar="N", help="équilibrage : valeur de mana maximale des ajouts")
@@ -1828,7 +1829,6 @@ def main():
         error(f"homogeneise_sets.py introuvable à côté de ce script ({script}).")
         sys.exit(1)
     if not args.sans_equilibrage:
-        import equilibrage
         info("\nÉquilibrage du deck ...\n")
         new = equilibrage.in_chain(prop_path, stem, cmd, cards, alias, args, args.taille, args.interactif, rep_dir)
         if new is not None:        # une seule relance, sans équilibrage : pas de boucle
