@@ -80,13 +80,21 @@ Dans un terminal, les chemins affichés par les scripts (rapports, listes, notes
 | `--sims N` `--iterations N` `--restarts N` `--seed N` | Réglages de précision / reproductibilité |
 | `--bonus-multi X` | Poids des terrains multicolores |
 | `--refresh` | Met à jour les données Scryfall |
-| `--interactif` / `--sans-equilibrage` | Équilibrage : retraits / ajouts à cocher (ajouté automatiquement par le lanceur) / étape sautée. Sans l'un ni l'autre : rapport d'équilibrage seulement |
+| `--interactif` / `--sans-equilibrage` | Terrains puis équilibrage : retraits / ajouts à cocher (ajouté automatiquement par le lanceur ; voir [Écran des terrains](#écran-des-terrains)) / équilibrage sauté. Sans `--interactif` : changements de terrains appliqués d'office, rapport d'équilibrage seulement |
 
 Exemple :
 ```bash
 python3 src/manabase.py originaux/MonDeck.txt --commander "Chat Plot de Paille" \
     --gate --landfall --libre --mot-cle devotion --tribal Shapeshifter
 ```
+
+### Écran des terrains
+
+Avec `--interactif` (lanceur, `relance_tous.py`), les changements de terrains et d'utilitaires de mana proposés par la manabase passent par une liste à cocher avant l'équilibrage, **tout coché au départ**. Sections : Retirer, Ajouter (avec la quantité et la description du terrain), Imposés (Urborg, Bojuka Bog, Yavimaya, Maze's End, Gond Gate, `--biland`, et le plancher de basiques par couleur).
+
+- Espace décoche / recoche, → ouvre Scryfall, **b** bannit le terrain pour tous les decks (`terrains_bannis` de `config/sets_config.json`), **r** sur un imposé le retire de ce deck, et du deck s'il y est (mémorisé dans `terrains_retires`, par deck ; sur un basique, seul le plancher est retiré). Entrée valide, Échap garde la liste telle qu'avant l'écran.
+- Les changements cochés sont appliqués. Si le deck n'a plus le compte de la proposition (un ajout décoché, un retrait décoché), l'optimisation est refaite : les choix cochés et les terrains gardés restent, les ajouts décochés et les terrains retirés ne sont plus proposés pendant cette session, et l'écran revient avec d'autres propositions, jusqu'au compte juste.
+- Seuls les changements retenus vont dans `rapports/<deck>.manabase_proposee.txt`, puis la chaîne continue. La relance de la manabase après l'équilibrage applique encore ses terrains d'office (l'écran y reviendra avec la sortie du chaînage de `manabase.py`).
 
 ### Règles appliquées automatiquement
 

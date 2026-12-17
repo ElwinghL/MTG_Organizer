@@ -71,8 +71,9 @@ Autres options :
                       le premier donné est le plus favorisé) ; ne vaut pas --mot-cle :
                       sans effet sur les terrains ni sur le thème
     --cout-min N / --cout-max N  valeur de mana min / max des ajouts proposés (tous, ramp compris)
-    --interactif      retraits / ajouts à cocher dans un écran (ajouté par le lanceur) ;
-                      sans lui, rapport seulement
+    --interactif      terrains, puis équilibrage : retraits / ajouts à cocher dans un écran
+                      (ajouté par le lanceur) ; sans lui, terrains appliqués d'office et
+                      rapport d'équilibrage seulement
     --sans-equilibrage  saute l'équilibrage
     --nom FICHIER     nom du deck quand l'entrée est une liste intermédiaire (relance
                       automatique après équilibrage)
@@ -1156,91 +1157,17 @@ def candidate_lands(cards, in_deck, identity, ctx, syn, allow_gc, no_type_dep):
     return candidates, excl
 
 
-def main():
-    import equilibrage     # pas en tête du module : equilibrage importe manabase
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("deck")
-    ap.add_argument("--commander")
-    ap.add_argument("--taille", type=int, default=None)
-    ap.add_argument("--sims", type=int, default=5000)
-    ap.add_argument("--iterations", type=int, default=5000)
-    ap.add_argument("--restarts", type=int, default=30)
-    ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--bonus-multi", type=float, default=MULTI_BONUS)
-    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE")
-    ap.add_argument("--no-tribal", action="store_true",
-                    help="exclut tous les terrains tribaux (types de créature), même déjà au deck")
-    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT",
-                    help="type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)")
-    ap.add_argument("--allow-game-changers", action="store_true")
-    ap.add_argument("--favoriser-type", action="append", default=[], metavar="TYPE",
-                    choices=equilibrage.CARD_TYPES,
-                    help="équilibrage : type de carte favorisé dans les ajouts (cumulable)")
-    ap.add_argument("--cout-min", type=int, metavar="N", help="équilibrage : valeur de mana minimale des ajouts")
-    ap.add_argument("--cout-max", type=int, metavar="N", help="équilibrage : valeur de mana maximale des ajouts")
-    ap.add_argument("--sans-dependance-types", action="store_true")
-    for k in FAMILIES:
-        ap.add_argument(f"--{k}", action="store_true")
-    ap.add_argument("--landfall", action="store_true")
-    ap.add_argument("--perte-vie", action="store_true")
-    ap.add_argument("--gain-vie", action="store_true")
-    ap.add_argument("--no-auto", action="store_true")
-    ap.add_argument("--libre", "--no-lock", dest="libre", action="store_true",
-                    help="ne verrouille aucun terrain sauf les basiques, Temple of the False God "
-                         "et Reliquary Tower : tous les autres peuvent être remplacés")
-    ap.add_argument("--sans-basiques", action="store_true",
-                    help="aucun terrain de base ; exclut aussi les terrains qui cherchent des basiques "
-                         "(Evolving Wilds...) ; favorise duals/triomes/shocks cherchables par type")
-    ap.add_argument("--sans-degats", action="store_true",
-                    help="exclut les terrains qui infligent des dégâts ou font perdre de la vie (painlands, Horizon lands, "
-                         "Ancient Tomb, City of Brass, Mana Confluence…) ; les shocklands ne sont pas touchés")
-    ap.add_argument("--bilands-engages", nargs="?", const=10.0, type=float, default=None, metavar="PRIX",
-                    help="exclut (et retire du deck) les bi-lands qui entrent non engagés et coûtent au moins PRIX $ "
-                         "(défaut 10 $ : duals d'origine, Mana Confluence, City of Brass...) ; l'optimiseur "
-                         "les remplace par des versions qui entrent engagées ou des terrains moins chers")
-    ap.add_argument("--biland", nargs="+", action="extend", default=[], metavar="NOM",
-                    help="impose ces terrains (ex. --biland \"Underground Sea\" \"Tropical Island\") : toujours dans le deck, "
-                         "même avec --bilands-engages")
-    ap.add_argument("--avec-basiques", action="store_true",
-                    help="désactive le mode sans basiques automatique (ramp par type uniquement)")
-    ap.add_argument("--refresh", action="store_true")
-    ap.add_argument("--homogeneise", action="store_true", help=argparse.SUPPRESS)  # ancien nom : désormais par défaut
-    ap.add_argument("--no-homogeneise", action="store_true")
-    ap.add_argument("--no-vault", action="store_true")
-    ap.add_argument("--no-clipboard", action="store_true")
-    ap.add_argument("--interactif", action="store_true",
-                    help="équilibrage : retraits / ajouts proposés à cocher (ajouté par le lanceur)")
-    ap.add_argument("--sans-equilibrage", action="store_true", help="saute l'équilibrage (equilibrage.py)")
-    ap.add_argument("--nom", help="nom du deck quand l'entrée est une liste intermédiaire (relance après équilibrage)")
-    args = ap.parse_args()
+def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(), trim=False):
+    """Analyse + optimisation de la manabase de deck_path ; écrit le rapport et la liste proposée.
+    Relançable dans le même processus (REPORT et KEYWORDS repartent de zéro) : l'écran des terrains
+    (choose_lands) relance avec keep ({nom minuscule : quantité minimale} gardée), refuse (noms
+    minuscules jamais ajoutés pendant cette session) et trim (deck trop long : terrains retirés)."""
+    REPORT.clear()
+    keep = keep or {}
     KEYWORDS[:] = list(dict.fromkeys(k.strip().lower() for k in args.mot_cle if k.strip()))
-
-    deck_path = Path(args.deck).resolve()
-    deck_name = args.nom or deck_path.name        # rapports, decklist/ et vault gardent le nom du deck
     stem = Path(deck_name).stem
-    if not deck_path.exists():
-        error(f"Fichier introuvable : {deck_path}")
-        sys.exit(1)
-
-    download_bulk_file(force_refresh=args.refresh)
-    oracle, alias = get_shared_index()
-    cards = dict(oracle)
-    for ci in oracle.values():
-        if " // " in ci["name"]:
-            cards.setdefault(ci["name"].split(" // ")[0].lower(), ci)
-
-    land_subtypes = set(BASIC_TYPE_COLOR)
-    for ci in cards.values():
-        t = ci["type"]
-        if "—" not in t:
-            continue
-        subs = t.split("—", 1)[1].split()
-        if re.search(r"Creature|Kindred|Tribal", t):
-            CREATURE_TYPES.update(subs)
-        elif "Land" in t:
-            land_subtypes.update(subs)
-    CREATURE_TYPES.difference_update(land_subtypes)
-
+    # terrains imposés (et planchers de basiques) retirés de ce deck avec la touche r de l'écran
+    retired = {n.lower() for n in load_prefs()["terrains_retires"].get(stem, [])}
     entries = parse_deck(deck_path)
     deck, missing = [], []
     for e in entries:
@@ -1419,6 +1346,7 @@ def main():
     deck_names = {c['name'].lower() for _, c in deck}
     candidates, excl = candidate_lands(cards, set(lands), identity, ctx, syn,
                                        args.allow_game_changers, args.sans_dependance_types)
+    candidates = [c for c in candidates if c["name"].lower() not in refuse]
 
     locked_excluded = {}
     libre_free = set()
@@ -1521,8 +1449,10 @@ def main():
     for col in COLORS:
         if col in identity:
             nm = BASIC_FOR_COLOR[col].lower()
+            # basique refusé à l'écran : plus d'ajout, ses copies du deck restent possibles
+            cap = movable[nm][1] if nm in movable else 0
             add_opt(nm, movable[nm][0] if nm in movable else make_basic_card(col),
-                    0 if NO_BASICS[0] else None, True, True)
+                    0 if NO_BASICS[0] else cap if nm in refuse else None, True, True)
     for key, (c, q) in movable.items():
         if key in card_of:
             continue
@@ -1568,6 +1498,12 @@ def main():
                    for col in id_cols}
         muted(f"  Plancher de basiques : {floor_per_color} par couleur "
               f"({n_basic_searchers} carte(s) du deck cherchent des terrains de base).")
+    for nm_ in retired & set(min_cfg):               # plancher retiré de ce deck (touche r)
+        min_cfg[nm_] = 0
+    floor = {nm_: mn_ for nm_, mn_ in min_cfg.items() if mn_}
+    for k_, q_ in keep.items():                      # choix gardés à l'écran des terrains
+        if k_ in card_of:
+            min_cfg[k_] = max(min_cfg.get(k_, 0), q_)
     for nm_, mn_ in min_cfg.items():                 # le départ respecte déjà le plancher
         if init_cfg.get(nm_, 0) < mn_:
             need = mn_ - init_cfg.get(nm_, 0)
@@ -1599,9 +1535,12 @@ def main():
     if "gate" in syn["fam"] or gate_names:
         forced_lands = forced_lands + ["gond gate"]
     forced_lands = forced_lands + [n for n in sorted(FORCE_BILANDS) if n not in forced_lands]
+    forced_lands = [n for n in forced_lands if n not in retired and n not in refuse]
+    imposed = []                                     # (nom, raison) : section « Imposés » de l'écran
     if forced_lands:
         for fnm in forced_lands:
             if fnm in lands:
+                imposed.append(lands[fnm][0]["name"])
                 if fnm in movable:
                     min_cfg[fnm] = 1
                 continue
@@ -1619,7 +1558,17 @@ def main():
                 if init_cfg[d] == 0:
                     del init_cfg[d]
             init_cfg[fnm] = 1
+            imposed.append(fc["name"])
             info(f"  Terrain imposé : {fc['name']}")
+    excess = deck_size0 - args.taille if trim else 0
+    for _ in range(max(0, excess)):        # écran des terrains : deck trop long après les choix
+        donors = [k for k in init_cfg if init_cfg[k] > min_cfg.get(k, 0)]
+        if not donors:
+            break
+        d = max(donors, key=lambda k: init_cfg[k])
+        init_cfg[d] -= 1
+        if init_cfg[d] == 0:
+            del init_cfg[d]
 
     # sources fixes
     fixed_k = {k: 0.0 for k in COLORS}
@@ -1742,7 +1691,7 @@ def main():
     util_adds = []
     room = missing_wanted - orig_missing
     if room > 0:
-        util_adds = propose_utilities(cards, deck_names, identity, spells, rocks, medallions,
+        util_adds = propose_utilities(cards, deck_names | set(refuse), identity, spells, rocks, medallions,
                                       room, args.allow_game_changers, KEYWORDS)
         title("Utilitaires de mana ajoutés (places restantes)")
         if util_adds:
@@ -1803,20 +1752,188 @@ def main():
     report_path = rep_dir / f"{stem}.manabase.txt"
     report_path.write_text("\n".join(REPORT) + "\n", encoding="utf-8")
 
-    to_cut = Counter(c["name"].lower() for c in cuts)
-    for k_, (c_, q_) in dropped.items():      # terrains interdits retirés du deck
-        to_cut[c_["name"].lower()] += q_
-
     def resolve(name):
         c = find_card(cards, alias, name)
         return c["name"].lower() if c else None
-    new_lines = build_proposed_lines(entries, resolve, to_cut,
-                                     Counter(c["name"] for c in adds + util_adds))
-    if cmd is not None and not cmd_in_list:      # homogénéisé avec le deck, puis sorti de la decklist (--commandant)
-        new_lines.insert(0, f"1 {cmd['name'].replace(' // ', ' / ')}")
-    prop_path = rep_dir / f"{stem}.manabase_proposee.txt"
-    prop_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
 
+    def apply(cut_q, add_q, path):
+        """Écrit dans path la liste d'entrée avec ces retraits / ajouts ({nom : qté}) ; renvoie sa taille
+        (sans commandant). Les terrains interdits du deck sont toujours retirés."""
+        to_cut = Counter({n.lower(): q for n, q in cut_q.items()})
+        for k_, (c_, q_) in dropped.items():
+            to_cut[c_["name"].lower()] += q_
+        new_lines = build_proposed_lines(entries, resolve, to_cut, Counter(add_q))
+        if cmd is not None and not cmd_in_list:  # homogénéisé avec le deck, puis sorti de la decklist (--commandant)
+            new_lines.insert(0, f"1 {cmd['name'].replace(' // ', ' / ')}")
+        Path(path).write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+        return deck_size0 - sum(cut_q.values()) + sum(add_q.values())
+
+    prop_path = rep_dir / f"{stem}.manabase_proposee.txt"
+    cut_q, add_q = Counter(c["name"] for c in cuts), Counter(c["name"] for c in adds + util_adds)
+    apply(cut_q, add_q, prop_path)
+    desc = {c["name"]: describe(c, syn) for c in cuts + adds}
+    desc.update({c["name"]: utility_label(c, identity) for c in util_adds})
+    for nm_, mn_ in floor.items():
+        desc.setdefault(card_of[nm_]["name"], "basique")
+    return {"report_path": report_path, "prop_path": prop_path, "cmd": cmd, "rep_dir": rep_dir,
+            "cuts": cut_q, "adds": add_q, "desc": desc, "apply": apply, "total": deck_size0,
+            "imposed": [(n, "imposé par règle (" + ("--biland" if n.lower() in FORCE_BILANDS else "manabase") + ")")
+                        for n in imposed]
+            + [(card_of[nm_]["name"], f"plancher : au moins {mn_} par couleur") for nm_, mn_ in floor.items()],
+            "state": f"Terrains conseillés : ~{rec_lands} (le deck en avait {n_lands})"}
+
+
+def choose_lands(args, deck_path, deck_name, cards, alias, res, pt_input=None, pt_output=None):
+    """Écran des terrains (--interactif) : retraits / ajouts proposés par run, tout coché au départ.
+    Les changements cochés sont appliqués ; si le deck n'a plus le compte de la proposition, run est
+    relancé (choix gardés en keep, ajouts décochés refusés pour la session) et l'écran revient, jusqu'au
+    compte juste. b bannit le terrain (tous les decks), r retire un imposé de ce deck (et du deck),
+    Échap garde la liste d'avant l'écran. Renvoie le dernier résultat de run, prop_path = liste choisie."""
+    import equilibrage
+    from sets_config import ban_land, retire_land
+    stem = Path(deck_name).stem
+    target = res["total"] - sum(res["cuts"].values()) + sum(res["adds"].values())
+    work = res["rep_dir"] / f"{stem}.terrains_coches.txt"
+    keep, refuse, msg = {}, set(), ""
+
+    def rows(qs):
+        return [{"name": n, "qty": q, "desc": res["desc"].get(n, ""), "cats": [], "rank": None}
+                for n, q in sorted(qs.items())]
+
+    def ban(n):
+        ban_land(n)
+        return f"{n} : banni de la manabase, pour tous les decks (config/sets_config.json)."
+
+    while True:
+        retired = []
+
+        def retire(n):
+            retire_land(stem, n)
+            retired.append(n)
+        picked = equilibrage.choose({}, rows(res["adds"]), rows(res["cuts"]), res["total"], target, ban,
+                                    pt_input=pt_input, pt_output=pt_output, msg=msg, title="Terrains",
+                                    state=res["state"], on_retire=retire, preselect=True,
+                                    imposed=[{"name": n, "desc": d, "cats": [], "rank": None}
+                                             for n, d in res["imposed"]])
+        if picked is None:                 # Échap : la liste d'entrée de cet écran, sans changement
+            res["apply"](Counter(), Counter(), res["prop_path"])
+            return res
+        cut_q = Counter({n: res["cuts"][n] for n in picked[0]})
+        add_q = Counter({n: res["adds"][n] for n in picked[1]})
+        for n in retired:                  # imposé retiré : sort aussi du deck (plancher de basique : non)
+            if n in res["adds"]:
+                add_q.pop(n, None)
+            elif n not in BASIC_FOR_COLOR.values():
+                cut_q[n] += 1
+        total = res["apply"](cut_q, add_q, work)
+        counts = Counter()
+        for e in parse_deck(work):
+            c = find_card(cards, alias, e["name"]) if e["name"] else None
+            if c:
+                counts[c["name"].lower()] += e["qty"]
+        for n in [n for n in res["cuts"] if n not in cut_q] + list(add_q):
+            keep[n.lower()] = counts[n.lower()]
+        refuse |= {n.lower() for n in res["adds"] if n not in add_q}
+        # retrait accepté : ne revient pas en ajout pour combler (un basique, si)
+        refuse |= {n.lower() for n in cut_q if n not in BASIC_FOR_COLOR.values()}
+        if total == target and not retired:
+            res["prop_path"].write_text(work.read_text(encoding="utf-8"), encoding="utf-8")
+            return res
+        res = run(args, work, deck_name, cards, alias, keep, refuse, trim=True)
+        if not (res["cuts"] or res["adds"]):
+            return res                     # plus rien à proposer : run a écrit la liste choisie telle quelle
+        msg = (f"Le deck a {total} cartes au lieu de {target} : nouvelles propositions pour combler."
+               if total != target else "Terrain imposé retiré : propositions refaites.")
+
+
+def main():
+    import equilibrage     # pas en tête du module : equilibrage importe manabase
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("deck")
+    ap.add_argument("--commander")
+    ap.add_argument("--taille", type=int, default=None)
+    ap.add_argument("--sims", type=int, default=5000)
+    ap.add_argument("--iterations", type=int, default=5000)
+    ap.add_argument("--restarts", type=int, default=30)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--bonus-multi", type=float, default=MULTI_BONUS)
+    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE")
+    ap.add_argument("--no-tribal", action="store_true",
+                    help="exclut tous les terrains tribaux (types de créature), même déjà au deck")
+    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT",
+                    help="type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)")
+    ap.add_argument("--allow-game-changers", action="store_true")
+    ap.add_argument("--favoriser-type", action="append", default=[], metavar="TYPE",
+                    choices=equilibrage.CARD_TYPES,
+                    help="équilibrage : type de carte favorisé dans les ajouts (cumulable)")
+    ap.add_argument("--cout-min", type=int, metavar="N", help="équilibrage : valeur de mana minimale des ajouts")
+    ap.add_argument("--cout-max", type=int, metavar="N", help="équilibrage : valeur de mana maximale des ajouts")
+    ap.add_argument("--sans-dependance-types", action="store_true")
+    for k in FAMILIES:
+        ap.add_argument(f"--{k}", action="store_true")
+    ap.add_argument("--landfall", action="store_true")
+    ap.add_argument("--perte-vie", action="store_true")
+    ap.add_argument("--gain-vie", action="store_true")
+    ap.add_argument("--no-auto", action="store_true")
+    ap.add_argument("--libre", "--no-lock", dest="libre", action="store_true",
+                    help="ne verrouille aucun terrain sauf les basiques, Temple of the False God "
+                         "et Reliquary Tower : tous les autres peuvent être remplacés")
+    ap.add_argument("--sans-basiques", action="store_true",
+                    help="aucun terrain de base ; exclut aussi les terrains qui cherchent des basiques "
+                         "(Evolving Wilds...) ; favorise duals/triomes/shocks cherchables par type")
+    ap.add_argument("--sans-degats", action="store_true",
+                    help="exclut les terrains qui infligent des dégâts ou font perdre de la vie (painlands, Horizon lands, "
+                         "Ancient Tomb, City of Brass, Mana Confluence…) ; les shocklands ne sont pas touchés")
+    ap.add_argument("--bilands-engages", nargs="?", const=10.0, type=float, default=None, metavar="PRIX",
+                    help="exclut (et retire du deck) les bi-lands qui entrent non engagés et coûtent au moins PRIX $ "
+                         "(défaut 10 $ : duals d'origine, Mana Confluence, City of Brass...) ; l'optimiseur "
+                         "les remplace par des versions qui entrent engagées ou des terrains moins chers")
+    ap.add_argument("--biland", nargs="+", action="extend", default=[], metavar="NOM",
+                    help="impose ces terrains (ex. --biland \"Underground Sea\" \"Tropical Island\") : toujours dans le deck, "
+                         "même avec --bilands-engages")
+    ap.add_argument("--avec-basiques", action="store_true",
+                    help="désactive le mode sans basiques automatique (ramp par type uniquement)")
+    ap.add_argument("--refresh", action="store_true")
+    ap.add_argument("--homogeneise", action="store_true", help=argparse.SUPPRESS)  # ancien nom : désormais par défaut
+    ap.add_argument("--no-homogeneise", action="store_true")
+    ap.add_argument("--no-vault", action="store_true")
+    ap.add_argument("--no-clipboard", action="store_true")
+    ap.add_argument("--interactif", action="store_true",
+                    help="terrains puis équilibrage : retraits / ajouts proposés à cocher (ajouté par le lanceur)")
+    ap.add_argument("--sans-equilibrage", action="store_true", help="saute l'équilibrage (equilibrage.py)")
+    ap.add_argument("--nom", help="nom du deck quand l'entrée est une liste intermédiaire (relance après équilibrage)")
+    args = ap.parse_args()
+
+    deck_path = Path(args.deck).resolve()
+    deck_name = args.nom or deck_path.name        # rapports, decklist/ et vault gardent le nom du deck
+    stem = Path(deck_name).stem
+    if not deck_path.exists():
+        error(f"Fichier introuvable : {deck_path}")
+        sys.exit(1)
+
+    download_bulk_file(force_refresh=args.refresh)
+    oracle, alias = get_shared_index()
+    cards = dict(oracle)
+    for ci in oracle.values():
+        if " // " in ci["name"]:
+            cards.setdefault(ci["name"].split(" // ")[0].lower(), ci)
+
+    land_subtypes = set(BASIC_TYPE_COLOR)
+    for ci in cards.values():
+        t = ci["type"]
+        if "—" not in t:
+            continue
+        subs = t.split("—", 1)[1].split()
+        if re.search(r"Creature|Kindred|Tribal", t):
+            CREATURE_TYPES.update(subs)
+        elif "Land" in t:
+            land_subtypes.update(subs)
+    CREATURE_TYPES.difference_update(land_subtypes)
+
+    res = run(args, deck_path, deck_name, cards, alias)
+    if args.interactif:
+        res = choose_lands(args, deck_path, deck_name, cards, alias, res)
+    report_path, prop_path, cmd, rep_dir = res["report_path"], res["prop_path"], res["cmd"], res["rep_dir"]
     out("")
     success(f"Rapport : {lien(report_path)}")
     success(f"Liste proposée (intermédiaire) : {lien(prop_path)}")

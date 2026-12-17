@@ -705,7 +705,8 @@ class RelanceTousEtLanceur(unittest.TestCase):
         la = self.lanceur()
         mana = next(s for s in la.SCRIPTS if s["file"] == "manabase.py")
         self.assertEqual(la.build_command(mana, "originaux/X.txt", "--landfall")[-1], "--interactif")
-        self.assertNotIn("--interactif", la.build_command(mana, "originaux/X.txt", "--sans-equilibrage"))
+        # l'écran des terrains ne dépend pas de l'équilibrage : --interactif même sans lui
+        self.assertEqual(la.build_command(mana, "originaux/X.txt", "--sans-equilibrage")[-1], "--interactif")
 
 
 if __name__ == "__main__":

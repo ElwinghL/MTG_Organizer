@@ -82,6 +82,9 @@ def load_config():
                              "range ces noms sous les decks voulus")
         if isinstance(sb_, dict):
             cfg["suggestions_bannies"] = {str(k): [str(x) for x in v] for k, v in sb_.items() if isinstance(v, list)}
+        if isinstance(data.get("terrains_retires"), dict):    # {deck : [noms]} (manabase.py, touche r)
+            cfg["terrains_retires"] = {str(k): [str(x) for x in v] for k, v in data["terrains_retires"].items()
+                                       if isinstance(v, list)}
         if isinstance(data.get("coeur"), dict):               # {deck : [noms]} (equilibrage.py, touche c)
             cfg["coeur"] = {str(k): [str(x) for x in v] for k, v in data["coeur"].items() if isinstance(v, list)}
         if isinstance(data.get("impressions"), dict):         # {carte : [set, numéro]} (apercu_prints.py)
@@ -97,6 +100,7 @@ def load_config():
         sys.exit(f"{CONFIG_FILE} invalide ({e}) : corrige le fichier puis relance.")
     cfg.setdefault("suggestions_bannies", {})
     cfg.setdefault("coeur", {})
+    cfg.setdefault("terrains_retires", {})
     return cfg
 
 
@@ -162,6 +166,24 @@ def ban_suggestion(deck, name):
     """Bannit une carte des suggestions de l'équilibrage, pour ce deck seulement (sans doublon)."""
     cfg = load_config()
     names = cfg["suggestions_bannies"].setdefault(deck, [])
+    if name.lower() not in {n.lower() for n in names}:
+        names.append(name)
+        save_config(cfg)
+
+
+def ban_land(name):
+    """Terrain banni de la manabase, pour tous les decks (touche b de l'écran des terrains)."""
+    cfg = load_config()
+    names = cfg.setdefault("terrains_bannis", [])
+    if name.lower() not in {n.lower() for n in names}:
+        names.append(name)
+        save_config(cfg)
+
+
+def retire_land(deck, name):
+    """Terrain imposé (Urborg, Gond Gate..., ou plancher d'un basique) retiré de ce deck (touche r)."""
+    cfg = load_config()
+    names = cfg["terrains_retires"].setdefault(deck, [])
     if name.lower() not in {n.lower() for n in names}:
         names.append(name)
         save_config(cfg)
@@ -243,7 +265,8 @@ def main(argv=None):
                      "impressions": cfg.get("impressions", {}),           # choisies : conservés
                      "jetons": cfg.get("jetons", {}),
                      "suggestions_bannies": cfg["suggestions_bannies"],
-                     "coeur": cfg["coeur"]})
+                     "coeur": cfg["coeur"],
+                     "terrains_retires": cfg["terrains_retires"]})
         print("Configuration réinitialisée.")
         show(load_config())
         return 0

@@ -285,7 +285,10 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
 
 
 def _roles(p):
-    """Toutes les catégories de la carte, puis ses types favorisés (--favoriser-type)."""
+    """Toutes les catégories de la carte, puis ses types favorisés (--favoriser-type) ; « desc » si
+    donné (écran des terrains de manabase.py : description du terrain)."""
+    if "desc" in p:
+        return p["desc"]
     # « Pioche* » : ce n'est pas forcément soi qui pioche (cas listés dans la docstring de roles.py)
     labels = [LABELS[k] + (" asymétrique" if k == "mass" and p.get("asym") else "")
               + ("*" if k == "pioche" and p.get("star") else "") for k in p["cats"]]
@@ -296,6 +299,11 @@ def _fit(text, width):
     return text if len(text) <= width else text[:max(0, width - 1)] + "…"
 
 
+def _label(p):
+    """Nom affiché : précédé de la quantité quand elle est donnée (terrains : « 3 Island »)."""
+    return (f"{p['qty']} " if p.get("qty") else "") + p["name"]
+
+
 def _row_line(p, checked, cols, name_max, roles_max=40):
     """Ligne de l'écran à cocher, à la largeur du terminal (cols) : le nom prend au plus la moitié de la
     place utile, les fonctions le reste, le rang EDHREC est calé à droite ; un texte trop long est coupé."""
@@ -303,7 +311,7 @@ def _row_line(p, checked, cols, name_max, roles_max=40):
     avail = cols - 15                            # « [x] », espaces et rang (7 colonnes)
     name_w = min(name_max, max(10, avail // 2))
     roles_w = min(roles_max, max(5, avail - name_w))
-    return (f"  [{'x' if checked else ' '}] {_fit(p['name'], name_w):<{name_w}} "
+    return (f"  [{'x' if checked else ' '}] {_fit(_label(p), name_w):<{name_w}} "
             f"{_fit(_roles(p), roles_w):<{roles_w}} {rank:>7}\n")
 
 
@@ -400,21 +408,26 @@ def _run(text, footer, kb, pt_input, pt_output):
 
 
 def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, open_url=None, on_core=None,
-           msg=""):
+           msg="", title="Équilibrage", state=None, imposed=(), on_retire=None, preselect=False):
     """Écran 1, liste à cocher : (noms retirés, noms ajoutés) ; None si Échap (sortie de la boucle).
     Aucune proposition : pas d'écran, ([], []).
     ↑ ↓ naviguer, Espace cocher, → ouvrir la carte sur Scryfall (open_url, défaut : open_keep_focus),
     b bannir (on_ban(nom), ligne retirée), c carte du cœur du deck (retraits seulement : on_core(nom),
     ligne retirée ; touche absente sans on_core), Entrée valider (même si le compte est faux : l'appelant
     refait alors des propositions), Échap ou Ctrl+C : sortie, rien de cet écran n'est appliqué.
-    msg : message affiché à l'ouverture."""
-    if not adds and not cuts:
+    msg : message affiché à l'ouverture.
+    Écran des terrains (manabase.py) : title, state (ligne d'état à la place du bilan b), lignes avec
+    « qty » et « desc », preselect (tout coché au départ), imposed (section « Imposés », non cochable)
+    et r (on_retire(nom) : imposé retiré de ce deck, ligne retirée ; touche absente sans on_retire)."""
+    if not adds and not cuts and not imposed:
         return [], []
     _a, get_app, KeyBindings, *_ = _pt()
     from vault_obsidian import scry_url
     open_url = open_url or open_keep_focus
-    rows = [["cut", p] for p in cuts] + [["add", p] for p in adds]
-    checked, st = set(), {"i": 0, "msg": msg, "result": None}
+    rows = [["cut", p] for p in cuts] + [["add", p] for p in adds] + [["imposed", p] for p in imposed]
+    checked = {p["name"] for k, p in rows if k != "imposed"} if preselect else set()
+    st = {"i": 0, "msg": msg, "result": None}
+    qty = {p["name"]: p.get("qty") or 1 for _, p in rows}
 
     def selection():
         return ([p["name"] for k, p in rows if k == "cut" and p["name"] in checked],
@@ -423,22 +436,25 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
     def text():
         cs, ad = selection()
         cols = get_app().output.get_size().columns          # relu à chaque affichage : suit le redimensionnement
-        name_max = max((len(p["name"]) for _, p in rows), default=10)
+        name_max = max((len(_label(p)) for _, p in rows), default=10)
         roles_max = max((len(_roles(p)) for _, p in rows), default=5)
-        out = [("bold", f"Équilibrage : {total_after(total, cs, ad)} / {target}\n"), ("", _state_line(b) + "\n")]
+        n = total_after(total, [x for x in cs for _ in range(qty[x])], [x for x in ad for _ in range(qty[x])])
+        out = [("bold", f"{title} : {n} / {target}\n"), ("", (_state_line(b) if state is None else state) + "\n")]
         section = None
         for i, (k, p) in enumerate(rows):
             if k != section:
                 section = k
-                out.append(("bold", "\nRetirer\n" if k == "cut" else "\nAjouter\n"))
-            line = _row_line(p, p["name"] in checked, cols, name_max, roles_max)
+                out.append(("bold", {"cut": "\nRetirer\n", "add": "\nAjouter\n",
+                                     "imposed": "\nImposés (r : retirer de ce deck)\n"}[k]))
+            line = _row_line(p, k == "imposed" or p["name"] in checked, cols, name_max, roles_max)   # imposé : gardé
             if i == st["i"]:
                 out.append(("[SetCursorPosition]", ""))     # la fenêtre défile pour garder la ligne visible
             out.append(("reverse" if i == st["i"] else "", line))
         return out
 
     def footer():
-        out = [("", "↑↓ naviguer  Espace cocher  → Scryfall  b bannir  c cœur du deck  Entrée valider  Échap sortir")]
+        out = [("", "↑↓ naviguer  Espace cocher  → Scryfall  b bannir" + ("  c cœur du deck" if on_core else "")
+                    + ("  r retirer (imposé)" if on_retire else "") + "  Entrée valider  Échap sortir")]
         if st["msg"]:
             out.append(("fg:ansired", "\n" + st["msg"]))
         return out
@@ -455,7 +471,9 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
 
     @kb.add("space")
     def _(e):
-        if rows:
+        if rows and rows[st["i"]][0] == "imposed":
+            st["msg"] = "Terrain imposé : r pour le retirer de ce deck."
+        elif rows:
             checked.symmetric_difference_update({rows[st["i"]][1]["name"]})
             st["msg"] = ""
 
@@ -469,9 +487,10 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
         if not rows:
             return
         name = rows.pop(st["i"])[1]["name"]
-        on_ban(name)
+        checked.discard(name)
+        said = on_ban(name)                # message propre à l'appelant (terrains : banni pour tous les decks)
         st["i"] = min(st["i"], max(0, len(rows) - 1))
-        st["msg"] = f"{name} : bannie des suggestions de ce deck (config/sets_config.json)."
+        st["msg"] = said or f"{name} : bannie des suggestions de ce deck (config/sets_config.json)."
 
     if on_core:
         @kb.add("c")
@@ -487,6 +506,20 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
             on_core(p["name"])
             st["i"] = min(st["i"], max(0, len(rows) - 1))
             st["msg"] = f"{p['name']} : cœur du deck, plus jamais proposée au retrait (config/sets_config.json)."
+
+    if on_retire:
+        @kb.add("r")
+        def _(e):
+            if not rows:
+                return
+            kind, p = rows[st["i"]]
+            if kind != "imposed":
+                st["msg"] = "r : seulement pour un terrain imposé (section Imposés)."
+                return
+            rows.pop(st["i"])
+            on_retire(p["name"])
+            st["i"] = min(st["i"], max(0, len(rows) - 1))
+            st["msg"] = f"{p['name']} : retiré de ce deck, plus jamais imposé (config/sets_config.json)."
 
     @kb.add("enter")
     def _(e):

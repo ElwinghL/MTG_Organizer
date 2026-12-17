@@ -147,6 +147,17 @@ class SuggestionsBannies(AvecFichierTemporaire):
         sc.main(["reinitialiser"])
         self.assertEqual(sc.load_config()["coeur"], {"Karador": ["Sol Ring"]})
 
+    def test_terrains_retires_par_deck_et_terrain_banni_sans_doublon(self):
+        sc.retire_land("Goby", "Urborg, Tomb of Yawgmoth")
+        sc.retire_land("Goby", "urborg, tomb of yawgmoth")
+        sc.ban_land("Tarnished Citadel")
+        sc.ban_land("tarnished citadel")
+        cfg = sc.load_config()
+        self.assertEqual((cfg["terrains_retires"], cfg["terrains_bannis"]),
+                         ({"Goby": ["Urborg, Tomb of Yawgmoth"]}, ["Tarnished Citadel"]))
+        sc.main(["reinitialiser"])
+        self.assertEqual(sc.load_config()["terrains_retires"], {"Goby": ["Urborg, Tomb of Yawgmoth"]})
+
     def test_json_invalide_arrete_sans_reecrire(self):
         self.ecrire("{pas du json")
         with self.assertRaises(SystemExit):

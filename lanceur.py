@@ -338,8 +338,8 @@ def build_command(script, deck, args_text):
     if script["deck"] and deck.strip():
         cmd.append(deck.strip().strip("\"'"))
     cmd += split_args(args_text)
-    if script["file"] == "manabase.py" and "--sans-equilibrage" not in cmd and "--interactif" not in cmd:
-        cmd.append("--interactif")      # depuis le lanceur, l'équilibrage propose ses changements à cocher
+    if script["file"] == "manabase.py" and "--interactif" not in cmd:
+        cmd.append("--interactif")      # depuis le lanceur : terrains (et équilibrage) à cocher
     return cmd
 
 
