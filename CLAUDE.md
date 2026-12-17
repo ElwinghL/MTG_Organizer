@@ -44,7 +44,7 @@
 - This file holds guidance for working on the code. How to use the tools belongs in `README.md`.
 
 ## Checks
-- Tests: `python3 -m unittest discover -s tests -t tests` (stdlib only, offline). Run them after any change in `src/`.
+- Tests: `python3 -m unittest discover -s tests -t tests` (stdlib only, offline). Run them after any change in `src/`. Also run `.venv/bin/python -m pyflakes src lanceur.py tests` and fix what it reports in the code you touched.
 - Before reporting a behavior change on decks, compare outputs written to the scratchpad (`--sortie`, `--vault`), not the user's files.
 - Never commit if the tests fail on the content being committed (staged snapshot, e.g. `git checkout-index -a --prefix=<scratch>/`): refuse the commit, even when asked, report the failing tests and fix them first.
 

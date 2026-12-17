@@ -13,7 +13,7 @@ Tout se pilote depuis le **lanceur** ; chaque script reste utilisable seul en li
 
 ## Premier lancement
 
-1. `python3 lanceur.py` : le lanceur est un menu interactif. Il a besoin de `prompt_toolkit` : s'il manque, il crée tout seul un venv `.venv/` et l'y installe.
+1. `python3 lanceur.py` : le lanceur est un menu interactif. Il a besoin de `prompt_toolkit` : s'il manque, il crée tout seul un venv `.venv/` et l'y installe, avec `pyflakes` (vérification du code : `.venv/bin/python -m pyflakes src lanceur.py tests`).
 2. Entrée **Données Scryfall** : télécharge le fichier de cartes et prépare l'index (quelques minutes la première fois, ~8 s ensuite). Sans lui, rien d'autre ne fonctionne (autocomplétion des noms comprise).
 3. Mets une decklist dans `originaux/` (seul dossier proposé par le lanceur).
 

@@ -383,6 +383,10 @@ def in_venv():
         return False
 
 
+# pyflakes : vérification du code (noms non définis, imports inutiles), pour le développement
+VENV_PACKAGES = ["prompt_toolkit", "pyflakes"]
+
+
 def ensure_prompt_toolkit():
     """S'assure que prompt_toolkit est utilisable ; sinon crée un venv local
     (<racine>/.venv), y installe prompt_toolkit et relance le lanceur dedans."""
@@ -411,13 +415,13 @@ def ensure_prompt_toolkit():
             print("Sur Debian / Ubuntu :  sudo apt install python3-venv")
             print("Alternative sans venv :  sudo apt install python3-prompt-toolkit")
             return False
-    for cmd in ([str(vpy), "-m", "pip", "install", "prompt_toolkit"],
+    for cmd in ([str(vpy), "-m", "pip", "install", *VENV_PACKAGES],
                 [str(vpy), "-m", "ensurepip", "--upgrade"]):
         res = subprocess.run(cmd)
         if cmd[2] == "pip" and res.returncode == 0:
             break
         if cmd[2] == "ensurepip" and res.returncode == 0:
-            res = subprocess.run([str(vpy), "-m", "pip", "install", "prompt_toolkit"])
+            res = subprocess.run([str(vpy), "-m", "pip", "install", *VENV_PACKAGES])
     if not _has_pt(vpy):
         print("Installation de prompt_toolkit impossible dans le venv.")
         return False
