@@ -163,10 +163,6 @@ class Presentation(unittest.TestCase):
         groups = {"Sorcery": [(1, c["name"], c, None, None) for c in cartes]}
         return "\n".join(vo.presentation_block("test", None, groups, {}, self._cfg.name))
 
-    def test_texte_de_rappel_ignore_pour_la_pioche(self):
-        self.assertNotIn("<summary>Pioche", self.bloc(LOAM, SWORDS))
-        self.assertIn("<summary>Pioche (1)</summary>\n\nDivination\n", self.bloc(LOAM, DIVINATION))
-
     def test_carte_d_origine_non_modifiee(self):
         self.bloc(LOAM)
         self.assertIn("Dredge 3 (If you would draw a card", LOAM["text"])

@@ -3,8 +3,7 @@
 
 Pour chaque decklist : une note <vault>/Decks/<deck>.md avec
   - commandant, identité couleur, nombre de cartes, date de mise à jour ;
-  - les OPTIONS utilisées (historique des lancements du lanceur, avec la description
-    de chaque option) et la dernière commande rejouable ;
+  - les OPTIONS utilisées : dernière commande rejouable de chaque script (historique du lanceur) ;
   - la liste des cartes par type, chacune avec un lien Scryfall (page de la carte, où
     figurent les rulings) et un lien EDHREC ; les cartes personnalisées sont signalées ;
   - le rapport de manabase (rapports/<deck>.manabase.txt) dans une note jointe.
@@ -328,18 +327,6 @@ def load_history(deck_file):
         except (OSError, ValueError):
             pass
     return sorted(uniq.values(), key=lambda e: e["date"])
-
-
-def option_docs():
-    docs = {}
-    try:
-        import lanceur
-        for sc in lanceur.SCRIPTS:
-            for opt, arg, desc, _ in sc["options"]:
-                docs.setdefault(opt, desc)
-    except Exception:
-        pass
-    return docs
 
 
 def dshow(e):
@@ -715,7 +702,6 @@ def main():
     vault = Path(ARGS.vault)
     (vault / "Decks").mkdir(parents=True, exist_ok=True)
     all_kw = sorted({k for c in oracle.values() for k in c.get("kw", [])}, key=lambda k: -len(k))
-    docs = option_docs()
     rcache_p = ROOT / "scryfall_data" / "rulings_cache.json"
     rcache = json.loads(rcache_p.read_text(encoding="utf-8")) if rcache_p.exists() else {}
     used = {}                                   # nom de carte -> [decks]
@@ -779,25 +765,11 @@ def main():
             L += ["_Aucun lancement enregistré pour ce deck (lance-le depuis le lanceur : "
                   "chaque exécution est historisée dans `vault/.historique.jsonl`)._", ""]
         else:
-            last = {}
-            for e in hist:
-                last[split_cmd(e["cmd"])[0]] = e
-            L += ["### Dernier lancement par script", "",
-                  "| Script | Date | Option | Valeur | Rôle |", "|---|---|---|---|---|"]
-            for script, e in last.items():
-                _, opts = split_cmd(e["cmd"])
-                if not opts:
-                    L.append(f"| `{script}` | {dshow(e)} | _(aucune)_ | | |")
-                for k, v in opts:
-                    L.append(f"| `{script}` | {dshow(e)} | `{k}` | {v} | {docs.get(k, '')} |")
-            L += ["", "### Commande rejouable", "", "```bash"]
-            for script, e in last.items():
-                L.append(" ".join(f'"{a}"' if " " in a or "'" in a else a for a in e["cmd"][1:]))
-            L += ["```", "", "### Historique", ""]
-            for e in hist:
-                s, o = split_cmd(e["cmd"])
-                L.append(f"- {dshow(e)} · `{s}` " + " ".join(f"`{k} {v}`".replace(" `", "`") if not v else f"`{k} {v}`" for k, v in o))
-            L.append("")
+            last = {split_cmd(e["cmd"])[0]: e for e in hist}     # dernier lancement de chaque script
+            L += ["```bash"]
+            for e in last.values():
+                L += [f"# {dshow(e)}", " ".join(f'"{a}"' if " " in a or "'" in a else a for a in e["cmd"][1:])]
+            L += ["```", ""]
 
         def find_rep(*suffixes):
             for d in (ROOT / "rapports", Path("rapports")):
@@ -1227,7 +1199,7 @@ def detect_roles(spells):
 
 def presentation_block(stem, ccard, groups, deck_kw, cfg_dir):
     """Présentation du deck GÉNÉRÉE automatiquement (archétype, plan de jeu, wincon, type de jeu,
-    points d'attention) + analyse chiffrée ; config/presentations/<deck>.md = notes personnelles ajoutées."""
+    points d'attention) ; config/presentations/<deck>.md = notes personnelles ajoutées."""
     L = ["## Présentation", ""]
     allc = [(q, n, c) for items in groups.values() for q, n, c, _s, _nm in items if c]
     spells = [(q, n, c) for q, n, c in allc if "Land" not in c["type"]]
@@ -1258,30 +1230,6 @@ def presentation_block(stem, ccard, groups, deck_kw, cfg_dir):
             ctype = ctype.split("—")[0].strip() + "— tous les types de créature"
         L += [f"**Commandant** : {ccard['name']} — *{ctype}* {ccard.get('cost') or ''}", "",
               "> " + (ccard["text"] or "").replace("\n", "\n> "), ""]
-    L += ["### Analyse automatique", ""]
-    if nspell:
-        mv = sum(q * c["cmc"] for q, n, c in spells) / nspell
-        buckets = {}
-        for q, n, c in spells:
-            buckets[min(int(c["cmc"]), 7)] = buckets.get(min(int(c["cmc"]), 7), 0) + q
-        curve = " · ".join(f"{k if k < 7 else '7+'} : {buckets[k]}" for k in sorted(buckets))
-        L += [f"- **Courbe** (hors terrains, {nspell} cartes) : valeur de mana moyenne {mv:.2f} — {curve}"]
-    nland = sum(items[0] for items in groups.get("Land", []))
-    if nland:
-        L += [f"- **Terrains** : {nland}"]
-    if comp:
-        L += ["- **Composition** : " + ", ".join(f"{TYPE_FR[k].lower()} {n}" for k, n in
-                                                  sorted(comp.items(), key=lambda kv: -kv[1]))]
-    if roles:
-        L += ["- **Rôles détectés** : " + " · ".join(f"{r} {len(ns)}" for r, ns in roles)]
-    if wins:
-        L += ["- **Cartes de victoire / drain détectées** : " + ", ".join(wins)]
-    top_kw = sorted(deck_kw.items(), key=lambda kv: -len(set(kv[1])))[:5]
-    if top_kw:
-        L += ["- **Mots-clés dominants** : " + ", ".join(f"{k} ({len(set(v))})" for k, v in top_kw)]
-    for role, names in roles:
-        L += ["", f"<details><summary>{role} ({len(names)})</summary>", "", ", ".join(names), "", "</details>"]
-    L.append("")
     return L
 
 
