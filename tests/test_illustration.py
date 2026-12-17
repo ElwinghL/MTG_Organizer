@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 import aide  # noqa: F401
+import homogeneise_sets as hs
 import scryfall_bulk as sb
 
 
@@ -86,6 +87,92 @@ class RechercheArt(unittest.TestCase):
         with self.assertRaises(SystemExit):
             sb.art_search("cat")
         self.assertEqual(sb.ART_CACHE_FILE.read_text(encoding="utf-8"), "{oups")
+
+
+def impression(set_code, num, **k):
+    p = {"set": set_code, "num": num, "frame": "2015", "border_color": "black", "full_art": False,
+         "textless": False, "frame_effects": [], "finishes": ["nonfoil", "foil"], "promo_types": [],
+         "digital": False, "set_type": "expansion", "usd": None}
+    p.update(k)
+    return p
+
+
+class ImpressionsMotif(unittest.TestCase):
+    ORACLE = {
+        "x": {"name": "X", "type": "Creature — Cat", "prints": [
+            impression("mh3", "12"), impression("one", "5", finishes=["foil"]), impression("dmu", "7")]},
+        "a // b": {"name": "A // B", "type": "Instant // Instant", "prints": [impression("snc", "3")]},
+    }
+
+    def setUp(self):
+        self._vrai = hs.get_shared_index
+        hs.get_shared_index = lambda: (self.ORACLE, {})
+
+    def tearDown(self):
+        hs.get_shared_index = lambda: ({}, {})      # vide les tables globales sans lire le vrai index
+        hs.build_index()
+        hs.get_shared_index = self._vrai
+
+    def test_retenues_et_ecartees(self):
+        hs.build_index(motif={("mh3", "12"), ("one", "5"), ("snc", "3")})
+        self.assertEqual(hs.MOTIF_OK["x"], {"mh3": "12"})
+        self.assertEqual(hs.MOTIF_OK["a // b"], {"snc": "3"})
+        self.assertEqual(hs.MOTIF_OK["a"], {"snc": "3"})       # face avant, comme l'index primary
+        self.assertEqual(hs.MOTIF_REJECTED["x"], [("one", "5", "foil seul")])
+
+    def test_sans_motif_rien(self):
+        hs.build_index(motif={("mh3", "12")})
+        hs.build_index()
+        self.assertEqual((hs.MOTIF_OK, hs.MOTIF_REJECTED), ({}, {}))
+
+
+class RestrictionEtCalcul(unittest.TestCase):
+    def test_carte_limitee_a_ses_impressions_motif(self):
+        self.assertEqual(hs.restrict_to_motif({"Llanowar Elves": {"m19": "314", "mh3": "1"}, "Island": {"sos": "268"}},
+                                              {"llanowar elves": {"mh3": "12"}}),
+                         ({"Llanowar Elves": {"mh3": "12"}, "Island": {"sos": "268"}}, {"Llanowar Elves"}))
+
+    def test_impression_forcee_prioritaire(self):
+        allowed = {"Barrow-Downs": {"ltc": "358", "mh3": "1"}}
+        self.assertEqual(hs.restrict_to_motif(allowed, {"bojuka bog": {"mh3": "9"}}), (allowed, set()))
+
+    def test_carte_double_face_au_format_decklist(self):
+        self.assertEqual(hs.restrict_to_motif({"Fire / Ice": {"mh2": "290", "apc": "128"}},
+                                              {"fire // ice": {"apc": "128"}})[1], {"Fire / Ice"})
+
+    def test_calcul_des_sets(self):
+        r = hs.choose_coverage({"A": {"zzz": "1", "yyy": "2"}, "B": {"zzz": "3"}, "C": {}},
+                               {"C": {"xxx": "4"}}, quiet=True)
+        self.assertEqual(r["coverage"], {"A": "zzz", "B": "zzz", "C": "xxx"})
+        self.assertEqual(r["fallback_used"], {"C"})
+        self.assertEqual([s for s, _ in r["chosen_order"]], ["zzz"])
+
+
+class RapportIllustration(unittest.TestCase):
+    def res(self, cov):
+        return {"coverage": cov, "fallback_used": set()}
+
+    def test_cout_choix_ecarts_et_forcees(self):
+        full = {"Llanowar Elves": {"m19": "314", "mh3": "1", "one": "2"}, "Barrow-Downs": {"ltc": "358"},
+                "Island": {"sos": "268"}}
+        motif = {"Llanowar Elves": {"mh3": "1", "one": "2"}, "Barrow-Downs": {"ltc": "358"}, "Island": {"sos": "268"}}
+        texte = "\n".join(hs.illustration_report(
+            "cat", "2026-12-17", {"Llanowar Elves"},
+            self.res({"Llanowar Elves": "mh3", "Barrow-Downs": "ltc", "Island": "sos"}),
+            self.res({"Llanowar Elves": "m19", "Barrow-Downs": "ltc", "Island": "sos"}),
+            motif, full, {}, {"llanowar elves": {"mh3": "1", "one": "2"}, "bojuka bog": {"ltc": "358"}},
+            {"island": [("sld", "9", "set banni")]}))
+        self.assertIn("3 set(s) avec motif, 3 sans", texte)
+        self.assertIn("- Llanowar Elves : MH3 1 ; sans motif : M19 314 ; autres : ONE 2", texte)
+        self.assertIn("- Island : SLD 9 (set banni)", texte)
+        self.assertIn("- Barrow-Downs : motif disponible en LTC 358", texte)
+
+    def test_aucune_carte(self):
+        r = self.res({"Island": "sos"})
+        texte = "\n".join(hs.illustration_report("zzz", "2026-12-17", set(), r, r, {"Island": {"sos": "268"}},
+                                                 {"Island": {"sos": "268"}}, {}, {}, {}))
+        self.assertIn("Aucune carte du deck", texte)
+        self.assertIn("1 set(s) avec motif, 1 sans", texte)
 
 
 if __name__ == "__main__":
