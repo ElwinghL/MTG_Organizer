@@ -48,18 +48,38 @@ from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
 from scryfall_bulk import lien  # noqa: E402
 from sets_config import load_config  # noqa: E402
 
-# thème et cœur sans maximum : beaucoup de cartes du plan du deck n'est pas un défaut ; attaque forcée sans
-# fourchette : affichée et comptée comme une fonction (une carte qui pioche et force l'attaque n'est plus à
-# fonction unique, donc plus proposée au retrait), mais ni ajout ni retrait pour la remplir
+# Catégories sans fourchette (FREE) : affichées et comptées comme des fonctions (une carte qui pioche et force
+# l'attaque n'est plus à fonction unique, donc plus proposée au retrait), mais ni ajout ni retrait pour les remplir ;
+# une carte qui n'a qu'elles reste aussi dans le cœur (son minimum et son plancher ne bougent pas).
+FREE = ("protection", "tutor", "recursion", "selection", "impulse", "jetons", "compteurs", "clones", "reduction",
+        "gratuit", "anthem", "mots", "copie", "blink", "tour", "combat", "drain", "vie", "aristocrates", "mill",
+        "selfmill", "exilcim", "stax", "attaque")
+# thème et cœur sans maximum : beaucoup de cartes du plan du deck n'est pas un défaut
 RANGES = {"terrains": (36, 40), "ramp": (10, 12), "pioche": (10, 12), "removal": (5, 8),
-          "mass": (1, 3), "attaque": (None, None), "utilitaire": (4, None), "coeur": (25, None)}
+          "mass": (1, 3), **{k: (None, None) for k in FREE}, "utilitaire": (4, None), "coeur": (25, None)}
 # Planchers quand il faut faire de la place pour des ajouts : leurs cartes, spécifiques au deck, ont un rang
 # EDHREC global médiocre et partiraient en premier ; les fonctions descendent jusqu'à leur minimum
 ROOM_FLOOR = {"utilitaire": 12, "coeur": 30}
 LABELS = {"terrains": "Terrains", "ramp": "Ramp", "pioche": "Pioche", "removal": "Removal ciblé",
-          "mass": "Mass removal", "attaque": "Attaque forcée", "utilitaire": "Utilitaire", "coeur": "Cœur du deck"}
+          "mass": "Mass removal", "protection": "Protection", "tutor": "Tutor", "recursion": "Recursion",
+          "selection": "Sélection", "impulse": "Impulse draw", "jetons": "Jetons", "compteurs": "Compteurs +1",
+          "clones": "Clones", "reduction": "Réduc. de coût", "gratuit": "Lancement grat.", "anthem": "Anthem",
+          "mots": "Mots-clés donnés", "copie": "Copie de sort", "blink": "Blink", "tour": "Tour supp.",
+          "combat": "Combat supp.", "drain": "Drain", "vie": "Gain de vie", "aristocrates": "Aristocrates",
+          "mill": "Mill", "selfmill": "Self-mill", "exilcim": "Exil cimetière", "stax": "Stax",
+          "attaque": "Attaque forcée", "utilitaire": "Utilitaire", "coeur": "Cœur du deck"}
 ROLE_CAT = {"Ramp": "ramp", "Pioche": "pioche", "Suppression ciblée": "removal", "Balayage": "mass",
-            "Attaque forcée": "attaque"}
+            "Protection": "protection", "Recherche (tutor)": "tutor", "Recursion": "recursion",
+            "Impulse draw": "impulse", "Jetons de créature": "jetons", "Réduction de coût": "reduction",
+            "Anthem": "anthem", "Mots-clés donnés": "mots", "Copie de sort": "copie", "Tour supplémentaire": "tour",
+            "Drain": "drain", "Attaque forcée": "attaque", "Compteurs +1/+1": "compteurs", "Clones": "clones",
+            "Sélection": "selection", "Lancement gratuit": "gratuit", "Blink": "blink", "Gain de vie": "vie",
+            "Aristocrates": "aristocrates", "Combat supplémentaire": "combat", "Mill": "mill",
+            "Self-mill": "selfmill", "Exil du cimetière": "exilcim", "Stax": "stax"}
+# Commandant qui joue des cartes hors de la main (exil, cimetière, dessus de la bibliothèque) : l'impulse draw y
+# remplace la pioche et compte en Pioche
+EXILE_DECK_RE = re.compile(r"from exile|exiled with|other than (?:your|their) hand"
+                           r"|(?:cast|play) [^.]*from (?:your graveyard|the top of your library)", re.I)
 SUGGESTED = ("ramp", "pioche", "removal", "mass", "utilitaire")   # catégories où l'on propose des ajouts
 ALTERNATIVES = 2           # suggestions en plus du manque, pour laisser le choix
 # Balayage qui épargne son propre camp : « you don't control », « non-Dragon creatures »... (pas « nonland »
@@ -99,20 +119,25 @@ def is_land_card(c):
     return is_land(c) or c.get("mdfc_land", False)
 
 
-def categories(c, themes):
+def categories(c, themes, impulse_draw=False):
+    """impulse_draw : deck qui joue hors de la main (EXILE_DECK_RE), l'impulse draw compte en Pioche."""
     if is_land_card(c):
         return {"terrains"}
     cats = {ROLE_CAT[r] for r in card_roles(c) if r in ROLE_CAT}
+    if impulse_draw and "impulse" in cats:
+        cats = (cats - {"impulse"}) | {"pioche"}
     if any(p.search(c["text"]) for p in themes):
         cats.add("utilitaire")
-    return cats or {"coeur"}
+    if not cats - set(FREE):
+        cats.add("coeur")
+    return cats
 
 
 def _counted(c, cmd):
     return not c.get("custom") and not (cmd and c["name"] == cmd["name"])
 
 
-def bilan(deck, cmd, themes, size=99):
+def bilan(deck, cmd, themes, size=99, impulse_draw=False):
     """{catégorie: {"n", "min", "max", "floor", "cartes"}} ; deck : [(qté, carte)]. Cartes maison et
     commandant hors comptes. Sans thème, utilitaire sans bornes ; thème et cœur sans maximum.
     Fourchettes et planchers (ROOM_FLOOR) calés sur 99 cartes, multipliés par size / 99 (--taille),
@@ -129,7 +154,7 @@ def bilan(deck, cmd, themes, size=99):
     for q, c in deck:
         if not _counted(c, cmd):
             continue
-        for k in categories(c, themes):
+        for k in categories(c, themes, impulse_draw):
             b[k]["n"] += q
             b[k]["cartes"].append(c["name"])
     return b
@@ -147,7 +172,8 @@ def _asym(c, cats):
                                   for ph in re.split(r"[.\n]", c["text"]))
 
 
-def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), free=0, cmc=(None, None)):
+def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), free=0, cmc=(None, None),
+                 impulse_draw=False):
     """[{"name", "cats", "rank"}] : pour chaque catégorie sous son minimum, le manque + 2 cartes.
     favored : types de carte (CARD_TYPES) favorisés, le premier en priorité.
     cmc : (min, max) de valeur de mana des ajouts, None = pas de borne (--cout-min / --cout-max).
@@ -160,7 +186,7 @@ def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), fre
                 or c["name"].lower() in deck_keys or c["name"].lower() in banned
                 or (cmc[0] is not None and c["cmc"] < cmc[0]) or (cmc[1] is not None and c["cmc"] > cmc[1])):
             continue
-        cats = categories(c, themes) - {"coeur", "attaque"}
+        cats = categories(c, themes, impulse_draw) & set(SUGGESTED)
         if cats:
             score = c["edhrec"] / (1 + 0.5 * (len(cats) - 1))
             asym = _asym(c, cats)
@@ -201,40 +227,50 @@ def _worst_first(c):
     return (r is None, -(r or 0))     # rang le moins bon d'abord, cartes sans rang en dernier
 
 
-def suggest_cuts(b, deck, cmd, themes, n_needed, keep=frozenset()):
+def suggest_cuts(b, deck, cmd, themes, n_needed, keep=frozenset(), impulse_draw=False):
     """[{"name", "cats", "rank"}] : excédents d'abord, puis de quoi faire n_needed places sans faire
-    passer une catégorie sous son minimum. Seulement des cartes à une seule fonction (hors cœur).
+    passer une catégorie sous son minimum (plancher ROOM_FLOOR s'il y en a un), pour chacune des catégories
+    de la carte. Cartes à une seule fonction d'abord (cœur en dernier), puis à plusieurs fonctions.
     keep : noms en minuscules des cartes du cœur de ce deck (touche c), jamais retirées."""
-    single = []
+    cand = []
     for _q, c in deck:
         if not _counted(c, cmd) or is_land_card(c) or c["name"].lower() in keep:
             continue
-        cats = categories(c, themes)
-        if len(cats) == 1 and "terrains" not in cats:
-            single.append((next(iter(cats)), c))
-    # cœur en dernier : retiré seulement pour faire de la place ; balayage asymétrique après les symétriques
-    single.sort(key=lambda x: (x[0] == "coeur", _asym(x[1], {x[0]}), _worst_first(x[1])))
+        cats = categories(c, themes, impulse_draw)
+        cand.append((cats, c))
+    # une seule fonction sans fourchette (jetons...) : retirée comme une carte du cœur ; balayage asymétrique
+    # après les symétriques
+    cand.sort(key=lambda x: (max(1, len(x[0] - {"coeur"})), "coeur" in x[0], _asym(x[1], x[0]),
+                             _worst_first(x[1])))
     left = {k: v["n"] for k, v in b.items()}
     out, used = [], set()
 
-    def take(k, c):
+    def fits(cats):
+        for k in cats:
+            lo = b[k]["floor"] if b[k]["floor"] is not None else b[k]["min"]
+            if lo is not None and left[k] - 1 < lo:
+                return False
+        return True
+
+    def take(cats, c):
         used.add(c["name"])
-        left[k] -= 1
-        out.append({"name": c["name"], "cats": [k], "rank": c.get("edhrec"), "asym": _asym(c, {k}),
+        for k in cats:
+            left[k] -= 1
+        shown = sorted(cats - {"coeur"}) or ["coeur"]
+        out.append({"name": c["name"], "cats": shown, "rank": c.get("edhrec"), "asym": _asym(c, cats),
                     "star": draw_by_others(c)})
 
     for k, v in b.items():
         if v["max"] is not None:
-            for kk, c in single:
-                if kk == k and left[k] > v["max"] and c["name"] not in used:
-                    take(k, c)
+            for cats, c in cand:
+                if k in cats and left[k] > v["max"] and c["name"] not in used and fits(cats - {k}):
+                    take(cats, c)
     room = len(out) + n_needed           # places à libérer pour les ajouts, en plus des excédents
-    for kk, c in single:
+    for cats, c in cand:
         if len(out) >= room:
             break
-        lo = b[kk]["floor"] if b[kk]["floor"] is not None else b[kk]["min"]
-        if c["name"] not in used and lo is not None and left[kk] - 1 >= lo:
-            take(kk, c)
+        if c["name"] not in used and fits(cats):
+            take(cats, c)
     return out
 
 
@@ -305,19 +341,22 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
                if c["name"].lower() not in {n.lower() for n in core}]          # cœur : jamais retiré
     gone = {c["name"] for c, _ in starved}
     deck = [(q, c) for q, c in deck if c["name"] not in gone]       # hors bilan : leur place sert aux ajouts
-    b = bilan(deck, cmd, themes, target)
+    impulse = bool(cmd and EXILE_DECK_RE.search(cmd["text"]))
+    if impulse:
+        notes.append("Impulse draw compté en Pioche : le commandant joue des cartes hors de la main.")
+    b = bilan(deck, cmd, themes, target, impulse)
     keys = {c["name"].lower() for _, c in deck} | ({cmd["name"].lower()} if cmd else set())
     # places libres (celles des sorts retirés d'office comprises) : servent avant tout retrait « pour faire de la place »
     free = max(0, target - total + len(starved))
     adds = suggest_adds(b, oracle, keys, identity, themes, {n.lower() for n in banned}, opts.favoriser_type, free,
-                        (lo, hi))
+                        (lo, hi), impulse)
     cuts = [{"name": c["name"], "cats": [], "rank": c.get("edhrec"),
              "desc": f"cherche {' / '.join(ts)} de base : moins de {MIN_SEARCHED_BASICS} au deck"}
             for c, ts in starved]
     # deck trop long (la manabase ne règle plus la taille, seulement le plafond de terrains) : le surplus en plus
     over = max(0, total - len(starved) - target)
     cuts += suggest_cuts(b, deck, cmd, themes, max(0, sum(_deficits(b).values()) - free) + over,
-                         {n.lower() for n in core})
+                         {n.lower() for n in core}, impulse)
     if total != target:
         notes.append(f"Le deck compte {total} cartes pour une cible de {target}.")
     return b, adds, cuts, notes, entries, total
@@ -360,7 +399,8 @@ def _fmt(p):
 
 def write_report(path, stem, b, adds, cuts, notes, total, target):
     L = [f"Équilibrage — {stem}", f"Cartes : {total} (cible {target})", "", "Catégories", "----------"]
-    for k, v in b.items():
+    shown = {k: v for k, v in b.items() if v["n"] or k not in FREE}     # sans fourchette et vide : rien à dire
+    for k, v in shown.items():
         rng = (f"{v['min']}-{v['max']}" if v["max"] is not None else f"≥ {v['min']}") if v["min"] is not None \
             else "sans fourchette" + (" (aucune option de thème)" if k == "utilitaire" else "")
         flag = ""
@@ -368,14 +408,14 @@ def write_report(path, stem, b, adds, cuts, notes, total, target):
             flag = "  ⚠ manque " + str(v["min"] - v["n"])
         elif v["max"] is not None and v["n"] > v["max"]:
             flag = "  ⚠ excédent " + str(v["n"] - v["max"])
-        L.append(f"  {LABELS[k]:<14} {v['n']:>3}   ({rng}){flag}")
+        L.append(f"  {LABELS[k]:<16} {v['n']:>3}   ({rng}){flag}")
     L += ["", "Ajouts proposés (rang EDHREC)", "-----------------------------"]
     L += [_fmt(p) for p in adds] or ["  aucun"]
     L += ["", "Retraits proposés", "-----------------"]
     L += [_fmt(p) for p in cuts] or ["  aucun"]
     if notes:
         L += ["", "Remarques", "---------"] + [f"  {n}" for n in notes]
-    for k, v in b.items():
+    for k, v in shown.items():
         L += ["", f"{LABELS[k]} ({v['n']})", "-" * 20] + [f"  {n}" for n in sorted(v["cartes"])]
     Path(path).write_text("\n".join(L) + "\n", encoding="utf-8")
 

@@ -144,21 +144,84 @@ class AttaqueForcee(unittest.TestCase):
         self.assertNotIn("Attaque forcée", roles.card_roles(carte("J", "Artifact Creature",
                                                                   "This creature attacks each combat if able.")))
 
-    def test_pioche_et_attaque_forcee_pas_proposee_au_retrait(self):
+    def test_pioche_et_attaque_forcee_retiree_apres_les_cartes_a_une_fonction(self):
         bident = carte("Bident of Thassa", "Legendary Enchantment Artifact", BIDENT, "U", edhrec=9000)
         deck = [(1, bident)] + [(1, carte(f"P{i}", "Sorcery", PIOCHE, "U", edhrec=10)) for i in range(14)]
         b = eq.bilan(deck, None, [])
         self.assertEqual(eq.categories(bident, []), {"pioche", "attaque"})
         self.assertEqual((b["attaque"]["n"], b["attaque"]["min"], b["attaque"]["max"]), (1, None, None))
-        cuts = [p["name"] for p in eq.suggest_cuts(b, deck, None, [], 5)]
-        self.assertTrue(cuts)
+        # 15 pioches pour 10 à 12 : 5 retraits possibles, ceux à une fonction d'abord malgré le rang de Bident
+        cuts = [p["name"] for p in eq.suggest_cuts(b, deck, None, [], 2)]
+        self.assertEqual(len(cuts), 5)
         self.assertNotIn("Bident of Thassa", cuts)
+        # cartes à une fonction protégées (touche c), pioche au-dessus de son minimum : Bident part
+        keep = {f"p{i}" for i in range(14)}
+        self.assertEqual([p["name"] for p in eq.suggest_cuts(b, deck, None, [], 1, keep)], ["Bident of Thassa"])
 
     def test_jamais_ajoutee_pour_l_attaque_seule(self):
         goad = carte("Provoc", "Sorcery", "Goad target creature.", "U", edhrec=1)
         b = eq.bilan([], None, [])
         self.assertNotIn("Provoc", [p["name"] for p in eq.suggest_adds(b, oracle_de(goad), set(), {"U"}, [], set(),
                                                                         free=5)])
+
+
+class CategoriesSansFourchette(unittest.TestCase):
+    def test_motifs(self):
+        cas = {"Jeska's Will": ("Exile the top three cards of your library. You may play them this turn.", "impulse"),
+               "Raise the Alarm": ("Create two 1/1 white Soldier creature tokens.", "jetons"),
+               "Medallion": ("Red spells you cast cost {1} less to cast.", "reduction"),
+               "Anthem": ("Creatures you control get +1/+1.", "anthem"),
+               "Reiterate": ("Copy target instant or sorcery spell.", "copie"),
+               "Time Warp": ("Target player takes an extra turn after this one.", "tour"),
+               "Bats": ("At the beginning of your upkeep, each opponent loses 1 life.", "drain"),
+               "Brawn": ("As long as this is in your graveyard, creatures you control have trample.", "mots"),
+               "Hardened Scales": ("If one or more +1/+1 counters would be put on a creature you control, that many "
+                                   "plus one +1/+1 counters are put on it instead.", "compteurs"),
+               "Metamorph": ("You may have this artifact enter as a copy of any artifact or creature on the "
+                             "battlefield.", "clones"),
+               "Stock Up": ("Look at the top five cards of your library. Put two of them into your hand and the "
+                            "rest on the bottom of your library in any order.", "selection"),
+               "Deflecting Swat": ("If you control a commander, you may cast this spell without paying its mana "
+                                   "cost.\nYou may choose new targets for target spell or ability.", "gratuit"),
+               "Ephemerate": ("Exile target creature you control, then return it to the battlefield under its "
+                              "owner's control.", "blink"),
+               "Soul Warden": ("Whenever another creature enters, you gain 1 life.", "vie"),
+               "Viscera Seer": ("Sacrifice a creature: Scry 1.", "aristocrates"),
+               "Moraug": ("After the main phase, there is an additional combat phase.", "combat"),
+               "Glimpse": ("Target player mills three cards.", "mill"),
+               "Stitcher's Supplier": ("When this creature enters or dies, mill three cards.", "selfmill"),
+               "Rest": ("Exile target player's graveyard.", "exilcim"),
+               "Thalia": ("Noncreature spells cost {1} more to cast.", "stax"),
+               "Impact Tremors": ("Whenever a creature you control enters, this enchantment deals 1 damage to each "
+                                  "opponent.", "drain")}
+        for n, (txt, k) in cas.items():
+            self.assertEqual(eq.categories(carte(n, "Sorcery", txt), []), {k, "coeur"}, n)
+        # réduction de la carte elle-même, Trésor : pas ces catégories
+        self.assertNotIn("reduction", eq.categories(carte("S", "Sorcery", "This spell costs {1} less to cast."), []))
+        tresor = carte("T", "Sorcery", "Create a Treasure token.")
+        self.assertNotIn("jetons", eq.categories(tresor, []))
+        swan = "Counter target enchantment, instant, or sorcery spell. Its controller creates a 2/2 blue Bird " \
+               "creature token with flying."
+        self.assertNotIn("jetons", eq.categories(carte("Swan Song", "Instant", swan), []))
+        swords = "Exile target creature. Its controller gains life equal to its power."
+        self.assertNotIn("vie", eq.categories(carte("Swords to Plowshares", "Instant", swords), []))
+        vision = "Suspend 4—{U} (Rather than cast this card from your hand, pay {U} and exile it with four time " \
+                 "counters on it. When the last is removed, you may cast it without paying its mana cost.)\n" \
+                 "Target player draws three cards."
+        self.assertNotIn("gratuit", eq.categories(carte("Ancestral Vision", "Sorcery", vision), []))
+        carte_map = "Whenever a land an opponent controls enters, if that player controls more lands than you, " \
+                    "you may put a land card from your hand onto the battlefield."
+        self.assertNotIn("gratuit", eq.categories(carte("Archaeomancer's Map", "Artifact", carte_map), []))
+        self.assertIn("gratuit", eq.categories(carte("Bloodbraid Elf", "Creature", "Haste\nCascade"), []))
+        wrath = "Destroy all creatures. They can't be regenerated."
+        self.assertEqual(eq.categories(carte("Wrath of God", "Sorcery", wrath), []), {"mass"})
+
+    def test_impulse_compte_en_pioche_dans_un_deck_d_exil(self):
+        jw = carte("Jeska's Will", "Sorcery", "Exile the top three cards of your library. You may play them this turn.")
+        self.assertEqual(eq.categories(jw, [], impulse_draw=True), {"pioche"})
+        prosper = "Whenever you play a card exiled with one of your permanents, deal 1 damage to each opponent."
+        self.assertTrue(eq.EXILE_DECK_RE.search(prosper))
+        self.assertFalse(eq.EXILE_DECK_RE.search("Whenever you attack, draw a card."))
 
 
 def oracle_de(*cartes):
@@ -433,7 +496,7 @@ class Analyse(unittest.TestCase):
         b = eq.bilan([], None, th, 198)                                       # deck deux fois plus grand
         self.assertEqual({k: (v["min"], v["max"]) for k, v in b.items()},
                          {"terrains": (72, 80), "ramp": (20, 24), "pioche": (20, 24), "removal": (10, 16),
-                          "mass": (2, 6), "attaque": (None, None), "utilitaire": (8, None),
+                          "mass": (2, 6), **{k: (None, None) for k in eq.FREE}, "utilitaire": (8, None),
                           "coeur": (50, None)})
         self.assertEqual((b["utilitaire"]["floor"], b["coeur"]["floor"]), (24, 60))
         petit = eq.bilan([], None, [], 59)                                     # jamais 0 pour une fonction

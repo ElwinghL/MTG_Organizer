@@ -43,7 +43,7 @@ ROOT = HERE.parent if HERE.name == "src" else HERE
 sys.path.insert(0, str(HERE))
 
 from scryfall_bulk import LINE_RE, lien  # noqa: E402  (lecteur de ligne commun)
-from roles import ROLE_PATTERNS  # noqa: E402
+from roles import ROLE_PATTERNS, card_roles  # noqa: E402
 from sets_config import load_commanders, load_config  # noqa: E402
 TYPE_ORDER = ["Commandant", "Creature", "Planeswalker", "Instant", "Sorcery", "Artifact",
               "Enchantment", "Battle", "Land"]
@@ -1210,8 +1210,8 @@ def generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw,
 def detect_roles(spells):
     """[(rôle, [noms])] des sorts (q, nom, carte) selon ROLE_PATTERNS."""
     roles = []
-    for role, pat in ROLE_PATTERNS.items():
-        names = sorted({n for q, n, c in spells if re.search(pat, c["text"], re.I)})
+    for role in ROLE_PATTERNS:
+        names = sorted({n for q, n, c in spells if role in card_roles(c)})
         if names:
             roles.append((role, names))
     return roles
