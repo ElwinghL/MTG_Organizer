@@ -284,6 +284,17 @@ def main_type(c):
     return "Autre"
 
 
+def creature_tags(c):
+    """Types de créature de la face avant en tags, pour une créature ou une carte Kindred (ex-Tribal).
+    Sans groupe dans GRAPH_GROUPS : ils ne colorent pas le nœud dans le graphe."""
+    head, _, sub = c["type"].split("//")[0].partition("—")
+    if not any(k in head for k in ("Creature", "Kindred", "Tribal")):
+        return []
+    # shortcut: la ligne de type sépare les sous-types par des espaces, « Time Lord » donne time + lord ;
+    # à revoir si un autre type de créature en deux mots apparaît.
+    return [w.lower() for w in sub.split()]
+
+
 def scry_url(card, setn=None, num=None):
     if setn and num:
         return f"https://scryfall.com/card/{setn.lower()}/{num}"
@@ -871,7 +882,7 @@ def main():
             written.add(c["name"])
             decks = card_decks.get(c["name"], set())
             L = ["---", f"carte: \"{c['name']}\"", f"type: \"{c['type']}\"",
-                 f"mv: {int(c['cmc'])}", f"tags: [card, {TYPE_TAG[main_type(c)]}]", "---", "",
+                 f"mv: {int(c['cmc'])}", "tags: [" + ", ".join(["card", TYPE_TAG[main_type(c)]] + creature_tags(c)) + "]", "---", "",
                  f"# {c['name']}", "",
                  f"*{c['type']}* · {c['cost'] or '—'} · [[Types/{TYPE_FR[main_type(c)]}|{TYPE_FR[main_type(c)]}]]", "", c["text"].replace("\n", "\n\n"), ""]
             ck = card_keywords(c, all_kw)

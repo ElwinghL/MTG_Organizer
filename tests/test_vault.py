@@ -366,6 +366,12 @@ class DocumentationDuCode(unittest.TestCase):
         leaf = cfg["main"]["children"][0]["children"][0]
         self.assertEqual((leaf["state"]["type"], leaf["id"]), ("graph", cfg["active"]))
 
+    def test_types_de_creature_en_tags(self):
+        self.assertEqual(vo.creature_tags({"type": "Artifact Creature — Merfolk Wizard"}), ["merfolk", "wizard"])
+        self.assertEqual(vo.creature_tags({"type": "Kindred Instant — Goblin"}), ["goblin"])
+        self.assertEqual(vo.creature_tags({"type": "Basic Land — Forest"}), [])
+        self.assertEqual(vo.creature_tags({"type": "Instant // Creature — Elf"}), [])   # face avant seule
+
     def test_une_note_par_type(self):
         cartes = {"Forest": {"type": "Basic Land — Forest"}, "Elf": {"type": "Creature — Elf"},
                   "Bear": {"type": "Artifact Creature — Bear"}}
