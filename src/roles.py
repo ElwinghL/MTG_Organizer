@@ -30,6 +30,12 @@ ROLE_PATTERNS = {
     "Protection": r"hexproof|indestructible|protection from|counter target (?:spell|noncreature)|phase[sd]? out|prevent all (?:combat )?damage|can't be countered|regenerate",
     "Recursion": r"return [^.]*(?:card|permanent|creature)[^.]*from (?:your|a) graveyard|from your graveyard (?:onto|to)|play lands? from your graveyard",
     "Recherche (tutor)": r"search your library for (?:a|an|up to \w+) (?!basic land|land card|Plains|Island|Swamp|Mountain|Forest)",
+    # créatures adverses, ciblées ou toutes forcées d'attaquer (Bident of Thassa) ; pas « This creature attacks
+    # each combat if able », contrainte sur sa propre créature (Juggernaut)
+    "Attaque forcée": r"\bgoad(?:s|ed)?\b"
+                      r"|creatures? (?:your opponents control|an opponent controls|(?:target|that) (?:opponent|player)"
+                      r" controls|defending player controls) [^.]*\battacks? [^.]*if able"
+                      r"|\b(?:target|all|each) creatures? [^.]*\battacks? (?:this|each) (?:turn|combat) if able",
 }
 
 

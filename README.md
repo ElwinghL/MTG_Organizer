@@ -126,6 +126,7 @@ Avec `--interactif` (lanceur, `relance_tous.py`, à chaque passage de la manabas
 | Pioche | 10 à 12 | un commandant qui pioche compte pour 1 |
 | Removal ciblé | 5 à 8 | |
 | Mass removal | 1 à 3 | |
+| Attaque forcée | pas de fourchette | goad, créatures adverses forcées d'attaquer : compte comme une fonction (une carte qui pioche et force l'attaque n'est pas à fonction unique), mais aucun ajout ni retrait pour la remplir |
 | Utilitaire | 4 minimum, pas de maximum | cartes du thème donné par les options : `--tribal TYPE` (cartes qui renforcent ce type ou « le type choisi »), `--landfall` (landfall, terrains en plus par tour, terrains depuis le cimetière), `--gain-vie`, `--perte-vie`, `--mot-cle` ; sans option de thème, pas de fourchette |
 | Cœur du deck | 25 minimum, pas de maximum | cartes sans aucune de ces fonctions |
 

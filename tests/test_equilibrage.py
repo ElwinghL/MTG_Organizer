@@ -131,6 +131,36 @@ class Bilan(unittest.TestCase):
         self.assertEqual((b["utilitaire"]["min"], b["utilitaire"]["max"]), (None, None))   # sans thème
 
 
+BIDENT = ("Whenever a creature you control deals combat damage to a player, you may draw a card.\n"
+          "{1}{U}, {T}: Creatures your opponents control attack this turn if able.")
+
+
+class AttaqueForcee(unittest.TestCase):
+    def test_motif(self):
+        for t in (BIDENT, "When this creature enters, goad target creature an opponent controls.",
+                  "Enchanted creature gets +2/+2 and is goaded.", "Target creature attacks this turn if able."):
+            self.assertIn("Attaque forcée", roles.card_roles(carte("A", "Instant", t)), t)
+        # contrainte sur sa propre créature (Juggernaut), pas un effet sur les adversaires
+        self.assertNotIn("Attaque forcée", roles.card_roles(carte("J", "Artifact Creature",
+                                                                  "This creature attacks each combat if able.")))
+
+    def test_pioche_et_attaque_forcee_pas_proposee_au_retrait(self):
+        bident = carte("Bident of Thassa", "Legendary Enchantment Artifact", BIDENT, "U", edhrec=9000)
+        deck = [(1, bident)] + [(1, carte(f"P{i}", "Sorcery", PIOCHE, "U", edhrec=10)) for i in range(14)]
+        b = eq.bilan(deck, None, [])
+        self.assertEqual(eq.categories(bident, []), {"pioche", "attaque"})
+        self.assertEqual((b["attaque"]["n"], b["attaque"]["min"], b["attaque"]["max"]), (1, None, None))
+        cuts = [p["name"] for p in eq.suggest_cuts(b, deck, None, [], 5)]
+        self.assertTrue(cuts)
+        self.assertNotIn("Bident of Thassa", cuts)
+
+    def test_jamais_ajoutee_pour_l_attaque_seule(self):
+        goad = carte("Provoc", "Sorcery", "Goad target creature.", "U", edhrec=1)
+        b = eq.bilan([], None, [])
+        self.assertNotIn("Provoc", [p["name"] for p in eq.suggest_adds(b, oracle_de(goad), set(), {"U"}, [], set(),
+                                                                        free=5)])
+
+
 def oracle_de(*cartes):
     return {c["name"].lower(): c for c in cartes}
 
@@ -403,7 +433,8 @@ class Analyse(unittest.TestCase):
         b = eq.bilan([], None, th, 198)                                       # deck deux fois plus grand
         self.assertEqual({k: (v["min"], v["max"]) for k, v in b.items()},
                          {"terrains": (72, 80), "ramp": (20, 24), "pioche": (20, 24), "removal": (10, 16),
-                          "mass": (2, 6), "utilitaire": (8, None), "coeur": (50, None)})
+                          "mass": (2, 6), "attaque": (None, None), "utilitaire": (8, None),
+                          "coeur": (50, None)})
         self.assertEqual((b["utilitaire"]["floor"], b["coeur"]["floor"]), (24, 60))
         petit = eq.bilan([], None, [], 59)                                     # jamais 0 pour une fonction
         self.assertEqual((petit["mass"]["min"], petit["ramp"]["min"]), (1, 6))

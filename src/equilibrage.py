@@ -48,15 +48,18 @@ from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
 from scryfall_bulk import lien  # noqa: E402
 from sets_config import load_config  # noqa: E402
 
-# thème et cœur sans maximum : beaucoup de cartes du plan du deck n'est pas un défaut
+# thème et cœur sans maximum : beaucoup de cartes du plan du deck n'est pas un défaut ; attaque forcée sans
+# fourchette : affichée et comptée comme une fonction (une carte qui pioche et force l'attaque n'est plus à
+# fonction unique, donc plus proposée au retrait), mais ni ajout ni retrait pour la remplir
 RANGES = {"terrains": (36, 40), "ramp": (10, 12), "pioche": (10, 12), "removal": (5, 8),
-          "mass": (1, 3), "utilitaire": (4, None), "coeur": (25, None)}
+          "mass": (1, 3), "attaque": (None, None), "utilitaire": (4, None), "coeur": (25, None)}
 # Planchers quand il faut faire de la place pour des ajouts : leurs cartes, spécifiques au deck, ont un rang
 # EDHREC global médiocre et partiraient en premier ; les fonctions descendent jusqu'à leur minimum
 ROOM_FLOOR = {"utilitaire": 12, "coeur": 30}
 LABELS = {"terrains": "Terrains", "ramp": "Ramp", "pioche": "Pioche", "removal": "Removal ciblé",
-          "mass": "Mass removal", "utilitaire": "Utilitaire", "coeur": "Cœur du deck"}
-ROLE_CAT = {"Ramp": "ramp", "Pioche": "pioche", "Suppression ciblée": "removal", "Balayage": "mass"}
+          "mass": "Mass removal", "attaque": "Attaque forcée", "utilitaire": "Utilitaire", "coeur": "Cœur du deck"}
+ROLE_CAT = {"Ramp": "ramp", "Pioche": "pioche", "Suppression ciblée": "removal", "Balayage": "mass",
+            "Attaque forcée": "attaque"}
 SUGGESTED = ("ramp", "pioche", "removal", "mass", "utilitaire")   # catégories où l'on propose des ajouts
 ALTERNATIVES = 2           # suggestions en plus du manque, pour laisser le choix
 # Balayage qui épargne son propre camp : « you don't control », « non-Dragon creatures »... (pas « nonland »
@@ -157,7 +160,7 @@ def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), fre
                 or c["name"].lower() in deck_keys or c["name"].lower() in banned
                 or (cmc[0] is not None and c["cmc"] < cmc[0]) or (cmc[1] is not None and c["cmc"] > cmc[1])):
             continue
-        cats = categories(c, themes) - {"coeur"}
+        cats = categories(c, themes) - {"coeur", "attaque"}
         if cats:
             score = c["edhrec"] / (1 + 0.5 * (len(cats) - 1))
             asym = _asym(c, cats)
@@ -359,7 +362,7 @@ def write_report(path, stem, b, adds, cuts, notes, total, target):
     L = [f"Équilibrage — {stem}", f"Cartes : {total} (cible {target})", "", "Catégories", "----------"]
     for k, v in b.items():
         rng = (f"{v['min']}-{v['max']}" if v["max"] is not None else f"≥ {v['min']}") if v["min"] is not None \
-            else "sans fourchette (aucune option de thème)"
+            else "sans fourchette" + (" (aucune option de thème)" if k == "utilitaire" else "")
         flag = ""
         if v["min"] is not None and v["n"] < v["min"]:
             flag = "  ⚠ manque " + str(v["min"] - v["n"])
