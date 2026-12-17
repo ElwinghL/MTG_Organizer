@@ -42,6 +42,8 @@ import pickle
 import hashlib
 import inspect
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import urlopen, Request
 
 BULK_INFO_URL = "https://api.scryfall.com/bulk-data"
@@ -211,6 +213,49 @@ def download_bulk_file(force_refresh=False, force=False):
 
 RULINGS_FILE = CACHE_FILE.with_name("scryfall_rulings.json")
 RULINGS_META = RULINGS_FILE.with_name(RULINGS_FILE.name + ".meta.json")
+ART_CACHE_FILE = CACHE_FILE.with_name("illustrations.json")
+
+
+def art_search(word, refresh=False):
+    """(date, {(set, numéro)}) des impressions dont l'illustration porte l'étiquette Scryfall art:<mot>
+    (Tagger : uniquement via l'API en ligne). Gardé dans illustrations.json : un mot déjà cherché ne
+    repart pas en ligne, sauf refresh."""
+    key = " ".join(word.lower().split())
+    try:
+        cache = json.loads(ART_CACHE_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        cache = {}
+    except ValueError as e:         # ne jamais écraser un cache mal édité
+        sys.exit(f"{ART_CACHE_FILE} invalide ({e}) : corrige ou supprime le fichier puis relance.")
+    if key in cache and not refresh:
+        e = cache[key]
+        return e["date"], {(st, num) for _, st, num in e["prints"]}
+    print(_c("36", f"Recherche Scryfall des illustrations « art:{key} »..."), flush=True)
+    url = "https://api.scryfall.com/cards/search?" + urlencode({"q": f'art:"{key}"', "unique": "prints"})
+    prints = []
+    try:
+        while url:
+            try:
+                with urlopen(Request(url, headers=HEADERS), timeout=30) as r:
+                    page = json.loads(r.read().decode("utf-8"))
+            except HTTPError as e:
+                if e.code == 404:   # Scryfall répond 404 quand la recherche ne trouve rien
+                    break
+                raise
+            prints += [[c["name"], c["set"], c["collector_number"]] for c in page.get("data", [])]
+            url = page.get("next_page") if page.get("has_more") else None
+            if url:
+                time.sleep(0.1)     # limite de l'API Scryfall
+    except (OSError, ValueError) as e:
+        sys.exit(f"Recherche Scryfall art:{key} impossible ({e.__class__.__name__}: {e}) ; "
+                 + ("cache inchangé" if key in cache else "aucun résultat en cache")
+                 + " : vérifie la connexion puis relance.")
+    cache[key] = {"date": time.strftime("%Y-%m-%d"), "prints": prints}
+    ART_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    ART_CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return cache[key]["date"], {(st, num) for _, st, num in prints}
+
+
 RULES_PAGE = "https://magic.wizards.com/en/rules"
 COMP_RULES_FILE = CACHE_FILE.with_name("MagicCompRules.txt")
 COMP_RULES_META = COMP_RULES_FILE.with_name(COMP_RULES_FILE.name + ".meta.json")
