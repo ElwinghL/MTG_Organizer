@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """
-manabase.py — optimise la mana base d'un deck Commander.
+manabase.py — optimise la mana base d'un deck Commander, et rien d'autre.
 
-Chaîne complète : données Scryfall (scryfall_bulk.py, téléchargées dans
-scryfall_data/) -> analyse + optimisation -> équilibrage (equilibrage.py) ->
-homogénéisation des impressions (homogeneise_sets.py) -> vault Obsidian ->
-decklist finale copiée dans le presse-papier.
+Données Scryfall (scryfall_bulk.py, téléchargées dans scryfall_data/) -> analyse + optimisation
+-> rapports/<deck>.manabase.txt et rapports/<deck>.manabase_proposee.txt. Équilibrage,
+homogénéisation des impressions et vault : chaine.py, qui enchaîne toutes les étapes.
 
 Utilisation :
     python3 manabase.py deck.txt
@@ -61,26 +60,13 @@ Autres options :
     --seed N          graine aléatoire
     --bonus-multi X   bonus par couleur supplémentaire d'un terrain (défaut 0.100)
     --refresh         retélécharge le bulk Scryfall
-    --no-homogeneise  ne lance pas homogeneise_sets.py ensuite
-    --no-vault        ne met pas à jour le vault Obsidian en fin de chaîne
-    --no-clipboard    pas de copie dans le presse-papier (transmis à homogeneise)
+    --interactif      écran des terrains : retraits / ajouts à cocher (ajouté par le lanceur) ;
+                      sans lui, les changements proposés sont appliqués d'office
+    --nom FICHIER     nom du deck quand l'entrée est une liste intermédiaire (chaine.py,
+                      relance après équilibrage)
 
-Équilibrage (comptes par fonction, retraits / ajouts proposés ; voir equilibrage.py) :
-    --favoriser-type TYPE  favorise ce type de carte dans les ajouts (creature, instant,
-                      sorcery, artifact, enchantment, planeswalker, battle ; répétable,
-                      le premier donné est le plus favorisé) ; ne vaut pas --mot-cle :
-                      sans effet sur les terrains ni sur le thème
-    --cout-min N / --cout-max N  valeur de mana min / max des ajouts proposés (tous, ramp compris)
-    --interactif      terrains, puis équilibrage : retraits / ajouts à cocher dans un écran
-                      (ajouté par le lanceur) ; sans lui, terrains appliqués d'office et
-                      rapport d'équilibrage seulement
-    --sans-equilibrage  saute l'équilibrage
-    --nom FICHIER     nom du deck quand l'entrée est une liste intermédiaire (relance
-                      automatique après équilibrage)
-
-Fichiers (à la racine du projet, le parent de src/) : la decklist finale est
-decklist/<même nom que le deck de départ> (copiée dans le presse-papier) ;
-les rapports vont dans rapports/ ; les données Scryfall dans scryfall_data/.
+Fichiers (à la racine du projet, le parent de src/) : les rapports et la liste proposée
+vont dans rapports/ ; les données Scryfall dans scryfall_data/.
 Terrains bannis pour tous les decks : liste « terrains_bannis » (noms) de
 config/sets_config.json ; jamais proposés, retirés du deck s'ils y sont.
 
@@ -93,7 +79,6 @@ import math
 import os
 import re
 import statistics
-import subprocess
 import sys
 import time
 from collections import Counter
@@ -1846,8 +1831,7 @@ def choose_lands(args, deck_path, deck_name, cards, alias, res, pt_input=None, p
                if total != target else "Terrain imposé retiré : propositions refaites.")
 
 
-def main():
-    import equilibrage     # pas en tête du module : equilibrage importe manabase
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck")
     ap.add_argument("--commander")
@@ -1863,11 +1847,6 @@ def main():
     ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT",
                     help="type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)")
     ap.add_argument("--allow-game-changers", action="store_true")
-    ap.add_argument("--favoriser-type", action="append", default=[], metavar="TYPE",
-                    choices=equilibrage.CARD_TYPES,
-                    help="équilibrage : type de carte favorisé dans les ajouts (cumulable)")
-    ap.add_argument("--cout-min", type=int, metavar="N", help="équilibrage : valeur de mana minimale des ajouts")
-    ap.add_argument("--cout-max", type=int, metavar="N", help="équilibrage : valeur de mana maximale des ajouts")
     ap.add_argument("--sans-dependance-types", action="store_true")
     for k in FAMILIES:
         ap.add_argument(f"--{k}", action="store_true")
@@ -1894,19 +1873,13 @@ def main():
     ap.add_argument("--avec-basiques", action="store_true",
                     help="désactive le mode sans basiques automatique (ramp par type uniquement)")
     ap.add_argument("--refresh", action="store_true")
-    ap.add_argument("--homogeneise", action="store_true", help=argparse.SUPPRESS)  # ancien nom : désormais par défaut
-    ap.add_argument("--no-homogeneise", action="store_true")
-    ap.add_argument("--no-vault", action="store_true")
-    ap.add_argument("--no-clipboard", action="store_true")
     ap.add_argument("--interactif", action="store_true",
-                    help="terrains puis équilibrage : retraits / ajouts proposés à cocher (ajouté par le lanceur)")
-    ap.add_argument("--sans-equilibrage", action="store_true", help="saute l'équilibrage (equilibrage.py)")
+                    help="écran des terrains : retraits / ajouts proposés à cocher (ajouté par le lanceur)")
     ap.add_argument("--nom", help="nom du deck quand l'entrée est une liste intermédiaire (relance après équilibrage)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     deck_path = Path(args.deck).resolve()
     deck_name = args.nom or deck_path.name        # rapports, decklist/ et vault gardent le nom du deck
-    stem = Path(deck_name).stem
     if not deck_path.exists():
         error(f"Fichier introuvable : {deck_path}")
         sys.exit(1)
@@ -1933,37 +1906,10 @@ def main():
     res = run(args, deck_path, deck_name, cards, alias)
     if args.interactif:
         res = choose_lands(args, deck_path, deck_name, cards, alias, res)
-    report_path, prop_path, cmd, rep_dir = res["report_path"], res["prop_path"], res["cmd"], res["rep_dir"]
     out("")
-    success(f"Rapport : {lien(report_path)}")
-    success(f"Liste proposée (intermédiaire) : {lien(prop_path)}")
-    if args.no_homogeneise:
-        muted("Les cartes ajoutées n'ont pas de set : lance homogeneise_sets.py pour "
-              "harmoniser les impressions.")
-        return
-    script = Path(__file__).resolve().with_name("homogeneise_sets.py")
-    if not script.exists():
-        error(f"homogeneise_sets.py introuvable à côté de ce script ({script}).")
-        sys.exit(1)
-    if not args.sans_equilibrage:
-        info("\nÉquilibrage du deck ...\n")
-        new = equilibrage.in_chain(prop_path, stem, cmd, cards, alias, args, args.taille, args.interactif, rep_dir)
-        if new is not None:        # une seule relance, sans équilibrage : pas de boucle
-            info(f"\nRelance de la manabase sur la liste équilibrée ({new.name}) ...\n")
-            relaunch = equilibrage.relaunch_args(sys.argv[1:], args.deck, str(new), deck_name)
-            sys.exit(subprocess.run([sys.executable, str(Path(__file__).resolve()), *relaunch]).returncode)
-    info(f"\nHomogénéisation des impressions ({prop_path.name}) ...\n")
-    cmd_line = [sys.executable, str(script), str(prop_path), "--nom", deck_name]
-    if cmd is not None:
-        cmd_line += ["--commandant", cmd["name"]]
-    if args.no_clipboard:
-        cmd_line.append("--no-clipboard")
-    if args.no_vault:
-        cmd_line.append("--no-vault")
-    res = subprocess.run(cmd_line)
-    if res.returncode != 0:
-        error(f"homogeneise_sets.py a échoué (code {res.returncode}).")
-        sys.exit(res.returncode)
+    success(f"Rapport : {lien(res['report_path'])}")
+    success(f"Liste proposée : {lien(res['prop_path'])}")
+    muted("Équilibrage, impressions et vault : chaine.py (entrée « Chaîne complète » du lanceur).")
 
 
 if __name__ == "__main__":

@@ -644,12 +644,6 @@ class Chaine(unittest.TestCase):
         self.assertEqual(new, self.tmp / "X.equilibrage_propose.txt")
         self.assertEqual(new.read_text(encoding="utf-8").split("\n")[:3], ["1 Chef", "1 Forest", "1 Pioche Verte"])
 
-    def test_relance_args(self):
-        argv = ["originaux/X.txt", "--commander", "Chef", "--landfall", "--interactif", "--no-clipboard"]
-        self.assertEqual(eq.relaunch_args(argv, "originaux/X.txt", "/r/X.equilibrage_propose.txt", "X.txt"),
-                         ["/r/X.equilibrage_propose.txt", "--commander", "Chef", "--landfall", "--no-clipboard",
-                          "--sans-equilibrage", "--nom", "X.txt"])
-
 
 class RelanceTousEtLanceur(unittest.TestCase):
     def test_relance_tous_interactif_par_defaut(self):
@@ -691,15 +685,17 @@ class RelanceTousEtLanceur(unittest.TestCase):
         opts_eq = {o for o, *_ in eq_s["options"]}
         self.assertTrue({"--commander", "--favoriser-type", "--taille"} <= opts_eq)
 
-    def test_aide_manabase_documente_chaque_option(self):
+    def test_aide_manabase_et_chaine_documentent_chaque_option(self):
         import re
         from aide import RACINE
-        src = (RACINE / "src" / "manabase.py").read_text(encoding="utf-8")
-        doc = src.split('"""')[1]
-        main = src[src.index("def main():"):src.index("args = ap.parse_args()")]
-        flags = set(re.findall(r'add_argument\(\s*"(--[\w-]+)"(?![^\n]*SUPPRESS)', main))
-        self.assertEqual(sorted(f for f in flags if f not in doc), [])
-        self.assertIn("description=__doc__", main)
+        for script, debut, fin in (("manabase.py", "def main(", "args = ap.parse_args("),
+                                   ("chaine.py", "def parser(", "return ap")):
+            src = (RACINE / "src" / script).read_text(encoding="utf-8")
+            doc = src.split('"""')[1]
+            main = src[src.index(debut):src.index(fin)]
+            flags = set(re.findall(r'add_argument\(\s*"(--[\w-]+)"(?![^\n]*SUPPRESS)', main))
+            self.assertEqual(sorted(f for f in flags if f not in doc), [], script)
+            self.assertIn("description=__doc__", main)
 
     def test_lanceur_ajoute_interactif(self):
         la = self.lanceur()

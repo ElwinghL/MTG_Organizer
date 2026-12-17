@@ -4,7 +4,7 @@ Outils Python (Linux) pour optimiser et documenter des decks **Magic: The Gather
 
 Ce que fait le projet, à partir d'une decklist :
 
-1. **optimise la base de mana** : choisit les terrains qui maximisent la probabilité de jouer ses sorts dans les temps (simulation) ;
+1. **optimise la base de mana** : choisit les terrains qui maximisent la probabilité de jouer ses sorts dans les temps (simulation), puis **équilibre** le deck (ramp, pioche, removal...) ;
 2. **harmonise les impressions** : choisit un set cohérent pour chaque carte, selon tes préférences ;
 3. **génère un vault Obsidian** : une note par deck (présentation, rapport), par carte, par mot-clé, par type de carte, avec les rulings ;
 4. **prépare l'import dans Tabletop Simulator** : chaque note de deck donne le dos de carte et le playmat associés à son identité de couleur ou au deck lui-même (`config/tts.json`), la commande `playmat` prête à coller dans le chat de TTS, et le lien Moxfield ou la liste à donner à l'importeur (commandant, deck, sideboard et jetons, dans le format vérifié par des imports réels : `tests/tts/FORMAT.md`). `tts.py` copie ces éléments un par un.
@@ -18,7 +18,7 @@ Tout se pilote depuis le **lanceur** ; chaque script reste utilisable seul en li
 3. Mets une decklist dans `originaux/` (seul dossier proposé par le lanceur).
 
 Les scripts de `src/` n'utilisent que la bibliothèque standard et se lancent aussi directement :
-`python3 src/manabase.py originaux/MonDeck.txt --commander "Nom du commandant"`
+`python3 src/chaine.py originaux/MonDeck.txt --commander "Nom du commandant"` (chaîne complète) ou `python3 src/manabase.py ...` (terrains seulement)
 
 ## Organisation des dossiers
 
@@ -47,18 +47,19 @@ Dans un terminal, les chemins affichés par les scripts (rapports, listes, notes
 
 ## La chaîne principale
 
-`manabase.py` → `equilibrage.py` → `homogeneise_sets.py` → `vault_obsidian.py`
+Entrée « Chaîne complète » du lanceur, ou `src/chaine.py` : `manabase.py` → `equilibrage.py` → (`manabase.py` à nouveau) → `homogeneise_sets.py` → `vault_obsidian.py`.
+L'entrée « Mana base » (`manabase.py` seul) ne fait que l'étape 1 : rapport et liste proposée dans `rapports/`, sans rien d'autre.
 
-1. **Mana base** : optimise les terrains (recuit simulé + simulation Monte Carlo), ajoute des utilitaires de mana si le deck a de la place, écrit `rapports/<deck>.manabase.txt` et une liste proposée.
-2. **Équilibrage** : compte les cartes par fonction et propose des retraits / ajouts (voir [Équilibrage du deck](#équilibrage-du-deck)). Depuis le lanceur, les changements cochés sont appliqués et la manabase est relancée une fois sur la liste modifiée.
+1. **Mana base** : optimise les terrains (recuit simulé + simulation Monte Carlo), ajoute des utilitaires de mana si le deck a de la place, écrit `rapports/<deck>.manabase.txt` et une liste proposée. Depuis le lanceur, les changements passent par l'[écran des terrains](#écran-des-terrains).
+2. **Équilibrage** : compte les cartes par fonction et propose des retraits / ajouts (voir [Équilibrage du deck](#équilibrage-du-deck)). Depuis le lanceur, les changements cochés sont appliqués ; si des cartes ont changé, la manabase est refaite une fois sur la liste modifiée, avec son écran des terrains.
 3. **Homogénéiser les sets** : choisit les impressions pour minimiser le nombre de sets différents (basiques SOS, foils évités, sets favoris/interdits respectés). La liste finale va dans `decklist/` et dans le presse-papier : colle-la dans Moxfield. L'impression du commandant est notée à part, dans `config/commandants.json`.
 4. **Vault Obsidian** : met à jour les notes du deck (voir [Vault Obsidian](#vault-obsidian)).
 
-`--no-homogeneise` coupe après l'étape 1, `--sans-equilibrage` saute l'étape 2, `--no-vault` saute l'étape 4, `--no-clipboard` évite la copie.
+Options de `chaine.py` : `--no-homogeneise` coupe après l'étape 2, `--sans-equilibrage` saute l'étape 2, `--no-vault` saute l'étape 4, `--no-clipboard` évite la copie, `--interactif` ouvre les écrans à cocher (ajouté par le lanceur). Ses autres options sont celles de la manabase (ci-dessous), passées telles quelles, plus `--favoriser-type` et `--cout-min` / `--cout-max` pour l'équilibrage.
 
 `homogeneise_sets.py --tous` (ou l'option dans le lanceur) refait **seulement** l'homogénéisation de tous les decks de `decklist/`, sur place : ni rapports, ni vault, ni presse-papier. Utile après un changement de sets favoris ou d'impressions forcées (sauvegarde `decklist/` avant si besoin : les fichiers sont réécrits).
 
-### Options de la manabase (principales)
+### Options de la manabase (principales, aussi acceptées par la chaîne)
 
 | Option | Effet |
 |---|---|
@@ -75,26 +76,26 @@ Dans un terminal, les chemins affichés par les scripts (rapports, listes, notes
 | `--biland "Nom" "Nom"…` | Impose ces terrains, même avec `--bilands-engages` (exceptions) |
 | `--libre` | Ne verrouille aucun terrain, sauf basiques, Temple of the False God, Reliquary Tower |
 | `--allow-game-changers` | Autorise les Game Changers dans les propositions |
-| `--favoriser-type TYPE` | Équilibrage : favorise ce type de carte dans les ajouts (`creature`, `instant`, `sorcery`, `artifact`, `enchantment`, `planeswalker`, `battle`) ; répétable, le premier donné est le plus favorisé. Ne vaut pas `--mot-cle` : sans effet sur les terrains de la manabase ni sur le thème (Utilitaire) ; pour cela, ajoute `--mot-cle TYPE` |
-| `--cout-min N` / `--cout-max N` | Équilibrage : valeur de mana minimale / maximale des ajouts proposés, pour tous les ajouts, ramp compris (ex. `--cout-min 5` pour un deck qui veut des cartes chères) |
+| `--favoriser-type TYPE` | Chaîne seulement, équilibrage : favorise ce type de carte dans les ajouts (`creature`, `instant`, `sorcery`, `artifact`, `enchantment`, `planeswalker`, `battle`) ; répétable, le premier donné est le plus favorisé. Ne vaut pas `--mot-cle` : sans effet sur les terrains de la manabase ni sur le thème (Utilitaire) ; pour cela, ajoute `--mot-cle TYPE` |
+| `--cout-min N` / `--cout-max N` | Chaîne seulement, équilibrage : valeur de mana minimale / maximale des ajouts proposés, pour tous les ajouts, ramp compris (ex. `--cout-min 5` pour un deck qui veut des cartes chères) |
 | `--sims N` `--iterations N` `--restarts N` `--seed N` | Réglages de précision / reproductibilité |
 | `--bonus-multi X` | Poids des terrains multicolores |
 | `--refresh` | Met à jour les données Scryfall |
-| `--interactif` / `--sans-equilibrage` | Terrains puis équilibrage : retraits / ajouts à cocher (ajouté automatiquement par le lanceur ; voir [Écran des terrains](#écran-des-terrains)) / équilibrage sauté. Sans `--interactif` : changements de terrains appliqués d'office, rapport d'équilibrage seulement |
+| `--interactif` | Écran des terrains (et, dans la chaîne, de l'équilibrage) : retraits / ajouts à cocher, ajouté automatiquement par le lanceur ; voir [Écran des terrains](#écran-des-terrains). Sans lui : changements de terrains appliqués d'office, rapport d'équilibrage seulement |
 
 Exemple :
 ```bash
-python3 src/manabase.py originaux/MonDeck.txt --commander "Chat Plot de Paille" \
+python3 src/chaine.py originaux/MonDeck.txt --commander "Chat Plot de Paille" \
     --gate --landfall --libre --mot-cle devotion --tribal Shapeshifter
 ```
 
 ### Écran des terrains
 
-Avec `--interactif` (lanceur, `relance_tous.py`), les changements de terrains et d'utilitaires de mana proposés par la manabase passent par une liste à cocher avant l'équilibrage, **tout coché au départ**. Sections : Retirer, Ajouter (avec la quantité et la description du terrain), Imposés (Urborg, Bojuka Bog, Yavimaya, Maze's End, Gond Gate, `--biland`, et le plancher de basiques par couleur).
+Avec `--interactif` (lanceur, `relance_tous.py`, à chaque passage de la manabase), les changements de terrains et d'utilitaires de mana proposés par la manabase passent par une liste à cocher avant l'équilibrage, **tout coché au départ**. Sections : Retirer, Ajouter (avec la quantité et la description du terrain), Imposés (Urborg, Bojuka Bog, Yavimaya, Maze's End, Gond Gate, `--biland`, et le plancher de basiques par couleur).
 
 - Espace décoche / recoche, → ouvre Scryfall, **b** bannit le terrain pour tous les decks (`terrains_bannis` de `config/sets_config.json`), **r** sur un imposé le retire de ce deck, et du deck s'il y est (mémorisé dans `terrains_retires`, par deck ; sur un basique, seul le plancher est retiré). Entrée valide, Échap garde la liste telle qu'avant l'écran.
 - Les changements cochés sont appliqués. Si le deck n'a plus le compte de la proposition (un ajout décoché, un retrait décoché), l'optimisation est refaite : les choix cochés et les terrains gardés restent, les ajouts décochés et les terrains retirés ne sont plus proposés pendant cette session, et l'écran revient avec d'autres propositions, jusqu'au compte juste.
-- Seuls les changements retenus vont dans `rapports/<deck>.manabase_proposee.txt`, puis la chaîne continue. La relance de la manabase après l'équilibrage applique encore ses terrains d'office (l'écran y reviendra avec la sortie du chaînage de `manabase.py`).
+- Seuls les changements retenus vont dans `rapports/<deck>.manabase_proposee.txt` ; dans la chaîne, l'équilibrage suit.
 
 ### Règles appliquées automatiquement
 
@@ -138,7 +139,7 @@ Le deck peut venir de `decklist/` ou de `originaux/` (le lanceur propose les deu
 ## Relancer tous les decks d'un coup
 
 Entrée « Relancer tous les decks » du lanceur, ou `python3 src/relance_tous.py`.
-Pour chaque `decklist/*.txt`, rejoue la chaîne **manabase → homogeneise_sets → vault** avec les options du dernier lancement de `manabase.py` (lues dans `vault/.historique.jsonl`). Un deck sans historique est relancé sans option (signalé). Le presse-papier n'est pas touché ; un récapitulatif (✔/✘, durée) clôt le run.
+Pour chaque `decklist/*.txt`, rejoue la chaîne complète (`chaine.py`) avec les options de son dernier lancement de `chaine.py`, ou de `manabase.py` avant `chaine.py` (lues dans `vault/.historique.jsonl`). Un deck sans historique est relancé sans option (signalé). Le presse-papier n'est pas touché ; un récapitulatif (✔/✘, durée) clôt le run.
 
 | Option | Effet |
 |---|---|
@@ -181,6 +182,7 @@ Ne modifie pas les notes générées à la main : elles sont réécrites à chaq
 | Script | Rôle |
 |---|---|
 | `apercu_prints.py` | Page locale des impressions d'un deck, en deux colonnes (deck à gauche, choix à droite) : origine de chaque impression (choisie, forcée, préférée, algo), choix d'une autre impression pour tous les decks (celle du commandant va dans `config/commandants.json`), ★ favori / neutre / ⚠ déconseillé / ⛔ banni par set. Mode « Jetons » : forcer l'impression d'un jeton sur tous les decks, ou laisser le choix automatique |
+| `chaine.py` | Enchaîne manabase, équilibrage, impressions et vault (voir [La chaîne principale](#la-chaîne-principale)) |
 | `equilibrage.py` | Comptes par fonction et retraits / ajouts proposés (voir [Équilibrage du deck](#équilibrage-du-deck)) |
 | `tts.py` | Copie le dos de carte d'un deck, puis, à chaque Entrée, sa liste pour l'importeur de Tabletop Simulator et la commande `playmat` |
 | `sets_config.py` | Sets favoris / déconseillés / bannis, set des basiques (`liste`, `favori ajouter CODE`, `interdit ajouter CODE`, `banni ajouter CODE`, `terrains CODE`, `reinitialiser`) |
@@ -211,7 +213,7 @@ Il teste chaque accès sans rien télécharger, vérifie que les champs de carte
 - *Téléchargement ou rulings en échec* : lance **Données Scryfall** avec `--diagnostic` (voir ci-dessus).
 - *Carte introuvable* : vérifie l'orthographe anglaise ; les cartes custom doivent être dans `custom/`.
 - *Moxfield refuse la liste* : n'y mets pas de lignes de commentaire (`//` est rejeté) ; utilise la note du vault pour documenter.
-- *Le vault n'a pas les options d'un ancien deck* : relance la manabase une fois depuis le lanceur, ou complète la note à la main.
+- *Le vault n'a pas les options d'un ancien deck* : relance la chaîne complète une fois depuis le lanceur, ou complète la note à la main.
 
 ## Tests
 

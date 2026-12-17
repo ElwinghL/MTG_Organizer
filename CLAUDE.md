@@ -25,11 +25,11 @@
 - Rust / JS: Prefer quiet flags (`cargo check -q`, `npm test -- --silent`) to reduce output logs on success.
 
 ## Running scripts (ESSENTIAL)
-- When running the project scripts manually (manabase.py, homogeneise_sets.py, relance_tous.py, lanceur.py), ALWAYS pass `--no-clipboard`. Without it, xclip stays alive holding the output pipe and the command never returns.
+- When running the project scripts manually (chaine.py, homogeneise_sets.py, equilibrage.py, tts.py), ALWAYS pass `--no-clipboard` (relance_tous.py adds it itself; manabase.py never copies). Without it, xclip stays alive holding the output pipe and the command never returns.
 
 ## Data flow
-- `originaux/` (raw Moxfield exports, input) -> `manabase.py` -> `homogeneise_sets.py` -> `decklist/<deck>.txt` (reference list) -> `vault_obsidian.py` -> `vault/`.
-- `manabase.py` chains the next two scripts by default: it rewrites `decklist/`, the clipboard and the vault. To only produce reports in `rapports/`, pass `--no-homogeneise --no-vault --no-clipboard`.
+- `originaux/` (raw Moxfield exports, input) -> `chaine.py` [`manabase.py` -> `equilibrage` -> `manabase.py` again if cards changed -> `homogeneise_sets.py`] -> `decklist/<deck>.txt` (reference list) -> `vault_obsidian.py` -> `vault/`.
+- `manabase.py` only does the mana base: it writes `rapports/` and nothing else. `chaine.py` chains the steps and rewrites `decklist/`, the clipboard and the vault; to only produce reports in `rapports/`, pass `--no-homogeneise --no-vault --no-clipboard`.
 - `decklist/`, `originaux/`, `config/`, `rapports/`, `vault/`, `scryfall_data/` are gitignored user data: never assume git can restore them.
 
 ## Known pitfalls

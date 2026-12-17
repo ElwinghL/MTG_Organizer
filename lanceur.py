@@ -44,51 +44,64 @@ _OLD_STATE_FILE = Path.home() / ".mtg_lanceur.json"    # ancien emplacement (mig
 # Description des scripts et de leurs options
 # (option, argument, description, répétable)
 # ---------------------------------------------------------------------------
+# Options de manabase.py, reprises par la chaîne complète (qui les lui passe)
+MANA_OPTIONS = [
+    ("--commander", "NOM", "Commandant : fixe l'identité couleur", False),
+    ("--taille", "N", "Taille cible du deck sans commandant (défaut 99 ; terrains et sources s'adaptent)", False),
+    ("--gate", "", "Maximise les Gates (guildgates...)", False),
+    ("--cave", "", "Maximise les Caves", False),
+    ("--lair", "", "Maximise les Lairs (trilands à rebond)", False),
+    ("--desert", "", "Maximise les Deserts", False),
+    ("--planet", "", "Maximise les Planets", False),
+    ("--town", "", "Maximise les Towns", False),
+    ("--landfall", "", "Force la synergie landfall (fetchlands, karoos)", False),
+    ("--perte-vie", "", "Force la synergie perte de PV (shocks, pain, fetchs)", False),
+    ("--gain-vie", "", "Force la synergie gain de PV", False),
+    ("--no-auto", "", "Désactive la détection automatique des synergies", False),
+    ("--tribal", "TYPE", "Autorise les terrains d'un type de créature", True),
+    ("--no-tribal", "", "Force la non-tribalisation : exclut/retire tous les terrains tribaux", False),
+    ("--sans-basiques", "", "Aucun terrain de base (exclut aussi Evolving Wilds & co) ; favorise duals/triomes/shocks pour le ramp par type. Auto si le ramp cherche par type", False),
+    ("--sans-degats", "", "Exclut les terrains qui infligent des dégâts / font perdre de la vie (painlands, Horizon lands, Ancient Tomb, City of Brass…)", False),
+    ("--bilands-engages", "[PRIX]", "Remplace les bi-lands chers qui entrent non engagés (≥ PRIX $, défaut 10) par des versions engagées / moins chères", False),
+    ("--biland", "NOM...", "Impose ces terrains (toujours dans le deck, même avec --bilands-engages)", False),
+    ("--avec-basiques", "", "Empêche le mode sans basiques automatique", False),
+    ("--libre", "", "Ne verrouille aucun terrain (sauf basiques, Temple of the False God, Reliquary Tower)", False),
+    ("--mot-cle", "MOT", "Type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)", True),
+    ("--allow-game-changers", "", "Autorise les Game Changers", False),
+    ("--sans-dependance-types", "", "Exclut les terrains dépendant des types de base", False),
+    ("--sims", "N", "Parties simulées (défaut 5000, 0 = aucune)", False),
+    ("--iterations", "N", "Itérations du recuit simulé (défaut 5000)", False),
+    ("--restarts", "N", "Essais indépendants (défaut 30)", False),
+    ("--seed", "N", "Graine aléatoire", False),
+    ("--bonus-multi", "X", "Bonus par couleur supplémentaire d'un terrain (défaut 0.100)", False),
+    ("--refresh", "", "Retélécharge les données Scryfall", False),
+]
+
 SCRIPTS = [
     {
-        "file": "manabase.py",
-        "label": "Mana base",
-        "desc": "Optimise les terrains du deck, puis harmonise les impressions "
-                "et copie la liste dans le presse-papier.",
+        "file": "chaine.py",
+        "label": "Chaîne complète",
+        "desc": "Mana base (terrains à cocher), équilibrage (retraits / ajouts à cocher), manabase refaite si "
+                "l'équilibrage a changé des cartes, harmonisation des impressions, vault, et copie de la liste "
+                "dans le presse-papier.",
         "deck": True,
-        "options": [
-            ("--commander", "NOM", "Commandant : fixe l'identité couleur", False),
-            ("--taille", "N", "Taille cible du deck sans commandant (défaut 99 ; terrains et sources s'adaptent)", False),
-            ("--gate", "", "Maximise les Gates (guildgates...)", False),
-            ("--cave", "", "Maximise les Caves", False),
-            ("--lair", "", "Maximise les Lairs (trilands à rebond)", False),
-            ("--desert", "", "Maximise les Deserts", False),
-            ("--planet", "", "Maximise les Planets", False),
-            ("--town", "", "Maximise les Towns", False),
-            ("--landfall", "", "Force la synergie landfall (fetchlands, karoos)", False),
-            ("--perte-vie", "", "Force la synergie perte de PV (shocks, pain, fetchs)", False),
-            ("--gain-vie", "", "Force la synergie gain de PV", False),
-            ("--no-auto", "", "Désactive la détection automatique des synergies", False),
-            ("--tribal", "TYPE", "Autorise les terrains d'un type de créature", True),
-            ("--no-tribal", "", "Force la non-tribalisation : exclut/retire tous les terrains tribaux", False),
-            ("--sans-basiques", "", "Aucun terrain de base (exclut aussi Evolving Wilds & co) ; favorise duals/triomes/shocks pour le ramp par type. Auto si le ramp cherche par type", False),
-            ("--sans-degats", "", "Exclut les terrains qui infligent des dégâts / font perdre de la vie (painlands, Horizon lands, Ancient Tomb, City of Brass…)", False),
-            ("--bilands-engages", "[PRIX]", "Remplace les bi-lands chers qui entrent non engagés (≥ PRIX $, défaut 10) par des versions engagées / moins chères", False),
-            ("--biland", "NOM...", "Impose ces terrains (toujours dans le deck, même avec --bilands-engages)", False),
-            ("--avec-basiques", "", "Empêche le mode sans basiques automatique", False),
-            ("--libre", "", "Ne verrouille aucun terrain (sauf basiques, Temple of the False God, Reliquary Tower)", False),
-            ("--mot-cle", "MOT", "Type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)", True),
-            ("--allow-game-changers", "", "Autorise les Game Changers", False),
+        "options": MANA_OPTIONS + [
             ("--favoriser-type", "TYPE", "Équilibrage : favorise ce type dans les ajouts (creature, instant, sorcery, artifact, enchantment, planeswalker, battle ; cumulable, le 1er donné en priorité ; sans effet sur les terrains : ce n'est pas un --mot-cle)", True),
             ("--cout-min", "N", "Équilibrage : valeur de mana minimale des ajouts proposés (tous, ramp compris)", False),
             ("--cout-max", "N", "Équilibrage : valeur de mana maximale des ajouts proposés", False),
             ("--sans-equilibrage", "", "Saute l'équilibrage (comptes par fonction, retraits / ajouts à cocher)", False),
-            ("--sans-dependance-types", "", "Exclut les terrains dépendant des types de base", False),
-            ("--sims", "N", "Parties simulées (défaut 5000, 0 = aucune)", False),
-            ("--iterations", "N", "Itérations du recuit simulé (défaut 5000)", False),
-            ("--restarts", "N", "Essais indépendants (défaut 30)", False),
-            ("--seed", "N", "Graine aléatoire", False),
-            ("--bonus-multi", "X", "Bonus par couleur supplémentaire d'un terrain (défaut 0.100)", False),
-            ("--refresh", "", "Retélécharge les données Scryfall", False),
             ("--no-homogeneise", "", "Ne lance pas l'homogénéisation ensuite", False),
             ("--no-vault", "", "Ne met pas à jour le vault Obsidian en fin de chaîne", False),
             ("--no-clipboard", "", "Pas de copie dans le presse-papier", False),
         ],
+    },
+    {
+        "file": "manabase.py",
+        "label": "Mana base",
+        "desc": "Optimise les terrains du deck seulement (changements à cocher) : "
+                "écrit rapports/<deck>.manabase_proposee.txt, sans équilibrage, impressions ni vault.",
+        "deck": True,
+        "options": MANA_OPTIONS,
     },
     {
         "file": "equilibrage.py",
@@ -163,7 +176,7 @@ SCRIPTS = [
     {
         "file": "relance_tous.py",
         "label": "Relancer tous les decks",
-        "desc": "Rejoue la chaîne complète (manabase -> homogeneise_sets -> vault) sur tous les decks de decklist/, "
+        "desc": "Rejoue la chaîne complète (chaine.py : manabase -> équilibrage -> impressions -> vault) sur tous les decks de decklist/, "
                 "avec les options de leur dernier lancement (historique).",
         "deck": False,
         "options": [
@@ -320,10 +333,34 @@ def log_run(cmd):
 def load_state():
     for p in (STATE_FILE, _OLD_STATE_FILE):
         try:
-            return json.loads(p.read_text(encoding="utf-8"))
+            return migrate_memo(json.loads(p.read_text(encoding="utf-8")))
         except Exception:
             continue
     return {}
+
+
+# Options de chaîne que manabase.py n'accepte plus depuis chaine.py (valeur : nombre d'arguments)
+CHAIN_ONLY = {"--favoriser-type": 1, "--cout-min": 1, "--cout-max": 1, "--sans-equilibrage": 0,
+              "--no-homogeneise": 0, "--no-vault": 0, "--no-clipboard": 0, "--homogeneise": 0}
+
+
+def migrate_memo(state):
+    """Avant chaine.py, l'entrée « Mana base » portait toute la chaîne : ses options mémorisées deviennent
+    celles de la chaîne complète (si elle n'en a pas), et la manabase perd celles qu'elle refuserait."""
+    for memo in state.get("memo_decks", {}).values():
+        old = memo.get("manabase.py")
+        if old is None:
+            continue
+        memo.setdefault("chaine.py", old)
+        toks, kept, i = split_args(old), [], 0
+        while i < len(toks):
+            if toks[i] in CHAIN_ONLY:
+                i += 1 + CHAIN_ONLY[toks[i]]
+                continue
+            kept.append(toks[i])
+            i += 1
+        memo["manabase.py"] = shlex.join(kept)
+    return state
 
 
 def save_state(state):
@@ -340,7 +377,7 @@ def build_command(script, deck, args_text):
     if script["deck"] and deck.strip():
         cmd.append(deck.strip().strip("\"'"))
     cmd += split_args(args_text)
-    if script["file"] == "manabase.py" and "--interactif" not in cmd:
+    if script["file"] in ("chaine.py", "manabase.py") and "--interactif" not in cmd:
         cmd.append("--interactif")      # depuis le lanceur : terrains (et équilibrage) à cocher
     return cmd
 
@@ -502,7 +539,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
                 yield from sets_config_completions(before)
                 return
             m = re.search(r"--commander\s+(\"?)([^\"]*)$", before)
-            if m and cur()["file"] in ("manabase.py", "equilibrage.py"):
+            if m and cur()["file"] in ("chaine.py", "manabase.py", "equilibrage.py"):
                 raw = m.group(0).split(None, 1)[1] if len(m.group(0).split(None, 1)) > 1 else ""
                 words = m.group(2).lower().split()
                 hits = [n for n in names if all(w in n.lower() for w in words)]
@@ -512,7 +549,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
                                      display=n)
                 return
             vals = (option_values(before, value_lists)
-                    if cur()["file"] in ("manabase.py", "equilibrage.py") else None)
+                    if cur()["file"] in ("chaine.py", "manabase.py", "equilibrage.py") else None)
             if vals:
                 raw, hits = vals
                 for v in hits:
@@ -647,7 +684,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         frags.append(("class:cmd", " " + preview(cmd) + "\n"))
         if s["deck"] and not deck_box.text.strip() and not scan_mode(s):
             frags.append(("class:warn", "\n ⚠ choisis d'abord le fichier du deck\n"))
-        if s["file"] == "manabase.py" and not names:
+        if s["file"] in ("chaine.py", "manabase.py") and not names:
             frags.append(("class:warn",
                           "\n ⚠ pas de cache Scryfall : lance « Données Scryfall » une fois "
                           "pour l'autocomplétion des commandants.\n"))

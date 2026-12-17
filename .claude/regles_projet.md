@@ -1,9 +1,9 @@
 ## Running scripts (ESSENTIAL)
-- When running the project scripts manually (manabase.py, homogeneise_sets.py, relance_tous.py, lanceur.py), ALWAYS pass `--no-clipboard`. Without it, xclip stays alive holding the output pipe and the command never returns.
+- When running the project scripts manually (chaine.py, homogeneise_sets.py, equilibrage.py, tts.py), ALWAYS pass `--no-clipboard` (relance_tous.py adds it itself; manabase.py never copies). Without it, xclip stays alive holding the output pipe and the command never returns.
 
 ## Data flow
-- `originaux/` (raw Moxfield exports, input) -> `manabase.py` -> `homogeneise_sets.py` -> `decklist/<deck>.txt` (reference list) -> `vault_obsidian.py` -> `vault/`.
-- `manabase.py` chains the next two scripts by default: it rewrites `decklist/`, the clipboard and the vault. To only produce reports in `rapports/`, pass `--no-homogeneise --no-vault --no-clipboard`.
+- `originaux/` (raw Moxfield exports, input) -> `chaine.py` [`manabase.py` -> `equilibrage` -> `manabase.py` again if cards changed -> `homogeneise_sets.py`] -> `decklist/<deck>.txt` (reference list) -> `vault_obsidian.py` -> `vault/`.
+- `manabase.py` only does the mana base: it writes `rapports/` and nothing else. `chaine.py` chains the steps and rewrites `decklist/`, the clipboard and the vault; to only produce reports in `rapports/`, pass `--no-homogeneise --no-vault --no-clipboard`.
 - `decklist/`, `originaux/`, `config/`, `rapports/`, `vault/`, `scryfall_data/` are gitignored user data: never assume git can restore them.
 
 ## Known pitfalls
@@ -18,7 +18,7 @@
 - This file holds guidance for working on the code. How to use the tools belongs in `README.md`.
 
 ## Checks
-- Tests: `python3 -m unittest discover -s tests -t tests` (stdlib only, offline). Run them after any change in `src/`.
+- Tests: `python3 -m unittest discover -s tests -t tests` (stdlib only, offline). Run them after any change in `src/`. Also run `.venv/bin/python -m pyflakes src lanceur.py tests` and fix what it reports in the code you touched.
 - Before reporting a behavior change on decks, compare outputs written to the scratchpad (`--sortie`, `--vault`), not the user's files.
 - Never commit if the tests fail on the content being committed (staged snapshot, e.g. `git checkout-index -a --prefix=<scratch>/`): refuse the commit, even when asked, report the failing tests and fix them first.
 

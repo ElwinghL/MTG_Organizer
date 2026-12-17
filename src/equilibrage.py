@@ -21,7 +21,7 @@ Entrée, Échap), puis tout le deck par catégorie (Espace = retirer, c = proté
 retirées ramènent aux suggestions. Échap sort en gardant ce qui a été validé. La liste modifiée va dans
 rapports/<deck>.equilibrage_propose.txt, sans toucher à decklist/ ni rien relancer. En fin de script, la
 liste finale (modifiée, sinon celle analysée) est copiée dans le presse-papier, sauf --no-clipboard.
-Dans la chaîne, manabase.py l'appelle avant l'homogénéisation, puis se relance sur la liste modifiée.
+Dans la chaîne, chaine.py l'appelle après la manabase, puis relance la manabase sur la liste modifiée.
 
 Utilisation :
     python3 src/equilibrage.py decklist/MonDeck.txt --commander "Nom" [--landfall] [--tribal Merfolk]
@@ -706,19 +706,6 @@ def in_chain(prop_path, stem, cmd, oracle, alias, opts, target, interactive, rep
         return None
     print(f"Équilibrage : liste modifiée ({total} cartes pour {target}) -> {lien(new)}")
     return new
-
-
-def relaunch_args(argv, deck_arg, new_path, name):
-    """Options de la relance unique de manabase.py sur la liste équilibrée : même deck (--nom),
-    sans écran, sans nouvel équilibrage (garde-fou contre la boucle)."""
-    out, swapped = [], False
-    for a in argv:
-        if a == deck_arg and not swapped:
-            out.append(new_path)
-            swapped = True
-        elif a != "--interactif":
-            out.append(a)
-    return out + ["--sans-equilibrage", "--nom", name]
 
 
 def main(argv=None):

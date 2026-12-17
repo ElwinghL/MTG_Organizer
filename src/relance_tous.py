@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Relance la chaîne complète (manabase -> homogeneise_sets -> vault Obsidian) sur TOUS les decks de decklist/.
+"""Relance la chaîne complète (chaine.py : manabase -> équilibrage -> homogeneise_sets -> vault Obsidian)
+sur TOUS les decks de decklist/.
 
-Pour chaque deck, reprend les options du dernier lancement de manabase.py enregistré dans
-vault/.historique.jsonl (commandant, --gate, --sans-basiques, --sans-degats...). Un deck sans historique est
-relancé sans option (le commandant est alors déduit par manabase.py) et signalé dans le récapitulatif.
+Pour chaque deck, reprend les options du dernier lancement de chaine.py (ou de manabase.py, qui portait la
+chaîne avant chaine.py) enregistré dans vault/.historique.jsonl (commandant, --gate, --sans-basiques,
+--sans-degats...). Un deck sans historique est relancé sans option (le commandant est alors déduit par
+manabase.py) et signalé dans le récapitulatif.
 
   python3 src/relance_tous.py [--seulement NOM...] [--sauf NOM...] [--dry] [--garder-options-vault]
                               [--opts "--sans-degats"] [--continuer]
@@ -11,7 +13,8 @@ relancé sans option (le commandant est alors déduit par manabase.py) et signal
   --dry                  affiche les commandes sans rien lancer
   --opts "..."           options ajoutées à TOUS les decks (ex. "--sans-degats")
   --stop                 s'arrête au premier échec (défaut : continue et récapitule)
-  --sans-equilibrage     saute l'équilibrage ; sinon, pour chaque deck, retraits / ajouts à cocher (Échap : aucun)
+  --sans-equilibrage     saute l'équilibrage et tous les écrans ; sinon, pour chaque deck, terrains puis
+                         retraits / ajouts à cocher (Échap : aucun)
 Le presse-papier n'est jamais touché ; l'historique est complété à chaque relance.
 """
 import argparse
@@ -44,10 +47,10 @@ def load_history():
 
 
 def last_manabase(hist, deck):
-    """Options (liste) du dernier lancement de manabase.py pour ce deck, ou None."""
+    """Options (liste) du dernier lancement de chaine.py ou manabase.py pour ce deck, ou None."""
     for e in reversed(hist):
         cmd = e.get("cmd", [])
-        i = next((k for k, a in enumerate(cmd) if a.endswith("manabase.py")), None)
+        i = next((k for k, a in enumerate(cmd) if a.endswith(("chaine.py", "manabase.py"))), None)
         if i is None or i + 1 >= len(cmd) or cmd[i + 1].startswith("--"):
             continue
         if Path(cmd[i + 1]).name.lower() == deck.name.lower():
@@ -67,8 +70,8 @@ def log(cmd):
 
 
 def deck_command(deck, full, sans_equilibrage):
-    """Commande manabase.py d'un deck : équilibrage interactif sauf avec --sans-equilibrage."""
-    return [sys.executable, str(HERE / "manabase.py"), str(deck), *full, "--no-clipboard",
+    """Commande chaine.py d'un deck : écrans à cocher sauf avec --sans-equilibrage."""
+    return [sys.executable, str(HERE / "chaine.py"), str(deck), *full, "--no-clipboard",
             "--sans-equilibrage" if sans_equilibrage else "--interactif"]
 
 
@@ -112,7 +115,7 @@ def main():
     res, t0 = [], time.time()
     for n, (d, opts, full) in enumerate(plan, 1):
         cmd = deck_command(d, full, a.sans_equilibrage)
-        print(f"\n{'=' * 78}\n[{n}/{len(plan)}] {d.stem}\n$ python3 manabase.py {d.name} {' '.join(shlex.quote(x) for x in full)}\n{'=' * 78}", flush=True)
+        print(f"\n{'=' * 78}\n[{n}/{len(plan)}] {d.stem}\n$ python3 chaine.py {d.name} {' '.join(shlex.quote(x) for x in full)}\n{'=' * 78}", flush=True)
         log([x for x in cmd if x != "--no-clipboard"])
         t = time.time()
         try:

@@ -174,8 +174,9 @@ def deck_identity(ccard, cards):
 
 
 def last_manabase_cmd(deck_file):
-    """Dernier lancement de manabase.py sur ce deck (historique du lanceur), ou None."""
-    return next((e for e in reversed(load_history(deck_file)) if any("manabase" in a for a in e["cmd"])), None)
+    """Dernier lancement de chaine.py ou manabase.py sur ce deck (historique du lanceur), ou None."""
+    return next((e for e in reversed(load_history(deck_file))
+                 if any(a.endswith(("chaine.py", "manabase.py")) for a in e["cmd"])), None)
 
 
 def tts_urls(identity, stem, config_dir):
