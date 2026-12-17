@@ -2,7 +2,26 @@
   "permissions": {
     "deny": [
       "Skill(superpowers:test-driven-development)",
-      "Skill(superpowers:test-driven-development *)"
+      "Skill(superpowers:test-driven-development *)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Bash(rm -rf *)"
+    ],
+    "allow": [
+      "Bash(grep *)",
+      "Bash(rg *)",
+      "Bash(fd *)",
+      "Bash(jq *)",
+      "Bash(yq *)",
+      "Bash(tree *)",
+      "Bash(ctags *)",
+      "Bash(tokei *)",
+      "Bash(ruff check *)",
+      "Bash(cargo check *)",
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git push *)"
     ]
   },
   "enabledPlugins": {
