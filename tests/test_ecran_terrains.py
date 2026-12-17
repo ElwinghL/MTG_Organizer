@@ -207,6 +207,19 @@ class Boucle(unittest.TestCase):
         self.lancer(self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}, cap=3), [(["Island"], ["Watery Grave"])], [])
         self.assertEqual(self.options, [None])
 
+    def test_session_pilotee_sans_ecran(self):
+        # ce que fera la vue web : screen() puis submit(), sans prompt_toolkit ; case cochée : pas de relance
+        def run(*a, **k):
+            raise AssertionError("relance inattendue")
+        mb.run = run
+        s = mb.LandSession(argparse.Namespace(taille=5), "Deck.txt", CARDS, {}, self.res({"Island": 5}, {}, {}, cap=3))
+        sc = s.screen()
+        self.assertEqual((sc["option"], s.done), ({"name": "J'accepte plus de 3 terrains (plafond conseillé)",
+                                                  "checked": False}, False))
+        sc["option"]["checked"] = True
+        s.submit(([], []))
+        self.assertEqual((s.done, s.res["prop_path"].read_text(encoding="utf-8")), (True, "5 Island\n"))
+
     def test_echap_garde_la_liste_d_entree(self):
         r = self.lancer(self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}), [None], [])
         self.assertEqual(r["prop_path"].read_text(encoding="utf-8"), "3 Island\n")

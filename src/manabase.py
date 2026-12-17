@@ -1744,58 +1744,72 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
             + "".join(f" · {k.lower()}(s) : {', '.join(v)}" for k, v in fed.items() if v)}
 
 
-def choose_lands(args, deck_path, deck_name, cards, alias, res, pt_input=None, pt_output=None):
-    """Écran des terrains (--interactif) : retraits / ajouts proposés par run, tout coché au départ.
-    Les changements cochés sont appliqués. La boucle suit le plafond de terrains (conseillés + 3), pas la
-    taille du deck (les places libres ou en trop sont pour l'équilibrage) : au-dessus du plafond, une case
-    « J'accepte plus de N terrains » (décochée) ; tant qu'elle l'est, run est relancé pour retirer le
-    surplus (choix gardés en keep, ajouts décochés refusés pour la session) et l'écran revient ; si plus
-    rien n'est retirable d'office, tous les terrains du deck sont à cocher. Seul Échap sort avant.
-    b bannit le terrain (tous les decks), e ne le propose plus pour ce deck, r retire un imposé de ce
-    deck (et du deck : propositions refaites). Échap garde la liste d'avant l'écran.
-    Renvoie le dernier résultat de run, prop_path = liste choisie."""
-    import equilibrage
-    from sets_config import ban_land, exclude_land, retire_land
-    stem = Path(deck_name).stem
-    work = res["rep_dir"] / f"{stem}.terrains_coches.txt"
-    keep, refuse, msg, pre = {}, set(), "", True
-    option = None
+class LandSession:
+    """Logique de l'écran des terrains, sans affichage (la vue terminal choose_lands, plus tard la vue web) :
+    retraits / ajouts proposés par run, tout coché au départ ; les changements cochés sont appliqués. La boucle
+    suit le plafond de terrains (conseillés + 3), pas la taille du deck (les places libres ou en trop sont pour
+    l'équilibrage) : au-dessus du plafond, une case « J'accepte plus de N terrains » (décochée) ; tant qu'elle
+    l'est, run est relancé pour retirer le surplus (choix gardés en keep, ajouts décochés refusés pour la
+    session) et l'écran revient ; si plus rien n'est retirable d'office, tous les terrains du deck sont à cocher.
+    Seul Échap sort avant. ban (tous les decks), exclude (ce deck) et retire (un imposé, de ce deck et du deck :
+    propositions refaites) viennent des touches b, e et r.
+    Usage : tant que not done, afficher screen(), puis submit(coches) ; res = dernier résultat de run,
+    prop_path = liste choisie."""
 
-    def rows(qs):
-        return [{"name": n, "qty": q, "desc": res["desc"].get(n, ""), "cats": [], "rank": None}
-                for n, q in sorted(qs.items())]
+    def __init__(self, args, deck_name, cards, alias, res):
+        self.args, self.deck_name, self.cards, self.alias, self.res = args, deck_name, cards, alias, res
+        self.stem = Path(deck_name).stem
+        self.work = res["rep_dir"] / f"{self.stem}.terrains_coches.txt"
+        self.keep, self.refuse, self.msg, self.pre = {}, set(), "", True
+        self.option = None                 # case d'acceptation, cochée par la vue (option["checked"])
+        self.retired = []
+        self.done = False
 
-    def ban(n):
-        ban_land(n)
-        return f"{n} : banni de la manabase, pour tous les decks (config/sets_config.json)."
-
-    def deck_lands(path):
+    def deck_lands(self, path):
         """{nom : quantité} des terrains de la liste (commandant exclu : jamais un terrain)."""
         q = Counter()
         for e in parse_deck(path):
-            c = find_card(cards, alias, e["name"]) if e["name"] else None
+            c = find_card(self.cards, self.alias, e["name"]) if e["name"] else None
             if c and is_land(c):
                 q[c["name"]] += e["qty"]
         return q
 
-    while True:
-        retired = []
-        cap = res["land_cap"]           # None avec la synergie landfall : pas de plafond
-        if option is None and cap is not None and sum(deck_lands(res["prop_path"]).values()) > cap:
-            option = {"name": f"J'accepte plus de {cap} terrains (plafond conseillé)", "checked": False}
+    def screen(self):
+        """Ce que la vue affiche : lignes d'ajout / retrait, imposés, case, message, état, cochés au départ."""
+        res, cap = self.res, self.res["land_cap"]      # cap None avec la synergie landfall : pas de plafond
+        if self.option is None and cap is not None and sum(self.deck_lands(res["prop_path"]).values()) > cap:
+            self.option = {"name": f"J'accepte plus de {cap} terrains (plafond conseillé)", "checked": False}
 
-        def retire(n):
-            retire_land(stem, n)
-            retired.append(n)
-        picked = equilibrage.choose({}, rows(res["adds"]), rows(res["cuts"]), res["total"], args.taille, ban,
-                                    pt_input=pt_input, pt_output=pt_output, msg=msg, title="Terrains",
-                                    state=res["state"], on_retire=retire, preselect=pre,
-                                    on_exclude=lambda n: exclude_land(stem, n), option=option,
-                                    imposed=[{"name": n, "desc": d, "cats": [], "rank": None}
-                                             for n, d in res["imposed"]])
-        if picked is None:                 # Échap : la liste d'entrée de cet écran, sans changement
+        def rows(qs):
+            return [{"name": n, "qty": q, "desc": res["desc"].get(n, ""), "cats": [], "rank": None}
+                    for n, q in sorted(qs.items())]
+        return {"adds": rows(res["adds"]), "cuts": rows(res["cuts"]), "total": res["total"],
+                "target": self.args.taille, "msg": self.msg, "state": res["state"], "preselect": self.pre,
+                "option": self.option,
+                "imposed": [{"name": n, "desc": d, "cats": [], "rank": None} for n, d in res["imposed"]]}
+
+    def ban(self, n):
+        from sets_config import ban_land
+        ban_land(n)
+        return f"{n} : banni de la manabase, pour tous les decks (config/sets_config.json)."
+
+    def exclude(self, n):
+        from sets_config import exclude_land
+        exclude_land(self.stem, n)
+
+    def retire(self, n):
+        from sets_config import retire_land
+        retire_land(self.stem, n)
+        self.retired.append(n)
+
+    def submit(self, picked):
+        """picked : (retraits cochés, ajouts cochés), ou None (Échap : la liste d'entrée de cet écran)."""
+        res, cap, retired = self.res, self.res["land_cap"], self.retired
+        self.retired = []
+        if picked is None:
             res["apply"](Counter(), Counter(), res["prop_path"])
-            return res
+            self.done = True
+            return
         cut_q = Counter({n: res["cuts"][n] for n in picked[0]})
         add_q = Counter({n: res["adds"][n] for n in picked[1]})
         for n in retired:                  # imposé retiré : sort aussi du deck (plancher de basique : non)
@@ -1803,30 +1817,47 @@ def choose_lands(args, deck_path, deck_name, cards, alias, res, pt_input=None, p
                 add_q.pop(n, None)
             elif n not in BASIC_FOR_COLOR.values():
                 cut_q[n] += 1
-        res["apply"](cut_q, add_q, work)
-        lands = deck_lands(work)
+        res["apply"](cut_q, add_q, self.work)
+        lands = self.deck_lands(self.work)
         for n in [n for n in res["cuts"] if n not in cut_q] + list(add_q):
-            keep[n.lower()] = lands[n]
-        refuse |= {n.lower() for n in res["adds"] if n not in add_q}
+            self.keep[n.lower()] = lands[n]
+        self.refuse |= {n.lower() for n in res["adds"] if n not in add_q}
         # retrait accepté : ne revient pas en ajout (un basique, si)
-        refuse |= {n.lower() for n in cut_q if n not in BASIC_FOR_COLOR.values()}
-        over = 0 if cap is None or (option and option["checked"]) else max(0, sum(lands.values()) - cap)
+        self.refuse |= {n.lower() for n in cut_q if n not in BASIC_FOR_COLOR.values()}
+        over = 0 if cap is None or (self.option and self.option["checked"]) else max(0, sum(lands.values()) - cap)
         if not over and not retired:
-            res["prop_path"].write_text(work.read_text(encoding="utf-8"), encoding="utf-8")
-            return res
-        res = run(args, work, deck_name, cards, alias, keep, refuse, trim=over)
-        msg = (f"{sum(lands.values())} terrains pour un plafond de {cap} : nouvelles propositions de retrait."
-               if over else "Terrain imposé retiré : propositions refaites.")
-        pre = True
+            res["prop_path"].write_text(self.work.read_text(encoding="utf-8"), encoding="utf-8")
+            self.done = True
+            return
+        self.res = res = run(self.args, self.work, self.deck_name, self.cards, self.alias, self.keep, self.refuse,
+                             trim=over)
+        self.msg = (f"{sum(lands.values())} terrains pour un plafond de {cap} : nouvelles propositions de retrait."
+                    if over else "Terrain imposé retiré : propositions refaites.")
+        self.pre = True
         if not (res["cuts"] or res["adds"]):
             if not over:
-                return res                 # plus rien à proposer : run a écrit la liste choisie telle quelle
+                self.done = True           # plus rien à proposer : run a écrit la liste choisie telle quelle
+                return
             # trop de terrains et plus rien de retirable d'office (tout gardé ou imposé) : pas de sortie
             # sans Échap (ou la case cochée), tous les terrains du deck à cocher
-            res["cuts"] = Counter({n: 1 for n in sorted(deck_lands(work))})
-            pre = False
-            msg = (f"{sum(lands.values())} terrains pour un plafond de {cap} : coche les terrains à retirer, "
-                   "ou la case pour accepter (Échap garde la liste).")
+            res["cuts"] = Counter({n: 1 for n in sorted(self.deck_lands(self.work))})
+            self.pre = False
+            self.msg = (f"{sum(lands.values())} terrains pour un plafond de {cap} : coche les terrains à retirer, "
+                        "ou la case pour accepter (Échap garde la liste).")
+
+
+def choose_lands(args, deck_path, deck_name, cards, alias, res, pt_input=None, pt_output=None):
+    """Vue terminal de l'écran des terrains (--interactif) : la logique est dans LandSession.
+    Renvoie le dernier résultat de run, prop_path = liste choisie."""
+    import equilibrage
+    s = LandSession(args, deck_name, cards, alias, res)
+    while not s.done:
+        sc = s.screen()
+        s.submit(equilibrage.choose({}, sc["adds"], sc["cuts"], sc["total"], sc["target"], s.ban,
+                                    pt_input=pt_input, pt_output=pt_output, msg=sc["msg"], title="Terrains",
+                                    state=sc["state"], on_retire=s.retire, preselect=sc["preselect"],
+                                    on_exclude=s.exclude, option=sc["option"], imposed=sc["imposed"]))
+    return s.res
 
 
 def main(argv=None):
