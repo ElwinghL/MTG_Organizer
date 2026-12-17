@@ -11,7 +11,7 @@ Avec --cartes : une note par carte (<vault>/Cartes/<nom>.md : texte, liens, deck
 l'utilisent, liens [[wiki]] pour le graphe Obsidian).
 Avec --rulings : télécharge les rulings officiels (API Scryfall, mis en cache dans
 scryfall_data/rulings_cache.json) et les recopie dans les notes de cartes (--cartes).
-À chaque passage : <vault>/Types/ (une note par type de carte), <vault>/Code/ (une note par module, lue dans le source) et les couleurs
+À chaque passage : <vault>/Types/ (une note par type de carte), <vault>/Types-creatures/ (une par type de créature), <vault>/Code/ (une note par module, lue dans le source) et les couleurs
 du graphe (.obsidian/graph.json : code, decks, mots-clés, une couleur par type de carte) ; le vault
 s'ouvre sur la vue graphique globale (.obsidian/workspace.json, à générer Obsidian fermé).
 
@@ -284,15 +284,19 @@ def main_type(c):
     return "Autre"
 
 
-def creature_tags(c):
-    """Types de créature de la face avant en tags, pour une créature ou une carte Kindred (ex-Tribal).
-    Un changelin maison garde ses types écrits (printed_type) : le tag shapeshifter sert à le retrouver.
-    Sans groupe dans GRAPH_GROUPS : ils ne colorent pas le nœud dans le graphe."""
+def creature_types(c):
+    """Types de créature de la face avant (Merfolk, Time Lord), pour une créature ou une carte Kindred (ex-Tribal).
+    Un changelin maison garde ses types écrits (printed_type) : Shapeshifter sert à le retrouver."""
     head, _, sub = c.get("printed_type", c["type"]).split("//")[0].partition("—")
     if not any(k in head for k in ("Creature", "Kindred", "Tribal")):
         return []
     # Règle 205.3m : Time Lord est le seul type de créature en deux mots (la ligne de type sépare par des espaces).
-    return [w.lower() for w in sub.replace("Time Lord", "Time-Lord").split()]
+    return [w.replace("_", " ") for w in sub.replace("Time Lord", "Time_Lord").split()]
+
+
+def creature_tags(c):
+    """Tags des types de créature (time-lord) : sans groupe dans GRAPH_GROUPS, ils ne colorent pas la carte."""
+    return [t.lower().replace(" ", "-") for t in creature_types(c)]
 
 
 def scry_url(card, setn=None, num=None):
@@ -604,7 +608,7 @@ def main():
     ap.add_argument("--vault", default=str(ROOT / "vault"), help="dossier du vault (défaut : vault/)")
     ap.add_argument("--commander", help="commandant (sinon déduit de l'historique des options)")
     ap.add_argument("--reset", action="store_true",
-                    help="efface tout ce que le script a généré dans le vault (Decks/, Cartes/, Mots-cles/, Types/, "
+                    help="efface tout ce que le script a généré dans le vault (Decks/, Cartes/, Mots-cles/, Types/, Types-creatures/, "
                          "Code/) puis reconstruit tout de zéro depuis decklist/ (avec --cartes)")
     ap.add_argument("--oui", action="store_true", help="avec --reset : pas de confirmation")
     ap.add_argument("--reset-historique", action="store_true",
@@ -617,7 +621,7 @@ def main():
     if ARGS.reset:
         import shutil
         vroot = Path(ARGS.vault)
-        gen = [vroot / "Decks", vroot / "Cartes", vroot / "Mots-cles", vroot / "Types", vroot / "Code"]
+        gen = [vroot / "Decks", vroot / "Cartes", vroot / "Mots-cles", vroot / "Types", vroot / "Types-creatures", vroot / "Code"]
         if ARGS.reset_historique:
             gen.append(vroot / ".historique.jsonl")
         present = [p for p in gen if p.exists()]
@@ -858,6 +862,7 @@ def main():
     import scryfall_bulk as _sb
     write_keyword_notes(vault, kw_cards, kw_decks, ARGS.cartes, _sb.download_comp_rules())
     write_type_notes(vault, card_decks, find, ARGS.cartes)
+    write_creature_type_notes(vault, card_decks, find, ARGS.cartes)
     if ARGS.cartes:
         (vault / "Cartes").mkdir(exist_ok=True)
         if ARGS.rulings:
@@ -885,6 +890,9 @@ def main():
                  f"mv: {int(c['cmc'])}", "tags: [" + ", ".join(["card", TYPE_TAG[main_type(c)]] + creature_tags(c)) + "]", "---", "",
                  f"# {c['name']}", "",
                  f"*{c['type']}* · {c['cost'] or '—'} · [[Types/{TYPE_FR[main_type(c)]}|{TYPE_FR[main_type(c)]}]]", "", c["text"].replace("\n", "\n\n"), ""]
+            if creature_types(c):
+                L += ["**Types de créature** : " + " · ".join(f"[[Types-creatures/{safe(t)}|{t}]]"
+                                                         for t in creature_types(c)), ""]
             ck = card_keywords(c, all_kw)
             if ck:
                 L += ["**Mots-clés** : " + " · ".join(f"[[Mots-cles/{safe(k)}|{k}]]" for k in ck), ""]
@@ -1307,9 +1315,32 @@ def write_type_notes(vault, card_decks, find, with_cards):
     print(f"{len(by_type)} note(s) de type dans {lien(d)}")
 
 
+def write_creature_type_notes(vault, card_decks, find, with_cards):
+    """Une note par type de créature présent dans les decks (<vault>/Types-creatures/<type>.md) : decks et
+    cartes de ce type. Les notes de carte y renvoient : chaque type devient un nœud du graphe."""
+    d = vault / "Types-creatures"
+    d.mkdir(parents=True, exist_ok=True)
+    by_type = {}
+    for name, decks in card_decks.items():
+        for t in creature_types(find(name)):
+            by_type.setdefault(t, []).append((name, decks))
+    for t, cards in by_type.items():
+        per_deck = {}
+        for _, decks in cards:
+            for x in decks:
+                per_deck[x] = per_deck.get(x, 0) + 1
+        L = ["---", f"typecreature: \"{t}\"", "tags: [creature-type]", "---", "", f"# {t}", "",
+             f"{len(cards)} carte(s) différente(s) de ce type de créature dans tes decks.", "", "## Decks", ""]
+        L += [f"- [[Decks/{safe(x)}|{x}]] ({n})" for x, n in sorted(per_deck.items())]
+        L += ["", "## Cartes", ""]
+        L += [(f"- [[Cartes/{safe(n)}|{n}]]" if with_cards else f"- {n}") for n, _ in sorted(cards)] + [""]
+        (d / f"{safe(t)}.md").write_text("\n".join(L), encoding="utf-8")
+    print(f"{len(by_type)} note(s) de type de créature dans {lien(d)}")
+
+
 # Obsidian colore un nœud avec le PREMIER groupe qui correspond (code d'abord).
 GRAPH_GROUPS = [("tag:#code", 0x4A90D9), ("tag:#deck", 0xF1C40F), ("tag:#keyword", 0x3F51B5),
-                ("tag:#creature", 0x27AE60), ("tag:#planeswalker", 0x9B59B6),
+                ("tag:#creature-type", 0x00E5FF), ("tag:#creature", 0x27AE60), ("tag:#planeswalker", 0x9B59B6),
                 ("tag:#instant", 0x48C9B0), ("tag:#sorcery", 0xC0392B),
                 ("tag:#artifact", 0xCDDC39), ("tag:#enchantment", 0xF5A0C8),
                 ("tag:#battle", 0xA0522D), ("tag:#land", 0xC8A165),

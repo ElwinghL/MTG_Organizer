@@ -375,6 +375,19 @@ class DocumentationDuCode(unittest.TestCase):
                                            "printed_type": "Creature — Shapeshifter"}), ["shapeshifter"])
         self.assertEqual(vo.creature_tags({"type": "Instant // Creature — Elf"}), [])   # face avant seule
 
+    def test_une_note_par_type_de_creature(self):
+        cartes = {"Forest": {"type": "Basic Land — Forest"}, "Elf": {"type": "Creature — Elf Druid"},
+                  "Doc": {"type": "Legendary Creature — Time Lord Doctor"}, "Bear": {"type": "Creature — Elf"}}
+        vo.write_creature_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A"}, "Doc": {"B"}, "Bear": {"B"}},
+                                     cartes.get, True)
+        self.assertEqual(sorted(p.name for p in (self.tmp / "Types-creatures").iterdir()),
+                         ["Doctor.md", "Druid.md", "Elf.md", "Time Lord.md"])
+        t = (self.tmp / "Types-creatures" / "Elf.md").read_text()
+        self.assertIn("tags: [creature-type]", t)
+        self.assertIn("- [[Decks/A|A]] (1)", t)
+        self.assertIn("- [[Cartes/Bear|Bear]]", t)
+        self.assertEqual(vo.creature_types({"type": "Legendary Creature — Time Lord Doctor"}), ["Time Lord", "Doctor"])
+
     def test_une_note_par_type(self):
         cartes = {"Forest": {"type": "Basic Land — Forest"}, "Elf": {"type": "Creature — Elf"},
                   "Bear": {"type": "Artifact Creature — Bear"}}
