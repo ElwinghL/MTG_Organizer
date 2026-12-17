@@ -50,14 +50,12 @@ import os
 import re
 import time
 import json
-import gzip
 import difflib
 from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import urlopen, Request
-from scryfall_bulk import CACHE_FILE, HEADERS, LINE_RE, art_search, download_bulk_file, get_shared_index, reports_dir, decklist_dir, lien  # index partagé
-from urllib.error import HTTPError, URLError
+from scryfall_bulk import HEADERS, LINE_RE, art_search, download_bulk_file, get_shared_index, reports_dir, decklist_dir, lien  # index partagé
 
 # ---------------------------------------------------------------------------
 # Couleurs terminal (ANSI), désactivées automatiquement si la sortie n'est
@@ -924,6 +922,9 @@ def main():
     args = [a for a in args if a not in ("--refresh", "--no-clipboard", "--no-vault",
                                               "--sans-rapports", "--ecraser", "--tous")]
 
+    if tous and illustration:     # --tous relance chaque deck sans l'option : le motif serait ignoré
+        error("--illustration ne s'utilise pas avec --tous : lance-la deck par deck.")
+        sys.exit(1)
     if tous:
         # Refait l'homogénéisation de tous les decks de decklist/, SUR PLACE, sans rapports
         # ni vault : on ne touche qu'aux fichiers de decks.

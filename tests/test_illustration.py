@@ -175,5 +175,19 @@ class RapportIllustration(unittest.TestCase):
         self.assertIn("1 set(s) avec motif, 1 sans", texte)
 
 
+class OptionIllustration(unittest.TestCase):
+    def test_refusee_avec_tous(self):
+        import sys
+        vrais = hs.decklist_dir, sys.argv
+        with tempfile.TemporaryDirectory() as vide:
+            hs.decklist_dir = lambda: Path(vide)     # garde fausse : « aucun deck », jamais decklist/
+            sys.argv = ["homogeneise_sets.py", "--tous", "--illustration", "cat", "--no-clipboard"]
+            try:
+                with self.assertRaises(SystemExit):
+                    hs.main()
+            finally:
+                hs.decklist_dir, sys.argv = vrais
+
+
 if __name__ == "__main__":
     unittest.main()
