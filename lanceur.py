@@ -109,6 +109,7 @@ SCRIPTS = [
             ("--cout-min", "N", "Valeur de mana minimale des ajouts proposés (tous, ramp compris)", False),
             ("--cout-max", "N", "Valeur de mana maximale des ajouts proposés", False),
             ("--taille", "N", "Taille du deck sans commandant (défaut 99)", False),
+            ("--no-clipboard", "", "Ne copie pas la liste finale dans le presse-papier", False),
             ("--interactif", "", "Retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt (decklist/ inchangé)", False),
         ],
     },

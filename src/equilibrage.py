@@ -19,7 +19,8 @@ Seul, le script écrit rapports/<deck>.equilibrage.txt. Avec --interactif, deux 
 suggestions à cocher (↑ ↓, Espace, → Scryfall, b = bannir la suggestion pour ce deck, c = cœur du deck,
 Entrée, Échap), puis tout le deck par catégorie (Espace = retirer, c = protéger / déprotéger) ; des cartes
 retirées ramènent aux suggestions. Échap sort en gardant ce qui a été validé. La liste modifiée va dans
-rapports/<deck>.equilibrage_propose.txt, sans toucher à decklist/ ni rien relancer.
+rapports/<deck>.equilibrage_propose.txt, sans toucher à decklist/ ni rien relancer. En fin de script, la
+liste finale (modifiée, sinon celle analysée) est copiée dans le presse-papier, sauf --no-clipboard.
 Dans la chaîne, manabase.py l'appelle avant l'homogénéisation, puis se relance sur la liste modifiée.
 
 Utilisation :
@@ -700,6 +701,7 @@ def main(argv=None):
     ap.add_argument("--cout-min", type=int, metavar="N", help="valeur de mana minimale des ajouts proposés")
     ap.add_argument("--cout-max", type=int, metavar="N", help="valeur de mana maximale des ajouts proposés")
     ap.add_argument("--taille", type=int, default=99, help="taille du deck sans commandant (défaut 99)")
+    ap.add_argument("--no-clipboard", action="store_true", help="ne copie pas la liste finale dans le presse-papier")
     ap.add_argument("--interactif", action="store_true",
                     help="retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt")
     a = ap.parse_args(argv)
@@ -720,6 +722,11 @@ def main(argv=None):
     print((rep_dir / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
     if new:
         print(f"Liste modifiée : {new} (decklist/ inchangé)")
+    if not a.no_clipboard:                 # liste finale : la modifiée, sinon celle analysée
+        from homogeneise_sets import copy_to_clipboard
+        how = copy_to_clipboard((new or deck_path).read_text(encoding="utf-8"))
+        print(f"Liste copiée dans le presse-papier ({how})." if how
+              else "Presse-papier indisponible : liste non copiée.")
     return 0
 
 

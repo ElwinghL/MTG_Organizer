@@ -627,10 +627,17 @@ class Chaine(unittest.TestCase):
             setattr(mod, nom, val)
         deck = self.tmp / "Deck.txt"
         deck.write_text("1 Ours\n1 Forest\n", encoding="utf-8")
+        import homogeneise_sets as hs
+        copies = []
+        self.addCleanup(setattr, hs, "copy_to_clipboard", hs.copy_to_clipboard)
+        hs.copy_to_clipboard = lambda t: copies.append(t) or "test"
         self.assertEqual(eq.main([str(deck), "--commander", "Chef", "--taille", "2", "--interactif"]), 0)
         self.assertEqual((self.tmp / "Deck.equilibrage_propose.txt").read_text(encoding="utf-8"),
                          "1 Forest\n1 Pioche Verte\n")                    # ajouts en fin de liste
         self.assertEqual(deck.read_text(encoding="utf-8"), "1 Ours\n1 Forest\n")    # decklist intacte
+        self.assertEqual(copies, ["1 Forest\n1 Pioche Verte\n"])            # liste finale copiée
+        eq.main([str(deck), "--commander", "Chef", "--taille", "2", "--no-clipboard"])
+        self.assertEqual(len(copies), 1)                                     # --no-clipboard : rien
 
     def test_choix_appliques(self):
         new = self.lancer(True, (["Ours"], ["Pioche Verte"]))
