@@ -80,7 +80,7 @@ Options de `chaine.py` : `--no-homogeneise` coupe après l'étape 2, `--sans-equ
 | `--allow-game-changers` | Autorise les Game Changers dans les propositions |
 | `--favoriser-type TYPE` | Chaîne seulement, équilibrage : favorise ce type de carte dans les ajouts (`creature`, `instant`, `sorcery`, `artifact`, `enchantment`, `planeswalker`, `battle`) ; répétable, le premier donné est le plus favorisé. Ne vaut pas `--mot-cle` : sans effet sur les terrains de la manabase ni sur le thème (Utilitaire) ; pour cela, ajoute `--mot-cle TYPE` |
 | `--cout-min N` / `--cout-max N` | Chaîne seulement, équilibrage : valeur de mana minimale / maximale des ajouts proposés, pour tous les ajouts, ramp compris (ex. `--cout-min 5` pour un deck qui veut des cartes chères) |
-| `--sims N` `--iterations N` `--restarts N` `--seed N` | Réglages de précision / reproductibilité |
+| `--sims N` `--iterations N` `--restarts N` `--seed N` | Réglages de précision / reproductibilité (défauts : 10000 itérations, 8 essais lancés en parallèle sur les processeurs ; même graine, même résultat) |
 | `--bonus-multi X` | Poids des terrains multicolores |
 | `--refresh` | Met à jour les données Scryfall |
 | `--interactif` | Écran des terrains (et, dans la chaîne, de l'équilibrage) : retraits / ajouts à cocher, ajouté automatiquement par le lanceur ; voir [Écran des terrains](#écran-des-terrains). Sans lui : changements de terrains appliqués d'office, rapport d'équilibrage seulement |

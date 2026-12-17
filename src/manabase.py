@@ -55,8 +55,8 @@ Autres options :
     --biland NOM...   impose ces terrains : toujours dans le deck, même avec --bilands-engages
     --sans-dependance-types  exclut les terrains dépendant des types de base
     --sims N          parties simulées (défaut 5000, 0 = aucune)
-    --iterations N    itérations du recuit simulé par essai (défaut 5000)
-    --restarts N      essais indépendants (défaut 30)
+    --iterations N    itérations du recuit simulé par essai (défaut 10000)
+    --restarts N      essais indépendants, en parallèle sur les processeurs (défaut 8)
     --seed N          graine aléatoire
     --bonus-multi X   bonus par couleur supplémentaire d'un terrain (défaut 0.100)
     --refresh         retélécharge le bulk Scryfall
@@ -1627,16 +1627,11 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
         muted(f"  {ramp_basic} sort(s) de ramp cherchant des basiques : plancher de "
               f"{min_basics} terrain(s) de base ({floor_ratio:.1%} des {n_lands_total}).")
 
-    best = None
     t0 = time.time()
-    for r in range(args.restarts):
-        final_cfg, sc, its, en = mo.optimize(
-            opts, fixed_k, groups, N, init_cfg, min_cfg, orig_cfg,
-            iters=args.iterations, seed=args.seed + r, limits=limits,
-            multi_bonus=args.bonus_multi)
-        if best is None or en > best[2]:
-            best = (final_cfg, sc, en)
-    final_cfg, score_after, _ = best
+    final_cfg, score_after, _, _ = mo.best_of_restarts(
+        dict(opts=opts, fixed_k=fixed_k, groups=groups, N=N, init=init_cfg, min_counts=min_cfg, orig=orig_cfg,
+             iters=args.iterations, limits=limits, multi_bonus=args.bonus_multi),
+        range(args.seed, args.seed + args.restarts))
     contrib = {o["name"]: {col: mo.STATUS_WEIGHT[o["status"]] * o["mult"]
                            for col in o["colors"]} for o in opts}
     k_before = mo.effective_sources(orig_cfg, contrib, fixed_k)
@@ -1906,8 +1901,8 @@ def main(argv=None):
     ap.add_argument("--commander")
     ap.add_argument("--taille", type=int, default=None)
     ap.add_argument("--sims", type=int, default=5000)
-    ap.add_argument("--iterations", type=int, default=5000)
-    ap.add_argument("--restarts", type=int, default=30)
+    ap.add_argument("--iterations", type=int, default=10000)
+    ap.add_argument("--restarts", type=int, default=8)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--bonus-multi", type=float, default=MULTI_BONUS)
     ap.add_argument("--tribal", action="append", default=[], metavar="TYPE")

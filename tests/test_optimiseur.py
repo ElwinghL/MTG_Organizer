@@ -82,5 +82,30 @@ class Paiement(unittest.TestCase):
         self.assertFalse(mo.can_pay([(self.WU, 1), (self.WU, 1)], ["B"], 1))
 
 
+def petit_cas(**k):
+    """Trois basiques, un sort W et un sort UU, 10 places parties de Wastes : arguments de mo.optimize."""
+    opts = [{"name": n, "colors": frozenset(c), "status": "untapped", "max_qty": None, "allowed_in": True,
+             "basic": True} for n, c in (("Plains", "W"), ("Island", "U"), ("Wastes", ""))]
+    groups = mo.build_groups([{"pips": ["W"], "cmc": 1, "weight": 1.0}, {"pips": ["U", "U"], "cmc": 2, "weight": 1.0}])
+    return dict(opts=opts, fixed_k={}, groups=groups, N=40, init={"Wastes": 10}, min_counts={},
+                orig={"Wastes": 10}, iters=300, **k)
+
+
+class Recuit(unittest.TestCase):
+    def test_meme_graine_meme_resultat(self):
+        # plus de limite de temps : deux lancements identiques donnent la même manabase
+        self.assertEqual(mo.optimize(**petit_cas(seed=4)), mo.optimize(**petit_cas(seed=4)))
+
+    def test_plus_de_parametre_time_limit(self):
+        # un appelant oublié échoue au lieu de voir sa limite ignorée
+        with self.assertRaises(TypeError):
+            mo.optimize(**petit_cas(time_limit=1))
+
+    def test_relances_paralleles_identiques_aux_relances_en_serie(self):
+        k = petit_cas()
+        self.assertEqual(mo.best_of_restarts(k, range(1, 7), workers=1),
+                         mo.best_of_restarts(k, range(1, 7), workers=3))
+
+
 if __name__ == "__main__":
     unittest.main()

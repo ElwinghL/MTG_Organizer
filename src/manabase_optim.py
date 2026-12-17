@@ -22,10 +22,11 @@ travaille sur des structures simples construites par manabase.py.
 """
 
 import math
+import os
 import random
-import time
 from collections import Counter
-from functools import lru_cache
+from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache, partial
 
 # Poids d'une source selon qu'elle entre engagée ou non (modèle exact).
 STATUS_WEIGHT = {"untapped": 1.0, "conditional": 0.85, "tapped": 0.65}
@@ -111,8 +112,8 @@ def exact_score(groups, N, k_eff, colors_only=True):
 # ---------------------------------------------------------------------------
 
 def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
-             iters=30000, churn=0.0005, seed=0, time_limit=40.0, log=None,
-             limits=None, multi_bonus=0.0):
+             iters=30000, churn=0.0005, seed=0, log=None,
+             limits=None, multi_bonus=0.0, climb_steps=200):
     """
     opts       : liste de {"name", "colors": frozenset, "status", "max_qty"
                  (None = illimité), "allowed_in": bool, "basic": bool,
@@ -133,7 +134,6 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
     Renvoie (configuration {nom: qté}, score exact, nb d'itérations,
     énergie finale incluant les bonus).
     """
-    t_start = time.time()
     rng = random.Random(seed)
     by_name = {o["name"]: o for o in opts}
     colors = "WUBRG"
@@ -224,8 +224,6 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
     t0, t1 = 0.01, 0.0003
     done = 0
     for it in range(iters):
-        if time.time() - t_start > time_limit * 0.6:
-            break
         done += 1
         temp = t0 * (t1 / t0) ** (it / max(iters, 1))
         undo = []
@@ -262,9 +260,7 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
             k_eff[c] += w * q
     recount_state()
     cur_e = energy()
-    for _ in range(200):
-        if time.time() - t_start > time_limit:
-            break
+    for _ in range(climb_steps):
         best_move, best_gain = None, 1e-9
         for out_n in [n for n in counts if can_out(n)]:
             for in_n in pool:
@@ -281,6 +277,29 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
         cur_e = energy()
     final = dict(counts)
     return final, exact_score(groups, N, k_eff), done, energy()
+
+
+def best_of_restarts(kwargs, seeds, workers=None):
+    """optimize(**kwargs, seed=s) pour chaque graine, en parallèle (un processus par processeur par défaut).
+    Renvoie le meilleur résultat d'optimize (énergie) ; à égalité la première graine gagne, comme en série :
+    le résultat ne dépend pas du nombre de processus."""
+    run = partial(optimize, **kwargs)
+    seeds = list(seeds)
+    if (workers or os.cpu_count()) == 1 or len(seeds) == 1:
+        results = map(lambda s: run(seed=s), seeds)
+    else:
+        with ProcessPoolExecutor(workers or os.cpu_count()) as ex:
+            results = list(ex.map(_seeded, [run] * len(seeds), seeds))
+    best = None
+    for res in results:
+        if best is None or res[3] > best[3]:
+            best = res
+    return best
+
+
+def _seeded(run, seed):
+    # fonction de module : ex.map doit pouvoir la transmettre aux processus (pickle)
+    return run(seed=seed)
 
 
 def effective_sources(counts, contrib_by_name, fixed_k):
