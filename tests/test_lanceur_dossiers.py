@@ -12,7 +12,8 @@ class DossiersDesDecks(unittest.TestCase):
         dirs = {s["file"]: la.deck_dirs(s) for s in la.SCRIPTS if s["deck"]}
         self.assertEqual(dirs["vault_obsidian.py"], ("decklist",))
         self.assertEqual(dirs["homogeneise_sets.py"], ("decklist", "originaux"))
-        self.assertEqual(dirs["manabase.py"], ("originaux",))
+        self.assertEqual(dirs["manabase.py"], ("originaux", "decklist"))
+        self.assertEqual(dirs["chaine.py"], ("originaux",))
 
 
 if __name__ == "__main__":

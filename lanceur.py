@@ -101,6 +101,7 @@ SCRIPTS = [
         "desc": "Optimise les terrains du deck seulement (changements à cocher) : "
                 "écrit rapports/<deck>.manabase_proposee.txt, sans équilibrage, impressions ni vault.",
         "deck": True,
+        "deck_dir": ("originaux", "decklist"),   # decklist/ : revoir les terrains d'une liste déjà finale
         "options": MANA_OPTIONS,
     },
     {
