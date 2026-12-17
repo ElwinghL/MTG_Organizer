@@ -9,6 +9,8 @@ from aide import carte
 import roles
 import vault_obsidian as vo
 import equilibrage as eq
+import vues.terminal as vterm
+from controleurs import ecrans
 import manabase as mb
 import vues.texte as vt
 
@@ -540,25 +542,25 @@ class Ecran(unittest.TestCase):
     ADDS = [{"name": "Y", "cats": ["pioche"], "rank": 5}, {"name": "Z", "cats": ["pioche"], "rank": 6}]
 
     def test_total_apres_selection(self):
-        self.assertEqual(eq.total_after(99, ["X"], []), 98)
-        self.assertEqual(eq.total_after(99, ["X"], ["Y"]), 99)
+        self.assertEqual(vterm.total_after(99, ["X"], []), 98)
+        self.assertEqual(vterm.total_after(99, ["X"], ["Y"]), 99)
 
     def test_coeur_et_absence_d_ecran(self):
-        self.assertEqual(eq.choose(eq.bilan([], None, []), [], [], 99, 99, print, on_core=print), ([], []))
+        self.assertEqual(vterm.choose(eq.bilan([], None, []), [], [], 99, 99, print, on_core=print), ([], []))
 
     def test_ligne_a_la_largeur_du_terminal(self):
         p = {"name": "Nom De Carte Vraiment Tres Long Pour Un Terminal", "cats": ["pioche", "removal"],
              "rank": 12345, "fav": ["creature"]}
         for cols in (50, 80, 200):
-            line = eq._row_line(p, False, cols, 48)
+            line = vterm._row_line(p, False, cols, 48)
             self.assertLessEqual(len(line.rstrip("\n")), cols)
             self.assertTrue(line.rstrip().endswith("#12345"))
-        self.assertIn("…", eq._row_line(p, False, 50, 48))
-        self.assertIn(p["name"] + " ", eq._row_line(p, True, 200, 48))       # assez large : rien coupé
-        self.assertIn("Pioche, Removal ciblé · creature", eq._row_line(p, True, 200, 48))
+        self.assertIn("…", vterm._row_line(p, False, 50, 48))
+        self.assertIn(p["name"] + " ", vterm._row_line(p, True, 200, 48))       # assez large : rien coupé
+        self.assertIn("Pioche, Removal ciblé · creature", vterm._row_line(p, True, 200, 48))
 
     def test_aucune_proposition_pas_d_ecran(self):
-        self.assertEqual(eq.choose(eq.bilan([], None, []), [], [], 99, 99, print), ([], []))
+        self.assertEqual(vterm.choose(eq.bilan([], None, []), [], [], 99, 99, print), ([], []))
 
     def test_sans_prompt_toolkit_message_clair(self):
         import sys
@@ -566,7 +568,7 @@ class Ecran(unittest.TestCase):
         sys.modules["prompt_toolkit"] = None          # import impossible, comme hors du venv
         try:
             with self.assertRaises(SystemExit) as e:
-                eq.choose(eq.bilan([], None, []), self.ADDS, self.CUTS, 99, 99, print)
+                vterm.choose(eq.bilan([], None, []), self.ADDS, self.CUTS, 99, 99, print)
         finally:
             if ancien is None:
                 del sys.modules["prompt_toolkit"]
@@ -580,7 +582,7 @@ class Ecran(unittest.TestCase):
         bannies = []
         with create_pipe_input() as inp:
             inp.send_text(touches)
-            res = eq.choose(eq.bilan([], None, []), list(self.ADDS), list(self.CUTS), 99, 99, bannies.append,
+            res = vterm.choose(eq.bilan([], None, []), list(self.ADDS), list(self.CUTS), 99, 99, bannies.append,
                             pt_input=inp, pt_output=DummyOutput(), open_url=open_url,
                             on_core=coeur.append if coeur is not None else None)
         return res, bannies
@@ -595,7 +597,7 @@ class Ecran(unittest.TestCase):
 
     def test_focus_rendu_au_terminal(self):
         vues, rendues = iter(["T", "T", "navigateur"]), []
-        eq._give_focus_back("T", lambda: next(vues), rendues.append, wait=0)
+        vterm._give_focus_back("T", lambda: next(vues), rendues.append, wait=0)
         self.assertEqual(rendues, ["T"])
         self.assertIsNone(next(vues, None))          # attend que le navigateur ait pris le focus
 
@@ -612,7 +614,7 @@ class Ecran(unittest.TestCase):
 
     @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
     def test_entree_rend_la_selection_meme_si_compte_faux(self):
-        # X seule cochée : 98 cartes ; c'est in_chain qui repropose de quoi combler
+        # X seule cochée : 98 cartes ; c'est la session qui repropose de quoi combler
         self.assertEqual(self.clavier(" \r"), ((["X"], []), []))
 
 
@@ -627,7 +629,7 @@ class EcranDeck(unittest.TestCase):
         coeur = []
         with create_pipe_input() as inp:
             inp.send_text(touches)
-            res = eq.choose_deck(self.ROWS, ["Y"], lambda n, on: coeur.append((n, on)),
+            res = vterm.choose_deck(self.ROWS, ["Y"], lambda n, on: coeur.append((n, on)),
                                  pt_input=inp, pt_output=DummyOutput())
         return res, coeur
 
@@ -660,13 +662,13 @@ class EcranDeck(unittest.TestCase):
         rows = [("pioche", {"name": f"Carte{i:02d}", "cats": ["pioche"], "rank": i}) for i in range(60)]
         with create_pipe_input() as inp:
             inp.send_text("\x1b[B" * 50 + "\r")
-            eq.choose_deck(rows, [], lambda n, on: None, pt_input=inp, pt_output=out)
+            vterm.choose_deck(rows, [], lambda n, on: None, pt_input=inp, pt_output=out)
         self.assertIn("Carte50", buf.getvalue())
         self.assertNotIn("Carte59", buf.getvalue())
         self.assertIn("naviguer", buf.getvalue())       # rappel des touches fixé en bas, hors de la liste
 
     def test_texte_des_lignes(self):
-        self.assertIn("X", eq._row_line(self.ROWS[0][1], True, 80, 10))
+        self.assertIn("X", vterm._row_line(self.ROWS[0][1], True, 80, 10))
 
 
 class Chaine(unittest.TestCase):
@@ -689,9 +691,9 @@ class Chaine(unittest.TestCase):
         if choix is not None:
             seq1, seq2 = iter(choix if isinstance(choix, list) else [choix]), iter(deck or [[]])
             for nom, seq in (("choose", seq1), ("choose_deck", seq2)):
-                self.addCleanup(setattr, eq, nom, getattr(eq, nom))
-                setattr(eq, nom, lambda *a, _s=seq, **k: next(_s))
-        return eq.in_chain(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, interactive, self.tmp)
+                self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
+                setattr(vterm, nom, lambda *a, _s=seq, **k: next(_s))
+        return ecrans.equilibrage(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, interactive, self.tmp)
 
     def test_session_pilotee_sans_ecran(self):
         # ce que fera la vue web : écran 1, écran 2, fin, sans prompt_toolkit
@@ -757,9 +759,9 @@ class Chaine(unittest.TestCase):
         vus, deck = [], iter([lambda f: (f("Ours", False), [])[1], lambda f: []])
         for nom, fn in (("choose", lambda *a, **k: vus.append(1) or ([], [])),
                         ("choose_deck", lambda rows, core, f, **k: next(deck)(f))):
-            self.addCleanup(setattr, eq, nom, getattr(eq, nom))
-            setattr(eq, nom, fn)
-        self.assertIsNone(eq.in_chain(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True, self.tmp))
+            self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
+            setattr(vterm, nom, fn)
+        self.assertIsNone(ecrans.equilibrage(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True, self.tmp))
         self.assertEqual(len(vus), 2)
         self.assertNotIn("Ours", self.sc.load_config()["coeur"].get("X", []))
 
@@ -769,9 +771,9 @@ class Chaine(unittest.TestCase):
         vues = []
         for nom, fn in (("choose", lambda *a, **k: ([], [])),
                         ("choose_deck", lambda rows, *a, **k: vues.extend(rows) or [])):
-            self.addCleanup(setattr, eq, nom, getattr(eq, nom))
-            setattr(eq, nom, fn)
-        eq.in_chain(self.liste, "X", self.cmd, self.oracle, {}, opts(), 3, True, self.tmp)
+            self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
+            setattr(vterm, nom, fn)
+        ecrans.equilibrage(self.liste, "X", self.cmd, self.oracle, {}, opts(), 3, True, self.tmp)
         self.assertEqual(sorted(k for k, p in vues if p["name"] == "Pioche Verte"), ["coeur", "pioche"])
 
     def test_compte_faux_l_ecran_revient_avec_de_nouvelles_propositions(self):
@@ -780,9 +782,9 @@ class Chaine(unittest.TestCase):
         for nom, fn in (("choose", lambda b, adds, *a, msg="", **k: vus.append(([p["name"] for p in adds], msg))
                          or next(rep1)),
                         ("choose_deck", lambda *a, **k: [])):
-            self.addCleanup(setattr, eq, nom, getattr(eq, nom))
-            setattr(eq, nom, fn)
-        new = eq.in_chain(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True, self.tmp)
+            self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
+            setattr(vterm, nom, fn)
+        new = ecrans.equilibrage(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True, self.tmp)
         self.assertEqual(len(vus), 2)
         self.assertIn("Pioche Verte", vus[1][0])
         self.assertIn("au lieu de 2", vus[1][1])
@@ -809,8 +811,8 @@ class Chaine(unittest.TestCase):
         vus = {}
         for mod, nom, val in [(sb, "get_shared_index", lambda: (self.oracle, {})),
                               (sb, "reports_dir", lambda: self.tmp),
-                              (eq, "choose", lambda *a, **k: (["Ours"], ["Pioche Verte"])),
-                              (eq, "choose_deck", lambda *a, **k: [])]:
+                              (vterm, "choose", lambda *a, **k: (["Ours"], ["Pioche Verte"])),
+                              (vterm, "choose_deck", lambda *a, **k: [])]:
             self.addCleanup(setattr, mod, nom, getattr(mod, nom))
             setattr(mod, nom, val)
         deck = self.tmp / "Deck.txt"

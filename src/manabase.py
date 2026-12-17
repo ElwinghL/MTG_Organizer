@@ -1184,7 +1184,7 @@ def trim_slots(init_cfg, min_cfg, excess, basics):
 def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(), trim=None):
     """Analyse + optimisation de la manabase de deck_path ; écrit le rapport et la liste proposée.
     Relançable dans le même processus (KEYWORDS repart de zéro) : l'écran des terrains
-    (choose_lands) relance avec keep ({nom minuscule : quantité minimale} gardée), refuse (noms
+    (LandSession) relance avec keep ({nom minuscule : quantité minimale} gardée), refuse (noms
     minuscules jamais ajoutés pendant cette session) et trim (nombre de terrains à retirer, au-dessus du
     plafond ; relance de l'écran : aucun terrain ajouté pour compléter le deck, c'est le rôle de l'équilibrage)."""
     keep = keep or {}
@@ -1745,7 +1745,7 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
 
 
 class LandSession:
-    """Logique de l'écran des terrains, sans affichage (la vue terminal choose_lands, plus tard la vue web) :
+    """Logique de l'écran des terrains, sans affichage (contrôleur terminal : controleurs/ecrans.terrains, plus tard le web) :
     retraits / ajouts proposés par run, tout coché au départ ; les changements cochés sont appliqués. La boucle
     suit le plafond de terrains (conseillés + 3), pas la taille du deck (les places libres ou en trop sont pour
     l'équilibrage) : au-dessus du plafond, une case « J'accepte plus de N terrains » (décochée) ; tant qu'elle
@@ -1870,20 +1870,6 @@ class LandSession:
                         "ou la case pour accepter (Échap garde la liste).")
 
 
-def choose_lands(args, deck_path, deck_name, cards, alias, res, pt_input=None, pt_output=None):
-    """Vue terminal de l'écran des terrains (--interactif) : la logique est dans LandSession.
-    Renvoie le dernier résultat de run, prop_path = liste choisie."""
-    import equilibrage
-    s = LandSession(args, deck_name, cards, alias, res)
-    while not s.done:
-        sc = s.screen()
-        s.submit(equilibrage.choose({}, sc["adds"], sc["cuts"], sc["total"], sc["target"], s.ban,
-                                    pt_input=pt_input, pt_output=pt_output, msg=sc["msg"], title="Terrains",
-                                    state=sc["state"], on_retire=s.retire, preselect=sc["preselect"],
-                                    on_exclude=s.exclude, option=sc["option"], imposed=sc["imposed"]))
-    return s.res
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck")
@@ -1958,7 +1944,10 @@ def main(argv=None):
 
     res = run(args, deck_path, deck_name, cards, alias)
     if args.interactif:
-        res = choose_lands(args, deck_path, deck_name, cards, alias, res)
+        from controleurs import ecrans   # shortcut: main (ligne de commande) passe dans controleurs/ à l'étape 4
+        s = LandSession(args, deck_name, cards, alias, res)
+        ecrans.terrains(s)
+        res = s.res
     print()
     success(f"Rapport : {lien(res['report_path'])}")
     success(f"Liste proposée : {lien(res['prop_path'])}")

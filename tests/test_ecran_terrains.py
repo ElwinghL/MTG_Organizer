@@ -1,5 +1,5 @@
 """Écran des terrains de manabase.py (--interactif) : liste à cocher (equilibrage.choose) et boucle
-choose_lands (changements cochés appliqués, nouvelles propositions tant que le compte est faux).
+controleurs/ecrans.terrains (changements cochés appliqués, nouvelles propositions tant que le compte est faux).
 run est remplacé par un faux : pas d'index Scryfall ni d'optimisation ; la configuration écrite
 (touches b et r) est un fichier temporaire."""
 import argparse
@@ -10,7 +10,8 @@ from collections import Counter
 from pathlib import Path
 
 import aide  # noqa: F401
-import equilibrage as eq
+import vues.terminal as vterm
+from controleurs import ecrans
 import manabase as mb
 import sets_config as sc
 
@@ -36,7 +37,7 @@ class Ecran(unittest.TestCase):
         retires = []
         with create_pipe_input() as inp:
             inp.send_text(touches)
-            res = eq.choose({}, [ligne("Watery Grave")], [ligne("Island", 2)], 99, 98, print,
+            res = vterm.choose({}, [ligne("Watery Grave")], [ligne("Island", 2)], 99, 98, print,
                             pt_input=inp, pt_output=DummyOutput(), title="Terrains", state="",
                             imposed=[ligne(n) for n in imposed], on_retire=retires.append, preselect=True,
                             on_exclude=exclus.append if exclus is not None else None)
@@ -54,7 +55,7 @@ class Ecran(unittest.TestCase):
         option = {"name": "J'accepte plus de 3 terrains", "checked": False}
         with create_pipe_input() as inp:
             inp.send_text(" \r")
-            res = eq.choose({}, [], [ligne("Island", 2)], 99, 98, print, pt_input=inp, pt_output=DummyOutput(),
+            res = vterm.choose({}, [], [ligne("Island", 2)], 99, 98, print, pt_input=inp, pt_output=DummyOutput(),
                             title="Terrains", state="", preselect=True, option=option)
         self.assertEqual((res, option["checked"]), ((["Island"], []), True))
 
@@ -100,18 +101,18 @@ class TailleParDefaut(unittest.TestCase):
 
 
 class Boucle(unittest.TestCase):
-    """choose_lands avec un faux run et un faux écran (réponses données d'avance)."""
+    """ecrans.terrains avec un faux run et un faux écran (réponses données d'avance)."""
 
     def setUp(self):
         self._dossier = tempfile.TemporaryDirectory()
         self.tmp = Path(self._dossier.name)
         self._vrai = sc.CONFIG_FILE
         sc.CONFIG_FILE = self.tmp / "sets_config.json"
-        self._run, self._choose = mb.run, eq.choose
+        self._run, self._choose = mb.run, vterm.choose
         self.relances = []
 
     def tearDown(self):
-        mb.run, eq.choose = self._run, self._choose
+        mb.run, vterm.choose = self._run, self._choose
         sc.CONFIG_FILE = self._vrai
         self._dossier.cleanup()
 
@@ -144,9 +145,11 @@ class Boucle(unittest.TestCase):
         def run(args, path, name, cards, alias, keep, refuse, trim):
             self.relances.append((Path(path).read_text(encoding="utf-8"), dict(keep), set(refuse), trim))
             return next(suivants)
-        eq.choose, mb.run = choose, run
+        vterm.choose, mb.run = choose, run
         taille = premier["total"] - sum(premier["cuts"].values()) + sum(premier["adds"].values())
-        return mb.choose_lands(argparse.Namespace(taille=taille), Path("Deck.txt"), "Deck.txt", CARDS, {}, premier)
+        s = mb.LandSession(argparse.Namespace(taille=taille), "Deck.txt", CARDS, {}, premier)
+        ecrans.terrains(s)
+        return s.res
 
     def test_liste_cochee_sans_relance(self):
         r = self.lancer(self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}),

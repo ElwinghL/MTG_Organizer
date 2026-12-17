@@ -33,6 +33,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+from controleurs import ecrans  # noqa: E402
 import equilibrage  # noqa: E402
 from manabase import default_size, find_card, parse_deck  # noqa: E402
 from scryfall_bulk import get_shared_index, reports_dir  # noqa: E402
@@ -105,7 +106,7 @@ def main(argv=None):
     if not a.sans_equilibrage:
         print("\nÉquilibrage du deck ...\n", flush=True)
         target = a.taille or deck_size(prop, cmd, cards, alias)
-        new = equilibrage.in_chain(prop, deck.stem, cmd, cards, alias, a, target, a.interactif, reports_dir())
+        new = ecrans.equilibrage(prop, deck.stem, cmd, cards, alias, a, target, a.interactif, reports_dir())
         if new is not None:                    # sorts changés : terrains refaits (écran compris), une seule fois
             print(f"\nRelance de la manabase sur la liste équilibrée ({new.name}) ...\n", flush=True)
             step(mana + [str(new), *fwd, "--nom", deck.name])

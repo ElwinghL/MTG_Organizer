@@ -8,7 +8,7 @@ from pathlib import Path
 
 from aide import RACINE
 import chaine
-import equilibrage as eq
+from controleurs import ecrans
 import relance_tous as rt
 
 
@@ -31,21 +31,21 @@ class Etapes(unittest.TestCase):
         self.deck = self.tmp / "Deck.txt"
         self.deck.write_text("1 Forest\n", encoding="utf-8")
         (self.tmp / "Deck.manabase_proposee.txt").write_text("1 Forest\n", encoding="utf-8")
-        self._vrais = (chaine.step, chaine.get_shared_index, chaine.reports_dir, eq.in_chain)
+        self._vrais = (chaine.step, chaine.get_shared_index, chaine.reports_dir, ecrans.equilibrage)
         self.etapes, self.equilibrages = [], []
         chaine.step = lambda cmd: self.etapes.append([Path(cmd[1]).name] + cmd[2:])
         chaine.get_shared_index = lambda: ({}, {})
         chaine.reports_dir = lambda: self.tmp
 
     def tearDown(self):
-        chaine.step, chaine.get_shared_index, chaine.reports_dir, eq.in_chain = self._vrais
+        chaine.step, chaine.get_shared_index, chaine.reports_dir, ecrans.equilibrage = self._vrais
         self._dossier.cleanup()
 
     def lancer(self, *opts, change=True):
-        def in_chain(prop, stem, cmd, cards, alias, a, target, interactive, rep_dir):
+        def faux_equilibrage(prop, stem, cmd, cards, alias, a, target, interactive, rep_dir):
             self.equilibrages.append((prop.name, stem, target, interactive))
             return self.tmp / "Deck.equilibrage_propose.txt" if change else None
-        eq.in_chain = in_chain
+        ecrans.equilibrage = faux_equilibrage
         self.assertEqual(chaine.main([str(self.deck), "--landfall", "--gate", *opts]), 0)
 
     def test_equilibrage_change_manabase_refaite_avec_ecran(self):
