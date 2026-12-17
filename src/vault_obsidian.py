@@ -290,9 +290,8 @@ def creature_tags(c):
     head, _, sub = c["type"].split("//")[0].partition("—")
     if not any(k in head for k in ("Creature", "Kindred", "Tribal")):
         return []
-    # shortcut: la ligne de type sépare les sous-types par des espaces, « Time Lord » donne time + lord ;
-    # à revoir si un autre type de créature en deux mots apparaît.
-    return [w.lower() for w in sub.split()]
+    # Règle 205.3m : Time Lord est le seul type de créature en deux mots (la ligne de type sépare par des espaces).
+    return [w.lower() for w in sub.replace("Time Lord", "Time-Lord").split()]
 
 
 def scry_url(card, setn=None, num=None):

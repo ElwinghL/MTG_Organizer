@@ -369,6 +369,7 @@ class DocumentationDuCode(unittest.TestCase):
     def test_types_de_creature_en_tags(self):
         self.assertEqual(vo.creature_tags({"type": "Artifact Creature — Merfolk Wizard"}), ["merfolk", "wizard"])
         self.assertEqual(vo.creature_tags({"type": "Kindred Instant — Goblin"}), ["goblin"])
+        self.assertEqual(vo.creature_tags({"type": "Legendary Creature — Time Lord Doctor"}), ["time-lord", "doctor"])
         self.assertEqual(vo.creature_tags({"type": "Basic Land — Forest"}), [])
         self.assertEqual(vo.creature_tags({"type": "Instant // Creature — Elf"}), [])   # face avant seule
 
