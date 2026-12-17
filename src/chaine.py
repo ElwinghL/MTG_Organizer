@@ -34,7 +34,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import equilibrage  # noqa: E402
-from manabase import find_card, parse_deck  # noqa: E402
+from manabase import default_size, find_card, parse_deck  # noqa: E402
 from scryfall_bulk import get_shared_index, reports_dir  # noqa: E402
 
 
@@ -71,12 +71,12 @@ def manabase_args(a, rest):
 
 
 def deck_size(path, cmd, cards, alias):
-    """Taille visée, comme manabase.py : 99, ou la taille de la liste (sans commandant) si elle dépasse 100."""
+    """Taille visée, comme manabase.py : 99, ou la taille de la liste (sans commandant) à partir de 150."""
     named = [e for e in parse_deck(path) if e["name"]]
     n = sum(e["qty"] for e in named)
     if cmd is not None and any(find_card(cards, alias, e["name"]) is cmd for e in named):
         n -= 1
-    return n if n > 100 else 99
+    return default_size(n)
 
 
 def step(cmd):

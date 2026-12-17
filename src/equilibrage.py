@@ -408,7 +408,8 @@ def _run(text, footer, kb, pt_input, pt_output):
 
 
 def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, open_url=None, on_core=None,
-           msg="", title="Équilibrage", state=None, imposed=(), on_retire=None, preselect=False):
+           msg="", title="Équilibrage", state=None, imposed=(), on_retire=None, preselect=False, on_exclude=None,
+           option=None):
     """Écran 1, liste à cocher : (noms retirés, noms ajoutés) ; None si Échap (sortie de la boucle).
     Aucune proposition : pas d'écran, ([], []).
     ↑ ↓ naviguer, Espace cocher, → ouvrir la carte sur Scryfall (open_url, défaut : open_keep_focus),
@@ -418,14 +419,18 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
     msg : message affiché à l'ouverture.
     Écran des terrains (manabase.py) : title, state (ligne d'état à la place du bilan b), lignes avec
     « qty » et « desc », preselect (tout coché au départ), imposed (section « Imposés », non cochable)
-    et r (on_retire(nom) : imposé retiré de ce deck, ligne retirée ; touche absente sans on_retire)."""
-    if not adds and not cuts and not imposed:
+    et r (on_retire(nom) : imposé retiré de ce deck, ligne retirée ; touche absente sans on_retire), e
+    (on_exclude(nom) : ajout plus jamais proposé pour ce deck, ligne retirée ; touche absente sans on_exclude).
+    option : {"name", "checked"}, case en tête de l'écran (Espace la coche), relue par l'appelant après coup
+    (terrains : accepter plus de terrains que le plafond conseillé)."""
+    if not adds and not cuts and not imposed and not option:
         return [], []
     _a, get_app, KeyBindings, *_ = _pt()
     from vault_obsidian import scry_url
     open_url = open_url or open_keep_focus
-    rows = [["cut", p] for p in cuts] + [["add", p] for p in adds] + [["imposed", p] for p in imposed]
-    checked = {p["name"] for k, p in rows if k != "imposed"} if preselect else set()
+    rows = ([["option", {"name": option["name"], "desc": "", "rank": None}]] if option else []) \
+        + [["cut", p] for p in cuts] + [["add", p] for p in adds] + [["imposed", p] for p in imposed]
+    checked = {p["name"] for k, p in rows if k in ("cut", "add")} if preselect else set()
     st = {"i": 0, "msg": msg, "result": None}
     qty = {p["name"]: p.get("qty") or 1 for _, p in rows}
 
@@ -444,9 +449,10 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
         for i, (k, p) in enumerate(rows):
             if k != section:
                 section = k
-                out.append(("bold", {"cut": "\nRetirer\n", "add": "\nAjouter\n",
+                out.append(("bold", {"option": "\nOption\n", "cut": "\nRetirer\n", "add": "\nAjouter\n",
                                      "imposed": "\nImposés (r : retirer de ce deck)\n"}[k]))
-            line = _row_line(p, k == "imposed" or p["name"] in checked, cols, name_max, roles_max)   # imposé : gardé
+            on = option["checked"] if k == "option" else (k == "imposed" or p["name"] in checked)   # imposé : gardé
+            line = _row_line(p, on, cols, name_max, roles_max)
             if i == st["i"]:
                 out.append(("[SetCursorPosition]", ""))     # la fenêtre défile pour garder la ligne visible
             out.append(("reverse" if i == st["i"] else "", line))
@@ -454,6 +460,7 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
 
     def footer():
         out = [("", "↑↓ naviguer  Espace cocher  → Scryfall  b bannir" + ("  c cœur du deck" if on_core else "")
+                    + ("  e exclure de ce deck" if on_exclude else "")
                     + ("  r retirer (imposé)" if on_retire else "") + "  Entrée valider  Échap sortir")]
         if st["msg"]:
             out.append(("fg:ansired", "\n" + st["msg"]))
@@ -473,18 +480,21 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
     def _(e):
         if rows and rows[st["i"]][0] == "imposed":
             st["msg"] = "Terrain imposé : r pour le retirer de ce deck."
+        elif rows and rows[st["i"]][0] == "option":
+            option["checked"] = not option["checked"]
+            st["msg"] = ""
         elif rows:
             checked.symmetric_difference_update({rows[st["i"]][1]["name"]})
             st["msg"] = ""
 
     @kb.add("right")
     def _(e):
-        if rows:
+        if rows and rows[st["i"]][0] != "option":
             open_url(scry_url({"name": rows[st["i"]][1]["name"]}))
 
     @kb.add("b")
     def _(e):
-        if not rows:
+        if not rows or rows[st["i"]][0] == "option":
             return
         name = rows.pop(st["i"])[1]["name"]
         checked.discard(name)
@@ -506,6 +516,21 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
             on_core(p["name"])
             st["i"] = min(st["i"], max(0, len(rows) - 1))
             st["msg"] = f"{p['name']} : cœur du deck, plus jamais proposée au retrait (config/sets_config.json)."
+
+    if on_exclude:
+        @kb.add("e")
+        def _(e):
+            if not rows:
+                return
+            kind, p = rows[st["i"]]
+            if kind != "add":
+                st["msg"] = "e : seulement pour un ajout proposé (section Ajouter)."
+                return
+            rows.pop(st["i"])
+            checked.discard(p["name"])
+            on_exclude(p["name"])
+            st["i"] = min(st["i"], max(0, len(rows) - 1))
+            st["msg"] = f"{p['name']} : plus jamais proposé pour ce deck (config/sets_config.json)."
 
     if on_retire:
         @kb.add("r")

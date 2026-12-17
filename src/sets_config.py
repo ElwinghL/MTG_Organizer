@@ -82,6 +82,9 @@ def load_config():
                              "range ces noms sous les decks voulus")
         if isinstance(sb_, dict):
             cfg["suggestions_bannies"] = {str(k): [str(x) for x in v] for k, v in sb_.items() if isinstance(v, list)}
+        if isinstance(data.get("terrains_exclus"), dict):     # {deck : [noms]} (manabase.py, touche e)
+            cfg["terrains_exclus"] = {str(k): [str(x) for x in v] for k, v in data["terrains_exclus"].items()
+                                      if isinstance(v, list)}
         if isinstance(data.get("terrains_retires"), dict):    # {deck : [noms]} (manabase.py, touche r)
             cfg["terrains_retires"] = {str(k): [str(x) for x in v] for k, v in data["terrains_retires"].items()
                                        if isinstance(v, list)}
@@ -101,6 +104,7 @@ def load_config():
     cfg.setdefault("suggestions_bannies", {})
     cfg.setdefault("coeur", {})
     cfg.setdefault("terrains_retires", {})
+    cfg.setdefault("terrains_exclus", {})
     return cfg
 
 
@@ -194,6 +198,15 @@ def ban_land(name):
         save_config(cfg)
 
 
+def exclude_land(deck, name):
+    """Terrain plus jamais proposé en ajout pour ce deck, sans être banni des autres (touche e)."""
+    cfg = load_config()
+    names = cfg["terrains_exclus"].setdefault(deck, [])
+    if name.lower() not in {n.lower() for n in names}:
+        names.append(name)
+        save_config(cfg)
+
+
 def retire_land(deck, name):
     """Terrain imposé (Urborg, Gond Gate..., ou plancher d'un basique) retiré de ce deck (touche r)."""
     cfg = load_config()
@@ -280,7 +293,8 @@ def main(argv=None):
                      "jetons": cfg.get("jetons", {}),
                      "suggestions_bannies": cfg["suggestions_bannies"],
                      "coeur": cfg["coeur"],
-                     "terrains_retires": cfg["terrains_retires"]})
+                     "terrains_retires": cfg["terrains_retires"],
+                     "terrains_exclus": cfg["terrains_exclus"]})
         print("Configuration réinitialisée.")
         show(load_config())
         return 0

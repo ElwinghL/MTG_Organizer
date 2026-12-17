@@ -64,7 +64,7 @@ Options de `chaine.py` : `--no-homogeneise` coupe après l'étape 2, `--sans-equ
 | Option | Effet |
 |---|---|
 | `--commander NOM` | Fixe l'identité couleur (cartes personnalisées comprises) |
-| `--taille N` | Taille du deck sans commandant (défaut 99) |
+| `--taille N` | Taille du deck sans commandant (défaut 99 ; la taille de la liste à partir de 150 cartes, grand format) |
 | `--gate` `--cave` `--lair` `--desert` `--planet` `--town` | Maximise une famille de terrains. Avec `--gate` : Maze's End et Gond Gate sont imposés à partir de 10 Gates, et tous les terrains de type Gate sont acceptés |
 | `--landfall` `--perte-vie` `--gain-vie` | Force une synergie (sinon détectée automatiquement) |
 | `--no-auto` | Désactive la détection automatique |
@@ -93,8 +93,10 @@ python3 src/chaine.py originaux/MonDeck.txt --commander "Chat Plot de Paille" \
 
 Avec `--interactif` (lanceur, `relance_tous.py`, à chaque passage de la manabase), les changements de terrains et d'utilitaires de mana proposés par la manabase passent par une liste à cocher avant l'équilibrage, **tout coché au départ**. Sections : Retirer, Ajouter (avec la quantité et la description du terrain), Imposés (Urborg, Bojuka Bog, Yavimaya, Maze's End, Gond Gate, `--biland`, et le plancher de basiques par couleur).
 
-- Espace décoche / recoche, → ouvre Scryfall, **b** bannit le terrain pour tous les decks (`terrains_bannis` de `config/sets_config.json`), **r** sur un imposé le retire de ce deck, et du deck s'il y est (mémorisé dans `terrains_retires`, par deck ; sur un basique, seul le plancher est retiré). Entrée valide, Échap garde la liste telle qu'avant l'écran.
-- Les changements cochés sont appliqués. Si le deck n'a plus le compte de la proposition (un ajout décoché, un retrait décoché), l'optimisation est refaite : les choix cochés et les terrains gardés restent, les ajouts décochés et les terrains retirés ne sont plus proposés pendant cette session, et l'écran revient avec d'autres propositions, jusqu'au compte juste.
+- Espace décoche / recoche, → ouvre Scryfall, **b** bannit le terrain pour tous les decks (`terrains_bannis` de `config/sets_config.json`), **e** sur un ajout ne le propose plus jamais pour ce deck, sans le bannir des autres (`terrains_exclus`, par deck), **r** sur un imposé le retire de ce deck, et du deck s'il y est (mémorisé dans `terrains_retires`, par deck ; sur un basique, seul le plancher est retiré). Entrée valide, Échap garde la liste telle qu'avant l'écran.
+- Les changements cochés sont appliqués. L'écran suit le **plafond de terrains** (conseillés + 3, aucun avec la synergie landfall), pas la taille du deck : une place libre (ajout décoché) ou en trop (retrait décoché) est laissée à l'équilibrage, qui comble ou retire des sorts.
+- Plus de terrains que le plafond : une case « J'accepte plus de N terrains » apparaît en tête (Espace la coche). Décochée, Entrée relance l'optimisation pour retirer le surplus (choix cochés et terrains gardés conservés, ajouts décochés et terrains retirés plus proposés pendant cette session) et l'écran revient, jusqu'au plafond. Si rien d'autre ne peut partir, un basique sort quand même, le plus nombreux d'abord, même sous le plancher ou une quantité gardée (3 Plains passent à 2) ; s'il ne reste plus rien de retirable d'office, tous les terrains du deck sont proposés, décochés. On ne sort au-dessus du plafond qu'avec la case cochée ou Échap.
+- En haut de l'écran, et dans le rapport (« Avant → après »), les couleurs sous-alimentées et sur-alimentées après les changements proposés.
 - Seuls les changements retenus vont dans `rapports/<deck>.manabase_proposee.txt` ; dans la chaîne, l'équilibrage suit.
 
 ### Règles appliquées automatiquement

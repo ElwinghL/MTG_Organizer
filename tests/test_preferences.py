@@ -155,8 +155,12 @@ class SuggestionsBannies(AvecFichierTemporaire):
         cfg = sc.load_config()
         self.assertEqual((cfg["terrains_retires"], cfg["terrains_bannis"]),
                          ({"Goby": ["Urborg, Tomb of Yawgmoth"]}, ["Tarnished Citadel"]))
+        sc.exclude_land("Goby", "Command Beacon")
+        sc.exclude_land("Goby", "command beacon")
         sc.main(["reinitialiser"])
-        self.assertEqual(sc.load_config()["terrains_retires"], {"Goby": ["Urborg, Tomb of Yawgmoth"]})
+        cfg = sc.load_config()
+        self.assertEqual((cfg["terrains_retires"], cfg["terrains_exclus"]),
+                         ({"Goby": ["Urborg, Tomb of Yawgmoth"]}, {"Goby": ["Command Beacon"]}))
 
     def test_json_invalide_arrete_sans_reecrire(self):
         self.ecrire("{pas du json")

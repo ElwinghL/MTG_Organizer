@@ -29,7 +29,7 @@ Synergies détectées automatiquement dans le texte du deck (désactivables avec
 Autres options :
     --commander NOM   fixe l'identité couleur (sinon : union des cartes du deck)
     --taille N        taille cible du deck sans le commandant (défaut 99, ou la taille
-                      du fichier s'il dépasse 100 cartes). Tout est proportionnel à
+                      du fichier à partir de 150 cartes). Tout est proportionnel à
                       cette taille : terrains conseillés, sources par couleur, seuils ; des
                       terrains sont ajoutés s'il manque des cartes, au plus jusqu'à
                       « conseillés + 3 » (plafond levé avec la synergie landfall)
@@ -649,6 +649,17 @@ def count_sources(lands, rocks, mdfcs, identity):
     return src
 
 
+def color_verdict(ratio, pips):
+    """(verdict, couleur ANSI) d'une couleur selon sources / cible."""
+    if pips == 0:
+        return "aucun symbole, sources inutiles ?", "33"
+    if ratio < RATIO_LOW:
+        return "SOUS-ALIMENTÉE", "31;1"
+    if ratio > RATIO_HIGH:
+        return "sur-alimentée", "33"
+    return "OK", "32"
+
+
 def targets(needs, src):
     ideal = {}
     for col in COLORS:
@@ -1142,17 +1153,54 @@ def candidate_lands(cards, in_deck, identity, ctx, syn, allow_gc, no_type_dep):
     return candidates, excl
 
 
-def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(), trim=False):
+LARGE_DECK = 150     # dès 150 cartes : grand format (400...) ; en dessous, un deck Commander trop long
+
+
+def default_size(n):
+    """Taille visée sans --taille : 99, ou n pour un grand format (n >= LARGE_DECK). Une liste de 102
+    cartes vise 99 : les cartes en trop sont à retirer, ce n'est pas un format à 102."""
+    return n if n >= LARGE_DECK else 99
+
+
+def trim_slots(init_cfg, min_cfg, excess, basics):
+    """Retire `excess` places de init_cfg (deck trop long après l'écran des terrains), d'abord au-dessus
+    des minimums, le terrain le plus nombreux d'abord. Si rien ne dépasse son minimum, un basique
+    (basics : noms en minuscules) passe quand même sous son minimum, plancher ou quantité gardée à
+    l'écran, le plus nombreux d'abord : 3 Plains passent à 2 plutôt que laisser le deck trop long.
+    Modifie init_cfg et min_cfg ; renvoie (places retirées, [basiques passés sous leur minimum])."""
+    done, lowered = 0, []
+    for _ in range(excess):
+        donors = [k for k in init_cfg if init_cfg[k] > min_cfg.get(k, 0)]
+        if not donors:
+            low = [k for k in init_cfg if k in basics]
+            if not low:
+                break
+            donors = [max(low, key=lambda k: init_cfg[k])]
+            min_cfg[donors[0]] -= 1
+            lowered.append(donors[0])
+        d = max(donors, key=lambda k: init_cfg[k])
+        init_cfg[d] -= 1
+        if init_cfg[d] == 0:
+            del init_cfg[d]
+        done += 1
+    return done, lowered
+
+
+def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(), trim=None):
     """Analyse + optimisation de la manabase de deck_path ; écrit le rapport et la liste proposée.
     Relançable dans le même processus (REPORT et KEYWORDS repartent de zéro) : l'écran des terrains
     (choose_lands) relance avec keep ({nom minuscule : quantité minimale} gardée), refuse (noms
-    minuscules jamais ajoutés pendant cette session) et trim (deck trop long : terrains retirés)."""
+    minuscules jamais ajoutés pendant cette session) et trim (nombre de terrains à retirer, au-dessus du
+    plafond ; relance de l'écran : aucun terrain ajouté pour compléter le deck, c'est le rôle de l'équilibrage)."""
     REPORT.clear()
     keep = keep or {}
     KEYWORDS[:] = list(dict.fromkeys(k.strip().lower() for k in args.mot_cle if k.strip()))
     stem = Path(deck_name).stem
+    prefs = load_prefs()
     # terrains imposés (et planchers de basiques) retirés de ce deck avec la touche r de l'écran
-    retired = {n.lower() for n in load_prefs()["terrains_retires"].get(stem, [])}
+    retired = {n.lower() for n in prefs["terrains_retires"].get(stem, [])}
+    # touche e : jamais proposés pour ce deck, traités comme un refus permanent (les autres decks gardent le terrain)
+    refuse = set(refuse) | {n.lower() for n in prefs["terrains_exclus"].get(stem, [])}
     entries = parse_deck(deck_path)
     deck, missing = [], []
     for e in entries:
@@ -1212,7 +1260,7 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
         find_card(cards, alias, e["name"]) is cmd for e in entries if e["name"] is not None)
     deck_cards = sum(e["qty"] for e in entries if e["name"] is not None) - (1 if cmd_in_list else 0)
     if args.taille is None:
-        args.taille = deck_cards if deck_cards > 100 else 99
+        args.taille = default_size(deck_cards)
     apply_deck_scale(args.taille)
 
     pip_total = {k: 0.0 for k in COLORS}
@@ -1280,14 +1328,7 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
         if col not in identity and pip_total[col] == 0:
             continue
         ratio = src[col] / tgt[col] if tgt[col] else 99
-        if pip_total[col] == 0:
-            verdict, colr = "aucun symbole, sources inutiles ?", "33"
-        elif ratio < RATIO_LOW:
-            verdict, colr = "SOUS-ALIMENTÉE", "31;1"
-        elif ratio > RATIO_HIGH:
-            verdict, colr = "sur-alimentée", "33"
-        else:
-            verdict, colr = "OK", "32"
+        verdict, colr = color_verdict(ratio, pip_total[col])
         status_col[col] = ratio
         out(f"{COLOR_NAMES[col]:<8}{pip_total[col]:>9.0f}{ideal[col]:>7.0f}"
             f"{tgt[col]:>8.0f}{src[col]:>9.1f}{ratio:>7.2f}  {verdict}", colr)
@@ -1382,7 +1423,7 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
                                for e in entries if e["name"] is not None):
         deck_size0 -= 1
     deck_size0 -= dropped_q
-    orig_missing = max(0, args.taille - deck_size0)
+    orig_missing = max(0, args.taille - deck_size0) if trim is None else 0
     # Plafond : terrains conseillés + LAND_EXTRA, sauf synergie landfall
     missing_wanted = orig_missing
     land_cap = None
@@ -1545,15 +1586,8 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
             init_cfg[fnm] = 1
             imposed.append(fc["name"])
             info(f"  Terrain imposé : {fc['name']}")
-    excess = deck_size0 - args.taille if trim else 0
-    for _ in range(max(0, excess)):        # écran des terrains : deck trop long après les choix
-        donors = [k for k in init_cfg if init_cfg[k] > min_cfg.get(k, 0)]
-        if not donors:
-            break
-        d = max(donors, key=lambda k: init_cfg[k])
-        init_cfg[d] -= 1
-        if init_cfg[d] == 0:
-            del init_cfg[d]
+    excess = trim or 0                               # écran des terrains : terrains au-dessus du plafond
+    trimmed, lowered = trim_slots(init_cfg, min_cfg, excess, {v.lower() for v in BASIC_FOR_COLOR.values()})
 
     # sources fixes
     fixed_k = {k: 0.0 for k in COLORS}
@@ -1658,15 +1692,27 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     out("Avant → après (sources par couleur) :")
     src_new = count_sources(cur, rocks, mdfcs, identity)
     _, tgt_new = targets(needs, src_new)
+    fed = {"SOUS-ALIMENTÉE": [], "sur-alimentée": []}     # après échanges : ligne d'état de l'écran
     for col in COLORS:
         if col in status_col:
+            verdict, colr = color_verdict(src_new[col] / tgt_new[col] if tgt_new[col] else 99, pip_total[col])
+            fed.get(verdict, []).append(COLOR_NAMES[col])
             out(f"  {COLOR_NAMES[col]:<6} {src[col]:5.1f} → {src_new[col]:5.1f}"
-                f"   (cible {tgt_new[col]:.0f})")
+                f"   (cible {tgt_new[col]:.0f})  {verdict}", colr)
 
     title(f"Taille du deck : {deck_size0} / {args.taille}")
-    out(f"Il manquait {missing_wanted} carte(s) : {orig_missing} terrain(s) ajouté(s) ci-dessus."
-        if missing_wanted else "Le deck est complet, aucun terrain ajouté.",
-        "33" if missing_wanted else "32")
+    if excess:
+        out(f"{excess} terrain(s) au-dessus du plafond : {trimmed} retiré(s) ci-dessus.", "33")
+        if lowered:
+            out("  Basiques retirés sous leur minimum pour faire de la place : "
+                + ", ".join(f"{card_of[k]['name']} −{n}" for k, n in Counter(lowered).items()), "33")
+        if trimmed < excess:
+            out(f"  {excess - trimmed} terrain(s) restent en trop : plus aucun basique, les autres terrains sont "
+                "gardés ou imposés.", "31")
+    else:
+        out(f"Il manquait {missing_wanted} carte(s) : {orig_missing} terrain(s) ajouté(s) ci-dessus."
+            if missing_wanted else "Le deck est complet, aucun terrain ajouté.",
+            "33" if missing_wanted else "32")
     if missing_wanted > orig_missing:
         out(f"  Plafond atteint : terrains conseillés ({rec_lands}) + {LAND_EXTRA} = {land_cap} "
             f"au maximum. Il reste {missing_wanted - orig_missing} place(s) : "
@@ -1761,25 +1807,30 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     for nm_, mn_ in floor.items():
         desc.setdefault(card_of[nm_]["name"], "basique")
     return {"report_path": report_path, "prop_path": prop_path, "cmd": cmd, "rep_dir": rep_dir,
-            "cuts": cut_q, "adds": add_q, "desc": desc, "apply": apply, "total": deck_size0,
+            "cuts": cut_q, "adds": add_q, "desc": desc, "apply": apply, "total": deck_size0, "land_cap": land_cap,
             "imposed": [(n, "imposé par règle (" + ("--biland" if n.lower() in FORCE_BILANDS else "manabase") + ")")
                         for n in imposed]
             + [(card_of[nm_]["name"], f"plancher : au moins {mn_} par couleur") for nm_, mn_ in floor.items()],
-            "state": f"Terrains conseillés : ~{rec_lands} (le deck en avait {n_lands})"}
+            "state": f"Terrains conseillés : ~{rec_lands} (le deck en avait {n_lands})"
+            + "".join(f" · {k.lower()}(s) : {', '.join(v)}" for k, v in fed.items() if v)}
 
 
 def choose_lands(args, deck_path, deck_name, cards, alias, res, pt_input=None, pt_output=None):
     """Écran des terrains (--interactif) : retraits / ajouts proposés par run, tout coché au départ.
-    Les changements cochés sont appliqués ; si le deck n'a plus le compte de la proposition, run est
-    relancé (choix gardés en keep, ajouts décochés refusés pour la session) et l'écran revient, jusqu'au
-    compte juste. b bannit le terrain (tous les decks), r retire un imposé de ce deck (et du deck),
-    Échap garde la liste d'avant l'écran. Renvoie le dernier résultat de run, prop_path = liste choisie."""
+    Les changements cochés sont appliqués. La boucle suit le plafond de terrains (conseillés + 3), pas la
+    taille du deck (les places libres ou en trop sont pour l'équilibrage) : au-dessus du plafond, une case
+    « J'accepte plus de N terrains » (décochée) ; tant qu'elle l'est, run est relancé pour retirer le
+    surplus (choix gardés en keep, ajouts décochés refusés pour la session) et l'écran revient ; si plus
+    rien n'est retirable d'office, tous les terrains du deck sont à cocher. Seul Échap sort avant.
+    b bannit le terrain (tous les decks), e ne le propose plus pour ce deck, r retire un imposé de ce
+    deck (et du deck : propositions refaites). Échap garde la liste d'avant l'écran.
+    Renvoie le dernier résultat de run, prop_path = liste choisie."""
     import equilibrage
-    from sets_config import ban_land, retire_land
+    from sets_config import ban_land, exclude_land, retire_land
     stem = Path(deck_name).stem
-    target = res["total"] - sum(res["cuts"].values()) + sum(res["adds"].values())
     work = res["rep_dir"] / f"{stem}.terrains_coches.txt"
-    keep, refuse, msg = {}, set(), ""
+    keep, refuse, msg, pre = {}, set(), "", True
+    option = None
 
     def rows(qs):
         return [{"name": n, "qty": q, "desc": res["desc"].get(n, ""), "cats": [], "rank": None}
@@ -1789,15 +1840,28 @@ def choose_lands(args, deck_path, deck_name, cards, alias, res, pt_input=None, p
         ban_land(n)
         return f"{n} : banni de la manabase, pour tous les decks (config/sets_config.json)."
 
+    def deck_lands(path):
+        """{nom : quantité} des terrains de la liste (commandant exclu : jamais un terrain)."""
+        q = Counter()
+        for e in parse_deck(path):
+            c = find_card(cards, alias, e["name"]) if e["name"] else None
+            if c and is_land(c):
+                q[c["name"]] += e["qty"]
+        return q
+
     while True:
         retired = []
+        cap = res["land_cap"]           # None avec la synergie landfall : pas de plafond
+        if option is None and cap is not None and sum(deck_lands(res["prop_path"]).values()) > cap:
+            option = {"name": f"J'accepte plus de {cap} terrains (plafond conseillé)", "checked": False}
 
         def retire(n):
             retire_land(stem, n)
             retired.append(n)
-        picked = equilibrage.choose({}, rows(res["adds"]), rows(res["cuts"]), res["total"], target, ban,
+        picked = equilibrage.choose({}, rows(res["adds"]), rows(res["cuts"]), res["total"], args.taille, ban,
                                     pt_input=pt_input, pt_output=pt_output, msg=msg, title="Terrains",
-                                    state=res["state"], on_retire=retire, preselect=True,
+                                    state=res["state"], on_retire=retire, preselect=pre,
+                                    on_exclude=lambda n: exclude_land(stem, n), option=option,
                                     imposed=[{"name": n, "desc": d, "cats": [], "rank": None}
                                              for n, d in res["imposed"]])
         if picked is None:                 # Échap : la liste d'entrée de cet écran, sans changement
@@ -1810,25 +1874,30 @@ def choose_lands(args, deck_path, deck_name, cards, alias, res, pt_input=None, p
                 add_q.pop(n, None)
             elif n not in BASIC_FOR_COLOR.values():
                 cut_q[n] += 1
-        total = res["apply"](cut_q, add_q, work)
-        counts = Counter()
-        for e in parse_deck(work):
-            c = find_card(cards, alias, e["name"]) if e["name"] else None
-            if c:
-                counts[c["name"].lower()] += e["qty"]
+        res["apply"](cut_q, add_q, work)
+        lands = deck_lands(work)
         for n in [n for n in res["cuts"] if n not in cut_q] + list(add_q):
-            keep[n.lower()] = counts[n.lower()]
+            keep[n.lower()] = lands[n]
         refuse |= {n.lower() for n in res["adds"] if n not in add_q}
-        # retrait accepté : ne revient pas en ajout pour combler (un basique, si)
+        # retrait accepté : ne revient pas en ajout (un basique, si)
         refuse |= {n.lower() for n in cut_q if n not in BASIC_FOR_COLOR.values()}
-        if total == target and not retired:
+        over = 0 if cap is None or (option and option["checked"]) else max(0, sum(lands.values()) - cap)
+        if not over and not retired:
             res["prop_path"].write_text(work.read_text(encoding="utf-8"), encoding="utf-8")
             return res
-        res = run(args, work, deck_name, cards, alias, keep, refuse, trim=True)
+        res = run(args, work, deck_name, cards, alias, keep, refuse, trim=over)
+        msg = (f"{sum(lands.values())} terrains pour un plafond de {cap} : nouvelles propositions de retrait."
+               if over else "Terrain imposé retiré : propositions refaites.")
+        pre = True
         if not (res["cuts"] or res["adds"]):
-            return res                     # plus rien à proposer : run a écrit la liste choisie telle quelle
-        msg = (f"Le deck a {total} cartes au lieu de {target} : nouvelles propositions pour combler."
-               if total != target else "Terrain imposé retiré : propositions refaites.")
+            if not over:
+                return res                 # plus rien à proposer : run a écrit la liste choisie telle quelle
+            # trop de terrains et plus rien de retirable d'office (tout gardé ou imposé) : pas de sortie
+            # sans Échap (ou la case cochée), tous les terrains du deck à cocher
+            res["cuts"] = Counter({n: 1 for n in sorted(deck_lands(work))})
+            pre = False
+            msg = (f"{sum(lands.values())} terrains pour un plafond de {cap} : coche les terrains à retirer, "
+                   "ou la case pour accepter (Échap garde la liste).")
 
 
 def main(argv=None):
