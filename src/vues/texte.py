@@ -1,0 +1,150 @@
+"""Vue texte des rapports : données du cœur (dict) -> lignes (texte, couleur ANSI, où).
+où : "tout" (console et fichier rapport), "console" (notes grises), "fichier" (détail trop long pour la console).
+Aucun calcul de règle ici : verdicts, plafonds et totaux viennent du cœur."""
+
+VERDICT_COLOR = {"OK": "32", "SOUS-ALIMENTÉE": "31;1", "sur-alimentée": "33"}
+EFFECT_LABELS = {"landfall": "Landfall -> fetchlands et karoos favorisés",
+                 "lifeloss": "Perte de PV -> terrains qui font perdre des PV favorisés",
+                 "lifegain": "Gain de PV -> terrains qui font gagner des PV favorisés"}
+MUTED = "90"
+
+
+def manabase_lignes(r):
+    L = []
+
+    def out(s="", color=None, ou="tout"):
+        L.append((s, color, ou))
+
+    def title(s):
+        out("")
+        out(s, "1;36")
+        out("-" * len(s), "36")
+
+    def verdict_color(v):
+        return VERDICT_COLOR.get(v, "33")
+
+    cmd = r["commandant_option"]
+    out(f"Mana base — {r['deck']}", "1;35")
+    out(f"Identité couleur : {' '.join(r['identite']) or 'aucune'}"
+        f"{'  (commandant : ' + cmd + ')' if cmd else '  (déduite des cartes du deck)'}")
+
+    v = r["vue"]
+    title("Vue d'ensemble")
+    out(f"Cartes : {v['cartes']}")
+    out(f"Terrains : {v['terrains']}  (dont {v['basiques']} basiques, {v['terrains'] - v['basiques']} non-basiques)")
+    out(f"Utilitaires de mana : {v['cailloux']} cailloux / créatures"
+        f"{f', Leyline of the Guildpact ×' + str(v['leyline']) if v['leyline'] else ''}"
+        f"{', médaillons ×' + str(v['medaillons_qte']) + ' (' + ', '.join(v['medaillons']) + ')' if v['medaillons'] else ''}")
+    out(f"Valeur de mana moyenne des sorts : {v['mv_moyenne']:.2f}")
+    out(f"Ramp / pioche à bas coût (MV ≤ 3) : {v['ramp']}")
+    out(f"Nombre de terrains conseillé : ~{v['terrains_conseilles']} (tu en joues {v['terrains']})",
+        "32" if abs(v["terrains"] - v["terrains_conseilles"]) <= 1 else "33")
+
+    title("Couleurs : besoin vs sources")
+    out(f"{'Couleur':<8}{'Symboles':>9}{'Idéal':>7}{'Cible*':>8}{'Sources':>9}{'Ratio':>7}  Verdict")
+    for c in r["couleurs"]:
+        out(f"{c['nom']:<8}{c['symboles']:>9.0f}{c['ideal']:>7.0f}{c['cible']:>8.0f}{c['sources']:>9.1f}"
+            f"{c['ratio']:>7.2f}  {c['verdict']}", verdict_color(c["verdict"]))
+    out("* Cible = exigence Karsten (moyenne des 3 cartes les plus gourmandes), réduite au budget de mana réel.",
+        MUTED, "console")
+
+    s = r["synergies"]
+    title("Synergies retenues pour l'optimisation")
+    for f in s["familles"]:
+        out(f"  Famille {f['nom'].capitalize()} : {'forcée (--' + f['nom'] + ')' if f['forcee'] else 'détectée'} "
+            f"({f['cartes']} carte(s) qui la citent, {f['terrains']} terrain(s) déjà au deck) "
+            f"-> bonus ×{f['bonus']:.2f}", "32")
+    for e in s["effets"]:
+        out(f"  {EFFECT_LABELS[e['effet']]} : {'forcé' if e['force'] else 'détecté'} "
+            f"({e['cartes']} carte(s)) -> bonus ×{e['bonus']:.2f}", "32")
+    if s["mots_cles"]:
+        out(f"  Mots-clés : {', '.join(s['mots_cles'])} -> terrains qui les citent autorisés et favorisés", "32")
+    if not (s["familles"] or s["effets"] or s["mots_cles"]):
+        out("  Aucune (les Gates, Caves, Lairs, Deserts, Planets ne sont donc pas proposés).")
+    for d in r["retires"]:
+        out(f"  déjà dans le deck, RETIRÉ : {d['nom']} ×{d['qte']}  ({d['raison']})", "33")
+    for d in r["remplacables"]:
+        out(f"  déjà dans le deck, remplaçable{' (--libre)' if d['libre'] else ' (Thriving)'} : {d['nom']}"
+            f"  ({d['raison']})")
+
+    if r["exclus"] or r["verrouilles"]:
+        title("Terrains exclus de l'optimisation")
+        if r["exclus"]:                    # détail par raison : rapport seulement, trop long en console
+            out(f"  {sum(e['terrains'] for e in r['exclus'])} terrain(s) jamais proposé(s) "
+                "(détail par raison dans le rapport).", MUTED, "console")
+        for e in r["exclus"]:
+            out(f"  {e['terrains']:>3} terrain(s) jamais proposé(s) : {e['raison']}", ou="fichier")
+        for d in r["verrouilles"]:
+            out(f"  déjà dans le deck, verrouillé : {d['nom']}  ({d['raison']})")
+
+    x = r["echanges"]
+    title("Échanges proposés")
+    out(f"Score exact (probabilité pondérée de jouer les sorts à la courbe) : "
+        f"{x['score_avant']:.1%} → {x['score_apres']:.1%}", "32" if x["score_apres"] >= x["score_avant"] else "33")
+    out(f"Terrains multicolores : {x['multicolores'][0]} → {x['multicolores'][1]}")
+    for f in x["familles"]:
+        out(f"Terrains {f['nom'].capitalize()} : {f['avant']} → {f['apres']}")
+    if x["fetch_pv"]:
+        fp = x["fetch_pv"]
+        out(f"Fetchlands : {fp['fetch'][0]} → {fp['fetch'][1]} ; terrains qui font perdre des PV : "
+            f"{fp['pv'][0]} → {fp['pv'][1]}")
+    for c in x["retraits"]:
+        out(f"  - {c['qte']} {c['nom']}", "31")
+    for c in x["ajouts"]:
+        out(f"  + {c['qte']} {c['nom']}  {c['desc']}", "32")
+    if not (x["retraits"] or x["ajouts"]):
+        out("Aucun échange : la mana base est déjà cohérente.", "32", "console")
+    out("")
+    out("Avant → après (sources par couleur) :")
+    for c in r["avant_apres"]:
+        out(f"  {c['nom']:<6} {c['avant']:5.1f} → {c['apres']:5.1f}   (cible {c['cible']:.0f})  {c['verdict']}",
+            verdict_color(c["verdict"]))
+
+    t = r["taille"]
+    title(f"Taille du deck : {t['cartes']} / {t['cible']}")
+    if t["en_trop"]:
+        out(f"{t['en_trop']} terrain(s) au-dessus du plafond : {t['retires']} retiré(s) ci-dessus.", "33")
+        if t["basiques_baisses"]:
+            out("  Basiques retirés sous leur minimum pour faire de la place : "
+                + ", ".join(f"{b['nom']} −{b['qte']}" for b in t["basiques_baisses"]), "33")
+        if t["retires"] < t["en_trop"]:
+            out(f"  {t['en_trop'] - t['retires']} terrain(s) restent en trop : plus aucun basique, les autres "
+                "terrains sont gardés ou imposés.", "31")
+    else:
+        out(f"Il manquait {t['manquantes']} carte(s) : {t['ajoutes']} terrain(s) ajouté(s) ci-dessus."
+            if t["manquantes"] else "Le deck est complet, aucun terrain ajouté.",
+            "33" if t["manquantes"] else "32")
+    if t["manquantes"] > t["ajoutes"]:
+        out(f"  Plafond atteint : terrains conseillés ({t['terrains_conseilles']}) + {t['marge']} = {t['plafond']} "
+            f"au maximum. Il reste {t['manquantes'] - t['ajoutes']} place(s) : "
+            f"utilitaires de mana proposés ci-dessous (plafond levé avec la synergie landfall).", "33")
+
+    u = r["utilitaires"]
+    if u:
+        title("Utilitaires de mana ajoutés (places restantes)")
+        for c in u["ajouts"]:
+            out(f"  + 1 {c['nom']}  (MV {c['mv']}, {c['desc']})", "32")
+        if not u["ajouts"]:
+            out("  Aucun utilitaire pertinent à ajouter.", MUTED, "console")
+        elif len(u["ajouts"]) < u["places"]:
+            out(f"  {u['places'] - len(u['ajouts'])} place(s) restent libres : aucun autre utilitaire pertinent.", "33")
+
+    if r["basiques_finaux"] is not None:
+        title("Basiques finaux")
+        out(", ".join(f"{b['nom']} {b['qte']}" for b in r["basiques_finaux"]))
+
+    sim = r["simulation"]
+    if sim:
+        title(f"Validation par simulation ({sim['parties']} parties, main de 7, "
+              "mulligan gratuit, pioche dès le tour 1)")
+        out(f"{'Métrique':<42}{'Avant':>9}{'Après':>9}{'Écart':>9}")
+        for m in sim["lignes"]:
+            b, a, pct = m["avant"], m["apres"], m["type"] == "pct"
+            # couleur et signe d'après l'écart affiché (arrondi) : un -0.0 pt n'est pas une baisse
+            d = round((a - b) * 100, 1) + 0.0 if pct else round(a - b, 2) + 0.0
+            colr = "32" if d == 0 or (d > 0) == m["plus_haut_mieux"] else "31"
+            fb, fa = (f"{b:.1%}", f"{a:.1%}") if pct else (f"{b:.2f}", f"{a:.2f}")
+            dtxt = f"{'+' if d >= 0 else ''}{d:.1f} pt" if pct else f"{'+' if d >= 0 else ''}{d:.2f}"
+            out(f"{m['metrique']:<42}{fb:>9}{fa:>9}{dtxt:>9}", colr)
+        out("  Jeu en solitaire, sans interaction. Repère comparatif, pas une prédiction.", MUTED, "console")
+    return L

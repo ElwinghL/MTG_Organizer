@@ -75,6 +75,8 @@ terrains sont des repères approchés pour du Commander à 99 cartes.
 """
 
 import argparse
+import hashlib
+import json
 import math
 import os
 import re
@@ -87,6 +89,7 @@ from pathlib import Path
 from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir, LINE_RE, lien
 from sets_config import load_config as load_prefs
 import manabase_optim as mo
+import vues.texte as vt
 
 # ---------------------------------------------------------------------------
 # Paramètres modifiables
@@ -218,10 +221,8 @@ TYPE_WORDS = ("artifact", "creature", "instant", "sorcery", "enchantment",
 # Affichage
 # ---------------------------------------------------------------------------
 USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-ANSI = re.compile(r"\x1b\[[0-9;]*m")
 IDENTITY = set()
 CREATURE_TYPES = set()
-REPORT = []
 
 
 def _c(code, s):
@@ -235,15 +236,9 @@ def success(s): print(_c("32", s), flush=True)
 def muted(s): print(_c("90", s), flush=True)
 
 
-def out(s="", color=None):
-    REPORT.append(ANSI.sub("", s))
-    print(_c(color, s) if color else s, flush=True)
-
-
-def title(s):
-    out("")
-    out(s, "1;36")
-    out("-" * len(s), "36")
+def options_hash(options):
+    """Empreinte des options d'un lancement : mêmes options (dans n'importe quel ordre) = même empreinte."""
+    return hashlib.sha1(json.dumps(options, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -650,14 +645,14 @@ def count_sources(lands, rocks, mdfcs, identity):
 
 
 def color_verdict(ratio, pips):
-    """(verdict, couleur ANSI) d'une couleur selon sources / cible."""
+    """Verdict d'une couleur selon sources / cible (couleur d'affichage : vues/texte.py)."""
     if pips == 0:
-        return "aucun symbole, sources inutiles ?", "33"
+        return "aucun symbole, sources inutiles ?"
     if ratio < RATIO_LOW:
-        return "SOUS-ALIMENTÉE", "31;1"
+        return "SOUS-ALIMENTÉE"
     if ratio > RATIO_HIGH:
-        return "sur-alimentée", "33"
-    return "OK", "32"
+        return "sur-alimentée"
+    return "OK"
 
 
 def targets(needs, src):
@@ -1188,11 +1183,10 @@ def trim_slots(init_cfg, min_cfg, excess, basics):
 
 def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(), trim=None):
     """Analyse + optimisation de la manabase de deck_path ; écrit le rapport et la liste proposée.
-    Relançable dans le même processus (REPORT et KEYWORDS repartent de zéro) : l'écran des terrains
+    Relançable dans le même processus (KEYWORDS repart de zéro) : l'écran des terrains
     (choose_lands) relance avec keep ({nom minuscule : quantité minimale} gardée), refuse (noms
     minuscules jamais ajoutés pendant cette session) et trim (nombre de terrains à retirer, au-dessus du
     plafond ; relance de l'écran : aucun terrain ajouté pour compléter le deck, c'est le rôle de l'équilibrage)."""
-    REPORT.clear()
     keep = keep or {}
     KEYWORDS[:] = list(dict.fromkeys(k.strip().lower() for k in args.mot_cle if k.strip()))
     stem = Path(deck_name).stem
@@ -1302,59 +1296,31 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
              + f" : duals/triomes/shocks cherchables ({', '.join(sorted(TYPED_TARGETS[0])) or '—'}) favorisés.")
 
     # ----------------------------------------------------------------
-    out(f"Mana base — {deck_name}", "1;35")
-    out("Identité couleur : "
-        f"{' '.join(COLOR_NAMES[c] for c in COLORS if c in identity) or 'aucune'}"
-        f"{'  (commandant : ' + args.commander + ')' if args.commander else '  (déduite des cartes du deck)'}")
-
-    title("Vue d'ensemble")
-    out(f"Cartes : {total_cards}")
-    out(f"Terrains : {n_lands}  (dont {n_basics} basiques, {n_lands - n_basics} non-basiques)")
-    n_rocks_only = sum(q for c, q in rocks if not is_leyline_guildpact(c))
-    n_leyline = sum(q for c, q in rocks if is_leyline_guildpact(c))
-    out(f"Utilitaires de mana : {n_rocks_only} cailloux / créatures"
-        f"{f', Leyline of the Guildpact ×{n_leyline}' if n_leyline else ''}"
-        f"{', médaillons ×' + str(sum(q for _, q in medallions)) + ' (' + ', '.join(c['name'] for c, _ in medallions) + ')' if medallions else ''}")
-    out(f"Valeur de mana moyenne des sorts : {avg_mv:.2f}")
-    out(f"Ramp / pioche à bas coût (MV ≤ 3) : {n_ramp}")
-    diff = n_lands - rec_lands
-    out(f"Nombre de terrains conseillé : ~{rec_lands} (tu en joues {n_lands})",
-        "32" if abs(diff) <= 1 else "33")
-
-    title("Couleurs : besoin vs sources")
-    out(f"{'Couleur':<8}{'Symboles':>9}{'Idéal':>7}{'Cible*':>8}{'Sources':>9}{'Ratio':>7}  Verdict")
+    # rapport : données seulement (nombres, noms) ; la mise en forme est dans vues/texte.py
+    rap = {"deck": deck_name, "identite": [COLOR_NAMES[c] for c in COLORS if c in identity],
+           "commandant_option": args.commander,
+           "vue": {"cartes": total_cards, "terrains": n_lands, "basiques": n_basics,
+                   "cailloux": sum(q for c, q in rocks if not is_leyline_guildpact(c)),
+                   "leyline": sum(q for c, q in rocks if is_leyline_guildpact(c)),
+                   "medaillons": [c["name"] for c, _ in medallions],
+                   "medaillons_qte": sum(q for _, q in medallions),
+                   "mv_moyenne": avg_mv, "ramp": n_ramp, "terrains_conseilles": rec_lands}}
+    rap["couleurs"] = []
     status_col = {}
     for col in COLORS:
         if col not in identity and pip_total[col] == 0:
             continue
         ratio = src[col] / tgt[col] if tgt[col] else 99
-        verdict, colr = color_verdict(ratio, pip_total[col])
         status_col[col] = ratio
-        out(f"{COLOR_NAMES[col]:<8}{pip_total[col]:>9.0f}{ideal[col]:>7.0f}"
-            f"{tgt[col]:>8.0f}{src[col]:>9.1f}{ratio:>7.2f}  {verdict}", colr)
-    muted("* Cible = exigence Karsten (moyenne des 3 cartes les plus gourmandes), "
-          "réduite au budget de mana réel.")
-
-    title("Synergies retenues pour l'optimisation")
-    anything = False
-    for k, v in syn["fam"].items():
-        anything = True
-        out(f"  Famille {k.capitalize()} : {'forcée (--' + k + ')' if v['forced'] else 'détectée'} "
-            f"({v['refs']} carte(s) qui la citent, {v['lands']} terrain(s) déjà au deck) "
-            f"-> bonus ×{v['scale']:.2f}", "32")
-    for key, label in (("landfall", "Landfall -> fetchlands et karoos favorisés"),
-                       ("lifeloss", "Perte de PV -> terrains qui font perdre des PV favorisés"),
-                       ("lifegain", "Gain de PV -> terrains qui font gagner des PV favorisés")):
-        v = syn[key]
-        if v:
-            anything = True
-            out(f"  {label} : {'forcé' if v['forced'] else 'détecté'} "
-                f"({v['refs']} carte(s)) -> bonus ×{v['scale']:.2f}", "32")
-    if KEYWORDS:
-        anything = True
-        out(f"  Mots-clés : {', '.join(KEYWORDS)} -> terrains qui les citent autorisés et favorisés", "32")
-    if not anything:
-        out("  Aucune (les Gates, Caves, Lairs, Deserts, Planets ne sont donc pas proposés).")
+        rap["couleurs"].append({"nom": COLOR_NAMES[col], "symboles": pip_total[col], "ideal": ideal[col],
+                                "cible": tgt[col], "sources": src[col], "ratio": ratio,
+                                "verdict": color_verdict(ratio, pip_total[col])})
+    rap["synergies"] = {
+        "familles": [{"nom": k, "forcee": v["forced"], "cartes": v["refs"], "terrains": v["lands"],
+                      "bonus": v["scale"]} for k, v in syn["fam"].items()],
+        "effets": [{"effet": key, "force": syn[key]["forced"], "cartes": syn[key]["refs"],
+                    "bonus": syn[key]["scale"]} for key in ("landfall", "lifeloss", "lifegain") if syn[key]],
+        "mots_cles": list(KEYWORDS)}
 
     # --- Contexte d'exclusion ---
     avail_types = {t for t, col in BASIC_TYPE_COLOR.items() if col in identity}
@@ -1385,8 +1351,9 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     # retirés, leurs places repartent dans l'optimisation) ; les autres exclusions
     # (règles de prudence) restent verrouillées.
     dropped = {k: lands[k] for k, r in locked_excluded.items() if r.startswith("interdit")}
+    rap["retires"] = [{"nom": c["name"], "qte": q, "raison": locked_excluded[k]} for k, (c, q) in dropped.items()]
+    rap["remplacables"] = []
     for k, (c, q) in dropped.items():
-        out(f"  déjà dans le deck, RETIRÉ : {c['name']} ×{q}  ({locked_excluded[k]})", "33")
         del locked_excluded[k]
         del lands[k]
         n_lands -= q
@@ -1396,18 +1363,12 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     if args.libre or any(k.startswith("thriving ") for k in locked_excluded):
         for key in [k for k in locked_excluded
                     if k not in LIBRE_KEEP and (args.libre or k.startswith("thriving "))]:
-            out(f"  déjà dans le deck, remplaçable{' (--libre)' if args.libre else ' (Thriving)'} : {lands[key][0]['name']}"
-                f"  ({locked_excluded[key]})")
+            rap["remplacables"].append({"nom": lands[key][0]["name"], "raison": locked_excluded[key],
+                                        "libre": bool(args.libre)})
             del locked_excluded[key]
             libre_free.add(key)
-    if excl or locked_excluded:
-        title("Terrains exclus de l'optimisation")
-        if excl:                                 # détail par raison : rapport seulement, trop long en console
-            muted(f"  {sum(excl.values())} terrain(s) jamais proposé(s) (détail par raison dans le rapport).")
-        for reason, n in excl.most_common():
-            REPORT.append(f"  {n:>3} terrain(s) jamais proposé(s) : {reason}")
-        for key, reason in locked_excluded.items():
-            out(f"  déjà dans le deck, verrouillé : {lands[key][0]['name']}  ({reason})")
+    rap["exclus"] = [{"raison": reason, "terrains": n} for reason, n in excl.most_common()]
+    rap["verrouilles"] = [{"nom": lands[key][0]["name"], "raison": reason} for key, reason in locked_excluded.items()]
     fam_counts = Counter(family_of(c) for c in candidates if family_of(c))
     if fam_counts:
         muted("  Candidats de familles actives : " +
@@ -1657,91 +1618,61 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
                    if nm in card_of and len(land_colors(card_of[nm], identity)) >= 2) + sum(
             q for c, q in locked.values() if len(land_colors(c, identity)) >= 2)
 
-    title("Échanges proposés")
-    out(f"Score exact (probabilité pondérée de jouer les sorts à la courbe) : "
-        f"{score_before:.1%} → {score_after:.1%}",
-        "32" if score_after >= score_before else "33")
-    out(f"Terrains multicolores : {n_multi(orig_cfg)} → {n_multi(final_cfg)}")
-    for k in syn["fam"]:
-        before = sum(q for c, q in lands.values() if family_of(c) == k)
-        after = sum(q for c, q in cur.values() if family_of(c) == k)
-        out(f"Terrains {k.capitalize()} : {before} → {after}")
-    if syn["landfall"] or syn["lifeloss"] or syn["lifegain"]:
-        out("Fetchlands : "
-            f"{sum(q for c, q in lands.values() if fetch_spec(c))} → "
-            f"{sum(q for c, q in cur.values() if fetch_spec(c))}"
-            f" ; terrains qui font perdre des PV : "
-            f"{sum(q for c, q in lands.values() if loses_life(c))} → "
-            f"{sum(q for c, q in cur.values() if loses_life(c))}")
     cut_counts = Counter(c["name"] for c in cuts)
     add_counts = Counter(c["name"] for c in adds)
     add_card = {c["name"]: c for c in adds}
-    for nm, n in sorted(cut_counts.items()):
-        out(f"  - {n} {nm}", "31")
-    for nm, n in sorted(add_counts.items()):
-        out(f"  + {n} {nm}  {describe(add_card[nm], syn)}", "32")
-    if not cuts and not adds:
-        success("Aucun échange : la mana base est déjà cohérente.")
+    rap["echanges"] = {
+        "score_avant": score_before, "score_apres": score_after,
+        "multicolores": [n_multi(orig_cfg), n_multi(final_cfg)],
+        "familles": [{"nom": k, "avant": sum(q for c, q in lands.values() if family_of(c) == k),
+                      "apres": sum(q for c, q in cur.values() if family_of(c) == k)} for k in syn["fam"]],
+        "fetch_pv": ({"fetch": [sum(q for c, q in lands.values() if fetch_spec(c)),
+                                sum(q for c, q in cur.values() if fetch_spec(c))],
+                      "pv": [sum(q for c, q in lands.values() if loses_life(c)),
+                             sum(q for c, q in cur.values() if loses_life(c))]}
+                     if syn["landfall"] or syn["lifeloss"] or syn["lifegain"] else None),
+        "retraits": [{"nom": nm, "qte": n} for nm, n in sorted(cut_counts.items())],
+        "ajouts": [{"nom": nm, "qte": n, "desc": describe(add_card[nm], syn)} for nm, n in sorted(add_counts.items())]}
 
-    out("")
-    out("Avant → après (sources par couleur) :")
     src_new = count_sources(cur, rocks, mdfcs, identity)
     _, tgt_new = targets(needs, src_new)
     fed = {"SOUS-ALIMENTÉE": [], "sur-alimentée": []}     # après échanges : ligne d'état de l'écran
+    rap["avant_apres"] = []
     for col in COLORS:
         if col in status_col:
-            verdict, colr = color_verdict(src_new[col] / tgt_new[col] if tgt_new[col] else 99, pip_total[col])
+            verdict = color_verdict(src_new[col] / tgt_new[col] if tgt_new[col] else 99, pip_total[col])
             fed.get(verdict, []).append(COLOR_NAMES[col])
-            out(f"  {COLOR_NAMES[col]:<6} {src[col]:5.1f} → {src_new[col]:5.1f}"
-                f"   (cible {tgt_new[col]:.0f})  {verdict}", colr)
+            rap["avant_apres"].append({"nom": COLOR_NAMES[col], "avant": src[col], "apres": src_new[col],
+                                       "cible": tgt_new[col], "verdict": verdict})
 
-    title(f"Taille du deck : {deck_size0} / {args.taille}")
-    if excess:
-        out(f"{excess} terrain(s) au-dessus du plafond : {trimmed} retiré(s) ci-dessus.", "33")
-        if lowered:
-            out("  Basiques retirés sous leur minimum pour faire de la place : "
-                + ", ".join(f"{card_of[k]['name']} −{n}" for k, n in Counter(lowered).items()), "33")
-        if trimmed < excess:
-            out(f"  {excess - trimmed} terrain(s) restent en trop : plus aucun basique, les autres terrains sont "
-                "gardés ou imposés.", "31")
-    else:
-        out(f"Il manquait {missing_wanted} carte(s) : {orig_missing} terrain(s) ajouté(s) ci-dessus."
-            if missing_wanted else "Le deck est complet, aucun terrain ajouté.",
-            "33" if missing_wanted else "32")
-    if missing_wanted > orig_missing:
-        out(f"  Plafond atteint : terrains conseillés ({rec_lands}) + {LAND_EXTRA} = {land_cap} "
-            f"au maximum. Il reste {missing_wanted - orig_missing} place(s) : "
-            f"utilitaires de mana proposés ci-dessous (plafond levé avec la synergie landfall).", "33")
+    rap["taille"] = {"cartes": deck_size0, "cible": args.taille, "en_trop": excess, "retires": trimmed,
+                     "basiques_baisses": [{"nom": card_of[k]["name"], "qte": n} for k, n in Counter(lowered).items()],
+                     "manquantes": missing_wanted, "ajoutes": orig_missing, "terrains_conseilles": rec_lands,
+                     "marge": LAND_EXTRA, "plafond": land_cap}
 
     # --- Utilitaires de mana : s'il reste de la place dans le deck ---
     util_adds = []
+    rap["utilitaires"] = None
     room = missing_wanted - orig_missing
     if room > 0:
         util_adds = propose_utilities(cards, deck_names | set(refuse), identity, spells, rocks, medallions,
                                       room, args.allow_game_changers, KEYWORDS)
-        title("Utilitaires de mana ajoutés (places restantes)")
+        rap["utilitaires"] = {"places": room, "ajouts": [{"nom": c["name"], "mv": int(c["cmc"]),
+                                                         "desc": utility_label(c, identity)} for c in util_adds]}
         if util_adds:
-            for c in util_adds:
-                out(f"  + 1 {c['name']}  (MV {int(c['cmc'])}, {utility_label(c, identity)})", "32")
             rocks = rocks + [(c, 1) for c in util_adds if c["produced"] & set(COLORS) & identity
                              or is_leyline_guildpact(c)]
             rocks = [({**c, "produced": set(COLORS)} if is_leyline_guildpact(c) else c, q)
                      for c, q in rocks]
-            if len(util_adds) < room:
-                out(f"  {room - len(util_adds)} place(s) restent libres : aucun autre utilitaire pertinent.", "33")
-        else:
-            muted("  Aucun utilitaire pertinent à ajouter.")
 
-    if n_basics or any(is_basic(c) for c, q in cur.values()):
-        title("Basiques finaux")
-        out(", ".join(f"{BASIC_FOR_COLOR[c]} "
-                      f"{sum(q for cc, q in cur.values() if is_basic(cc) and basic_color(cc) == c)}"
-                      for c in COLORS if c in identity))
+    rap["basiques_finaux"] = ([{"nom": BASIC_FOR_COLOR[c],
+                                "qte": sum(q for cc, q in cur.values() if is_basic(cc) and basic_color(cc) == c)}
+                               for c in COLORS if c in identity]
+                              if n_basics or any(is_basic(c) for c, q in cur.values()) else None)
 
     # --- Simulation ---
+    rap["simulation"] = None
     if args.sims > 0:
-        title(f"Validation par simulation ({args.sims} parties, main de 7, "
-              "mulligan gratuit, pioche dès le tour 1)")
         demand = [c for c in COLORS if c in identity and pip_total[c] > 0]
         commander = None
         if cmd is not None:
@@ -1752,7 +1683,7 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
                             groups, commander, demand, args.sims, args.seed)
         res_a = mo.simulate(build_library(cur, rocks, identity, args.taille),
                             groups, commander, demand, args.sims, args.seed)
-        muted(f"  ({time.time() - t0:.1f} s)")
+        muted(f"  simulation : {time.time() - t0:.1f} s")
         rows = [("Sorts jouables à leur courbe (pondéré)", "castable", True, "pct")]
         if commander:
             t = res_a["commander_turn"]
@@ -1762,21 +1693,24 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
                  ("Mana disponible au tour 4 (moyenne)", "mana_t4", True, "num"),
                  ("Couleur manquante au tour 5", "color_screw_t5", False, "pct"),
                  ("Terrain manqué avant le tour 5", "missed_drop", False, "pct")]
-        out(f"{'Métrique':<42}{'Avant':>9}{'Après':>9}{'Écart':>9}")
-        for label, key, higher_better, kind in rows:
-            b, a = res_b[key], res_a[key]
-            f = (lambda v: f"{v:.1%}") if kind == "pct" else (lambda v: f"{v:.2f}")
-            d = a - b
-            colr = "32" if abs(d) < 1e-9 or (d > 0) == higher_better else "31"
-            dtxt = f"{'+' if d >= 0 else ''}{d * 100:.1f} pt" if kind == "pct" \
-                else f"{'+' if d >= 0 else ''}{d:.2f}"
-            out(f"{label:<42}{f(b):>9}{f(a):>9}{dtxt:>9}", colr)
-        muted("  Jeu en solitaire, sans interaction. Repère comparatif, pas une prédiction.")
+        rap["simulation"] = {"parties": args.sims,
+                             "lignes": [{"metrique": label, "avant": res_b[key], "apres": res_a[key],
+                                         "plus_haut_mieux": higher_better, "type": kind}
+                                        for label, key, higher_better, kind in rows]}
 
     # --- Fichiers ---
     rep_dir = reports_dir()
     report_path = rep_dir / f"{stem}.manabase.txt"
-    report_path.write_text("\n".join(REPORT) + "\n", encoding="utf-8")
+    lines = vt.manabase_lignes(rap)
+    print()                              # sépare le rapport des messages de progression
+    for s, colr, ou in lines:
+        if ou != "fichier":
+            print(_c(colr, s) if colr else s, flush=True)
+    report_path.write_text("\n".join(s for s, _, ou in lines if ou != "console") + "\n", encoding="utf-8")
+    options = {k: v for k, v in vars(args).items() if k != "deck"}
+    (rep_dir / f"{stem}.manabase.json").write_text(json.dumps(
+        {"version": 1, "commandant": cmd["name"] if cmd is not None else None, "options": options,
+         "empreinte": options_hash(options), "rapport": rap}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
     def resolve(name):
         c = find_card(cards, alias, name)
@@ -1970,7 +1904,7 @@ def main(argv=None):
     res = run(args, deck_path, deck_name, cards, alias)
     if args.interactif:
         res = choose_lands(args, deck_path, deck_name, cards, alias, res)
-    out("")
+    print()
     success(f"Rapport : {lien(res['report_path'])}")
     success(f"Liste proposée : {lien(res['prop_path'])}")
     muted("Équilibrage, impressions et vault : chaine.py (entrée « Chaîne complète » du lanceur).")
