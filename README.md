@@ -43,6 +43,8 @@ Les decks d'origine vont dans `originaux/` : les scripts écrivent la version mo
 - **F5** lance. **F2** active la mémoire des options : elles sont retenues **par fichier de deck**, puis par script, dans `config/lanceur.json` (l'ancien `~/.mtg_lanceur.json` est repris automatiquement).
 - Chaque exécution est historisée dans `vault/.historique.jsonl` (sert à documenter le deck).
 
+Dans un terminal, les chemins affichés par les scripts (rapports, listes, notes du vault) sont cliquables (liens OSC 8 : terminal de VSCodium, GNOME Terminal, Konsole, kitty) ; ailleurs, ou en sortie redirigée, ils restent du texte simple.
+
 ## La chaîne principale
 
 `manabase.py` → `equilibrage.py` → `homogeneise_sets.py` → `vault_obsidian.py`

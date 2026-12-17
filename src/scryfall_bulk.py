@@ -62,6 +62,14 @@ def _c(code, s):
     return f"\033[{code}m{s}\033[0m" if _USE_COLOR else s
 
 
+def lien(chemin):
+    """Chemin cliquable (lien OSC 8 vers file://) si la sortie est un terminal, sinon le texte seul :
+    rapports, presse-papier et sorties redirigées restent sans séquence d'échappement."""
+    if not sys.stdout.isatty():
+        return str(chemin)
+    return f"\033]8;;{Path(chemin).resolve().as_uri()}\033\\{chemin}\033]8;;\033\\"
+
+
 DATA_DIRNAME = "scryfall_data"      # données Scryfall
 REPORTS_DIRNAME = "rapports"        # fichiers texte secondaires
 CUSTOM_DIRNAME = "custom"           # cartes personnalisées (.txt), ajoutées à l'index

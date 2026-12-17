@@ -98,7 +98,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir, LINE_RE
+from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir, LINE_RE, lien
 from sets_config import load_config as load_prefs
 import manabase_optim as mo
 
@@ -1818,8 +1818,8 @@ def main():
     prop_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
 
     out("")
-    success(f"Rapport : {report_path}")
-    success(f"Liste proposée (intermédiaire) : {prop_path}")
+    success(f"Rapport : {lien(report_path)}")
+    success(f"Liste proposée (intermédiaire) : {lien(prop_path)}")
     if args.no_homogeneise:
         muted("Les cartes ajoutées n'ont pas de set : lance homogeneise_sets.py pour "
               "harmoniser les impressions.")

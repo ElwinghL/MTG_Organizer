@@ -44,6 +44,7 @@ sys.path.insert(0, str(HERE))
 from manabase import (LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, find_card,  # noqa: E402
                       is_land, parse_deck)
 from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
+from scryfall_bulk import lien  # noqa: E402
 from sets_config import load_config  # noqa: E402
 
 # thème et cœur sans maximum : beaucoup de cartes du plan du deck n'est pas un défaut
@@ -602,7 +603,7 @@ def in_chain(prop_path, stem, cmd, oracle, alias, opts, target, interactive, rep
     b, adds, cuts, notes, entries, total = analyse(prop_path, cmd, oracle, alias, opts, target, stem)
     report = Path(rep_dir) / f"{stem}.equilibrage.txt"
     write_report(report, stem, b, adds, cuts, notes, total, target)
-    print(f"Rapport d'équilibrage : {report}")
+    print(f"Rapport d'équilibrage : {lien(report)}")
     if not interactive:
         return None
     new = Path(rep_dir) / f"{stem}.equilibrage_propose.txt"
@@ -670,7 +671,7 @@ def in_chain(prop_path, stem, cmd, oracle, alias, opts, target, interactive, rep
                                                            opts, target, stem)
     if not changed:
         return None
-    print(f"Équilibrage : liste modifiée ({total} cartes pour {target}) -> {new}")
+    print(f"Équilibrage : liste modifiée ({total} cartes pour {target}) -> {lien(new)}")
     return new
 
 
@@ -721,7 +722,7 @@ def main(argv=None):
     new = in_chain(deck_path, deck_path.stem, cmd, oracle, alias, a, a.taille, a.interactif, rep_dir)
     print((rep_dir / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
     if new:
-        print(f"Liste modifiée : {new} (decklist/ inchangé)")
+        print(f"Liste modifiée : {lien(new)} (decklist/ inchangé)")
     if not a.no_clipboard:                 # liste finale : la modifiée, sinon celle analysée
         from homogeneise_sets import copy_to_clipboard
         how = copy_to_clipboard((new or deck_path).read_text(encoding="utf-8"))

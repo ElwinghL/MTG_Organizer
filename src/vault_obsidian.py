@@ -42,7 +42,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent if HERE.name == "src" else HERE
 sys.path.insert(0, str(HERE))
 
-from scryfall_bulk import LINE_RE  # noqa: E402  (lecteur de ligne commun)
+from scryfall_bulk import LINE_RE, lien  # noqa: E402  (lecteur de ligne commun)
 from roles import ROLE_PATTERNS  # noqa: E402
 from sets_config import load_commanders, load_config  # noqa: E402
 TYPE_ORDER = ["Commandant", "Creature", "Planeswalker", "Instant", "Sorcery", "Artifact",
@@ -832,7 +832,7 @@ def main():
         if missing:
             L += ["## Cartes introuvables dans l'index", ""] + [f"- {m}" for m in missing] + [""]
         (vault / "Decks" / f"{safe(stem)}.md").write_text("\n".join(L), encoding="utf-8")
-        print(f"Note du deck : {vault / 'Decks' / (safe(stem) + '.md')}")
+        print(f"Note du deck : {lien(vault / 'Decks' / (safe(stem) + '.md'))}")
 
     dl = ROOT / "decklist"
     every_deck = list(dict.fromkeys(ARGS.decks + [str(p) for p in sorted(dl.glob("*.txt"))
@@ -892,7 +892,7 @@ def main():
         if ARGS.rulings:
             rcache_p.parent.mkdir(exist_ok=True)
             rcache_p.write_text(json.dumps(rcache, ensure_ascii=False), encoding="utf-8")
-        print(f"{len(written)} note(s) de carte dans {vault / 'Cartes'}")
+        print(f"{len(written)} note(s) de carte dans {lien(vault / 'Cartes')}")
     write_code_notes(vault)
     write_graph_colors(vault)
     write_graph_startup(vault)
@@ -1270,7 +1270,7 @@ def write_keyword_notes(vault, kw_cards, kw_decks, with_cards, cr=None):
         L += [(f"- [[Cartes/{safe(n)}|{n}]]" if with_cards else f"- {n}") for n in sorted(names)]
         L += ["", "## Decks", ""] + [f"- [[Decks/{safe(x)}|{x}]]" for x in sorted(kw_decks.get(k, []))] + [""]
         (d / f"{safe(k)}.md").write_text("\n".join(L), encoding="utf-8")
-    print(f"{len(kw_cards)} note(s) de mot-clé dans {d}")
+    print(f"{len(kw_cards)} note(s) de mot-clé dans {lien(d)}")
 
 
 def write_type_notes(vault, card_decks, find, with_cards):
@@ -1292,7 +1292,7 @@ def write_type_notes(vault, card_decks, find, with_cards):
         L += ["", "## Cartes", ""]
         L += [(f"- [[Cartes/{safe(n)}|{n}]]" if with_cards else f"- {n}") for n, _ in sorted(cards)] + [""]
         (d / f"{safe(TYPE_FR[t])}.md").write_text("\n".join(L), encoding="utf-8")
-    print(f"{len(by_type)} note(s) de type dans {d}")
+    print(f"{len(by_type)} note(s) de type dans {lien(d)}")
 
 
 # Obsidian colore un nœud avec le PREMIER groupe qui correspond (code d'abord).
@@ -1364,7 +1364,7 @@ def write_code_notes(vault):
             old.unlink()
     for m, txt in notes.items():
         (d / f"{m}.md").write_text(txt, encoding="utf-8")
-    print(f"{len(notes)} note(s) de code dans {d}")
+    print(f"{len(notes)} note(s) de code dans {lien(d)}")
 
 
 def write_graph_colors(vault):

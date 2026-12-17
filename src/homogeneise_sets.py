@@ -56,7 +56,7 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 from urllib.request import urlopen, Request
-from scryfall_bulk import CACHE_FILE, HEADERS, LINE_RE, download_bulk_file, get_shared_index, reports_dir, decklist_dir  # index partagé
+from scryfall_bulk import CACHE_FILE, HEADERS, LINE_RE, download_bulk_file, get_shared_index, reports_dir, decklist_dir, lien  # index partagé
 from urllib.error import HTTPError, URLError
 
 # ---------------------------------------------------------------------------
@@ -1064,9 +1064,9 @@ def main():
         warn(f"Aucun terrain de base du set {LAND_FORCED_SET.upper()} trouvé dans "
              f"le bulk : basiques laissés inchangés (essaie --refresh).")
     if not sans_rapports:
-        info(f"Sets choisis      : {sets_path}")
-        info(f"Rapport détaillé  : {report_path}")
-    info(f"Decklist à jour   : {updated_path}")
+        info(f"Sets choisis      : {lien(sets_path)}")
+        info(f"Rapport détaillé  : {lien(report_path)}")
+    info(f"Decklist à jour   : {lien(updated_path)}")
 
     if not no_clipboard:
         how = copy_to_clipboard("\n".join(updated_lines) + "\n")
