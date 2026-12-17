@@ -119,6 +119,7 @@ SCRIPTS = [
         "desc": "Minimise le nombre de sets différents dans la liste, "
                 "basiques SOS, foils évités ; copie le résultat.",
         "deck": True,
+        "deck_dir": ("decklist", "originaux"),   # seule, refait les impressions d'une liste finale
         "options": [
             ("--refresh", "", "Retélécharge les données Scryfall", False),
             ("--no-clipboard", "", "Pas de copie dans le presse-papier", False),
@@ -134,6 +135,7 @@ SCRIPTS = [
         "desc": "Documente le deck dans le vault Obsidian (vault/) : options utilisées, "
                 "liste par type avec liens Scryfall (rulings) et EDHREC, rapport de manabase.",
         "deck": True,
+        "deck_dir": "decklist",                  # la note documente la liste finale, pas l'export brut
         "options": [
             ("--reset", "", "Efface tout le vault généré (Decks, Cartes, Mots-cles, Types, Code) et le reconstruit de zéro depuis decklist/ (confirmation demandée)", False),
             ("--oui", "", "Avec --reset : sans confirmation", False),
@@ -280,7 +282,7 @@ def split_args(text):
             for p in parts]
 
 
-SOURCE_DIR = "originaux"       # decks d'origine (exports Moxfield avant modification) : seul dossier proposé
+SOURCE_DIR = "originaux"       # decks d'origine (exports Moxfield avant modification) : dossier par défaut
 
 
 def root_txt_files(folder=SOURCE_DIR):
@@ -526,7 +528,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
                                      display_meta=(arg + "  " if arg else "") + desc)
 
     class DeckCompleter(Completer):
-        """Propose uniquement les .txt des dossiers du script (originaux/ ; decklist/ et originaux/ pour l'équilibrage) :
+        """Propose uniquement les .txt des dossiers du script (deck_dirs : originaux/ par défaut) :
         aucun parcours de l'arborescence."""
         def get_completions(self, document, complete_event):
             typed = document.text_before_cursor
