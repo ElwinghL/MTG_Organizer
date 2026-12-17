@@ -30,6 +30,7 @@ Utilisation :
 import argparse
 import os
 import re
+from collections import Counter
 import shutil
 import subprocess
 import sys
@@ -234,6 +235,30 @@ def suggest_cuts(b, deck, cmd, themes, n_needed, keep=frozenset()):
     return out
 
 
+BASIC_TYPES = r"(?:Plains|Island|Swamp|Mountain|Forest)"
+SEARCHED_BASICS_RE = re.compile(rf"\bbasic ({BASIC_TYPES}(?:(?:,|,? or|,? and/or)\s+{BASIC_TYPES})*)\b")
+MIN_SEARCHED_BASICS = 2
+
+
+def starved_searchers(deck):
+    """[(carte, [types])] : sorts qui cherchent un basique nommé (« basic Plains », « basic Forest or
+    Plains ») alors que le deck en a moins de MIN_SEARCHED_BASICS de chacun des types nommés : presque
+    morts en main (« basic land » : tout basique convient, jamais concerné)."""
+    have = Counter()
+    for q, c in deck:
+        if "Basic" in c["type"] and is_land_card(c):
+            for t in re.findall(BASIC_TYPES, c["type"].split("—")[-1]):
+                have[t] += q
+    out = []
+    for _q, c in deck:
+        if is_land_card(c):
+            continue
+        types = {t for m in SEARCHED_BASICS_RE.findall(c["text"]) for t in re.findall(BASIC_TYPES, m)}
+        if types and all(have[t] < MIN_SEARCHED_BASICS for t in types):
+            out.append((c, sorted(types)))
+    return out
+
+
 def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
     """Tout le calcul, sans écran : (bilan, ajouts, retraits, notes, entrées, total)."""
     lo, hi = opts.cout_min, opts.cout_max
@@ -273,12 +298,23 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
         if find_card(oracle, alias, n) is None:
             notes.append(f"suggestions_bannies : « {n} » ne correspond à aucune carte (faute de frappe ?)")
     themes = theme_patterns(opts)
+    starved = [(c, ts) for c, ts in starved_searchers(deck)
+               if c["name"].lower() not in {n.lower() for n in core}]          # cœur : jamais retiré
+    gone = {c["name"] for c, _ in starved}
+    deck = [(q, c) for q, c in deck if c["name"] not in gone]       # hors bilan : leur place sert aux ajouts
     b = bilan(deck, cmd, themes, target)
     keys = {c["name"].lower() for _, c in deck} | ({cmd["name"].lower()} if cmd else set())
-    free = max(0, target - total)          # places libres : servent avant tout retrait « pour faire de la place »
+    # places libres (celles des sorts retirés d'office comprises) : servent avant tout retrait « pour faire de la place »
+    free = max(0, target - total + len(starved))
     adds = suggest_adds(b, oracle, keys, identity, themes, {n.lower() for n in banned}, opts.favoriser_type, free,
                         (lo, hi))
-    cuts = suggest_cuts(b, deck, cmd, themes, max(0, sum(_deficits(b).values()) - free), {n.lower() for n in core})
+    cuts = [{"name": c["name"], "cats": [], "rank": c.get("edhrec"),
+             "desc": f"cherche {' / '.join(ts)} de base : moins de {MIN_SEARCHED_BASICS} au deck"}
+            for c, ts in starved]
+    # deck trop long (la manabase ne règle plus la taille, seulement le plafond de terrains) : le surplus en plus
+    over = max(0, total - len(starved) - target)
+    cuts += suggest_cuts(b, deck, cmd, themes, max(0, sum(_deficits(b).values()) - free) + over,
+                         {n.lower() for n in core})
     if total != target:
         notes.append(f"Le deck compte {total} cartes pour une cible de {target}.")
     return b, adds, cuts, notes, entries, total

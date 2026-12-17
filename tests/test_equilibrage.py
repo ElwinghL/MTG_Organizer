@@ -368,6 +368,31 @@ class Analyse(unittest.TestCase):
         self.assertEqual(cuts, [])
         self.assertEqual(len(eq.analyse(f, None, oracle, {}, opts(), 98, "deck")[2]), 1)   # complet : 1 retrait
 
+    def test_sort_qui_cherche_un_basique_absent_retire(self):
+        # une seule Plains : Chercheur (basic Plains) est retiré d'office, sa place sert aux ajouts ;
+        # Fixeur (basic Forest or Plains) garde 2 Forest à chercher ; Cultivate (basic land) : tout basique
+        cherche = "Search your library for a basic {} card, put it onto the battlefield."
+        f = self.tmp / "deck.txt"
+        f.write_text("1 Plains\n2 Forest\n1 Chercheur\n1 Fixeur\n1 Cultivate\n94 Ours\n", encoding="utf-8")
+        oracle = oracle_de(carte("Plains", "Basic Land — Plains", "", "W"), TERRAIN,
+                           carte("Chercheur", "Sorcery", cherche.format("Plains"), "", "W", edhrec=40),
+                           carte("Fixeur", "Sorcery", cherche.format("Forest or Plains"), "", "GW", edhrec=41),
+                           carte("Cultivate", "Sorcery", cherche.format("land"), "", "G", edhrec=42),
+                           carte("Ours", "Creature — Bear", "", "GW", edhrec=500))
+        b, adds, cuts, notes, entries, total = eq.analyse(f, None, oracle, {}, opts(), 99, "deck")
+        self.assertEqual([c["name"] for c in cuts if "desc" in c], ["Chercheur"])
+        self.assertEqual(cuts[0]["desc"], "cherche Plains de base : moins de 2 au deck")
+        self.assertNotIn("Chercheur", [n for k in b.values() for n in k["cartes"]])    # hors bilan
+
+    def test_deck_trop_long_retraits_pour_revenir_a_la_cible(self):
+        # la manabase ne s'occupe plus de la taille du deck : 101 cartes pour 99, 2 retraits de plus
+        cartes = [carte(f"C{i}", "Creature — Bear", "", "G", edhrec=100 + i) for i in range(101)]
+        f = self.tmp / "deck.txt"
+        f.write_text("".join(f"1 {c['name']}\n" for c in cartes), encoding="utf-8")
+        oracle = oracle_de(*cartes)
+        n99, n101 = (len(eq.analyse(f, None, oracle, {}, opts(), t, "deck")[2]) for t in (99, 101))
+        self.assertEqual(n99 - n101, 2)
+
     def test_taille_400(self):
         b, adds, cuts, notes, entries, total = self.lancer(["399 Ours"], target=399)
         self.assertEqual((b["coeur"]["n"], total), (399, 399))
