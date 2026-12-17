@@ -46,6 +46,7 @@ sys.path.insert(0, str(HERE))
 from scryfall_bulk import LINE_RE, lien  # noqa: E402  (lecteur de ligne commun)
 from roles import ROLE_PATTERNS, card_roles  # noqa: E402
 from sets_config import load_commanders, load_config  # noqa: E402
+import regles_speciales as rs  # noqa: E402
 import vues.texte as vt  # noqa: E402
 TYPE_ORDER = ["Commandant", "Creature", "Planeswalker", "Instant", "Sorcery", "Artifact",
               "Enchantment", "Battle", "Land"]
@@ -793,6 +794,14 @@ def main():
         if MOXFIELD.get(stem):
             L.append(f"**Moxfield** : {MOXFIELD[stem]}")
         L += [f"**Cartes** : {total}", ""]
+        rule_line = next((ln for ln in (ccard or {}).get("text", "").splitlines()
+                          if rs.rule_of(ccard) and re.search(r"Rulebreaker|deck can include", ln)), None)
+        if rule_line:                       # texte officiel Scryfall de la règle
+            L += ["> [!info] Règle du commandant", f"> {rule_line}", ""]
+        warn = rs.warnings(ccard, [(q, c) for g in groups.values() for q, _n, c, _s, _nm in g if c])
+        if warn:
+            L += ["> [!warning] Hors règles (avertissement seulement : le deck reste tel quel)"]
+            L += [f"> - {card_link(n)} : {why}" for n, why in warn] + [""]
         deck_kw = {}
         for t_, items_ in groups.items():
             for q_, name_, c_, _s, _n in items_:
@@ -941,6 +950,9 @@ def main():
             if creature_types(c):
                 L += ["**Types de créature** : " + " · ".join(f"[[Types-creatures/{safe(t)}|{t}]]"
                                                          for t in creature_types(c)), ""]
+            broken = rs.rules_broken(c)
+            if broken:
+                L += ["> [!warning] Brise une règle"] + [f"> - {b}" for b in broken] + [""]
             ck = card_keywords(c, all_kw)
             if ck:
                 L += ["**Mots-clés** : " + " · ".join(f"[[Mots-cles/{safe(k)}|{k}]]" for k in ck), ""]

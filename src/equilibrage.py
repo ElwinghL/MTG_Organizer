@@ -43,6 +43,7 @@ from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
 from scryfall_bulk import lien  # noqa: E402
 from sets_config import load_config  # noqa: E402
 from journal_choix import Journal  # noqa: E402
+import regles_speciales as rs  # noqa: E402
 import vues.texte as vt  # noqa: E402
 
 # Catégories sans fourchette (FREE) : affichées et comptées comme des fonctions (une carte qui pioche et force
@@ -162,16 +163,19 @@ def _asym(c, cats):
 
 
 def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), free=0, cmc=(None, None),
-                 impulse_draw=False):
+                 impulse_draw=False, rule=None, colors=frozenset()):
     """[{"name", "cats", "rank"}] : pour chaque catégorie sous son minimum, le manque + 2 cartes.
     favored : types de carte (CARD_TYPES) favorisés, le premier en priorité.
     cmc : (min, max) de valeur de mana des ajouts, None = pas de borne (--cout-min / --cout-max).
     free : places libres (deck sous sa taille) ; on complète jusqu'à free + 2 propositions avec les meilleures
-    cartes dont aucune fonction n'est à son maximum."""
+    cartes dont aucune fonction n'est à son maximum.
+    rule (regles_speciales.rule_of du commandant) : une carte hors identité qu'il autorise est proposée si ses
+    couleurs sont déjà jouées par le deck (colors) : un ajout n'apporte jamais de nouvelle couleur."""
     pool = []
     for c in oracle.values():
         if (not c["type"] or c.get("custom") or c.get("gc") or not c.get("legal") or not c.get("edhrec")
-                or is_land_card(c) or not set(c["identity"]) <= identity
+                or is_land_card(c) or not (set(c["identity"]) <= identity or
+                                           (rs.allowed_off_identity(rule, c) and set(c["identity"]) <= colors))
                 or c["name"].lower() in deck_keys or c["name"].lower() in banned
                 or (cmc[0] is not None and c["cmc"] < cmc[0]) or (cmc[1] is not None and c["cmc"] > cmc[1])):
             continue
@@ -338,7 +342,7 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
     # places libres (celles des sorts retirés d'office comprises) : servent avant tout retrait « pour faire de la place »
     free = max(0, target - total + len(starved))
     adds = suggest_adds(b, oracle, keys, identity, themes, {n.lower() for n in banned}, opts.favoriser_type, free,
-                        (lo, hi), impulse)
+                        (lo, hi), impulse, rs.rule_of(cmd), rs.mana_colors(cmd, [c for _, c in deck]))
     cuts = [{"name": c["name"], "cats": [], "rank": c.get("edhrec"),
              "desc": f"cherche {' / '.join(ts)} de base : moins de {MIN_SEARCHED_BASICS} au deck"}
             for c, ts in starved]

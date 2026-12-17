@@ -460,6 +460,7 @@ def _build_shared_raw():
                     "type": _front_type(c),
                     "cost": cost,
                     "cmc": c.get("cmc", 0) or 0,
+                    "power": c.get("power") or (faces[0].get("power") if faces else None),   # texte : "4", "*", "1+*"
                     "text": text,
                     "produced": set(c.get("produced_mana") or []),
                     "identity": set(c.get("color_identity") or []),

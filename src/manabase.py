@@ -89,6 +89,7 @@ from pathlib import Path
 from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir, LINE_RE, lien
 from sets_config import load_config as load_prefs
 import manabase_optim as mo
+import regles_speciales as rs
 import vues.texte as vt
 
 # ---------------------------------------------------------------------------
@@ -483,11 +484,23 @@ def fetch_spec(c):
     return None
 
 
+CMD_IDENTITY = [None]    # identité du commandant (main) ; None sans commandant : pas de restriction
+
+
+def produced_colors(c, identity):
+    """Couleurs utiles que la carte produit. « any color in your commander's color identity » (Command Tower,
+    Arcane Signet...) : celles du commandant seulement, même si le deck sert d'autres couleurs (Rulebreaker)."""
+    cols = c["produced"] & set(COLORS) & identity
+    if CMD_IDENTITY[0] is not None and "commander's color identity" in c["text"]:
+        cols &= CMD_IDENTITY[0]
+    return cols
+
+
 def land_colors(c, identity):
     if is_basic(c):
         col = basic_color(c)
         return {col} & set(COLORS) & identity if col else set()
-    cols = (c["produced"] & set(COLORS)) & identity
+    cols = produced_colors(c, identity)
     fs = fetch_spec(c)
     if fs:
         cols = cols | (set(fs["colors"]) & identity)
@@ -642,10 +655,10 @@ def count_sources(lands, rocks, mdfcs, identity):
         for col in land_colors(c, identity):
             src[col] += q
     for c, q in rocks:
-        for col in (c["produced"] & set(COLORS)) & identity:
+        for col in produced_colors(c, identity):
             src[col] += q
     for c, q in mdfcs:
-        for col in (c["produced"] & set(COLORS)) & identity:
+        for col in produced_colors(c, identity):
             src[col] += 0.5 * q
     return src
 
@@ -680,7 +693,7 @@ def build_library(lands_dict, rocks, identity, size):
                         "untapped" if is_basic(c) else land_status(c), source_amount(c)))
     for c, q in rocks:
         for _ in range(q):
-            lib.append(("R", frozenset((c["produced"] & set(COLORS)) & identity),
+            lib.append(("R", frozenset(produced_colors(c, identity)),
                         source_amount(c), int(round(c["cmc"]))))
     while len(lib) < size:
         lib.append(("X",))
@@ -1059,13 +1072,21 @@ def utility_label(c, identity):
     mc = medallion_color(c)
     if mc:
         return f"médaillon {COLOR_NAMES[mc]}"
-    cols = "".join(x for x in COLORS if x in c["produced"] and x in identity)
+    cols = "".join(x for x in COLORS if x in produced_colors(c, identity))
     return f"caillou {cols or 'incolore'}"
 
 
+def identity_ok(c, identity, legal, rule):
+    """Utilitaire permis : dans l'identité permise, ou autorisé par le Rulebreaker et dans les couleurs servies."""
+    return c["identity"] <= legal or (rs.allowed_off_identity(rule, c) and c["identity"] <= identity)
+
+
 def propose_utilities(cards, deck_names, identity, spells, rocks, medallions, room, allow_gc,
-                      keywords=()):
-    """Propose jusqu'à `room` utilitaires de mana pertinents (cailloux, médaillons, Leyline)."""
+                      keywords=(), legal=None, rule=None):
+    """Propose jusqu'à `room` utilitaires de mana pertinents (cailloux, médaillons, Leyline).
+    identity : couleurs servies ; legal : identité permise aux utilitaires (défaut : identity), élargie aux
+    cartes que le Rulebreaker du commandant (rule, regles_speciales.rule_of) autorise dans ces couleurs."""
+    legal = identity if legal is None else legal
     n_col = len(identity)
     spells_by_col = {k: sum(q for c, q in spells if pips(c["cost"])[k] > 0) for k in COLORS}
     have_medal = {medallion_color(c) for c, _ in medallions}
@@ -1075,7 +1096,7 @@ def propose_utilities(cards, deck_names, identity, spells, rocks, medallions, ro
             continue
         seen.add(id(c))
         nm = c["name"].lower()
-        if nm in deck_names or not c["legal"] or is_land(c) or not c["identity"] <= identity:
+        if nm in deck_names or not c["legal"] or is_land(c) or not identity_ok(c, identity, legal, rule):
             continue
         if c["gc"] and not allow_gc:
             continue
@@ -1106,7 +1127,7 @@ def propose_utilities(cards, deck_names, identity, spells, rocks, medallions, ro
                      r"enters? with|counter on|charge counter|tapped\b[^.]*unless|"
                      r"target|exile|discard|opponent|\bamong\b|if you control|metalcraft|\bunless\b|activate only|if you(?:.ve)? ", t, re.I):
             continue
-        cols = {x for x in COLORS if x in c["produced"] and x in identity}
+        cols = set(produced_colors(c, identity))
         if not cols and "C" not in c["produced"]:
             continue
         any_col = bool(re.search(r"any color|any one color|one mana of any", t, re.I)) or len(cols) >= 2
@@ -1120,7 +1141,7 @@ def propose_utilities(cards, deck_names, identity, spells, rocks, medallions, ro
     return [c for _, c in scored[:room]]
 
 
-def candidate_lands(cards, in_deck, identity, ctx, syn, allow_gc, no_type_dep):
+def candidate_lands(cards, in_deck, identity, ctx, syn, allow_gc, no_type_dep, legal=None):
     """Terrains proposables à l'ajout, et Counter des raisons d'exclusion."""
     candidates, seen = [], set()
     excl = Counter()
@@ -1134,7 +1155,7 @@ def candidate_lands(cards, in_deck, identity, ctx, syn, allow_gc, no_type_dep):
             continue
         if c["gc"] and not allow_gc:
             continue
-        if not c["identity"] <= identity:
+        if not c["identity"] <= (identity if legal is None else legal):   # non basique : identité permise
             continue
         fam = family_of(c)
         fam_on = bool(fam and fam in ctx["families"]) or bool(keyword_hit(c))
@@ -1217,18 +1238,24 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
 
     # --- Identité ---
     cmd = None
+    CMD_IDENTITY[0] = None
     if args.commander:
         cmd = find_card(cards, alias, args.commander)
         if cmd is None:
             error(f"Commandant introuvable : {args.commander}")
             sys.exit(1)
-        identity = set(cmd["identity"])
+        # carte hors identité au deck (Rulebreaker, zozoterie entre amis) : ses couleurs sont servies,
+        # par des basiques seulement (legal_ids : terrains non basiques et cailloux dans l'identité permise)
+        identity = rs.mana_colors(cmd, [c for _, c in deck])
+        legal_ids = rs.land_identity(cmd)
+        CMD_IDENTITY[0] = set(cmd["identity"]) & set(COLORS)
         CMD_CHANGELING[0] = bool(re.search(r"^\s*Changeling\b", cmd["text"], re.I | re.M))
     else:
         identity = set()
         for _, c in deck:
             if not is_land(c):
                 identity |= c["identity"]
+        legal_ids = set(identity) & set(COLORS)
     identity &= set(COLORS)
     IDENTITY.clear()
     IDENTITY.update(identity)
@@ -1344,7 +1371,7 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     # --- Candidats à l'ajout ---
     deck_names = {c['name'].lower() for _, c in deck}
     candidates, excl = candidate_lands(cards, set(lands), identity, ctx, syn,
-                                       args.allow_game_changers, args.sans_dependance_types)
+                                       args.allow_game_changers, args.sans_dependance_types, legal_ids)
     candidates = [c for c in candidates if c["name"].lower() not in refuse]
 
     locked_excluded = {}
@@ -1512,8 +1539,8 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
                 init_cfg[nm_] = init_cfg.get(nm_, 0) + 1
 
     # Noir : Urborg et Bojuka Bog ; Vert : Yavimaya
-    forced_lands = (FORCED_B_LANDS if "B" in identity else []) + \
-                   (FORCED_G_LANDS if "G" in identity else [])
+    forced_lands = (FORCED_B_LANDS if "B" in legal_ids else []) + \
+                   (FORCED_G_LANDS if "G" in legal_ids else [])
     # Maze's End : imposé dès que le deck contient assez de Gates (10 noms différents) pour gagner
     gate_names = {c["name"] for c, q in lands.values() if re.search(r"\bGate\b", c["type"].split("—")[-1])
                   and "—" in c["type"]}
@@ -1565,10 +1592,10 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
         for col in land_colors(c, identity):
             fixed_k[col] += w * q
     for c, q in rocks:
-        for col in (c["produced"] & set(COLORS)) & identity:
+        for col in produced_colors(c, identity):
             fixed_k[col] += q
     for c, q in mdfcs:
-        for col in (c["produced"] & set(COLORS)) & identity:
+        for col in produced_colors(c, identity):
             fixed_k[col] += 0.5 * q
 
     spell_list = []
@@ -1664,11 +1691,11 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     room = missing_wanted - orig_missing
     if room > 0:
         util_adds = propose_utilities(cards, deck_names | set(refuse), identity, spells, rocks, medallions,
-                                      room, args.allow_game_changers, KEYWORDS)
+                                      room, args.allow_game_changers, KEYWORDS, legal_ids, rs.rule_of(cmd))
         rap["utilitaires"] = {"places": room, "ajouts": [{"nom": c["name"], "mv": int(c["cmc"]),
                                                          "desc": utility_label(c, identity)} for c in util_adds]}
         if util_adds:
-            rocks = rocks + [(c, 1) for c in util_adds if c["produced"] & set(COLORS) & identity
+            rocks = rocks + [(c, 1) for c in util_adds if produced_colors(c, identity)
                              or is_leyline_guildpact(c)]
             rocks = [({**c, "produced": set(COLORS)} if is_leyline_guildpact(c) else c, q)
                      for c, q in rocks]

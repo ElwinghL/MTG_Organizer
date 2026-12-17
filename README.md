@@ -142,6 +142,14 @@ Les fonctions sont repérées sur le texte des cartes. Une carte peut en avoir p
 
 Le deck peut venir de `decklist/` ou de `originaux/` (le lanceur propose les deux). Seul : `python3 src/equilibrage.py decklist/MonDeck.txt --commander "Nom" [--landfall] [--tribal Merfolk]` écrit le rapport et ne modifie rien. Avec `--interactif` (entrée « Équilibrage du deck » du lanceur, ou le Python du venv), l'écran à cocher s'ouvre et la liste modifiée est écrite dans `rapports/<deck>.equilibrage_propose.txt`, sans toucher à `decklist/` ni rien relancer. En fin de script, la liste finale (la modifiée, sinon celle analysée) est copiée dans le presse-papier, sauf avec `--no-clipboard`.
 
+## Cartes qui brisent les règles
+
+Les decks servent entre amis : une carte hors règles n'est jamais refusée ni retirée, elle est seulement signalée dans la note du deck (encadré « Hors règles ») : carte non légale en Commander, hors de l'identité du commandant, ou en trop d'exemplaires (Relentless Rats, Seven Dwarves et les autres cartes qui le permettent sont reconnues d'après leur texte).
+
+- **Couleurs servies par la manabase** : celles du commandant, plus celles des cartes (hors terrains) déjà dans le deck. Les terrains non basiques et les cailloux proposés restent dans l'identité du commandant ; les autres couleurs viennent des basiques. Command Tower, Arcane Signet et les autres cartes « commander's color identity » ne comptent que pour les couleurs du commandant.
+- **Commandants Rulebreaker** (`src/regles_speciales.py`, table `RULEBREAKERS`) : The Unluckiest Planeswalker (Auras), Seluma (Angels), Maular (créatures de valeur de mana 7+), Hadran (créatures de force 4+), Byode (cartes Universes Beyond)... L'équilibrage peut proposer les cartes qu'ils autorisent hors identité, mais seulement dans les couleurs que le deck joue déjà ; Grizzlegom autorise tous les terrains. Alesha et Tolabow : leur règle ne se lit pas dans les données Scryfall, rien n'est proposé hors identité, les cartes déjà au deck sont acceptées. La note du deck recopie le texte officiel de la règle.
+- **Note de carte** : encadré « Brise une règle » (construction : Rulebreaker, exemplaires multiples, deux commandants, compagnon ; jeu : Platinum Angel, Reliquary Tower, Paradox Haze...).
+
 ## Relancer tous les decks d'un coup
 
 Entrée « Relancer tous les decks » du lanceur, ou `python3 src/relance_tous.py`.
