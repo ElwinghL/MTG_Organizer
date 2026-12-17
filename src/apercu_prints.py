@@ -27,6 +27,7 @@ import argparse
 import html
 from collections import Counter
 import json
+import mimetypes
 import re
 import secrets
 import sys
@@ -34,7 +35,7 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -314,9 +315,11 @@ def _foot(deck_stem, token):
             + "</script></body></html>")
 
 
-def build_html(deck, decks, cards, pindex, cfg, token, commander=None, side=frozenset(), tokens=(), tprints=None):
+def build_html(deck, decks, cards, pindex, cfg, token, commander=None, side=frozenset(), tokens=(), tprints=None,
+               commander_img=None):
     """Page d'un deck : commandant, deck par type (vo.SORT_ORDER), sideboard (side : noms en minuscules des
-    cartes hors du deck), puis les jetons du deck [(clé, nom, set, num)], cliquables comme en mode Jetons."""
+    cartes hors du deck), puis les jetons du deck [(clé, nom, set, num)], cliquables comme en mode Jetons.
+    commander_img : URL de l'image du commandant (config/commandants.json), prioritaire sur Scryfall."""
     esc = html.escape
     out = [_head(deck.stem, decks, deck), "<div class='grid'>"]
 
@@ -338,6 +341,8 @@ def build_html(deck, decks, cards, pindex, cfg, token, commander=None, side=froz
         key = card["name"].lower() if card else name.lower()
         o = origin(key, set_code, num, cfg)
         img = pindex.get(((set_code or "").lower(), num or ""), ("", "", ""))[2]
+        if commander_img and last[0] == 0:
+            img = commander_img
         pic = (f"<img class='img' loading='lazy' src='{esc(img)}'>" if img
                else f"<div class='img ph'>{esc(name)}</div>")
         attrs = (f"data-name='{esc(name, quote=True)}' data-set='{esc((set_code or '').lower())}' "
@@ -403,7 +408,7 @@ def serve(first, find, pindex, port, tok):
             pass
 
         def _send(self, code, body, ctype="text/html; charset=utf-8"):
-            data = body.encode("utf-8")
+            data = body if isinstance(body, bytes) else body.encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
@@ -424,6 +429,11 @@ def serve(first, find, pindex, port, tok):
             deck = deck_named(q["deck"]) if "deck" in q else first
             if deck is None:
                 return self._send(404, "deck introuvable", "text/plain")
+            if u.path == "/img_commandant":     # image locale d'un commandant maison (config/commandants.json)
+                p = sc.commander_image(deck.stem)
+                if p is None or not p.is_file():
+                    return self._send(404, f"image du commandant introuvable : {p}", "text/plain")
+                return self._send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream")
             if u.path == "/":
                 cfg = sc.load_config()
                 commander = deck_commander(deck)
@@ -436,7 +446,9 @@ def serve(first, find, pindex, port, tok):
                 tokens = vo.deck_token_prints(main + side + [(1, commander, None, None)] * bool(commander), find,
                                               links, tprints, forced=cfg.get("jetons"))
                 return self._send(200, build_html(deck, sb.deck_files(), cards, pindex, cfg,
-                                                  token, commander, side_only, tokens, tprints))
+                                                  token, commander, side_only, tokens, tprints,
+                                                  f"/img_commandant?deck={quote(deck.stem)}"
+                                                  if sc.commander_image(deck.stem) else None))
             if u.path == "/api/prints" and self.headers.get("X-Token") == token:
                 card = find(q.get("card", ""))
                 if card is None or not card.get("prints"):

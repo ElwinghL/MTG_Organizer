@@ -123,3 +123,10 @@ class PageDuDeckTriee(unittest.TestCase):
         pos = [page.index(">" + x if x in ("Kenrith", "Krav", "Treasure") else x) for x in ordre]
         self.assertEqual(pos, sorted(pos))
         self.assertIn("data-key='k'", page)
+
+    def test_image_du_commandant_maison(self):
+        cartes = [(1, "Chat", None, None, {"name": "Chat", "type": "Legendary Creature", "custom": True}),
+                  (1, "Island", None, None, find("Island"))]
+        page = ap.build_html(Path("d.txt"), [], cartes, {}, {}, "t", commander="chat",
+                             commander_img="/img_commandant?deck=d")
+        self.assertEqual(page.count("src='/img_commandant?deck=d'"), 1)

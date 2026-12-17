@@ -188,6 +188,15 @@ class Commandants(AvecFichierTemporaire):
         self.assertEqual(sc.load_commanders(), {"A": ["Arzakon", "PMBC", "1"],
                                                 "K": ["Karador, Ghost Chieftain", "", ""]})
 
+    def test_image_ignoree_a_la_lecture_et_gardee_a_l_ecriture(self):
+        sc.COMMANDERS_FILE.write_text(json.dumps({"C": ["Chat", "", "", "custom/Chat.png"]}), encoding="utf-8")
+        self.assertEqual(sc.load_commanders(), {"C": ["Chat", "", ""]})
+        sc.set_commander("C", "Chat", "mbc", "1")
+        self.assertEqual(json.loads(sc.COMMANDERS_FILE.read_text(encoding="utf-8"))["C"],
+                         ["Chat", "MBC", "1", "custom/Chat.png"])
+        self.assertEqual(sc.commander_image("C"), sc.ROOT / "custom/Chat.png")
+        self.assertIsNone(sc.commander_image("absent"))
+
     def test_json_invalide_arrete_sans_ecraser(self):
         sc.COMMANDERS_FILE.write_text("{oups", encoding="utf-8")
         with self.assertRaises(SystemExit):

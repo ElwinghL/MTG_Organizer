@@ -143,21 +143,35 @@ def set_token(cfg, key, set_code=None, num=None, name=""):
     return cfg
 
 
-def load_commanders():
-    """{deck : [carte, set, numéro]} : impression du commandant, gardée hors de decklist/ (bulk edit Moxfield).
-    Écrit par homogeneise_sets.py (chaîne avec --commander) et par la page d'aperçu (apercu_prints.py)."""
+def _raw_commanders():
     try:
-        data = json.loads(COMMANDERS_FILE.read_text(encoding="utf-8"))
+        return json.loads(COMMANDERS_FILE.read_text(encoding="utf-8"))
     except OSError:
         return {}
     except ValueError as e:        # comme sets_config.json : ne jamais écraser un fichier mal édité
         sys.exit(f"{COMMANDERS_FILE} invalide ({e}) : corrige le fichier puis relance.")
-    return {str(k): [str(x) for x in v] for k, v in data.items() if isinstance(v, list) and len(v) == 3}
+
+
+def load_commanders():
+    """{deck : [carte, set, numéro]} : impression du commandant, gardée hors de decklist/ (bulk edit Moxfield).
+    Écrit par homogeneise_sets.py (chaîne avec --commander) et par la page d'aperçu (apercu_prints.py).
+    Un 4e élément (image, voir commander_image) est ignoré ici."""
+    return {str(k): [str(x) for x in v[:3]] for k, v in _raw_commanders().items()
+            if isinstance(v, list) and len(v) >= 3}
+
+
+def commander_image(stem):
+    """Chemin de l'image du commandant (4e élément, relatif à la racine du projet), ou None.
+    Sert aux commandants maison, qui n'ont pas d'image Scryfall."""
+    v = _raw_commanders().get(stem)
+    return ROOT / v[3] if isinstance(v, list) and len(v) >= 4 and v[3] else None
 
 
 def set_commander(stem, name, set_code, num):
-    data = load_commanders()
-    data[stem] = [name, (set_code or "").upper(), num or ""]
+    """Remplace carte, set et numéro ; garde l'image (4e élément) notée à la main."""
+    data = _raw_commanders()
+    old = data.get(stem)
+    data[stem] = [name, (set_code or "").upper(), num or ""] + (old[3:] if isinstance(old, list) else [])
     COMMANDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
     COMMANDERS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

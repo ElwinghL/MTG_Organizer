@@ -28,7 +28,7 @@ Les scripts de `src/` n'utilisent que la bibliothèque standard et se lancent au
 | `decklist/` | decks modifiés par les outils : la version de référence, lue par le vault |
 | `rapports/` | rapports générés (base de mana, sets choisis, aperçu des impressions) |
 | `scryfall_data/` | données Scryfall : cartes, rulings, index et caches |
-| `config/` | préférences : sets favoris / interdits / bannis (`sets_config.json`), mémoire du lanceur (`lanceur.json`), notes de présentation des decks (`presentations/`), commandant et son impression par deck (`commandants.json`), dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`) |
+| `config/` | préférences : sets favoris / interdits / bannis (`sets_config.json`), mémoire du lanceur (`lanceur.json`), notes de présentation des decks (`presentations/`), commandant et son impression par deck (`commandants.json` ; un 4e élément optionnel, ex. `"custom/Chat_Plot_de_Paille.png"`, donne l'image d'un commandant maison dans la page d'aperçu), dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`) |
 | `custom/` | cartes maison (une par `.txt`, modèle : `custom/_modele.txt`) |
 | `vault/` | vault Obsidian généré (`./obsidian.sh` l'ouvre) |
 | `src/` | les scripts ; `lanceur.py` est à la racine |
