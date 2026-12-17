@@ -286,8 +286,9 @@ def main_type(c):
 
 def creature_tags(c):
     """Types de créature de la face avant en tags, pour une créature ou une carte Kindred (ex-Tribal).
+    Un changelin maison garde ses types écrits (printed_type) : le tag shapeshifter sert à le retrouver.
     Sans groupe dans GRAPH_GROUPS : ils ne colorent pas le nœud dans le graphe."""
-    head, _, sub = c["type"].split("//")[0].partition("—")
+    head, _, sub = c.get("printed_type", c["type"]).split("//")[0].partition("—")
     if not any(k in head for k in ("Creature", "Kindred", "Tribal")):
         return []
     # Règle 205.3m : Time Lord est le seul type de créature en deux mots (la ligne de type sépare par des espaces).

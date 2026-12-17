@@ -371,6 +371,8 @@ class DocumentationDuCode(unittest.TestCase):
         self.assertEqual(vo.creature_tags({"type": "Kindred Instant — Goblin"}), ["goblin"])
         self.assertEqual(vo.creature_tags({"type": "Legendary Creature — Time Lord Doctor"}), ["time-lord", "doctor"])
         self.assertEqual(vo.creature_tags({"type": "Basic Land — Forest"}), [])
+        self.assertEqual(vo.creature_tags({"type": "Creature — Shapeshifter Elf Goblin",
+                                           "printed_type": "Creature — Shapeshifter"}), ["shapeshifter"])
         self.assertEqual(vo.creature_tags({"type": "Instant // Creature — Elf"}), [])   # face avant seule
 
     def test_une_note_par_type(self):

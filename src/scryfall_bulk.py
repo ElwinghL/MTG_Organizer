@@ -472,6 +472,7 @@ def _add_custom_cards(data):
             if "—" in t and re.search(r"Creature|Kindred|Tribal", t) and "Land" not in t:
                 all_types.update(t.split("—", 1)[1].split())
         for i in changelings:
+            i["printed_type"] = i["type"]   # tags du vault : types écrits (Shapeshifter), pas les ~300
             head = i["type"].split("—", 1)[0].strip()
             own = [w for w in (i["type"].split("—", 1)[1].split() if "—" in i["type"] else [])
                    if w.lower() != "changeling"]
