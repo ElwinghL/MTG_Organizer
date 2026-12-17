@@ -132,6 +132,7 @@ PREFERRED_SETS = list(_CFG["favoris"])
 # ---------------------------------------------------------------------------
 RENAME_MAP = {
     # "Ancien nom exact dans ta decklist": "Nom actuel sur Scryfall",
+    # [[Cartes/Yavimaya, Cradle of Growth]] ; [[Cartes/Bojuka Bog]] ; [[Cartes/Urborg, Tomb of Yawgmoth]] : noms alternatifs LTC (Fangorn Forest, Barrow-Downs, The Dead Marshes)
     "Fangorn Forest": "Yavimaya, Cradle of Growth",     # noms alternatifs (flavor names LTC)
     "Barrow-Downs": "Bojuka Bog",
     "The Dead Marshes": "Urborg, Tomb of Yawgmoth",

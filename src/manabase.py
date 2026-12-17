@@ -153,6 +153,7 @@ MIN_SNOW_CARDS = 3
 MAX_COLORS_HURTING = 2     # terrain qui fait mal : malus plus fort à 3 couleurs ou plus
 MIN_ENERGY_GENERATORS = 1
 MIN_RESTRICTION_CARDS = 3
+# [[Cartes/Rainbow Vale]] ; [[Cartes/Undiscovered Paradise]] : interdits par nom (changent de contrôleur / reviennent en main)
 EXCLUDED_LAND_NAMES = {"rainbow vale", "undiscovered paradise"}   # interdits par nom
 
 
@@ -180,14 +181,19 @@ def leaves_board_for_nothing(c, text):
 
 
 # Fixing pur malgré un effet annexe (Path of Ancestry : toutes les couleurs de l'identité + scry)
+# [[Cartes/Path of Ancestry]] : fixing pur malgré le scry
 PURE_FIXING_EXCEPTIONS = {"path of ancestry"}
 LIBRE_KEEP = {"temple of the false god", "reliquary tower"}   # seuls terrains gardés avec --libre
+# [[Cartes/The World Tree]] ; [[Cartes/Temple of the False God]] ; [[Cartes/Bojuka Bog]] : toujours autorisés
 ALWAYS_ALLOWED_LANDS = {"world tree", "the world tree", "temple of the false god", "bojuka bog"}
+# [[Cartes/Urborg, Tomb of Yawgmoth]] ; [[Cartes/Bojuka Bog]] : imposés dans tout deck avec du noir
 FORCED_B_LANDS = ["urborg, tomb of yawgmoth", "bojuka bog"]       # tout deck avec du noir
 MAZE_MIN_GATES = 10        # Gates de noms différents pour que Maze's End gagne
+# [[Cartes/Yavimaya, Cradle of Growth]] : imposé dans tout deck avec du vert
 FORCED_G_LANDS = ["yavimaya, cradle of growth"]                    # tout deck avec du vert
 
 # Terrains rattachés explicitement à une famille (en plus de la détection par texte)
+# [[Cartes/Maze's End]] : famille Gate sans le type Gate
 FAMILY_BY_NAME = {"maze's end": "gate"}
 
 # Familles de terrains à synergie
@@ -975,6 +981,7 @@ def land_basic_types(c):
 
 def land_bonus(c, syn):
     b = 0.0
+    # [[Cartes/Path of Ancestry]] : bonus avec un commandant changelin (tous les types de créature)
     if CMD_CHANGELING[0] and c["name"].lower() == "path of ancestry":
         b += KEYWORD_BONUS
     if colorless_in_5c(c):
@@ -1515,10 +1522,11 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     # Gates déjà au deck, ou famille Gate active avec assez de Gates différents disponibles
     maze_forced = len(gate_names) >= MAZE_MIN_GATES or (
         "gate" in syn["fam"] and len(gate_pool) >= MAZE_MIN_GATES)
+    # [[Cartes/Maze's End]] : imposé à partir de MAZE_MIN_GATES Gates (condition de victoire)
     if maze_forced:
         forced_lands = forced_lands + ["maze's end"]
         info(f"  {len(gate_pool)} Gates de noms différents disponibles : Maze's End est imposé (condition de victoire).")
-    # Gond Gate : imposé dans tout deck Gate (entrée sans engagement des Gates + toutes leurs couleurs)
+    # [[Cartes/Gond Gate]] : imposé dans tout deck Gate (Gates dégagées en entrant + toutes leurs couleurs)
     if "gate" in syn["fam"] or gate_names:
         forced_lands = forced_lands + ["gond gate"]
     forced_lands = forced_lands + [n for n in sorted(FORCE_BILANDS) if n not in forced_lands]

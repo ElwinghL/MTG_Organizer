@@ -905,6 +905,9 @@ def main():
     if ARGS.cartes:
         (vault / "Cartes").mkdir(exist_ok=True)
         prints_of, pindex = deck_prints(every_deck, find), _sb.get_print_index()
+        in_code = refs_by_card(card_refs(code_files()))
+        for n in resolve_card_refs(in_code, find).values():   # carte citée dans le code : sa note, même sans deck
+            used.setdefault(n, [])
         for n, ds in commanders.items():     # commandant hors decklist : impression de config/commandants.json
             for d in ds:
                 _q, _n, st, num = commander_entry(d, n)
@@ -957,10 +960,14 @@ def main():
                         L += ["## Rulings", "", "_Aucun ruling._", ""]
             else:
                 L += ["_Carte personnalisée._", ""]
+            if safe(c["name"]) in in_code:
+                L += ["## Dans le code", ""] + [f"- [[Code/{m}#{safe(c['name'])}|{m}]] ligne {ln}" + (f" : {why}" if why else "")
+                                                 for m, ln, why in in_code[safe(c["name"])]] + [""]
             imp = {d: f" · {print_label(played[d], pindex)}" for d in played if not c.get("custom")}
-            L += (["## Decks", ""] + [f"- [[Decks/{safe(d)}|{d}]]{imp.get(d, '')}" for d in sorted(decks)]
-                  + [f"- [[Decks/{safe(d)}|{d}]] (sideboard){imp.get(d, '')}"
-                     for d in sorted(card_side.get(c["name"], ()))] + [""])
+            rows = ([f"- [[Decks/{safe(d)}|{d}]]{imp.get(d, '')}" for d in sorted(decks)]
+                    + [f"- [[Decks/{safe(d)}|{d}]] (sideboard){imp.get(d, '')}"
+                       for d in sorted(card_side.get(c["name"], ()))])
+            L += ["## Decks", ""] + (rows or ["_Dans aucun deck : note créée pour les liens depuis le code._"]) + [""]
             (vault / "Cartes" / f"{safe(c['name'])}.md").write_text("\n".join(L), encoding="utf-8")
         if ARGS.rulings:
             rcache_p.parent.mkdir(exist_ok=True)
@@ -1203,6 +1210,7 @@ def generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw,
         for cat, ns in kf:
             win.append(f"  - *{cat}* ({len(ns)}) : " + _names(ns, 12))
     known_seen = {n for _, ns in kf for n in ns}
+    # [[Cartes/Whtz, the Bibliophile]] : Rulebreaker, taille de deck libre
     if ccard and "no maximum deck size" in ct:
         win.append(f"**Deck « rulebreaker »** : {total_cards} cartes (le commandant autorise n'importe quelle taille de deck) ; "
                    "la taille du deck est ici une arme, pas une contrainte.")
@@ -1400,12 +1408,60 @@ GRAPH_GROUPS = [("tag:#code", 0x4A90D9), ("tag:#deck", 0xF1C40F), ("tag:#keyword
                 ("tag:#other", 0x666666), ("tag:#report", 0xE67E22)]
 
 
+CARD_REF = re.compile(r"\[\[Cartes/([^\]|#]+)(?:\|[^\]]*)?\]\]")
+
+
+def code_files():
+    """Modules documentés dans Code/ (et lus pour les liens vers les cartes)."""
+    return sorted((ROOT / "src").glob("*.py")) + [ROOT / "lanceur.py"]
+
+
+def card_refs(paths):
+    """{module: [(ligne, note de carte, raison)]} lus dans les commentaires « # [[Cartes/<note>]] : raison » :
+    chaque exception du code pour une carte est reliée à sa note, et la note à l'exception."""
+    import tokenize
+    out = {}
+    for p in paths:
+        with open(p, "rb") as f:
+            for tok in tokenize.tokenize(f.readline):
+                if tok.type == tokenize.COMMENT and CARD_REF.search(tok.string):
+                    why = CARD_REF.sub("", tok.string).lstrip("#").strip(" :;,")
+                    for n in CARD_REF.findall(tok.string):
+                        out.setdefault(Path(p).stem, []).append((tok.start[0], n.strip(), why))
+    return out
+
+
+def refs_by_card(refs):
+    """{note de carte: [(module, ligne, raison)]} : refs (card_refs) vues depuis les cartes."""
+    out = {}
+    for m, items in sorted(refs.items()):
+        for ln, n, why in items:
+            out.setdefault(n, []).append((m, ln, why))
+    return out
+
+
+def resolve_card_refs(by_card, find):
+    """{note: nom Scryfall} des cartes citées dans le code. Arrête le script sur un lien qui ne mène à aucune
+    note : nom inconnu de l'index, ou écrit autrement que le nom du fichier de la note (casse, « // »)."""
+    out = {}
+    for n, where in by_card.items():
+        c = find(n) or find(n.replace(" -- ", " // "))
+        lieux = ", ".join(f"{m}.py ligne {ln}" for m, ln, _ in where)
+        if c is None:
+            sys.exit(f"Lien [[Cartes/{n}]] ({lieux}) : carte inconnue de l'index Scryfall.")
+        if safe(c["name"]) != n:
+            sys.exit(f"Lien [[Cartes/{n}]] ({lieux}) : écrire [[Cartes/{safe(c['name'])}]] (nom de la note).")
+        out[n] = c["name"]
+    return out
+
+
 def code_notes(paths, tests=()):
     """{module: note Code/<module>.md} lues dans le source : docstring, modules du projet importés
     (liens [[Code/...]] entre notes de code seulement : un îlot à part des decks dans le graphe),
     fonctions et classes de premier niveau, fichiers de tests qui importent le module."""
     import ast
     trees = {p.stem: (p, ast.parse(p.read_text(encoding="utf-8"))) for p in paths}
+    refs = card_refs(paths)
 
     def imported(tree):
         out = set()
@@ -1438,6 +1494,11 @@ def code_notes(paths, tests=()):
             L.append("")
         if m in tested:
             L += ["## Tests", ""] + [f"- `tests/{t}`" for t in sorted(tested[m])] + [""]
+        if m in refs:            # un titre par carte : cible des liens [[Code/<module>#<carte>]] des notes de carte
+            L += ["## Cartes particulières", ""]
+            for n, where in sorted(refs_by_card({m: refs[m]}).items()):
+                L += [f"### {n}", "", f"[[Cartes/{n}|{n}]]", ""]
+                L += [f"- ligne {ln}" + (f" : {why}" if why else "") for _m, ln, why in where] + [""]
         notes[m] = "\n".join(L)
     idx = ["---", "tags: [code, index]", "---", "", "# Code du projet", "",
            "Notes générées depuis le source à chaque passage de vault_obsidian.py : ne pas les modifier à la main.", "",
@@ -1453,8 +1514,7 @@ def code_notes(paths, tests=()):
 def write_code_notes(vault):
     d = vault / "Code"
     d.mkdir(parents=True, exist_ok=True)
-    notes = code_notes(sorted((ROOT / "src").glob("*.py")) + [ROOT / "lanceur.py"],
-                       sorted((ROOT / "tests").glob("test_*.py")))
+    notes = code_notes(code_files(), sorted((ROOT / "tests").glob("test_*.py")))
     for old in d.glob("*.md"):                                  # module supprimé ou renommé
         if old.stem not in notes:
             old.unlink()

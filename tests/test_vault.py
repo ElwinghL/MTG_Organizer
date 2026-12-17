@@ -494,6 +494,47 @@ class ImpressionsJouees(unittest.TestCase):
         self.assertEqual(idx[("m21", "1")][3], [["b", "a-b"]])
 
 
+class LiensCodeCartes(unittest.TestCase):
+    """Commentaires « # [[Cartes/<note>]] : raison » du code, recopiés dans les notes Code et Cartes."""
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.tmp = Path(tempfile.mkdtemp())
+        (self.tmp / "mod.py").write_text('"""Module."""\nX = "[[Cartes/Pas un commentaire]]"\n'
+                                         "# [[Cartes/Bojuka Bog]] ; [[Cartes/Urborg, Tomb of Yawgmoth]] : imposés\n"
+                                         "Y = 1  # [[Cartes/Bojuka Bog|Barrow-Downs]]\n")
+
+    def test_lus_dans_les_commentaires_seulement(self):
+        self.assertEqual(vo.card_refs([self.tmp / "mod.py"]),
+                         {"mod": [(3, "Bojuka Bog", "imposés"), (3, "Urborg, Tomb of Yawgmoth", "imposés"),
+                                  (4, "Bojuka Bog", "")]})
+
+    def test_note_de_code_un_titre_par_carte(self):
+        n = vo.code_notes([self.tmp / "mod.py"])["mod"]
+        self.assertIn("## Cartes particulières\n\n### Bojuka Bog\n\n[[Cartes/Bojuka Bog|Bojuka Bog]]\n\n"
+                      "- ligne 3 : imposés\n- ligne 4\n", n)
+        self.assertIn("### Urborg, Tomb of Yawgmoth", n)
+
+    def test_lien_qui_ne_mene_a_aucune_note_arrete(self):
+        cartes = {"bojuka bog": {"name": "Bojuka Bog"}, "a // b": {"name": "A // B"}}
+        find = lambda n: cartes.get(n.lower())
+        self.assertEqual(vo.resolve_card_refs({"A -- B": [("m", 1, "")]}, find), {"A -- B": "A // B"})
+        for n in ("Inconnue", "bojuka bog"):              # nom absent ; casse différente du nom de la note
+            with self.assertRaises(SystemExit):
+                vo.resolve_card_refs({n: [("m", 1, "")]}, find)
+
+
+@unittest.skipUnless((vo.ROOT / "scryfall_data" / "scryfall_default_cards.jsonl.gz").exists(),
+                     "index Scryfall absent (scryfall_data/)")
+class LiensDuCodeValides(unittest.TestCase):
+    def test_chaque_lien_du_code_mene_a_une_carte(self):
+        import scryfall_bulk as sb
+        oracle, _alias = sb.get_shared_index()
+        by = vo.refs_by_card(vo.card_refs(vo.code_files()))
+        self.assertTrue(by)
+        vo.resolve_card_refs(by, lambda n: oracle.get(n.lower()))
+
+
 # Extrait au format des Comprehensive Rules (fichier TXT de Wizards) : sommaire, règles, glossaire.
 CR = """Magic: The Gathering Comprehensive Rules
 
