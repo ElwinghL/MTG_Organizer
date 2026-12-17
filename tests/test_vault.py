@@ -442,6 +442,58 @@ class DocumentationDuCode(unittest.TestCase):
         self.assertIn("- [[Cartes/Bear|Bear]]", t)
 
 
+class ImpressionsJouees(unittest.TestCase):
+    """Notes de carte : impression jouée par deck, illustrations face par face sans doublon."""
+    PINDEX = {("m21", "1"): ("Core Set 2021", "2020-07-03", "s1", [["ill-a", "https://img/a.jpg"]]),
+              ("2xm", "9"): ("Double Masters", "2020-08-07", "s9", [["ill-a", "https://img/a2.jpg"]]),
+              ("mid", "5"): ("Midnight Hunt", "2021-09-24", "s5", [["ill-r", "https://img/r.jpg"],
+                                                                 ["ill-v", "https://img/v.jpg"]])}
+
+    def test_deck_prints_lit_set_et_numero_sideboard_compris(self):
+        import tempfile
+        from pathlib import Path
+        d = Path(tempfile.mkdtemp())
+        (d / "A.txt").write_text("1 Bear (M21) 1\n1 Sans Set\n\nSIDEBOARD:\n1 Wolf (MID) 5\n")
+        find = {"Bear": {"name": "Bear"}, "Sans Set": {"name": "Sans Set"}, "Wolf": {"name": "Wolf"}}.get
+        self.assertEqual(vo.deck_prints([d / "A.txt"], find),
+                         {"Bear": {"A": ("m21", "1")}, "Wolf": {"A": ("mid", "5")}})
+
+    def test_illustration_partagee_affichee_une_fois_plus_jouee_d_abord(self):
+        arts = vo.print_arts({"A": ("2xm", "9"), "B": ("m21", "1"), "C": ("2xm", "9")}, self.PINDEX)
+        self.assertEqual(arts, ["![|300](https://img/a2.jpg)"])   # même illustration_id : une seule image
+
+    def test_deux_faces_deux_illustrations(self):
+        self.assertEqual(vo.print_arts({"A": ("mid", "5")}, self.PINDEX),
+                         ["![|300](https://img/r.jpg)", "![|300](https://img/v.jpg)"])
+
+    def test_impression_absente_de_l_index(self):
+        self.assertEqual(vo.print_arts({"A": ("zzz", "1")}, self.PINDEX), [])
+        self.assertEqual(vo.print_label(("zzz", "1"), self.PINDEX), "[ZZZ #1](https://scryfall.com/card/zzz/1)")
+        self.assertEqual(vo.print_label(("m21", "1"), self.PINDEX),
+                         "[Core Set 2021 (M21 #1)](https://scryfall.com/card/m21/1)")
+
+    def test_index_des_impressions_une_illustration_par_face(self):
+        import gzip, json, tempfile
+        from pathlib import Path
+        import scryfall_bulk as sb
+        f = Path(tempfile.mkdtemp()) / "bulk.jsonl.gz"
+        carte = {"set": "MID", "collector_number": "5", "set_name": "Midnight Hunt", "released_at": "2021",
+                 "layout": "transform", "lang": "en", "card_faces": [
+                     {"illustration_id": "r", "image_uris": {"small": "s-r", "art_crop": "a-r"}},
+                     {"illustration_id": "v", "image_uris": {"small": "s-v", "art_crop": "a-v"}}]}
+        simple = {"set": "m21", "collector_number": "1", "set_name": "M21", "released_at": "2020", "layout": "normal",
+                  "illustration_id": "b", "image_uris": {"small": "s-b", "art_crop": "a-b"}}
+        with gzip.open(f, "wt", encoding="utf-8") as g:
+            g.write("[\n" + json.dumps(carte) + ",\n" + json.dumps(simple) + "\n]\n")
+        vrai, sb.CACHE_FILE = sb.CACHE_FILE, f
+        try:
+            idx = sb._build_print_raw()
+        finally:
+            sb.CACHE_FILE = vrai
+        self.assertEqual(idx[("mid", "5")], ("Midnight Hunt", "2021", "s-r", [["r", "a-r"], ["v", "a-v"]]))
+        self.assertEqual(idx[("m21", "1")][3], [["b", "a-b"]])
+
+
 # Extrait au format des Comprehensive Rules (fichier TXT de Wizards) : sommaire, règles, glossaire.
 CR = """Magic: The Gathering Comprehensive Rules
 
@@ -509,3 +561,33 @@ class ReglesMotsCles(unittest.TestCase):
             t = (Path(d) / "Mots-cles" / "Flying.md").read_text()
         self.assertNotIn("mtg.wiki", t)
         self.assertIn("## Règle\n\n702.9a Flying is an evasion ability.\n\nExample: A creature with flying.\n", t)
+
+
+class RapportImpressionsJson(unittest.TestCase):
+    """Section « Impressions (sets) » de la note de rapport : lue dans rapports/<deck>.homogeneisation.json."""
+
+    def test_note_depuis_les_donnees(self):
+        r = {"changes": 2, "optimales": 1, "introuvables": 0, "couvertes": 3, "cartes": 3,
+             "sets": {"preferes": [["sos", 1]], "nb_preferes": 1, "autorises": [["cmm", 1], ["ltc", 1]],
+                      "bannis": [["ths", 1]]},
+             "lignes": [{"etat": "change", "carte": "A", "avant": ["X", "1"], "apres": ["THS", "68"], "banni": True},
+                        {"etat": "change_meme_set", "carte": "B", "avant": ["THS", "1"], "apres": ["THS", "2"],
+                         "banni": True},
+                        {"etat": "change", "carte": "C", "avant": ["X", "1"], "apres": ["CMM", "4"], "banni": False}]}
+        self.assertEqual(vo.synth_sets({"version": 1, "rapport": r}), "\n".join([
+            "- 2 changements, 1 déjà optimales, 0 introuvables",
+            "- Total : 1 préféré(s) + 2 autre(s) autorisé(s) + 1 banni(s)/repli, 3/3 cartes couvertes.",
+            "- Sets préférés : SOS (1 carte(s))",
+            "- Sets autorisés retenus (2) : CMM, LTC",
+            "- Dernier recours (bannis/repli) : THS (seule option pour 1 carte(s))",
+            "", "### Cartes imprimées dans un set banni (aucune alternative)", "",
+            "- A → (THS) 68"]) + "\n")      # comme l'ancienne lecture du texte : [CHANGÉ] seulement, pas « même set »
+
+    def test_version_inconnue_arrete(self):
+        import json, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "Deck.homogeneisation.json"
+            f.write_text(json.dumps({"version": 2}), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                vo.load_report_json(f, vo.HOMOGENEISATION_JSON_VERSION, "relancer l'homogénéisation")

@@ -77,3 +77,43 @@ class Empreinte(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VueHomogeneisation(unittest.TestCase):
+    """Textes des rapports d'homogénéisation : états que les decks réels ne déclenchent pas, et fichiers sans
+    sets préférés ni bannis (formats repris des anciens f-strings de homogeneise_sets.main)."""
+
+    def rapport(self, lignes, **sets):
+        s = {"preferes": [], "nb_preferes": 0, "autorises": [["cmm", 3]], "bannis": []}
+        s.update(sets)
+        return {"deck": "D", "changes": 1, "optimales": 0, "introuvables": 1, "sets": s, "couvertes": 3,
+                "cartes": 4, "lignes": lignes}
+
+    def test_etats_rares(self):
+        r = self.rapport([{"etat": "non_parse", "brut": "// Commentaire"},
+                          {"etat": "personnalisee", "carte": "Chat Pelle"},
+                          {"etat": "basique_absent", "carte": "Wastes", "set": "SOS"},
+                          {"etat": "introuvable", "carte": "Xyz", "avant": ["abc", "12"]},
+                          {"etat": "optimal", "carte": "Sol Ring", "set": "CMM", "banni": True}])
+        self.assertEqual(vt.homogeneisation_texte(r).split("\n"), [
+            "Rapport — 1 changements, 0 déjà optimales, 1 introuvables", "=" * 80,
+            "[IGNORÉ - non parsé] // Commentaire",
+            "[CARTE PERSONNALISÉE - inchangée] Chat Pelle",
+            "[TERRAIN DE BASE - aucun SOS trouvé, inchangé] Wastes",
+            "[INTROUVABLE] Xyz — reste en (abc) 12",
+            "[DÉJÀ OPTIMAL] Sol Ring (CMM) [SET BANNI - aucune alternative]"])
+
+    def test_sets_sans_preferes_ni_bannis(self):
+        self.assertEqual(vt.sets_choisis_texte(self.rapport([])),
+                         "Sets AUTORISÉS retenus pour le reste (ordre de sélection) :\n"
+                         "CMM\t(couvrait 3 carte(s) restante(s))\n\n"
+                         "Total : 0 préféré(s) + 1 autre(s) autorisé(s) + 0 banni(s)/repli, 3/4 cartes couvertes.\n")
+
+    def test_sets_preferes_et_bannis(self):
+        r = self.rapport([], preferes=[["sos", 2]], nb_preferes=2, bannis=[["sld", 1]])
+        self.assertEqual(vt.sets_choisis_texte(r),
+                         "Sets PRÉFÉRÉS (priorité forcée, hors calcul glouton) :\nSOS\t(2 carte(s))\n\n"
+                         "Sets AUTORISÉS retenus pour le reste (ordre de sélection) :\n"
+                         "CMM\t(couvrait 3 carte(s) restante(s))\n\n"
+                         "Sets BANNIS/repli utilisés en dernier recours :\nSLD\t(seule option pour 1 carte(s))\n\n"
+                         "Total : 2 préféré(s) + 1 autre(s) autorisé(s) + 1 banni(s)/repli, 3/4 cartes couvertes.\n")

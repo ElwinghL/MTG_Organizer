@@ -1,7 +1,7 @@
 """Vue texte des rapports : données du cœur (dict) -> lignes. Manabase : (texte, couleur ANSI, où) ;
 où : "tout" (console et fichier rapport), "console" (notes grises), "fichier" (détail trop long pour la console).
-équilibrage : lignes de texte simples (fichier seulement). Aucun calcul de règle ici : verdicts, plafonds et totaux
-viennent du cœur."""
+équilibrage : lignes de texte simples (fichier seulement) ; homogénéisation : texte des deux fichiers. Aucun
+calcul de règle ici : verdicts, plafonds et totaux viennent du cœur."""
 
 VERDICT_COLOR = {"OK": "32", "SOUS-ALIMENTÉE": "31;1", "sur-alimentée": "33"}
 EFFECT_LABELS = {"landfall": "Landfall -> fetchlands et karoos favorisés",
@@ -197,3 +197,51 @@ def equilibrage_lignes(r):
     for c in r["categories"]:
         L += ["", f"{CATEGORIE_LABELS[c['cle']]} ({c['n']})", "-" * 20] + [f"  {n}" for n in c["cartes"]]
     return L
+
+
+def sets_total(r):
+    """Ligne « Total » des sets (fichier sets_choisis.txt et note du vault)."""
+    s = r["sets"]
+    return (f"{s['nb_preferes']} préféré(s) + {len(s['autorises'])} autre(s) autorisé(s) + "
+            f"{len(s['bannis'])} banni(s)/repli, {r['couvertes']}/{r['cartes']} cartes couvertes.")
+
+
+def sets_choisis_texte(r):
+    """Rapport d'homogénéisation (homogeneise_sets.report_data) -> texte de rapports/<entrée>.sets_choisis.txt."""
+    s, L = r["sets"], []
+    if s["nb_preferes"]:
+        L += ["Sets PRÉFÉRÉS (priorité forcée, hors calcul glouton) :"]
+        L += [f"{c.upper()}\t({n} carte(s))" for c, n in s["preferes"]] + [""]
+    L += ["Sets AUTORISÉS retenus pour le reste (ordre de sélection) :"]
+    L += [f"{c.upper()}\t(couvrait {n} carte(s) restante(s))" for c, n in s["autorises"]]
+    if s["bannis"]:
+        L += ["", "Sets BANNIS/repli utilisés en dernier recours :"]
+        L += [f"{c.upper()}\t(seule option pour {n} carte(s))" for c, n in s["bannis"]]
+    return "\n".join(L + ["", f"Total : {sets_total(r)}"]) + "\n"
+
+
+def _avant_apres(e):
+    (a, an), (b, bn) = e["avant"], e["apres"]
+    return f"({a}) {an}  -->  ({b}) {bn}" + (" [SET BANNI - aucune alternative]" if e["banni"] else "")
+
+
+HOMOGENEISATION_LIGNE = {
+    "non_parse": lambda e: f"[IGNORÉ - non parsé] {e['brut']}",
+    "personnalisee": lambda e: f"[CARTE PERSONNALISÉE - inchangée] {e['carte']}",
+    "basique_absent": lambda e: f"[TERRAIN DE BASE - aucun {e['set']} trouvé, inchangé] {e['carte']}",
+    "basique_deja": lambda e: f"[TERRAIN DE BASE - déjà {e['set']}] {e['carte']}",
+    "basique_change": lambda e: (f"[TERRAIN DE BASE → {e['apres'][0]}] {e['carte']} : ({e['avant'][0]}) "
+                                 f"{e['avant'][1]} → ({e['apres'][0]}) {e['apres'][1]}"),
+    "sans_cadre": lambda e: f"[AUCUNE IMPRESSION ACCEPTABLE - cadre futuriste exclu] {e['carte']} — ligne sans set",
+    "introuvable": lambda e: f"[INTROUVABLE] {e['carte']} — reste en ({e['avant'][0]}) {e['avant'][1]}",
+    "change_meme_set": lambda e: f"[CHANGÉ - même set] {e['carte']} : {_avant_apres(e)}",
+    "optimal": lambda e: f"[DÉJÀ OPTIMAL] {e['carte']} ({e['set']})" + (" [SET BANNI - aucune alternative]"
+                                                                        if e["banni"] else ""),
+    "change": lambda e: f"[CHANGÉ] {e['carte']} : {_avant_apres(e)}",
+}
+
+
+def homogeneisation_texte(r):
+    """Rapport d'homogénéisation -> texte de rapports/<entrée>.rapport.txt (sans fin de ligne finale, comme avant)."""
+    return (f"Rapport — {r['changes']} changements, {r['optimales']} déjà optimales, {r['introuvables']} introuvables\n"
+            + "=" * 80 + "\n" + "\n".join(HOMOGENEISATION_LIGNE[e["etat"]](e) for e in r["lignes"]))

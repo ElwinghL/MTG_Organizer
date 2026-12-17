@@ -6,7 +6,8 @@ Pour chaque decklist : une note <vault>/Decks/<deck>.md avec
   - les OPTIONS utilisées : dernière commande rejouable de chaque script (historique du lanceur) ;
   - la liste des cartes par type, chacune avec un lien Scryfall (page de la carte, où
     figurent les rulings) et un lien EDHREC ; les cartes personnalisées sont signalées ;
-  - le rapport de manabase (rapports/<deck>.manabase.json) dans une note jointe.
+  - les rapports de manabase et d'impressions (rapports/<deck>.manabase.json,
+    <deck>.manabase_proposee.homogeneisation.json) dans une note jointe.
 Avec --cartes : une note par carte (<vault>/Cartes/<nom>.md : texte, liens, decks qui
 l'utilisent, liens [[wiki]] pour le graphe Obsidian).
 Avec --rulings : télécharge les rulings officiels (API Scryfall, mis en cache dans
@@ -45,6 +46,7 @@ sys.path.insert(0, str(HERE))
 from scryfall_bulk import LINE_RE, lien  # noqa: E402  (lecteur de ligne commun)
 from roles import ROLE_PATTERNS, card_roles  # noqa: E402
 from sets_config import load_commanders, load_config  # noqa: E402
+import vues.texte as vt  # noqa: E402
 TYPE_ORDER = ["Commandant", "Creature", "Planeswalker", "Instant", "Sorcery", "Artifact",
               "Enchantment", "Battle", "Land"]
 TYPE_FR = {"Commandant": "Commandant", "Creature": "Créatures", "Planeswalker": "Planeswalkers",
@@ -356,16 +358,21 @@ def is_report(path):
 
 
 MANABASE_JSON_VERSION = 1
+HOMOGENEISATION_JSON_VERSION = 1
+
+
+def load_report_json(path, version, relance):
+    """Données d'un rapports/<deck>.*.json ; une version inconnue arrête le script (format changé :
+    le vault doit être mis à jour, pas deviner)."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("version") != version:
+        sys.exit(f"{path} : version {data.get('version')!r} inconnue (attendue : {version}). "
+                 f"Mettre à jour vault_obsidian.py ou {relance}.")
+    return data
 
 
 def load_manabase_json(path):
-    """Données de rapports/<deck>.manabase.json ; une version inconnue arrête le script (format changé :
-    le vault doit être mis à jour, pas deviner)."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if data.get("version") != MANABASE_JSON_VERSION:
-        sys.exit(f"{path} : version {data.get('version')!r} inconnue (attendue : {MANABASE_JSON_VERSION}). "
-                 "Mettre à jour vault_obsidian.py ou relancer la manabase.")
-    return data
+    return load_report_json(path, MANABASE_JSON_VERSION, "relancer la manabase")
 
 
 def synth_manabase(data):
@@ -427,30 +434,24 @@ def synth_manabase(data):
     return "\n".join(L) + "\n"
 
 
-def synth_sets(sets_txt, rapport_txt):
-    L = []
-    if rapport_txt:
-        first = rapport_txt.splitlines()[0].replace("Rapport — ", "")
-        L += [f"- {first}"]
-    tot = re.search(r"^Total : (.+)$", sets_txt, re.M)
-    if tot:
-        L += [f"- Total : {tot.group(1)}"]
-    pref = re.search(r"Sets PRÉFÉRÉS.*?\n(.*?)\n\n", sets_txt, re.S)
-    if pref:
-        L += ["- Sets préférés : " + ", ".join(re.sub(r"\s+", " ", x).replace("\t", " ") for x in pref.group(1).splitlines())]
-    ok = re.search(r"Sets AUTORISÉS.*?\n(.*?)\n\n", sets_txt, re.S)
-    if ok:
-        rows = [x.split("\t")[0] for x in ok.group(1).splitlines() if x.strip()]
-        L += [f"- Sets autorisés retenus ({len(rows)}) : " + ", ".join(rows)]
-    bad = re.search(r"Sets BANNIS.*?\n(.*?)(?:\n\n|$)", sets_txt, re.S)
-    if bad:
-        L += ["- Dernier recours (bannis/repli) : " + "; ".join(x.replace("\t", " ") for x in bad.group(1).splitlines() if x.strip())]
-    if rapport_txt:
-        banned = re.findall(r"\[CHANGÉ\] (.+?) : .*?-->\s+(\(\w+\) \S+) \[SET BANNI", rapport_txt)
-        if banned:
-            L += ["", "### Cartes imprimées dans un set banni (aucune alternative)", ""]
-            L += [f"- {n} → {p}" for n, p in banned]
-    return "\n".join(L) + "\n" if L else ""
+def synth_sets(data):
+    """Synthèse markdown de l'homogénéisation, lue dans rapports/<deck>.homogeneisation.json (pas dans le texte)."""
+    r = data["rapport"]
+    s = r["sets"]
+    L = [f"- {r['changes']} changements, {r['optimales']} déjà optimales, {r['introuvables']} introuvables",
+         f"- Total : {vt.sets_total(r)}"]
+    if s["preferes"]:
+        L += ["- Sets préférés : " + ", ".join(f"{c.upper()} ({n} carte(s))" for c, n in s["preferes"])]
+    if s["autorises"]:
+        L += [f"- Sets autorisés retenus ({len(s['autorises'])}) : " + ", ".join(c.upper() for c, _ in s["autorises"])]
+    if s["bannis"]:
+        L += ["- Dernier recours (bannis/repli) : "
+              + "; ".join(f"{c.upper()} (seule option pour {n} carte(s))" for c, n in s["bannis"])]
+    banned = [e for e in r["lignes"] if e["etat"] == "change" and e["banni"]]
+    if banned:
+        L += ["", "### Cartes imprimées dans un set banni (aucune alternative)", ""]
+        L += [f"- {e['carte']} → ({e['apres'][0]}) {e['apres'][1]}" for e in banned]
+    return "\n".join(L) + "\n"
 
 
 def card_keywords(c, all_kw):
@@ -485,6 +486,37 @@ def card_line(q, name, c, st, num):
         return f"- {q} {nm} · _carte personnalisée_"
     c0 = c or {"name": name, "prints": []}
     return f"- {q} {nm} · [S]({scry_url(c0, st, num)}) · [E]({edhrec_url(name)})"
+
+
+def deck_prints(deck_files, find):
+    """{nom Scryfall: {deck: (set, numéro)}} : impression jouée par chaque deck, sideboard compris."""
+    out = {}
+    for f in deck_files:
+        stem = Path(f).stem
+        for _q, name, st, num in parse_deck(f) + parse_deck(f, side=True):
+            c = find(name)
+            if c is not None and st and num:
+                out.setdefault(c["name"], {}).setdefault(stem, (st.lower(), num))
+    return out
+
+
+def print_arts(by_deck, pindex):
+    """Illustrations d'une carte (une ligne par face) pour les impressions de ses decks, la plus jouée
+    d'abord ; une illustration reprise par plusieurs impressions (réimpression) n'apparaît qu'une fois."""
+    out, seen = [], set()
+    for pr, _n in Counter(by_deck.values()).most_common():
+        for ill, url in pindex[pr][3] if pr in pindex else ():
+            if (ill or url) not in seen:
+                seen.add(ill or url)
+                out.append(f"![|300]({url})")   # largeur fixe : plusieurs illustrations sur une ligne
+    return out
+
+
+def print_label(pr, pindex):
+    """« Nom du set (SET #num) » relié à la page Scryfall de l'impression."""
+    name = pindex[pr][0] if pr in pindex else ""
+    code = f"{pr[0].upper()} #{pr[1]}"
+    return f"[{name} ({code})]({scry_url({}, *pr)})" if name else f"[{code}]({scry_url({}, *pr)})"
 
 
 def deck_membership(deck_files, find, all_kw):
@@ -797,9 +829,9 @@ def main():
 
         rap = find_rep("manabase.json")
         old_txt = find_rep("manabase.txt")
+        hom = find_rep("manabase_proposee.homogeneisation.json", "homogeneisation.json")
         sets_p = find_rep("manabase_proposee.sets_choisis.txt", "sets_choisis.txt")
-        rapp_p = find_rep("manabase_proposee.rapport.txt", "rapport.txt")
-        if rap or old_txt or sets_p:
+        if rap or old_txt or hom or sets_p:
             rn = f"{stem} - rapport"
             body = [f"---\ndeck: \"{stem}\"\ntags: [report]\n---\n\n# Rapport : {stem}\n",
                     f"Retour : [[Decks/{safe(stem)}|{stem}]]\n", "# Manabase\n"]
@@ -810,10 +842,13 @@ def main():
                             f"(le vault lit `rapports/{stem}.manabase.json`)._\n")
             else:
                 body.append("_Pas de rapport de manabase._\n")
-            if sets_p:
+            if hom:
                 body += ["", "# Impressions (sets)", "",
-                         synth_sets(sets_p.read_text(encoding="utf-8"),
-                                    rapp_p.read_text(encoding="utf-8") if rapp_p else "")]
+                         synth_sets(load_report_json(hom, HOMOGENEISATION_JSON_VERSION, "relancer l'homogénéisation"))]
+            elif sets_p:                         # rapport d'avant le JSON : pas de relecture du texte
+                body += ["", "# Impressions (sets)", "",
+                         "_Rapport d'impressions à régénérer : relancer l'homogénéisation sur ce deck "
+                         f"(le vault lit `rapports/{stem}.manabase_proposee.homogeneisation.json`)._\n"]
             (vault / "Decks" / "Rapports").mkdir(exist_ok=True)
             (vault / "Decks" / "Rapports" / f"{rn}.md").write_text("\n".join(body), encoding="utf-8")
             for old in (vault / "Decks" / f"{rn}.md", vault / "Decks" / f"{stem} - rapport manabase.md"):
@@ -869,6 +904,12 @@ def main():
     write_creature_type_notes(vault, card_decks, find, ARGS.cartes)
     if ARGS.cartes:
         (vault / "Cartes").mkdir(exist_ok=True)
+        prints_of, pindex = deck_prints(every_deck, find), _sb.get_print_index()
+        for n, ds in commanders.items():     # commandant hors decklist : impression de config/commandants.json
+            for d in ds:
+                _q, _n, st, num = commander_entry(d, n)
+                if st and num:
+                    prints_of.setdefault(n, {})[d] = (st.lower(), num)
         if ARGS.rulings:
             import scryfall_bulk as _sb
             global BULK_RULINGS
@@ -900,8 +941,14 @@ def main():
             ck = card_keywords(c, all_kw)
             if ck:
                 L += ["**Mots-clés** : " + " · ".join(f"[[Mots-cles/{safe(k)}|{k}]]" for k in ck), ""]
+            played = prints_of.get(c["name"], {})
             if not c.get("custom"):
-                L += [f"[Scryfall + rulings]({scry_url(c)}) · [EDHREC]({edhrec_url(c['name'])})", ""]
+                arts = print_arts(played, pindex)
+                if arts:
+                    L += [" ".join(arts), ""]
+                top = Counter(played.values()).most_common(1)
+                L += [f"[Scryfall + rulings]({scry_url(c, *top[0][0]) if top else scry_url(c)}) · "
+                      f"[EDHREC]({edhrec_url(c['name'])})", ""]
                 if ARGS.rulings:
                     r = fetch_rulings(c, rcache)
                     if r:
@@ -910,8 +957,10 @@ def main():
                         L += ["## Rulings", "", "_Aucun ruling._", ""]
             else:
                 L += ["_Carte personnalisée._", ""]
-            L += (["## Decks", ""] + [f"- [[Decks/{safe(d)}|{d}]]" for d in sorted(decks)]
-                  + [f"- [[Decks/{safe(d)}|{d}]] (sideboard)" for d in sorted(card_side.get(c["name"], ()))] + [""])
+            imp = {d: f" · {print_label(played[d], pindex)}" for d in played if not c.get("custom")}
+            L += (["## Decks", ""] + [f"- [[Decks/{safe(d)}|{d}]]{imp.get(d, '')}" for d in sorted(decks)]
+                  + [f"- [[Decks/{safe(d)}|{d}]] (sideboard){imp.get(d, '')}"
+                     for d in sorted(card_side.get(c["name"], ()))] + [""])
             (vault / "Cartes" / f"{safe(c['name'])}.md").write_text("\n".join(L), encoding="utf-8")
         if ARGS.rulings:
             rcache_p.parent.mkdir(exist_ok=True)

@@ -33,6 +33,7 @@ Fichiers produits à côté de l'entrée :
     - rapports/deck_filtre.sets_choisis.txt: sets retenus (autorisés + repli), et
       combien de cartes chacun couvre
     - rapports/deck_filtre.rapport.txt      : détail carte par carte
+    - rapports/deck_filtre.homogeneisation.json : mêmes données en JSON (lu par le vault)
     - decklist/<même nom que l'entrée> : decklist mise à jour, prête pour Moxfield
 
 Le fichier bulk (~400-600 Mo, ~100k+ cartes) est mis en cache dans
@@ -56,6 +57,7 @@ from pathlib import Path
 from urllib.parse import quote
 from urllib.request import urlopen, Request
 from scryfall_bulk import HEADERS, LINE_RE, art_search, download_bulk_file, get_shared_index, reports_dir, decklist_dir, lien  # index partagé
+import vues.texte as vt
 
 # ---------------------------------------------------------------------------
 # Couleurs terminal (ANSI), désactivées automatiquement si la sortie n'est
@@ -892,6 +894,23 @@ def illustration_report(word, date, restricted, with_m, without_m, allowed_motif
     return L
 
 
+REPORT_JSON_VERSION = 1
+
+
+def report_data(stem, entries, changed, unchanged, not_found, priority_coverage, chosen_order, banned_chosen_order,
+                covered, cards):
+    """Rapport d'homogénéisation en données (sérialisable en JSON) : vues/texte.py en tire sets_choisis.txt et
+    rapport.txt, le vault le lit dans rapports/<entrée>.homogeneisation.json. Sets en minuscules, comme Scryfall ;
+    entries : une entrée par ligne du deck (« etat » : change, optimal, introuvable...), valeurs telles qu'affichées."""
+    counts = Counter(priority_coverage.values())
+    return {"deck": stem, "changes": changed, "optimales": unchanged, "introuvables": not_found,
+            "sets": {"preferes": [[c, counts[c]] for c in PREFERRED_SETS if counts.get(c)],
+                     "nb_preferes": len(priority_coverage),
+                     "autorises": [[c, n] for c, n in chosen_order],
+                     "bannis": [[c, n] for c, n in banned_chosen_order]},
+            "couvertes": covered, "cartes": cards, "lignes": entries}
+
+
 def main():
     args = sys.argv[1:]
     force_refresh = "--refresh" in args
@@ -899,7 +918,6 @@ def main():
     no_vault = "--no-vault" in args
     sans_rapports = "--sans-rapports" in args
     ecraser = "--ecraser" in args
-    tous = "--tous" in args
     out_dir = None
     out_name = None
     commandant = None
@@ -920,35 +938,11 @@ def main():
                 out_name = args[i + 1]
             del args[i:i + 2]
     args = [a for a in args if a not in ("--refresh", "--no-clipboard", "--no-vault",
-                                              "--sans-rapports", "--ecraser", "--tous")]
-
-    if tous and illustration:     # --tous relance chaque deck sans l'option : le motif serait ignoré
-        error("--illustration ne s'utilise pas avec --tous : lance-la deck par deck.")
-        sys.exit(1)
-    if tous:
-        # Refait l'homogénéisation de tous les decks de decklist/, SUR PLACE, sans rapports
-        # ni vault : on ne touche qu'aux fichiers de decks.
-        decks = sorted(p for p in decklist_dir().glob("*.txt") if ".homogene" not in p.name)
-        if not decks:
-            warn(f"Aucun .txt dans {decklist_dir()}.")
-            return
-        info(f"{len(decks)} deck(s) à homogénéiser dans {decklist_dir()} (sans rapports).")
-        bad = 0
-        for i, d in enumerate(decks):
-            print(f"\n=== [{i + 1}/{len(decks)}] {d.name} ===", flush=True)
-            cmd_ = [sys.executable, str(Path(__file__).resolve()), str(d), "--sans-rapports",
-                    "--ecraser", "--no-clipboard", "--no-vault"]
-            if force_refresh and i == 0:
-                cmd_.append("--refresh")
-            if subprocess.run(cmd_).returncode != 0:
-                bad += 1
-                warn(f"Échec pour {d.name}.")
-        (success if not bad else warn)(f"Terminé : {len(decks) - bad}/{len(decks)} deck(s) mis à jour.")
-        return
+                                              "--sans-rapports", "--ecraser")]
 
     if len(args) != 1:
         error("Usage: python3 homogeneise_sets.py <decklist.txt> [--refresh] "
-              "[--no-clipboard] [--no-vault] [--tous] [--sortie DOSSIER] [--nom FICHIER] [--commandant NOM] "
+              "[--no-clipboard] [--no-vault] [--sortie DOSSIER] [--nom FICHIER] [--commandant NOM] "
               "[--illustration MOT]")
         sys.exit(1)
 
@@ -1031,7 +1025,7 @@ def main():
          f"{len(banned_chosen_order)} set(s) banni(s) en dernier recours).")
 
     updated_lines = []
-    report_lines = []
+    entries = []                       # rapport en données (report_data) : une entrée par ligne du deck
     changed = unchanged = not_found = 0
     basics_changed = 0
     basics_missing = set()
@@ -1039,30 +1033,27 @@ def main():
     for entry in deck:
         if not entry["parsed"]:
             updated_lines.append(entry["raw"])
-            report_lines.append(f"[IGNORÉ - non parsé] {entry['raw']}")
+            entries.append({"etat": "non_parse", "brut": entry["raw"]})
             continue
         name = entry["name"]
         if name.lower() in custom_names:      # carte personnalisée : aucune impression Scryfall
             updated_lines.append(f"{entry['qty']} {name}")
-            report_lines.append(f"[CARTE PERSONNALISÉE - inchangée] {name}")
+            entries.append({"etat": "personnalisee", "carte": name})
             continue
         if name.lower() in SKIP_NAMES:
             forced_num = pick_forced_basic(name)
             if forced_num is None:
                 updated_lines.append(entry["raw"])
-                report_lines.append(f"[TERRAIN DE BASE - aucun {LAND_FORCED_SET.upper()} "
-                                    f"trouvé, inchangé] {name}")
+                entries.append({"etat": "basique_absent", "carte": name, "set": LAND_FORCED_SET.upper()})
                 basics_missing.add(name)
             else:
                 new_raw = f"{entry['qty']} {name} ({LAND_FORCED_SET.upper()}) {forced_num}"
                 updated_lines.append(new_raw)
                 if (entry["set"].lower(), entry["num"]) == (LAND_FORCED_SET, forced_num):
-                    report_lines.append(f"[TERRAIN DE BASE - déjà {LAND_FORCED_SET.upper()}] {name}")
+                    entries.append({"etat": "basique_deja", "carte": name, "set": LAND_FORCED_SET.upper()})
                 else:
-                    report_lines.append(
-                        f"[TERRAIN DE BASE → {LAND_FORCED_SET.upper()}] {name} : "
-                        f"({entry['set']}) {entry['num']} → "
-                        f"({LAND_FORCED_SET.upper()}) {forced_num}")
+                    entries.append({"etat": "basique_change", "carte": name, "avant": [entry["set"], entry["num"]],
+                                    "apres": [LAND_FORCED_SET.upper(), forced_num]})
                     basics_changed += 1
             continue
 
@@ -1071,13 +1062,13 @@ def main():
 
         if name not in coverage and (name.lower() in NEVER_SKIPPED or name.split(" / ")[0].lower() in NEVER_SKIPPED):
             updated_lines.append(f"{qty} {name}")       # n'existe que sous un cadre jamais utilisé : sans impression
-            report_lines.append(f"[AUCUNE IMPRESSION ACCEPTABLE - cadre futuriste exclu] {name} — ligne sans set")
+            entries.append({"etat": "sans_cadre", "carte": name})
             not_found += 1
             continue
 
         if name not in coverage:
             updated_lines.append(_strip_markers(raw))
-            report_lines.append(f"[INTROUVABLE] {name} — reste en ({cur_set}) {cur_num}")
+            entries.append({"etat": "introuvable", "carte": name, "avant": [cur_set, cur_num]})
             not_found += 1
             continue
 
@@ -1085,25 +1076,24 @@ def main():
         new_num = (card_banned[name].get(coverage[name])
                    if name in fallback_used
                    else card_allowed[name].get(coverage[name]))
-        tag = " [SET BANNI - aucune alternative]" if name in fallback_used else ""
+        banni = name in fallback_used
 
         k = oracle_key(name)
         is_land_card = k in LAND_NAMES or k.split(" // ")[0] in LAND_NAMES
         if new_set == cur_set and is_land_card and new_num and cur_num != new_num:
             # terrain déjà dans le bon set mais pas la bonne impression : on le change sans hésiter
             updated_lines.append(f"{qty} {RENAME_MAP.get(name, name)} ({new_set}) {new_num}")
-            report_lines.append(
-                f"[CHANGÉ - même set] {name} : ({cur_set}) {cur_num}  -->  ({new_set}) {new_num}{tag}")
+            entries.append({"etat": "change_meme_set", "carte": name, "avant": [cur_set, cur_num],
+                            "apres": [new_set, new_num], "banni": banni})
             changed += 1
         elif new_set == cur_set:
             updated_lines.append(_strip_markers(raw))
-            report_lines.append(f"[DÉJÀ OPTIMAL] {name} ({cur_set}){tag}")
+            entries.append({"etat": "optimal", "carte": name, "set": cur_set, "banni": banni})
             unchanged += 1
         else:
             updated_lines.append(f"{qty} {RENAME_MAP.get(name, name)} ({new_set}) {new_num}")
-            report_lines.append(
-                f"[CHANGÉ] {name} : ({cur_set}) {cur_num}  -->  ({new_set}) {new_num}{tag}"
-            )
+            entries.append({"etat": "change", "carte": name, "avant": [cur_set, cur_num], "apres": [new_set, new_num],
+                            "banni": banni})
             changed += 1
 
     # Decklist à jour (copiée dans le presse-papier) : <racine>/decklist/<même nom
@@ -1119,30 +1109,13 @@ def main():
     illus_path = rep_dir / (in_path.stem + ".illustration.txt")
 
     if not sans_rapports:
-        with open(sets_path, "w", encoding="utf-8") as f:
-            if priority_coverage:
-                counts = Counter(priority_coverage.values())
-                f.write("Sets PRÉFÉRÉS (priorité forcée, hors calcul glouton) :\n")
-                for set_code in PREFERRED_SETS:
-                    if counts.get(set_code):
-                        f.write(f"{set_code.upper()}\t({counts[set_code]} carte(s))\n")
-                f.write("\n")
-            f.write("Sets AUTORISÉS retenus pour le reste (ordre de sélection) :\n")
-            for set_code, count in chosen_order:
-                f.write(f"{set_code.upper()}\t(couvrait {count} carte(s) restante(s))\n")
-            if banned_chosen_order:
-                f.write("\nSets BANNIS/repli utilisés en dernier recours :\n")
-                for set_code, count in banned_chosen_order:
-                    f.write(f"{set_code.upper()}\t(seule option pour {count} carte(s))\n")
-            f.write(f"\nTotal : {len(priority_coverage)} préféré(s) + "
-                    f"{len(chosen_order)} autre(s) autorisé(s) + "
-                    f"{len(banned_chosen_order)} banni(s)/repli, "
-                    f"{total_covered}/{total_cards} cartes couvertes.\n")
-
-        with open(report_path, "w", encoding="utf-8") as f:
-            f.write(f"Rapport — {changed} changements, {unchanged} déjà optimales, "
-                    f"{not_found} introuvables\n" + "=" * 80 + "\n")
-            f.write("\n".join(report_lines))
+        data = report_data(in_path.stem, entries, changed, unchanged, not_found, priority_coverage, chosen_order,
+                           banned_chosen_order, total_covered, total_cards)
+        sets_path.write_text(vt.sets_choisis_texte(data), encoding="utf-8")
+        report_path.write_text(vt.homogeneisation_texte(data), encoding="utf-8")
+        report_path.with_name(in_path.stem + ".homogeneisation.json").write_text(json.dumps(
+            {"version": REPORT_JSON_VERSION, "commandant": commandant, "illustration": illustration, "rapport": data},
+            ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         if illustration:
             illus_path.write_text("\n".join(illustration_report(
                 illustration, motif_date, restricted, res, without_motif, card_allowed, card_allowed_full,

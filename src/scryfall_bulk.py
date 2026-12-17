@@ -606,8 +606,9 @@ def get_token_index():
 
 
 def _build_print_raw():
-    """Pour la page d'aperçu : {(set, numéro): (nom du set, date de sortie, URL de la petite image)}.
-    La grande image a la même URL avec /normal/ au lieu de /small/."""
+    """{(set, numéro): (nom du set, date de sortie, URL de la petite image, [[illustration_id, URL art_crop]])}.
+    La grande image a la même URL avec /normal/ au lieu de /small/. Les illustrations sont données face par
+    face (carte à deux faces : deux illustrations) ; le vault n'affiche qu'une fois une même illustration."""
     print(_c("36", "Indexation des images (une seule fois par fichier Scryfall)..."), flush=True)
     out = {}
     with gzip.open(CACHE_FILE, "rt", encoding="utf-8") as f:
@@ -622,8 +623,11 @@ def _build_print_raw():
             if c.get("layout") in SKIP_LAYOUTS or c.get("lang", "en") != "en":
                 continue
             iu = c.get("image_uris") or ((c.get("card_faces") or [{}])[0].get("image_uris")) or {}
+            faces = [c] if c.get("image_uris") else (c.get("card_faces") or [])
+            arts = [[f.get("illustration_id", ""), f["image_uris"]["art_crop"]]
+                    for f in faces if (f.get("image_uris") or {}).get("art_crop")]
             out[((c.get("set") or "").lower(), c.get("collector_number", ""))] = (
-                c.get("set_name", ""), c.get("released_at", ""), iu.get("small", ""))
+                c.get("set_name", ""), c.get("released_at", ""), iu.get("small", ""), arts)
     return out
 
 

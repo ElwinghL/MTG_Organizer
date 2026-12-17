@@ -120,7 +120,7 @@ def card_prints(card, pindex, cfg):
     """Impressions d'une carte groupées par set, du plus récent au plus ancien (pour la page)."""
     sets = {}
     for p in card["prints"]:
-        set_name, rel, img = pindex.get((p["set"], p["num"]), ("", "", ""))
+        set_name, rel, img = pindex.get((p["set"], p["num"]), ("", "", ""))[:3]
         cls, lbl = classify(p, card["type"], card["name"])
         s = sets.setdefault(p["set"], {"code": p["set"], "name": set_name or p["set"].upper(), "rel": rel,
                                        "state": sc.state_of(cfg, p["set"]), "prints": []})

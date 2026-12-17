@@ -138,7 +138,6 @@ SCRIPTS = [
             ("--refresh", "", "Retélécharge les données Scryfall", False),
             ("--no-clipboard", "", "Pas de copie dans le presse-papier", False),
             ("--no-vault", "", "Ne met pas à jour le vault Obsidian ensuite", False),
-            ("--tous", "", "Refait SEULEMENT l'homogénéisation de tous les decks de decklist/ (sur place, sans rapports ni vault) ; pas de fichier à choisir", False),
             ("--sortie", "DOSSIER", "Dossier de la liste à jour (défaut : decklist/)", False),
             ("--nom", "FICHIER", "Nom du fichier de sortie (défaut : celui de départ)", False),
             ("--illustration", "MOT", "Privilégie les illustrations au motif Scryfall art:MOT (ex. cat) ; "
@@ -782,8 +781,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
 
     def scan_mode(s):
         """Le vault avec --scan traite tous les .txt : pas besoin de fichier de deck."""
-        return ((s["file"] == "vault_obsidian.py" and ("--scan" in args_box.text or "--reset" in args_box.text))
-                or (s["file"] == "homogeneise_sets.py" and "--tous" in args_box.text))
+        return s["file"] == "vault_obsidian.py" and ("--scan" in args_box.text or "--reset" in args_box.text)
 
     def launch(event):
         s = cur()
