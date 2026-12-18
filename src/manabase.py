@@ -1009,7 +1009,9 @@ def land_bonus(c, syn):
         hit = land_basic_types(c) & TYPED_TARGETS[0]
         if hit:
             b += TYPED_LAND_BONUS * len(hit) * min(1.5, TYPED_SEARCHERS[0] / 3)
-    if len(IDENTITY) >= 4:       # 4-5 couleurs : bi/trilands favorisés, surtout sans ramp de basiques
+    # 4-5 couleurs : bi/trilands favorisés, surtout sans ramp de basiques ; pas les fetchs, qui ne posent qu'un
+    # terrain d'une couleur (sinon 1.2 par fetch à 5 couleurs, plus que tout le score exact)
+    if len(IDENTITY) >= 4 and not fetch_spec(c):
         extra = len(land_colors(c, IDENTITY)) - 1
         if extra > 0:
             k = 1 + (MULTI_5C_BASEFREE - 1) * max(0.0, 1 - BASIC_SEARCHERS[0] / 6)
@@ -1628,6 +1630,13 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     floor_ratio = min(BASIC_RAMP_CAP, BASIC_RAMP_STEP * ramp_basic)
     min_basics = math.ceil(n_lands_total * floor_ratio - 1e-9)
     limits = [{"names": {o["name"] for o in opts if o["basic"]}, "min": min_basics}]
+    # une fetch qui ne cherche que des basiques ne donne rien quand ils manquent : pas plus de fetchs que de basiques
+    basic_fetchs = {o["name"] for o in opts if o["fetch"] and fetch_spec(card_of[o["name"]])["basic"]}
+    if basic_fetchs:
+        # poids : une fetch en trop coûte plus que son bonus de synergie + tout le score (au plus 1)
+        weight = (1.0 + max(o["bonus"] for o in opts if o["name"] in basic_fetchs)) / mo.LIB_FORCED_PENALTY
+        limits.append({"names": basic_fetchs, "ratio": 1.0, "base": {o["name"] for o in opts if o["basic"]},
+                       "weight": weight})
     colorless_fam = {o["name"] for o in opts if not o["colors"] and not o["basic"]
                      and (family_of(card_of[o["name"]]) or keyword_hit(card_of[o["name"]]))}
     if colorless_fam:
@@ -1645,7 +1654,8 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     contrib = {o["name"]: {col: mo.STATUS_WEIGHT[o["status"]] * o["mult"]
                            for col in o["colors"]} for o in opts}
     k_before = mo.effective_sources(orig_cfg, contrib, fixed_k)
-    score_before = mo.exact_score(groups, N, k_before, caps=mo.land_caps(orig_cfg, opts, fixed_n), cmd_src=cmd_src)
+    score_before = mo.exact_score(groups, N, k_before, caps=mo.land_caps(orig_cfg, opts, fixed_n), cmd_src=cmd_src,
+                                  k_fetch=mo.fetch_k(orig_cfg, opts))
     muted(f"  terminé en {time.time() - t0:.1f} s")
 
     cur = dict(locked)

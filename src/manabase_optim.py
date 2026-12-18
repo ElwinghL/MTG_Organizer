@@ -88,8 +88,10 @@ def build_groups(spells):
     return groups
 
 
-def group_p(g, N, k_eff, caps=None, cmd_src=None):
+def group_p(g, N, k_eff, caps=None, cmd_src=None, k_fetch=None):
     """Probabilité de jouer le groupe g à sa courbe : produit des marginales par couleur.
+    k_fetch (fetch_k) : la part des fetchs dans k_eff, par ensemble de couleurs ; une fetch ne pose qu'un terrain,
+    donc pour un sort de plusieurs de ses couleurs elle est partagée entre elles au lieu de compter pour chacune.
     caps (land_caps) : sources distinctes possibles par couleur ; au-delà, injouable (fetchs : un seul basique).
     cmd_src : (couleurs, tour) du commandant qui produit du mana, en jeu après son tour (None : aucun) ; il
     paie un symbole de la couleur goulot, ou le symbole qui manque au plafond."""
@@ -104,6 +106,11 @@ def group_p(g, N, k_eff, caps=None, cmd_src=None):
                 return 0.0
             req[c] -= 1
             free = set()
+    k_eff = dict(k_eff)
+    for cols, w in (k_fetch or {}).items():
+        both = cols & req.keys()
+        for c in both:
+            k_eff[c] -= w * (1 - 1 / len(both))
     ps = {c: p_sources(N, k_eff.get(c, 0.0), n, k) for c, k in req.items()}
     cands = [c for c in req if c in free]
     if cands:
@@ -115,14 +122,14 @@ def group_p(g, N, k_eff, caps=None, cmd_src=None):
     return p
 
 
-def exact_score(groups, N, k_eff, colors_only=True, caps=None, cmd_src=None):
+def exact_score(groups, N, k_eff, colors_only=True, caps=None, cmd_src=None, k_fetch=None):
     """Score moyen pondéré (0..1) : probabilité de pouvoir jouer chaque sort coloré à sa courbe (group_p)."""
     tot_w = 0.0
     tot = 0.0
     for g in groups:
         if colors_only and not g["req"]:
             continue
-        tot += g["weight"] * group_p(g, N, k_eff, caps, cmd_src)
+        tot += g["weight"] * group_p(g, N, k_eff, caps, cmd_src, k_fetch)
         tot_w += g["weight"]
     return tot / tot_w if tot_w else 1.0
 
@@ -130,6 +137,16 @@ def exact_score(groups, N, k_eff, colors_only=True, caps=None, cmd_src=None):
 # ---------------------------------------------------------------------------
 # Recherche : recuit simulé + montée de colline exhaustive
 # ---------------------------------------------------------------------------
+
+def fetch_k(counts, opts):
+    """{couleurs: sources effectives} des fetchs (option "fetch") de la configuration, comptées dans k_eff."""
+    out = {}
+    for o in opts:
+        q = counts.get(o["name"], 0)
+        if q and o.get("fetch") and o["colors"]:
+            out[o["colors"]] = out.get(o["colors"], 0.0) + STATUS_WEIGHT[o["status"]] * o.get("mult", 1.0) * q
+    return out
+
 
 def land_caps(counts, opts, fixed_n):
     """{couleur: sources distinctes possibles} : fixed_n + options qui ne sont pas des fetchs. Une fetch ne fait
@@ -161,6 +178,7 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
                    {"names": set, "max": n}                plafond
                    {"names": set, "ratio": r, "base": set, "fixed_base": n}
                        nb(names) <= r * (fixed_base + nb(base))
+                 "weight" (défaut 1) multiplie la pénalité de la contrainte.
     multi_bonus: bonus par "couleur supplémentaire" d'un terrain (pondéré par son
                  statut tapped/untapped) : départage les plateaux de score.
     fixed_n    : {couleur: terrains / cailloux fixes qui la produisent} : active le plafond land_caps
@@ -189,6 +207,7 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
         for c, w in contrib[n].items():
             k_eff[c] += w * q
     caps = None if fixed_n is None else land_caps(counts, opts, fixed_n)
+    kf = fetch_k(counts, opts)
 
     lims = list(limits or [])
     state = {"l1": 0, "forb": 0, "mb": 0.0,
@@ -210,16 +229,18 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
         v = 0.0
         for i, L in enumerate(lims):
             c = state["cnt"][i]
+            e = 0.0
             if "min" in L:
-                v += max(0, L["min"] - c)
+                e += max(0, L["min"] - c)
             if "max" in L:
-                v += max(0, c - L["max"])
+                e += max(0, c - L["max"])
             if "ratio" in L:
-                v += max(0.0, c - L["ratio"] * (L.get("fixed_base", 0) + state["base"][i]))
+                e += max(0.0, c - L["ratio"] * (L.get("fixed_base", 0) + state["base"][i]))
+            v += L.get("weight", 1.0) * e
         return v
 
     def energy():
-        return (exact_score(groups, N, k_eff, caps=caps, cmd_src=cmd_src)
+        return (exact_score(groups, N, k_eff, caps=caps, cmd_src=cmd_src, k_fetch=kf)
                 + state["mb"]
                 - churn * (state["l1"] / 2)
                 - LIB_FORCED_PENALTY * (state["forb"] + violation()))
@@ -242,6 +263,9 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
             counts[n] = new
         for c, w in contrib[n].items():
             k_eff[c] += w * d
+        if by_name[n].get("fetch") and by_name[n]["colors"]:
+            cols = by_name[n]["colors"]
+            kf[cols] = kf.get(cols, 0.0) + STATUS_WEIGHT[by_name[n]["status"]] * by_name[n].get("mult", 1.0) * d
         if caps is not None and not by_name[n].get("fetch"):
             for c in by_name[n]["colors"]:
                 caps[c] += d
@@ -299,6 +323,8 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
             k_eff[c] += w * q
     if caps is not None:
         caps.update(land_caps(counts, opts, fixed_n))
+    kf.clear()
+    kf.update(fetch_k(counts, opts))
     recount_state()
     cur_e = energy()
     for _ in range(climb_steps):
@@ -317,7 +343,7 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
         apply(*best_move)
         cur_e = energy()
     final = dict(counts)
-    return final, exact_score(groups, N, k_eff, caps=caps, cmd_src=cmd_src), done, energy()
+    return final, exact_score(groups, N, k_eff, caps=caps, cmd_src=cmd_src, k_fetch=kf), done, energy()
 
 
 def best_of_restarts(kwargs, seeds, workers=None):

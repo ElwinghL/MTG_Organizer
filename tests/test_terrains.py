@@ -138,6 +138,11 @@ class Bonus(EtatGlobal):
     def test_shock_pas_derriere_un_turbulent(self):
         self.assertGreaterEqual(mb.land_bonus(SHOCK, SYN), mb.land_bonus(TURBULENT, SYN))
 
+    def test_pas_de_bonus_multicolore_pour_une_fetch(self):
+        # 5 couleurs : une fetch ne pose qu'un terrain d'une couleur ; le shock garde son bonus
+        self.assertEqual(mb.land_bonus(WILDS, SYN), 0.0)
+        self.assertGreater(mb.land_bonus(SHOCK, SYN), 0.0)
+
     def test_city_of_brass_garde_son_malus(self):
         sans_malus = carte("Ideal Land", "Land", "{T}: Add one mana of any color.", "WUBRG")
         self.assertLess(mb.land_bonus(CITY, SYN), mb.land_bonus(sans_malus, SYN))
