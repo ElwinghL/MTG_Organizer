@@ -74,7 +74,7 @@ MANA_OPTIONS = [
     ("--restarts", "N", "Essais indépendants, en parallèle (défaut 8)", False),
     ("--seed", "N", "Graine aléatoire", False),
     ("--bonus-multi", "X", "Bonus par couleur supplémentaire d'un terrain (défaut 0.100)", False),
-    ("--refresh", "", "Retélécharge les données Scryfall", False),
+    ("--refresh", "", "Retélécharge les données Scryfall et MTGJSON", False),
 ]
 
 SCRIPTS = [
@@ -135,7 +135,7 @@ SCRIPTS = [
         "deck": True,
         "deck_dir": ("decklist", "originaux"),   # seule, refait les impressions d'une liste finale
         "options": [
-            ("--refresh", "", "Retélécharge les données Scryfall", False),
+            ("--refresh", "", "Retélécharge les données Scryfall et MTGJSON", False),
             ("--no-clipboard", "", "Pas de copie dans le presse-papier", False),
             ("--no-vault", "", "Ne met pas à jour le vault Obsidian ensuite", False),
             ("--sortie", "DOSSIER", "Dossier de la liste à jour (défaut : decklist/)", False),
@@ -228,7 +228,7 @@ SCRIPTS = [
         "deck": False,
         "options": [
             ("--port", "N", "Port du serveur local (défaut 8765)", False),
-            ("--refresh", "", "Retélécharge les données Scryfall", False),
+            ("--refresh", "", "Retélécharge les données Scryfall et MTGJSON", False),
         ],
     },
     {
@@ -241,7 +241,7 @@ SCRIPTS = [
         "options": [
             ("--info", "", "Affiche l'emplacement et l'âge du cache", False),
             ("--diagnostic", "", "Vérifie que l'API Scryfall répond et que son format n'a pas changé (rien n'est téléchargé)", False),
-            ("--refresh", "", "Retélécharge seulement si Scryfall a une version plus récente", False),
+            ("--refresh", "", "Retélécharge seulement si Scryfall ou MTGJSON a une version plus récente", False),
             ("--force", "", "Retélécharge sans condition", False),
             ("--sans-index", "", "Ne prépare pas l'index partagé (téléchargement seul)", False),
         ],

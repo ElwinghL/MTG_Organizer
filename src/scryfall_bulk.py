@@ -170,7 +170,10 @@ def download_bulk_file(force_refresh=False, force=False):
     """Télécharge le bulk si absent.
     - cache présent, sans option : réutilisé tel quel ;
     - force_refresh : retélécharge seulement si Scryfall a une version plus récente ;
-    - force : retélécharge sans condition."""
+    - force : retélécharge sans condition.
+    Construit ou met à jour aussi le complément MTGJSON (mtgjson.ensure), selon les mêmes options."""
+    import mtgjson          # import local : mtgjson importe ce module
+    mtgjson.ensure(refresh=force_refresh, force=force)
     if CACHE_FILE.exists() and not force_refresh and not force:
         age_days = (time.time() - CACHE_FILE.stat().st_mtime) / 86400
         print(_c("36", f"Cache Scryfall : {CACHE_FILE} "
@@ -545,9 +548,11 @@ def get_shared_index(force=False):
     if data is not None:
         print(_c("32", "Index Scryfall rechargé depuis le cache partagé "
                        "(bulk inchangé) : indexation sautée.\n"), flush=True)
-        return _add_custom_cards(data)
-    data = _build_shared_raw()
-    save_index("shared", sig, data)
+    else:
+        data = _build_shared_raw()
+        save_index("shared", sig, data)
+    import mtgjson
+    mtgjson.merge(data[0])
     return _add_custom_cards(data)
 
 

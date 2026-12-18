@@ -199,7 +199,7 @@ def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), fre
         for _, c, cats, fav, asym in picked:
             seen.add(c["name"])
             out.append({"name": c["name"], "cats": sorted(cats), "rank": c["edhrec"], "fav": fav, "asym": asym,
-                        "star": draw_by_others(c)})
+                        "star": draw_by_others(c), "salt": c.get("salt")})
     # sans cela, un deck réduit à l'écran 2 (cartes du cœur retirées : aucune catégorie en manque) n'aurait
     # rien à ajouter et ne pourrait jamais revenir à sa taille
     room = {k: (b[k]["max"] - b[k]["n"]) if b[k]["max"] is not None else float("inf")
@@ -213,7 +213,7 @@ def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), fre
             room[k] -= 1
         seen.add(c["name"])
         out.append({"name": c["name"], "cats": sorted(cats), "rank": c["edhrec"], "fav": fav, "asym": asym,
-                    "star": draw_by_others(c)})
+                    "star": draw_by_others(c), "salt": c.get("salt")})
     return out
 
 
@@ -253,7 +253,7 @@ def suggest_cuts(b, deck, cmd, themes, n_needed, keep=frozenset(), impulse_draw=
             left[k] -= 1
         shown = sorted(cats - {"coeur"}) or ["coeur"]
         out.append({"name": c["name"], "cats": shown, "rank": c.get("edhrec"), "asym": _asym(c, cats),
-                    "star": draw_by_others(c)})
+                    "star": draw_by_others(c), "salt": c.get("salt")})
 
     for k, v in b.items():
         if v["max"] is not None:
@@ -345,7 +345,7 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
     free = max(0, target - total + len(starved))
     adds = suggest_adds(b, oracle, keys, identity, themes, {n.lower() for n in banned}, opts.favoriser_type, free,
                         (lo, hi), impulse, rs.rule_of(cmd), rs.mana_colors(cmd, [c for _, c in deck]))
-    cuts = [{"name": c["name"], "cats": [], "rank": c.get("edhrec"),
+    cuts = [{"name": c["name"], "cats": [], "rank": c.get("edhrec"), "salt": c.get("salt"),
              "desc": f"cherche {' / '.join(ts)} de base : moins de {MIN_SEARCHED_BASICS} au deck"}
             for c, ts in starved]
     # deck trop long (la manabase ne règle plus la taille, seulement le plafond de terrains) : le surplus en plus

@@ -162,6 +162,9 @@ CATEGORIE_LABELS = {"terrains": "Terrains", "ramp": "Ramp", "pioche": "Pioche", 
                     "attaque": "Attaque forcée", "utilitaire": "Utilitaire", "coeur": "Cœur du deck"}
 
 
+SALT_SHOWN = 1.0     # saltiness EDHREC (MTGJSON) affichée à partir de là : ~2 % des cartes, médiane 0.13
+
+
 def fonctions(p):
     """Toutes les catégories d'une proposition, puis ses types favorisés (--favoriser-type) ; « desc » si
     donné (écran des terrains de manabase.py : description du terrain)."""
@@ -170,7 +173,9 @@ def fonctions(p):
     # « Pioche* » : ce n'est pas forcément soi qui pioche (cas listés dans la docstring de roles.py)
     labels = [CATEGORIE_LABELS[k] + (" asymétrique" if k == "mass" and p.get("asym") else "")
               + ("*" if k == "pioche" and p.get("star") else "") for k in p["cats"]]
-    return ", ".join(labels) + (" · " + ", ".join(p["fav"]) if p.get("fav") else "")
+    salt = p.get("salt")
+    return (", ".join(labels) + (" · " + ", ".join(p["fav"]) if p.get("fav") else "")
+            + (f" · sel {salt:.1f}" if salt is not None and salt >= SALT_SHOWN else ""))
 
 
 def ligne_proposition(p):

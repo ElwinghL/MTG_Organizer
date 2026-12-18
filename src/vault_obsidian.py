@@ -964,6 +964,15 @@ def main():
                 top = Counter(played.values()).most_common(1)
                 L += [f"[Scryfall + rulings]({scry_url(c, *top[0][0]) if top else scry_url(c)}) · "
                       f"[EDHREC]({edhrec_url(c['name'])})", ""]
+                if c.get("salt") is not None:
+                    L += [f"**Saltiness EDHREC** : {c['salt']:.2f} (0 à ~3, médiane 0.13 : frustration ressentie par la table)", ""]
+                off = c.get("decks_officiels") or []
+                if off:
+                    # Sol Ring, Command Tower : une centaine de decks ; les plus récents suffisent
+                    shown = off if len(off) <= 10 else off[-5:]
+                    L += ["## Decks Commander officiels", ""] + (
+                        [f"{len(off)} decks ; les 5 plus récents :", ""] if len(off) > 10 else []) + [
+                        f"- {n} ({code}, {date[:4]})" for n, code, date in reversed(shown)] + [""]
                 if ARGS.rulings:
                     r = fetch_rulings(c, rcache)
                     if r:
