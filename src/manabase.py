@@ -459,7 +459,7 @@ def is_cheap_ramp_or_draw(c):
 
 def fetch_spec(c):
     """Terrain qui se sacrifie pour chercher un terrain : renvoie
-    {"colors", "tapped", "slow"} ou None. Les couleurs = types de base cités
+    {"colors", "typed", "basic", "tapped", "slow"} ou None ("basic" : ne cherche que des basiques). Les couleurs = types de base cités
     (ou toute l'identité pour « basic land card » / « land card »)."""
     if not is_land(c) or is_basic(c):
         return None
@@ -479,6 +479,7 @@ def fetch_spec(c):
             cols = set(IDENTITY) if not types else {BASIC_TYPE_COLOR[t] for t in types}
         return {"colors": frozenset(cols & IDENTITY),
                 "typed": bool(types) and "basic land" not in head and "land card" not in head,
+                "basic": "basic" in head.lower(),
                 "tapped": "tapped" in effect.split("onto the battlefield", 1)[-1],
                 "slow": bool(re.search(r"\{\d+\}", cost))}
     return None
@@ -689,8 +690,10 @@ def build_library(lands_dict, rocks, identity, size):
     lib = []
     for c, q in lands_dict.values():
         for _ in range(q):
+            fs = fetch_spec(c)
             lib.append(("L", frozenset(land_colors(c, identity)),
-                        "untapped" if is_basic(c) else land_status(c), source_amount(c)))
+                        "untapped" if is_basic(c) else land_status(c), source_amount(c),
+                        "basic" if is_basic(c) else "fetch" if fs else "other", bool(fs and fs["basic"])))
     for c, q in rocks:
         for _ in range(q):
             lib.append(("R", frozenset(produced_colors(c, identity)),
@@ -1465,6 +1468,7 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
                      "status": "untapped" if basic else land_status(c),
                      "max_qty": max_qty, "allowed_in": allowed, "basic": basic,
                      "mult": 1.0 if basic else source_mult(c),
+                     "fetch": not basic and fetch_spec(c) is not None,
                      "bonus": 0.0 if basic else land_bonus(c, syn)})
 
     for col in COLORS:
@@ -1585,12 +1589,18 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     excess = trim or 0                               # écran des terrains : terrains au-dessus du plafond
     trimmed, lowered = trim_slots(init_cfg, min_cfg, excess, {v.lower() for v in BASIC_FOR_COLOR.values()})
 
-    # sources fixes
+    # sources fixes ; fixed_n : sources distinctes possibles (fetchs exclues, mo.land_caps)
     fixed_k = {k: 0.0 for k in COLORS}
+    fixed_n = {k: 0 for k in COLORS}
     for c, q in locked.values():
         w = mo.STATUS_WEIGHT[land_status(c)] * source_mult(c)
         for col in land_colors(c, identity):
             fixed_k[col] += w * q
+            if fetch_spec(c) is None:
+                fixed_n[col] += q
+    for c, q in rocks + mdfcs:
+        for col in produced_colors(c, identity):
+            fixed_n[col] += q
     for c, q in rocks:
         for col in produced_colors(c, identity):
             fixed_k[col] += q
@@ -1607,6 +1617,9 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
         spell_list.append({"pips": hard_pips(c["cost"], identity), "cmc": cmc, "weight": w})
     groups = mo.build_groups(spell_list)
     N = args.taille
+    # commandant qui produit du mana (The Unluckiest Planeswalker, Arzakon...) : une source de plus après son tour
+    cmd_cols = frozenset(produced_colors(cmd, identity)) if cmd is not None else frozenset()
+    cmd_src = (cmd_cols, mo.commander_turn(hard_pips(cmd["cost"], identity), cmd["cmc"])) if cmd_cols else None
 
     ramp_basic = sum(q for c, q in spells if re.search(
         r"search your library for[^.]*\b(basic land|Plains|Island|Swamp|Mountain|Forest)\b",
@@ -1626,12 +1639,13 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     t0 = time.time()
     final_cfg, score_after, _, _ = mo.best_of_restarts(
         dict(opts=opts, fixed_k=fixed_k, groups=groups, N=N, init=init_cfg, min_counts=min_cfg, orig=orig_cfg,
-             iters=args.iterations, limits=limits, multi_bonus=args.bonus_multi),
+             iters=args.iterations, limits=limits, multi_bonus=args.bonus_multi, fixed_n=fixed_n,
+             cmd_src=cmd_src),
         range(args.seed, args.seed + args.restarts))
     contrib = {o["name"]: {col: mo.STATUS_WEIGHT[o["status"]] * o["mult"]
                            for col in o["colors"]} for o in opts}
     k_before = mo.effective_sources(orig_cfg, contrib, fixed_k)
-    score_before = mo.exact_score(groups, N, k_before)
+    score_before = mo.exact_score(groups, N, k_before, caps=mo.land_caps(orig_cfg, opts, fixed_n), cmd_src=cmd_src)
     muted(f"  terminé en {time.time() - t0:.1f} s")
 
     cur = dict(locked)
@@ -1712,7 +1726,7 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
         commander = None
         if cmd is not None:
             commander = {"pips": hard_pips(cmd["cost"], identity),
-                         "cmc": int(round(cmd["cmc"]))}
+                         "cmc": int(round(cmd["cmc"])), "produced": cmd_cols}
         t0 = time.time()
         res_b = mo.simulate(build_library(lands, rocks, identity, args.taille),
                             groups, commander, demand, args.sims, args.seed)

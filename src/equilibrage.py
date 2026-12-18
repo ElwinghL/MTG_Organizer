@@ -8,6 +8,7 @@ Catégories et fourchettes (cartes hors commandant), pour 99 cartes, multipliée
   --tribal, --landfall, --gain-vie, --perte-vie, --mot-cle ; sans thème, pas de
   fourchette), cœur au moins 25 (cartes sans aucune de ces fonctions). Thème et cœur n'ont pas de maximum.
 Une carte compte dans chacune de ses fonctions. Un commandant qui pioche abaisse la pioche de 1.
+Avec --landfall, une fetch compte aussi dans l'utilitaire (deux déclencheurs pour une pose de terrain).
 
 Ajouts : cartes légales, dans l'identité, classées par rang EDHREC (bulk Scryfall), les
 polyvalentes favorisées ; valeur de mana bornée par --cout-min / --cout-max (tous les ajouts, ramp compris) ;
@@ -37,7 +38,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from manabase import (LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, find_card,  # noqa: E402
+from manabase import (LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, fetch_spec, find_card,  # noqa: E402
                       is_land, options_hash, parse_deck)
 from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
 from scryfall_bulk import lien  # noqa: E402
@@ -112,7 +113,8 @@ def is_land_card(c):
 def categories(c, themes, impulse_draw=False):
     """impulse_draw : deck qui joue hors de la main (EXILE_DECK_RE), l'impulse draw compte en Pioche."""
     if is_land_card(c):
-        return {"terrains"}
+        # thème landfall (--landfall) : une fetch déclenche deux fois le landfall pour une seule pose de terrain
+        return {"terrains", "utilitaire"} if LANDFALL_RE in themes and fetch_spec(c) is not None else {"terrains"}
     cats = {ROLE_CAT[r] for r in card_roles(c) if r in ROLE_CAT}
     if impulse_draw and "impulse" in cats:
         cats = (cats - {"impulse"}) | {"pioche"}

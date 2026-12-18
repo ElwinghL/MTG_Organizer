@@ -107,5 +107,77 @@ class Recuit(unittest.TestCase):
                          mo.best_of_restarts(k, range(1, 7), workers=3))
 
 
+class FetchsEtSymbolesMultiples(unittest.TestCase):
+    """Une fetch compte comme source de chaque couleur qu'elle atteint, mais ne crée pas de terrain : un sort BB
+    demande deux terrains noirs distincts, quel que soit le nombre de fetchs."""
+    BB = mo.build_groups([{"pips": ["B", "B"], "cmc": 2, "weight": 1.0}])
+    OPTS = [{"name": "Swamp", "colors": frozenset("B"), "status": "untapped", "max_qty": None, "allowed_in": True,
+             "basic": True},
+            {"name": "Fetch", "colors": frozenset("BR"), "status": "untapped", "max_qty": None, "allowed_in": True,
+             "basic": False, "fetch": True},
+            {"name": "Mountain", "colors": frozenset("R"), "status": "untapped", "max_qty": None, "allowed_in": True,
+             "basic": True}]
+
+    def test_plafond_des_sources_distinctes(self):
+        caps = mo.land_caps({"Swamp": 1, "Fetch": 14, "Mountain": 3}, self.OPTS, {"B": 1})
+        self.assertEqual((caps["B"], caps["R"]), (2, 3))      # Swamp + 1 fixe ; les fetchs ne comptent pas
+
+    def test_sort_injouable_au_dela_du_plafond(self):
+        k = {"B": 15.0}
+        self.assertGreater(mo.exact_score(self.BB, 40, k), 0.5)                    # sans plafond : ancien calcul
+        self.assertEqual(mo.exact_score(self.BB, 40, k, caps={"B": 1}), 0.0)
+        self.assertGreater(mo.exact_score(self.BB, 40, k, caps={"B": 2}), 0.5)
+
+    def test_l_optimiseur_garde_deux_swamps(self):
+        # 16 places : sans plafond, une fetch dégagée vaut un Swamp (rien ne bouge) ; avec, il faut 2 Swamps
+        cas = dict(opts=self.OPTS, fixed_k={}, groups=self.BB, N=40, init={"Fetch": 15, "Swamp": 1},
+                   min_counts={}, orig={"Fetch": 15, "Swamp": 1}, iters=2000, seed=1, fixed_n={})
+        cfg, score, _, _ = mo.optimize(**cas)
+        self.assertGreaterEqual(cfg.get("Swamp", 0), 2)
+        self.assertGreater(score, 0.5)
+
+
+class CommandantSourceDeMana(unittest.TestCase):
+    """Un commandant qui produit du mana (The Unluckiest Planeswalker) paie un symbole après son tour."""
+    def groupe(self, pips, cmc):
+        return mo.build_groups([{"pips": pips, "cmc": cmc, "weight": 1.0}])[0]
+
+    def test_paie_le_symbole_qui_manque_au_plafond(self):
+        bb4 = self.groupe(["B", "B"], 4)
+        cmd = (frozenset("WUBRG"), 3)
+        self.assertEqual(mo.group_p(bb4, 40, {"B": 8.0}, caps={"B": 1}), 0.0)
+        self.assertGreater(mo.group_p(bb4, 40, {"B": 8.0}, caps={"B": 1}, cmd_src=cmd), 0.5)
+        bb2 = self.groupe(["B", "B"], 2)                     # avant le tour du commandant : pas d'aide
+        self.assertEqual(mo.group_p(bb2, 40, {"B": 8.0}, caps={"B": 1}, cmd_src=cmd), 0.0)
+
+    def test_paie_la_couleur_goulot(self):
+        g = self.groupe(["U", "R"], 5)
+        k = {"U": 2.0, "R": 15.0}
+        sans = mo.group_p(g, 40, k)
+        avec = mo.group_p(g, 40, k, cmd_src=(frozenset("WUBRG"), 3))
+        self.assertGreater(avec, sans)
+        self.assertAlmostEqual(avec, mo.p_sources(40, 15.0, 12, 1))     # le bleu est payé par le commandant
+
+    def test_simulation_mana_du_commandant(self):
+        lib = [("L", frozenset("R"), "untapped", 1)] * 16 + [("X",)] * 24
+        groups = mo.build_groups([{"pips": ["U"], "cmc": 5, "weight": 1.0}])
+        cmd = {"pips": ["R"], "cmc": 3}
+        sans = mo.simulate(lib, groups, cmd, ["R", "U"], sims=300)["castable"]
+        avec = mo.simulate(lib, groups, dict(cmd, produced=frozenset("WUBRG")), ["R", "U"], sims=300)["castable"]
+        self.assertEqual(sans, 0.0)
+        self.assertGreater(avec, 0.5)
+
+
+class FetchsDansLaSimulation(unittest.TestCase):
+    def test_une_fetch_sans_cible_ne_donne_rien(self):
+        fetch = ("L", frozenset("WUBRG"), "untapped", 1, "fetch", True)
+        cmd = {"pips": ["R"], "cmc": 1}
+        groups = mo.build_groups([{"pips": ["R"], "cmc": 1, "weight": 1.0}])
+        seules = mo.simulate([fetch] * 16 + [("X",)] * 24, groups, cmd, ["R"], sims=300)
+        self.assertEqual(seules["commander_on_curve"], 0.0)
+        avec_basique = [fetch] * 15 + [("L", frozenset("R"), "untapped", 1, "basic", False)] + [("X",)] * 24
+        self.assertGreater(mo.simulate(avec_basique, groups, cmd, ["R"], sims=300)["commander_on_curve"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

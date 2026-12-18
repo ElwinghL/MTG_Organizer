@@ -895,5 +895,17 @@ class RelanceTousEtLanceur(unittest.TestCase):
         self.assertEqual(la.build_command(mana, "originaux/X.txt", "--sans-equilibrage")[-1], "--interactif")
 
 
+class FetchsEtLandfall(unittest.TestCase):
+    def test_fetch_comptee_dans_le_theme_landfall(self):
+        fetch = carte("Evolving Wilds", "Land",
+                      "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the "
+                      "battlefield tapped, then shuffle.")
+        autre = carte("Command Tower", "Land", "{T}: Add one mana of any color in your commander's color identity.")
+        landfall = eq.theme_patterns(opts(landfall=True))
+        self.assertEqual(eq.categories(fetch, landfall), {"terrains", "utilitaire"})
+        self.assertEqual(eq.categories(autre, landfall), {"terrains"})
+        self.assertEqual(eq.categories(fetch, eq.theme_patterns(opts())), {"terrains"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -91,6 +91,14 @@ class Fetchs(EtatGlobal):
         self.assertEqual((set(fs["colors"]), fs["typed"], fs["tapped"]), (set("WUBRG"), False, True))
         self.assertEqual(mb.land_status(WILDS), "tapped")
 
+    def test_fetch_limitee_aux_basiques(self):
+        self.assertEqual((mb.fetch_spec(DELTA)["basic"], mb.fetch_spec(WILDS)["basic"]), (False, True))
+        panorama = carte("Esper Panorama", "Land", "{1}, {T}, Sacrifice Esper Panorama: Search your library for a "
+                         "basic Plains, Island, or Swamp card, put it onto the battlefield tapped, then shuffle.")
+        tout = carte("Tout", "Land", "{T}, Sacrifice Tout: Search your library for a land card, put it onto the "
+                     "battlefield tapped, then shuffle.")
+        self.assertEqual((mb.fetch_spec(panorama)["basic"], mb.fetch_spec(tout)["basic"]), (True, False))
+
     def test_fetch_basique_non_engage(self):
         self.assertFalse(mb.fetch_spec(VISTA)["tapped"])
 

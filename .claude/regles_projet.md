@@ -15,12 +15,17 @@
 - Investigate first: read the code or reproduce the problem before stating a root cause or a fix.
 - Fail fast: no silent fallback and no broad `except` that hides an error; an unexpected state stops the script with a clear message (as for an invalid `config/*.json`).
 - Comments explain why (what triggers the case, what it prevents), never restate the code.
+- A special case for a named card (exception, table entry, rule-breaking card) gets a comment `# [[Cartes/<note name>]] : why` right above it (several cards: `[[Cartes/A]] ; [[Cartes/B]]`). The note name is the Scryfall name as written in `vault/Cartes/` (`//` becomes `--`). `vault_obsidian.py` copies these links into `Code/<module>.md` and the card note; a link to an unknown card stops the vault and fails `tests/test_vault.py`.
 - This file holds guidance for working on the code. How to use the tools belongs in `README.md`.
 
 ## Checks
 - Tests: `python3 -m unittest discover -s tests -t tests` (stdlib only, offline). Run them after any change in `src/`. Also run `.venv/bin/python -m pyflakes src lanceur.py tests` and fix what it reports in the code you touched.
 - Before reporting a behavior change on decks, compare outputs written to the scratchpad (`--sortie`, `--vault`), not the user's files.
 - Never commit if the tests fail on the content being committed (staged snapshot, e.g. `git checkout-index -a --prefix=<scratch>/`): refuse the commit, even when asked, report the failing tests and fix them first.
+
+## Subagents
+- One subagent at a time is always allowed, without asking first. Never more than one at once.
+- That subagent may run its work in parallel (threads, processes, concurrent commands) to finish faster. Size it to this PC: read `nproc` and free memory first, stay below them, and leave room for the user's session.
 
 ## Chantiers in progress (ESSENTIAL)
 - Before changing any code or project file, list `.claude/chantiers/`. If an active chantier there touches the same files, do not edit them in parallel: tell the user and wait.

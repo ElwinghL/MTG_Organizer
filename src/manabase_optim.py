@@ -88,21 +88,41 @@ def build_groups(spells):
     return groups
 
 
-def exact_score(groups, N, k_eff, colors_only=True):
-    """Score moyen pondéré (0..1) : probabilité de pouvoir jouer chaque sort
-    coloré à sa courbe. Produit des marginales par couleur (approximation)."""
+def group_p(g, N, k_eff, caps=None, cmd_src=None):
+    """Probabilité de jouer le groupe g à sa courbe : produit des marginales par couleur.
+    caps (land_caps) : sources distinctes possibles par couleur ; au-delà, injouable (fetchs : un seul basique).
+    cmd_src : (couleurs, tour) du commandant qui produit du mana, en jeu après son tour (None : aucun) ; il
+    paie un symbole de la couleur goulot, ou le symbole qui manque au plafond."""
+    n = 7 + g["turn"]
+    req = dict(g["req"])
+    free = set(cmd_src[0]) if cmd_src is not None and g["turn"] > cmd_src[1] else set()
+    if caps is not None:
+        short = [c for c, k in req.items() if k > caps.get(c, 0)]
+        if short:
+            c = short[0]
+            if len(short) > 1 or c not in free or req[c] > caps.get(c, 0) + 1:
+                return 0.0
+            req[c] -= 1
+            free = set()
+    ps = {c: p_sources(N, k_eff.get(c, 0.0), n, k) for c, k in req.items()}
+    cands = [c for c in req if c in free]
+    if cands:
+        c = min(cands, key=ps.get)
+        ps[c] = p_sources(N, k_eff.get(c, 0.0), n, req[c] - 1)
+    p = 1.0
+    for v in ps.values():
+        p *= v
+    return p
+
+
+def exact_score(groups, N, k_eff, colors_only=True, caps=None, cmd_src=None):
+    """Score moyen pondéré (0..1) : probabilité de pouvoir jouer chaque sort coloré à sa courbe (group_p)."""
     tot_w = 0.0
     tot = 0.0
     for g in groups:
         if colors_only and not g["req"]:
             continue
-        n = 7 + g["turn"]
-        p = 1.0
-        for c, k in g["req"]:
-            p *= p_sources(N, k_eff.get(c, 0.0), n, k)
-            if p == 0.0:
-                break
-        tot += g["weight"] * p
+        tot += g["weight"] * group_p(g, N, k_eff, caps, cmd_src)
         tot_w += g["weight"]
     return tot / tot_w if tot_w else 1.0
 
@@ -111,9 +131,21 @@ def exact_score(groups, N, k_eff, colors_only=True):
 # Recherche : recuit simulé + montée de colline exhaustive
 # ---------------------------------------------------------------------------
 
+def land_caps(counts, opts, fixed_n):
+    """{couleur: sources distinctes possibles} : fixed_n + options qui ne sont pas des fetchs. Une fetch ne fait
+    qu'aller chercher un terrain du deck : 14 fetchs et un seul Swamp ne donnent qu'un symbole noir."""
+    by_name = {o["name"]: o for o in opts}
+    caps = {c: fixed_n.get(c, 0) for c in "WUBRG"}
+    for n, q in counts.items():
+        if not by_name[n].get("fetch"):
+            for c in by_name[n]["colors"]:
+                caps[c] += q
+    return caps
+
+
 def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
              iters=30000, churn=0.0005, seed=0, log=None,
-             limits=None, multi_bonus=0.0, climb_steps=200):
+             limits=None, multi_bonus=0.0, climb_steps=200, fixed_n=None, cmd_src=None):
     """
     opts       : liste de {"name", "colors": frozenset, "status", "max_qty"
                  (None = illimité), "allowed_in": bool, "basic": bool,
@@ -131,6 +163,9 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
                        nb(names) <= r * (fixed_base + nb(base))
     multi_bonus: bonus par "couleur supplémentaire" d'un terrain (pondéré par son
                  statut tapped/untapped) : départage les plateaux de score.
+    fixed_n    : {couleur: terrains / cailloux fixes qui la produisent} : active le plafond land_caps
+                 (option "fetch": True = ne compte pas) ; None = pas de plafond.
+    cmd_src    : (couleurs, tour) du commandant qui produit du mana (group_p), ou None.
     Renvoie (configuration {nom: qté}, score exact, nb d'itérations,
     énergie finale incluant les bonus).
     """
@@ -153,6 +188,7 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
     for n, q in counts.items():
         for c, w in contrib[n].items():
             k_eff[c] += w * q
+    caps = None if fixed_n is None else land_caps(counts, opts, fixed_n)
 
     lims = list(limits or [])
     state = {"l1": 0, "forb": 0, "mb": 0.0,
@@ -183,7 +219,7 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
         return v
 
     def energy():
-        return (exact_score(groups, N, k_eff)
+        return (exact_score(groups, N, k_eff, caps=caps, cmd_src=cmd_src)
                 + state["mb"]
                 - churn * (state["l1"] / 2)
                 - LIB_FORCED_PENALTY * (state["forb"] + violation()))
@@ -206,6 +242,9 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
             counts[n] = new
         for c, w in contrib[n].items():
             k_eff[c] += w * d
+        if caps is not None and not by_name[n].get("fetch"):
+            for c in by_name[n]["colors"]:
+                caps[c] += d
 
     def apply(out_n, in_n):
         """Remplace une copie de out_n par une copie de in_n."""
@@ -258,6 +297,8 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
     for n, q in counts.items():
         for c, w in contrib[n].items():
             k_eff[c] += w * q
+    if caps is not None:
+        caps.update(land_caps(counts, opts, fixed_n))
     recount_state()
     cur_e = energy()
     for _ in range(climb_steps):
@@ -276,7 +317,7 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
         apply(*best_move)
         cur_e = energy()
     final = dict(counts)
-    return final, exact_score(groups, N, k_eff), done, energy()
+    return final, exact_score(groups, N, k_eff, caps=caps, cmd_src=cmd_src), done, energy()
 
 
 def best_of_restarts(kwargs, seeds, workers=None):
@@ -345,14 +386,23 @@ def can_pay(sources, pips, cmc):
     return True
 
 
+def commander_turn(pips, cmc, tmax=8):
+    """Tour où le commandant est lancé à sa courbe (simulation et cmd_src de exact_score)."""
+    return min(max(int(round(cmc)), len(pips), 1), tmax - 1)
+
+
 def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
     """
     lib       : liste de cartes de la bibliothèque (99) :
-                ("L", frozenset couleurs, statut, quantité de mana)   terrain
+                ("L", frozenset couleurs, statut, quantité de mana[, sorte, basiques seuls])   terrain ;
+                sorte "basic" / "fetch" / "other" (absente : terrain ordinaire). Une fetch posée va chercher
+                dans la bibliothèque un terrain de ses couleurs (un basique si « basiques seuls ») et le retire ;
+                sans cible, elle ne donne rien.
                 ("R", frozenset couleurs, quantité de mana, cmc)      caillou
                 ("X",)                                                 autre
     groups    : build_groups(...) (tous les sorts, y compris sans couleur)
-    commander : {"pips": [...], "cmc": int} ou None
+    commander : {"pips": [...], "cmc": int, "produced": frozenset (couleurs de son mana, facultatif)} ou None ;
+                s'il produit du mana, il en donne un de plus dès le tour qui suit celui où il a pu être lancé
     demand_colors : couleurs réellement demandées par le deck
     Renvoie des statistiques moyennes sur `sims` parties (jeu en solitaire).
     """
@@ -372,12 +422,27 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
     missed = 0
     cmd_turn = None
     if commander:
-        cmd_turn = min(max(commander["cmc"], len(commander["pips"]), 1), tmax - 1)
+        cmd_turn = commander_turn(commander["pips"], commander["cmc"], tmax)
+
+    def fetch_target(fetch, have, pos, end):
+        """Indice (dans idx) du terrain que la fetch va chercher : une couleur qui manque d'abord."""
+        found = None
+        for j in range(pos, end):
+            e = lib[idx[j]]
+            if (e[0] != "L" or len(e) < 5 or e[4] == "fetch" or (fetch[5] and e[4] != "basic")
+                    or not e[1] & fetch[1]):
+                continue
+            if e[1] - have:
+                return j
+            if found is None:
+                found = j
+        return found
 
     for _ in range(sims):
         rng.shuffle(idx)
         hand = [lib[i] for i in idx[:7]]
         pos = 7
+        end = n              # cartes [pos, end) de idx : la bibliothèque (une fetch en retire sa cible)
         nl = sum(1 for c in hand if c[0] == "L")
         if nl < 2 or nl > 5:                      # mulligan gratuit (Commander)
             rng.shuffle(idx)
@@ -385,9 +450,10 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
             pos = 7
         bf_land = []         # sources de terrain disponibles
         bf_rock = []         # cailloux en jeu
+        bf_cmd = []          # le commandant, s'il produit du mana et a été lancé un tour précédent
         miss_game = False
         for t in range(1, tmax + 1):
-            if pos < n:
+            if pos < end:
                 hand.append(lib[idx[pos]])
                 pos += 1
             # --- pose d'un terrain ---
@@ -417,14 +483,24 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
                 if st == "conditional":
                     st = "untapped" if (t >= 2 and rng.random() < 0.7) else "tapped"
                 src = (c[1], c[3])
-                if st == "untapped":
+                if len(c) > 4 and c[4] == "fetch":
+                    j = fetch_target(c, have, pos, end)
+                    if j is None:
+                        src = None
+                    else:
+                        src = (lib[idx[j]][1], lib[idx[j]][3])
+                        idx[j], idx[end - 1] = idx[end - 1], idx[j]
+                        end -= 1
+                if src is None:
+                    pass
+                elif st == "untapped":
                     bf_land.append(src)
                 else:
                     pending = src
             elif t <= 4:
                 miss_game = True
             # --- mesures ---
-            sources = bf_land + bf_rock
+            sources = bf_land + bf_rock + bf_cmd
             for g in by_turn.get(t, ()):
                 if can_pay(sources, g["pips"], g["cmc"]):
                     cast_w += g["weight"]
@@ -438,12 +514,15 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
                 mana4 += sum(s[1] for s in sources)
             if t == 5:
                 got = set()
-                for s in bf_land + bf_rock:
+                for s in bf_land + bf_rock + bf_cmd:
                     got |= s[0]
                 if pending:
                     got |= pending[0]
                 if any(c not in got for c in demand_colors):
                     screw5 += 1
+            if (cmd_turn is not None and commander.get("produced") and not bf_cmd and t >= cmd_turn
+                    and can_pay(sources, commander["pips"], commander["cmc"])):
+                bf_cmd.append((commander["produced"], 1))      # lancé ce tour : son mana sert au suivant
             if pending:
                 bf_land.append(pending)
             # --- cailloux : on les pose avec le mana restant ---

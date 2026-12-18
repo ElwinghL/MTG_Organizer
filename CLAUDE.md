@@ -49,6 +49,10 @@
 - Before reporting a behavior change on decks, compare outputs written to the scratchpad (`--sortie`, `--vault`), not the user's files.
 - Never commit if the tests fail on the content being committed (staged snapshot, e.g. `git checkout-index -a --prefix=<scratch>/`): refuse the commit, even when asked, report the failing tests and fix them first.
 
+## Subagents
+- One subagent at a time is always allowed, without asking first. Never more than one at once.
+- That subagent may run its work in parallel (threads, processes, concurrent commands) to finish faster. Size it to this PC: read `nproc` and free memory first, stay below them, and leave room for the user's session.
+
 ## Chantiers in progress (ESSENTIAL)
 - Before changing any code or project file, list `.claude/chantiers/`. If an active chantier there touches the same files, do not edit them in parallel: tell the user and wait.
 - Never delete `.claude/chantiers/TODO.md`. When asked to start work on a task listed there, remove that entry from `TODO.md`, create its dedicated `.claude/chantiers/<short-name>.md` file, and follow the chantier workflow below.
