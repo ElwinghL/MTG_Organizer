@@ -8,6 +8,7 @@ from pathlib import Path
 from aide import carte
 import roles
 import vault_obsidian as vo
+import choix_cartes as cc
 import equilibrage as eq
 import vues.terminal as vterm
 from controleurs import ecrans
@@ -404,8 +405,8 @@ class Analyse(unittest.TestCase):
         import sets_config as sc
         self.sc, self.vrai = sc, sc.CONFIG_FILE
         sc.CONFIG_FILE = self.tmp / "sets_config.json"
-        sc.CONFIG_FILE.write_text('{"suggestions_bannies": {"deck": ["Carte Fantome"], "autre": ["Pioche Verte"]}}',
-                                  encoding="utf-8")
+        sc.CONFIG_FILE.with_name("choix_cartes.json").write_text(
+            '{"suggestions_bannies": {"deck": ["Carte Fantome"], "autre": ["Pioche Verte"]}}', encoding="utf-8")
 
     def tearDown(self):
         self.sc.CONFIG_FILE = self.vrai
@@ -434,6 +435,12 @@ class Analyse(unittest.TestCase):
         adds = self.lancer(["1 Ours"])[1]
         self.assertEqual([a["name"] for a in adds], ["Pioche Verte"])        # bannie pour « autre » seulement
 
+    def test_bannie_pour_tous_les_decks(self):
+        # touche b : liste commune à tous les decks, en plus de celle du deck (touche e)
+        self.sc.CONFIG_FILE.with_name("choix_cartes.json").write_text('{"suggestions_bannies_partout": ["Pioche Verte"]}',
+                                                                     encoding="utf-8")
+        self.assertEqual(self.lancer(["1 Ours"])[1], [])
+
     def test_nom_banni_sans_carte_signale(self):
         notes = self.lancer(["1 Ours"])[3]
         self.assertTrue(any("Carte Fantome" in n for n in notes))
@@ -448,7 +455,7 @@ class Analyse(unittest.TestCase):
         self.assertEqual((total, b["coeur"]["n"]), (1, 1))
 
     def test_coeur_du_deck_lu_dans_la_config(self):
-        self.sc.mark_core("deck", "Ours")
+        cc.mark_core("deck", "Ours")
         b, adds, cuts, notes, *_ = self.lancer(["40 Ours"], target=40)        # cœur 40 > 30 : retirable
         self.assertNotIn("Ours", [c["name"] for c in cuts])
         self.assertTrue(any("Ours" in n and "cœur" in n.lower() for n in notes))
@@ -540,6 +547,24 @@ except ImportError:
 class Ecran(unittest.TestCase):
     CUTS = [{"name": "X", "cats": ["coeur"], "rank": 9000}]
     ADDS = [{"name": "Y", "cats": ["pioche"], "rank": 5}, {"name": "Z", "cats": ["pioche"], "rank": 6}]
+
+    def test_courbe_avant_apres(self):
+        # MV 1, 2, 2, 3, 9 (7+) ; après : un 3 retiré, un 2 ajouté. Barres à la hauteur du plus grand compte
+        lines = vterm.curve_lines([1, 2, 2, 3, 9], [1, 2, 2, 2, 9], height=2)
+        txt = "".join(s for _, s in lines)
+        rows = txt.splitlines()
+        self.assertEqual(rows[0], "Courbe de mana (sorts) · MV moyenne 3.40 → 3.20")
+        # colonnes de 6 caractères, barre au milieu ; 3 cartes à MV 2 = hauteur pleine, 1 carte = 5/16 : ▅ en bas
+        self.assertEqual(rows[1], " " * 14 + "██" + " " * 32)
+        self.assertEqual(rows[2], " " * 8 + "▅▅" + " " * 4 + "██" + " " * 28 + "▅▅" + " " * 2)
+        self.assertIn(" 7+", rows[3])
+        self.assertEqual(rows[4].split(), ["0", "1", "3", "0", "0", "0", "0", "1"])
+        self.assertEqual(rows[5].split(), ["+1", "-1"])
+        self.assertIn(("fg:ansigreen", "  +1  "), lines)
+
+    def test_courbe_sans_changement_ni_sort(self):
+        txt = "".join(s for _, s in vterm.curve_lines([], [], height=2))
+        self.assertTrue(txt.startswith("Courbe de mana (sorts) · MV moyenne 0.00\n"))
 
     def test_total_apres_selection(self):
         self.assertEqual(vterm.total_after(99, ["X"], []), 98)
@@ -667,6 +692,25 @@ class EcranDeck(unittest.TestCase):
         self.assertNotIn("Carte59", buf.getvalue())
         self.assertIn("naviguer", buf.getvalue())       # rappel des touches fixé en bas, hors de la liste
 
+    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    def test_courbe_fixee_en_tete(self):
+        # 15 lignes, 60 propositions : descendre jusqu'à la 51e garde la courbe (en-tête) et les touches (pied)
+        import io
+        from prompt_toolkit.input import create_pipe_input
+        from prompt_toolkit.output.vt100 import Vt100_Output
+        from prompt_toolkit.data_structures import Size
+        buf = io.StringIO()
+        out = Vt100_Output(buf, lambda: Size(rows=30, columns=80), term="xterm")
+        adds = [{"name": f"Carte{i:02d}", "cats": ["pioche"], "rank": i} for i in range(60)]
+        with create_pipe_input() as inp:
+            inp.send_text("\x1b[B" * 50 + "\x1b")
+            vterm.choose(eq.bilan([], None, []), adds, [], 99, 99, print, pt_input=inp, pt_output=out,
+                         curve={"deck": [1, 2, 2, 3], "mv": {n["name"]: 2 for n in adds}})
+        fin = buf.getvalue()[-3000:]                   # dernier affichage : après la descente
+        self.assertIn("Carte50", fin)
+        self.assertIn("MV moyenne", fin)
+        self.assertIn("naviguer", fin)
+
     def test_texte_des_lignes(self):
         self.assertIn("X", vterm._row_line(self.ROWS[0][1], True, 80, 10))
 
@@ -694,6 +738,15 @@ class Chaine(unittest.TestCase):
                 self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
                 setattr(vterm, nom, lambda *a, _s=seq, **k: next(_s))
         return ecrans.equilibrage(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, interactive, self.tmp)
+
+    def test_courbe_de_la_session(self):
+        # sorts de la liste (ni commandant ni terrain) et MV des cartes proposées, pour la courbe de l'écran
+        self.oracle["ours"]["cmc"], self.oracle["pioche verte"]["cmc"] = 2, 3
+        s = eq.EquilibrageSession(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, self.tmp)
+        c = s.curve()
+        self.assertEqual((c["deck"], c["mv"]["Pioche Verte"], c["mv"]["Ours"]), ([2], 3, 2))
+        s.submit(([], ["Pioche Verte"]))
+        self.assertEqual(sorted(s.curve()["deck"]), [2, 3])     # liste modifiée relue
 
     def test_session_pilotee_sans_ecran(self):
         # ce que fera la vue web : écran 1, écran 2, fin, sans prompt_toolkit
@@ -737,6 +790,14 @@ class Chaine(unittest.TestCase):
         pv = next(c for c in choix if c["carte"] == "Pioche Verte" and c["ecran"] == "suggestions")
         self.assertEqual((pv["rang"], pv["categories"]), (3, ["pioche"]))
 
+    def test_b_tous_les_decks_e_ce_deck(self):
+        s = eq.EquilibrageSession(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, self.tmp)
+        self.assertIn("tous les decks", s.ban("Pioche Verte"))
+        s.exclude("Autre Carte")
+        cfg = cc.load_choix()
+        self.assertEqual((cfg["suggestions_bannies_partout"], cfg["suggestions_bannies"]),
+                         (["Pioche Verte"], {"X": ["Autre Carte"]}))
+
     def test_echap_ne_journalise_que_bannies_et_coeur(self):
         s = eq.EquilibrageSession(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, self.tmp)
         s.submit(None)
@@ -755,7 +816,7 @@ class Chaine(unittest.TestCase):
 
     def test_sortie_du_coeur_relance_le_bilan(self):
         # écran 2 : Ours sortie du cœur, rien de retiré ; le bilan est refait et l'écran 1 revient
-        self.sc.mark_core("X", "Ours")
+        cc.mark_core("X", "Ours")
         vus, deck = [], iter([lambda f: (f("Ours", False), [])[1], lambda f: []])
         for nom, fn in (("choose", lambda *a, **k: vus.append(1) or ([], [])),
                         ("choose_deck", lambda rows, core, f, **k: next(deck)(f))):
@@ -763,11 +824,11 @@ class Chaine(unittest.TestCase):
             setattr(vterm, nom, fn)
         self.assertIsNone(ecrans.equilibrage(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True, self.tmp))
         self.assertEqual(len(vus), 2)
-        self.assertNotIn("Ours", self.sc.load_config()["coeur"].get("X", []))
+        self.assertNotIn("Ours", cc.load_choix()["coeur"].get("X", []))
 
     def test_carte_protegee_listee_sous_coeur_a_l_ecran_2(self):
         self.liste.write_text("1 Chef\n1 Pioche Verte\n1 Forest\n", encoding="utf-8")
-        self.sc.mark_core("X", "Pioche Verte")
+        cc.mark_core("X", "Pioche Verte")
         vues = []
         for nom, fn in (("choose", lambda *a, **k: ([], [])),
                         ("choose_deck", lambda rows, *a, **k: vues.extend(rows) or [])):

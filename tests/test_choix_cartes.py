@@ -1,0 +1,114 @@
+"""Choix de cartes (config/choix_cartes.json) : bannis, exclus, cœur, planchers... et migration depuis
+sets_config.json. Travaille sur un dossier temporaire : ta vraie configuration n'est jamais écrite."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import aide  # noqa: F401
+import choix_cartes as cc
+import sets_config as sc
+
+
+class AvecDossierTemporaire(unittest.TestCase):
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self._vrai = sc.CONFIG_FILE
+        sc.CONFIG_FILE = Path(self._dossier.name) / "sets_config.json"   # choix_cartes.json le suit
+
+    def tearDown(self):
+        sc.CONFIG_FILE = self._vrai
+        self._dossier.cleanup()
+
+    def ecrire(self, fichier, donnees):
+        (Path(self._dossier.name) / fichier).write_text(
+            donnees if isinstance(donnees, str) else json.dumps(donnees), encoding="utf-8")
+
+    def lire(self, fichier):
+        return json.loads((Path(self._dossier.name) / fichier).read_text(encoding="utf-8"))
+
+
+class Choix(AvecDossierTemporaire):
+    def test_fichier_a_cote_de_sets_config(self):
+        self.assertEqual(cc.choix_file(), Path(self._dossier.name) / "choix_cartes.json")
+
+    def test_fichier_absent_listes_vides(self):
+        c = cc.load_choix()
+        self.assertEqual((c["terrains_bannis"], c["coeur"], c["planchers"]), ([], {}, {}))
+
+    def test_par_deck_sans_doublon(self):
+        cc.ban_suggestion("Karador", "Sol Ring")
+        cc.ban_suggestion("Karador", "sol ring")
+        cc.ban_suggestion("Goby", "Divination")
+        cc.mark_core("Karador", "Sol Ring")
+        cc.mark_core("Karador", "sol ring")
+        cc.retire_land("Goby", "Urborg, Tomb of Yawgmoth")
+        cc.exclude_land("Goby", "Command Beacon")
+        cc.unlock_land("Ayula", "Evendo, Waking Haven")
+        cc.set_floor("Ayula", "Forest", 20)
+        c = cc.load_choix()
+        self.assertEqual(c["suggestions_bannies"], {"Karador": ["Sol Ring"], "Goby": ["Divination"]})
+        self.assertEqual(c["coeur"], {"Karador": ["Sol Ring"]})
+        self.assertEqual((c["terrains_retires"], c["terrains_exclus"]),
+                         ({"Goby": ["Urborg, Tomb of Yawgmoth"]}, {"Goby": ["Command Beacon"]}))
+        self.assertEqual((c["terrains_deverrouilles"], c["planchers"]),
+                         ({"Ayula": ["Evendo, Waking Haven"]}, {"Ayula": {"Forest": 20}}))
+        cc.unmark_core("Karador", "SOL RING")
+        self.assertEqual(cc.load_choix()["coeur"], {"Karador": []})
+
+    def test_tous_les_decks_sans_doublon_casse_gardee(self):
+        cc.ban_land("Tarnished Citadel")
+        cc.ban_land("tarnished citadel")
+        cc.ban_suggestion_all("Sol Ring")
+        c = cc.load_choix()
+        self.assertEqual((c["terrains_bannis"], c["suggestions_bannies_partout"]), (["Tarnished Citadel"], ["Sol Ring"]))
+
+    def test_ancien_format_liste(self):
+        self.ecrire("choix_cartes.json", {"suggestions_bannies": []})           # vide : ignoré
+        self.assertEqual(cc.load_choix()["suggestions_bannies"], {})
+        self.ecrire("choix_cartes.json", {"suggestions_bannies": ["Sol Ring"]})  # des noms : à qui ? arrêt
+        with self.assertRaises(SystemExit) as e:
+            cc.load_choix()
+        self.assertIn("par deck", str(e.exception))
+
+    def test_json_invalide_arrete_sans_reecrire(self):
+        self.ecrire("choix_cartes.json", "{pas du json")
+        with self.assertRaises(SystemExit):
+            cc.ban_land("Sol Ring")
+        self.assertEqual((Path(self._dossier.name) / "choix_cartes.json").read_text(encoding="utf-8"), "{pas du json")
+
+
+class Migration(AvecDossierTemporaire):
+    """Choix rangés autrefois dans sets_config.json : déplacés une fois dans choix_cartes.json."""
+
+    def test_choix_deplaces_impressions_gardees(self):
+        self.ecrire("sets_config.json", {"favoris": ["sta"], "terrains_bannis": ["Tarnished Citadel"],
+                                         "coeur": {"Goby": ["Divination"]}, "planchers": {"Ayula": {"Forest": 20}}})
+        c = cc.load_choix()
+        self.assertEqual((c["terrains_bannis"], c["coeur"], c["planchers"]),
+                         (["Tarnished Citadel"], {"Goby": ["Divination"]}, {"Ayula": {"Forest": 20}}))
+        self.assertEqual(self.lire("sets_config.json"), {"favoris": ["sta"]})
+
+    def test_sauvegarde_des_sets_ne_perd_pas_les_choix(self):
+        # sets_config lu avant toute lecture des choix : la migration passe d'abord, rien n'est effacé
+        self.ecrire("sets_config.json", {"terrains_bannis": ["Tarnished Citadel"]})
+        sc.save_config(sc.set_state(sc.load_config(), "sld", "banni"))
+        self.assertEqual(cc.load_choix()["terrains_bannis"], ["Tarnished Citadel"])
+        self.assertNotIn("terrains_bannis", self.lire("sets_config.json"))
+
+    def test_les_deux_fichiers_ont_des_choix_arret(self):
+        self.ecrire("sets_config.json", {"terrains_bannis": ["A"]})
+        self.ecrire("choix_cartes.json", {"terrains_bannis": ["B"]})
+        with self.assertRaises(SystemExit) as e:
+            cc.load_choix()
+        self.assertIn("terrains_bannis", str(e.exception))
+        self.assertEqual(self.lire("sets_config.json"), {"terrains_bannis": ["A"]})     # rien touché
+
+    def test_reset_des_sets_ne_touche_pas_aux_choix(self):
+        cc.ban_land("Tarnished Citadel")
+        sc.main(["reset"])
+        self.assertEqual(cc.load_choix()["terrains_bannis"], ["Tarnished Citadel"])
+
+
+if __name__ == "__main__":
+    unittest.main()

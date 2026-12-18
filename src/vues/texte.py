@@ -65,7 +65,8 @@ def manabase_lignes(r):
     for d in r["retires"]:
         out(f"  déjà dans le deck, RETIRÉ : {d['nom']} ×{d['qte']}  ({d['raison']})", "33")
     for d in r["remplacables"]:
-        out(f"  déjà dans le deck, remplaçable{' (--libre)' if d['libre'] else ' (Thriving)'} : {d['nom']}"
+        why = " (--libre)" if d["libre"] else " (déverrouillé pour ce deck)" if d.get("deverrouille") else " (Thriving)"
+        out(f"  déjà dans le deck, remplaçable{why} : {d['nom']}"
             f"  ({d['raison']})")
 
     if r["exclus"] or r["verrouilles"]:

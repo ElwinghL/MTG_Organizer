@@ -68,7 +68,7 @@ Autres options :
 Fichiers (à la racine du projet, le parent de src/) : les rapports et la liste proposée
 vont dans rapports/ ; les données Scryfall dans scryfall_data/.
 Terrains bannis pour tous les decks : liste « terrains_bannis » (noms) de
-config/sets_config.json ; jamais proposés, retirés du deck s'ils y sont.
+config/choix_cartes.json ; jamais proposés, retirés du deck s'ils y sont.
 
 Bibliothèque standard uniquement. Les tableaux Karsten et la formule du nombre de
 terrains sont des repères approchés pour du Commander à 99 cartes.
@@ -86,8 +86,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir, LINE_RE, lien
-from sets_config import load_config as load_prefs
+from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir, LINE_RE, creature_subtypes, lien
+from choix_cartes import load_choix as load_prefs
 import manabase_optim as mo
 import regles_speciales as rs
 import vues.texte as vt
@@ -116,7 +116,7 @@ FAMILY_BONUS = 0.400       # par terrain d'une famille active (Gate, Cave...)
 MULTI_5C_BONUS = 0.150      # par couleur utile au-delà de la 1re, terrain multicolore à 4-5 couleurs
 MULTI_5C_BASEFREE = 2.0     # multiplicateur max quand aucun sort ne cherche de basiques
 FORCE_BILANDS = set()       # --biland NOM... : terrains imposés, exemptés de --bilands-engages
-BANNED_LANDS = set()        # « terrains_bannis » de config/sets_config.json : jamais gardés ni proposés
+BANNED_LANDS = set()        # « terrains_bannis » de config/choix_cartes.json : jamais gardés ni proposés
 BI_ENGAGES = [None]         # --bilands-engages : seuil de prix (USD) au-dessus duquel un bi-land qui entre non engagé est exclu
 NO_PAIN = [False]           # --sans-degats : exclut les terrains qui infligent des dégâts / font perdre de la vie
 NO_BASICS = [False]         # mode sans terrains de base (ramp par type : Farseek, Nature's Lore...)
@@ -580,6 +580,7 @@ def family_of(c):
 
 
 KEYWORDS = []      # types / mots-clés non tribaux du deck (option --mot-cle)
+TRIBAL = []        # types tribaux du deck en minuscules (option --tribal), pour le mot-clé token
 
 
 def keyword_hit(c):
@@ -592,13 +593,22 @@ def keyword_hit(c):
     # les simples restrictions de timing ne sont pas une synergie
     text = re.sub(r"(?:as|at the speed of|any time you could cast) an? (?:sorcery|instant)(?: speed)?"
                   r"|at (?:sorcery|instant) speed", " ", text, flags=re.I)
-    return [k for k in KEYWORDS if re.search(rf"\b{re.escape(k)}(?:s|es|ed)?\b", text, re.I)]
+    hits = [k for k in KEYWORDS if re.search(rf"\b{re.escape(k)}(?:s|es|ed)?\b", text, re.I)]
+    if "token" in hits and TRIBAL:
+        # deck tribal : seul un jeton du type (ou changelin, ou copie d'une créature du deck) le sert ; Treasure,
+        # Zombie de Field of the Dead... ne sont que du bruit
+        tribal = "|".join(re.escape(t) for t in TRIBAL)
+        if not any(re.search(rf"\b(?:{tribal})s?\b|\bchangeling\b|\bcopy of [^.]*\bcreature you control", s, re.I)
+                   for s in re.findall(r"\bcreate\b[^.]*\btokens?\b[^.]*", text, re.I)):
+            hits.remove("token")
+    return hits
 
 
 def is_pure_fixing(c):
     """Terrain dont le seul rôle est de produire du mana (éventuellement engagé,
     avec PV, scry/surveil, cycling, rebond de terrain)."""
-    for raw in c["text"].splitlines():
+    # [[Cartes/Gingerbread Cabin]] : le rappel du jeton Food (« You gain 3 life ») n'est pas un gain de vie du terrain
+    for raw in _strip_reminder(c["text"]).splitlines():
         line = raw.strip()
         if not line or (line.startswith("(") and line.endswith(")")):
             continue
@@ -675,15 +685,67 @@ def color_verdict(ratio, pips):
     return "OK"
 
 
-def targets(needs, src):
+def ideal_sources(needs):
+    """Sources visées par couleur : moyenne des TOP_N_NEEDS besoins de Karsten les plus forts."""
     ideal = {}
     for col in COLORS:
         top = sorted(needs[col], reverse=True)[:TOP_N_NEEDS]
         ideal[col] = statistics.mean(top) if top else 0.0
+    return ideal
+
+
+def targets(needs, src):
+    ideal = ideal_sources(needs)
     budget = sum(src.values())
     total = sum(ideal.values())
     scale = min(1.0, budget / total) if total else 1.0
     return ideal, {col: ideal[col] * scale for col in COLORS}
+
+
+def mana_needs(spells, identity):
+    """Ce que la manabase lit de la courbe (DECK_SCALE déjà réglé) : terrains conseillés, sources visées par
+    couleur (ideal), symboles par couleur, besoins de Karsten, MV moyenne, ramp. spells : [(carte, quantité)]."""
+    pip_total = {k: 0.0 for k in COLORS}
+    needs = {k: [] for k in COLORS}
+    for c, q in spells:
+        p = pips(c["cost"])
+        for col in COLORS:
+            if p[col] > 0 and col in identity:
+                pip_total[col] += p[col] * q
+                needs[col].append(karsten_need(p[col], c["cmc"]))
+    nonland_mv = [c["cmc"] for c, q in spells for _ in range(q)]
+    avg_mv = statistics.mean(nonland_mv) if nonland_mv else 0
+    n_ramp = sum(q for c, q in spells if is_cheap_ramp_or_draw(c))
+    # formule calée sur 99 cartes (30-40 terrains), proportionnelle à la taille visée
+    rec_99 = max(30, min(40, round(31.42 + 3.13 * avg_mv - 0.28 * n_ramp / DECK_SCALE)))
+    return {"terrains": round(rec_99 * DECK_SCALE), "ideal": ideal_sources(needs), "pip_total": pip_total,
+            "needs": needs, "avg_mv": avg_mv, "n_ramp": n_ramp}
+
+
+def list_needs(path, cmd, cards, alias, taille):
+    """mana_needs d'une liste, sans optimisation (chaîne : comparer avant / après l'équilibrage). Mêmes cartes
+    et même identité que run : cartes introuvables ignorées, couleurs servies = commandant + sorts du deck."""
+    deck = [(e["qty"], c) for e in parse_deck(path) if e["name"]
+            for c in [find_card(cards, alias, e["name"])] if c]
+    if cmd:
+        identity = rs.mana_colors(cmd, [c for _, c in deck])
+    else:
+        identity = set().union(*(c["identity"] for _, c in deck if not is_land(c))) & set(COLORS)
+    apply_deck_scale(taille)
+    return mana_needs([(c, q) for q, c in deck if not is_land(c)], identity)
+
+
+def needs_change(before, after):
+    """Raisons de refaire la manabase après l'équilibrage (vide : la courbe n'a pas assez changé) : terrains
+    conseillés différents, ou sources visées d'une couleur qui bougent d'au moins 1."""
+    why = []
+    if before["terrains"] != after["terrains"]:
+        why.append(f"terrains conseillés {before['terrains']} → {after['terrains']}")
+    for col in COLORS:
+        a, b = before["ideal"][col], after["ideal"][col]
+        if abs(b - a) >= 1:
+            why.append(f"{COLOR_NAMES[col]} : sources visées {a:.1f} → {b:.1f}")
+    return why
 
 
 def build_library(lands_dict, rocks, identity, size):
@@ -744,13 +806,32 @@ def creature_words(c):
     for nm in {c["name"], c["name"].split(",")[0]}:
         text = text.replace(nm, " ")
     found = set()
-    for w in re.findall(r"\b[A-Z][a-z']+\b", text):
+    for m in re.finditer(r"\b[A-Z][a-z']+\b", text):
+        w = m.group()
+        if text[max(0, m.start() - 4):m.start()].lower() == "non-":
+            continue                        # [[Cartes/Drannith Ruins]] : « non-Human » exclut ce type, ne le cite pas
         for cand in (w, w[:-1] if w.endswith("s") else None,
                      w[:-3] + "f" if w.endswith("ves") else None,
                      w[:-3] + "man" if w.endswith("men") else None):
             if cand and cand in CREATURE_TYPES:
                 found.add(cand)
     return found
+
+
+def cited_creature_types(spells):
+    """{type minuscule : première carte qui le cite} : types que les sorts du deck soutiennent (« Saprolings you
+    control », « other Merfolk », « that's a Fungus or Saproling »). Un type seulement nommé (jeton donné à
+    l'adversaire par Beast Within) ou exclu (« non-Human ») ne compte pas."""
+    out = {}
+    for c in spells:
+        text = _strip_reminder(c["text"])
+        for w in sorted(creature_words(c)):
+            t = re.escape(w)
+            if re.search(rf"\b(?:other|each|another|that's an?)\b(?: \w+(?:,| or| and))* {t}s?\b"
+                         rf"|(?<!non-)(?<!Non-)\b{t}s?(?: (?:creatures?|permanents?))? (?:you control|spells?|cards?)\b",
+                         text):
+                out.setdefault(w.lower(), c["name"])
+    return out
 
 
 EFFECT_SIGS = {
@@ -1181,6 +1262,111 @@ def candidate_lands(cards, in_deck, identity, ctx, syn, allow_gc, no_type_dep, l
     return candidates, excl
 
 
+# Pertinence d'un terrain utilitaire dans le deck (section « Terrains utilitaires ») : ce que le texte du
+# terrain (rappels compris : Earthbend pose des marqueurs) demande, mesuré dans les sorts du deck et le commandant
+# (compté UTILITY_CMD_WEIGHT fois, et le poids encore une fois s'il le fait lui-même : il fixe le plan).
+# (étiquette, motif du terrain, motif des sorts, champ, poids)
+UTILITY_SIGNALS = [
+    ("combat", r"\bfights?\b|damage equal to (?:its|their) power", r"\bfights?\b|damage equal to (?:its|their) power",
+     "text", 6),
+    ("créatures", r"creatures? you control|target creature you control|creature spells?", r"Creature", "type", 2),
+    ("mana par créature", r"for each creature you control", r"Creature", "type", 4),
+    ("marqueurs +1/+1", r"\+1/\+1 counter", r"\+1/\+1 counter", "text", 4),
+    ("terrains", r"search your library for [^.]*lands?|put [^.]*lands? [^.]*onto the battlefield",
+     r"Landfall|lands? (?:you control )?enters?|search your library for [^.]*land", "text", 4),
+    ("cimetière", r"graveyard", r"graveyard", "text", 2),
+    ("artefacts", r"\bartifacts?\b", r"Artifact", "type", 3),
+    ("enchantements", r"\benchantments?\b", r"Enchantment", "type", 3),
+    ("légendaires", r"\blegendary\b", r"Legendary", "type", 3),
+    ("éphémères / rituels", r"\binstant|noncreature spell|sorcery spell", r"Instant|Sorcery", "type", 3),
+    ("évasion", r"can't be blocked", r"Creature", "type", 2),
+] + [(tok, rf"\b{tok}\b", rf"\b{tok}\b", "text", 4) for tok in ("Food", "Treasure", "Clue", "Blood", "Map")]
+# couleur des permanents du deck que le terrain demande ; pas « a 2/2 green Bear creature token » (il le crée)
+COLOR_CITED_RE = re.compile(r"\b(white|blue|black|red|green)(?: legendary)? (?:creatures?|permanents?)\b(?! token)", re.I)
+UTILITY_CMD_WEIGHT = 5
+UTILITY_TYPE_WEIGHT = 6        # type de créature du deck cité (Argoth et ses Bears)
+UTILITY_BASIC_WEIGHT = 3       # type de basique du deck cité (Gingerbread Cabin et ses Forests)
+
+
+def utility_relevance(c, ctx, basic_counts):
+    """(score, [étiquettes]) : part du deck qui répond à ce que demande le terrain, poids de UTILITY_SIGNALS ;
+    plus la notoriété EDHREC (au plus 1) pour départager. basic_counts : {type de basique : copies au deck}."""
+    t = c["text"].replace("Activate only as a sorcery", "")
+    spells = list(ctx["spells"]) + ([(ctx["cmd"], UTILITY_CMD_WEIGHT)] if ctx.get("cmd") else [])
+    n = max(1, sum(q for _, q in spells))
+    score, why = 0.0, []
+
+    def share(rx, field):
+        return sum(q for s, q in spells if re.search(rx, s[field], re.I)) / n
+    types = creature_words(c)
+    if types:
+        k = sum(q for s, q in spells if any(ty in s["type"] for ty in types))
+        if k:
+            score += UTILITY_TYPE_WEIGHT * min(1.0, 3 * k / n)
+            why.append(", ".join(sorted(types)))
+    # « creature type » seulement : « the chosen type » de Thran Portal est un type de terrain
+    if TRIBAL and re.search(r"\bcreature type\b", t, re.I):
+        score += UTILITY_TYPE_WEIGHT        # Cavern of Souls, Path of Ancestry : le type du deck tribal
+        why.append("type choisi (tribal)")
+    for b, k in basic_counts.items():
+        if k and re.search(rf"\b{b}s?\b", t):
+            score += UTILITY_BASIC_WEIGHT * min(1.0, k / 10)
+            why.append(f"{b} ×{k}")
+    k = sum(basic_counts.values())
+    if k and re.search(r"\bbasic lands?\b", t, re.I):          # Blighted Woodland : cherche des basiques
+        score += UTILITY_BASIC_WEIGHT * min(1.0, k / 10)
+        why.append(f"basiques ×{k}")
+    for label, land_rx, deck_rx, field, w in UTILITY_SIGNALS:
+        if re.search(land_rx, t, re.I):
+            s = share(deck_rx, field)
+            if s:
+                # un effet du commandant (combat, marqueurs), pas son type : tout commandant est une créature
+                by_cmd = field == "text" and bool(ctx.get("cmd")) and bool(re.search(deck_rx, ctx["cmd"]["text"], re.I))
+                score += w * min(1.0, 3 * s) + (w if by_cmd else 0)
+                why.append(label + (" (commandant)" if by_cmd else ""))
+    rank = c.get("edhrec")
+    score += max(0.0, 1 - math.log10(rank) / 4) if rank else 0.0
+    return score, why
+
+
+def utility_lands(cards, skip, legal, ctx, basic_counts=None):
+    """Terrains de l'identité permise que candidate_lands ne propose pas, l'optimiseur ne sachant chiffrer que les
+    couleurs : effets (Arena, Rogue's Passage), une seule couleur, game changers, double face sort / terrain. Pour la
+    section « Terrains utilitaires » de l'écran, où le joueur choisit lui-même. skip : noms minuscules à ne pas lister
+    (deck, candidats, refusés). Exclus : les « interdit », le mana seul (fetchs, is_fixing) et les terrains auxquels rien
+    ne répond dans le deck. Renvoie [(nom, raison · ce qui répond dans le deck)],
+    du plus pertinent pour ce deck au moins pertinent (utility_relevance), puis par rang EDHREC."""
+    out, seen = [], set()
+    for c in cards.values():
+        if id(c) in seen:
+            continue
+        seen.add(id(c))
+        if not (is_land(c) or c.get("mdfc_land")) or is_basic(c) or "Basic" in c["type"] or not c["legal"]:
+            continue
+        if c["name"].lower() in skip or not c["identity"] <= legal:
+            continue
+        # fetch d'un terrain ou mana seul : chiffré par l'optimiseur, pas un effet ; une fetch de deux terrains
+        # ([[Cartes/Blighted Woodland]]) est de la rampe : gardée
+        ramp = bool(re.search(r"search your library for (?:up to )?(?:two|three|\d+)", c["text"], re.I))
+        if not c.get("mdfc_land") and is_fixing(c) and not ramp:
+            continue
+        r = None if c.get("mdfc_land") else land_exclusion(c, ctx, True) or proposal_rejection(c, ctx)
+        if r and r.startswith("interdit"):
+            continue
+        # [[Cartes/Mountain Stronghold]] : identité incolore, mais ne sert que les créatures rouges
+        if not {_COLOR_WORD[w.lower()] for w in COLOR_CITED_RE.findall(c["text"])} <= legal:
+            continue
+        cols = land_colors(c, legal)
+        why = ("game changer" if c["gc"] else "double face : sort / terrain" if c.get("mdfc_land")
+               else "sans mana" if not c["produced"] else "incolore" if not cols else "une seule couleur" if len(cols) < 2 else r.split(" (")[0] if r
+               else "non retenu")
+        score, hits = utility_relevance(c, ctx, basic_counts or {})
+        if not hits:
+            continue                        # rien dans le deck n'y répond : la moitié de la liste, du bruit
+        out.append((-score, c["edhrec"] or 10 ** 9, c["name"], why + (" · " + ", ".join(hits) if hits else "")))
+    return [(n, why) for _, _, n, why in sorted(out)]
+
+
 LARGE_DECK = 150     # dès 150 cartes : grand format (400...) ; en dessous, un deck Commander trop long
 
 
@@ -1214,14 +1400,35 @@ def trim_slots(init_cfg, min_cfg, excess, basics):
     return done, lowered
 
 
-def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(), trim=None):
+def cap_basics(init_cfg, basics, opts):
+    """Ramène chaque basique de basics ({nom : nombre exact}) à son nombre dans init_cfg : la copie en trop (place
+    comblée au départ par ce basique) passe à un autre basique, sinon à un terrain absent du départ ; s'il n'y en a
+    aucun (deck monocolore sans candidat), la place est vidée. Modifie init_cfg ; renvoie le nombre de places vidées."""
+    empty = 0
+    for nm, q in basics.items():
+        while init_cfg.get(nm, 0) > q:
+            to = next((o["name"] for o in opts if o["basic"] and o["allowed_in"] and o["max_qty"] != 0
+                       and o["name"] not in basics), None) \
+                or next((o["name"] for o in opts if not o["basic"] and o["allowed_in"] and o["name"] not in init_cfg),
+                        None)
+            init_cfg[nm] -= 1
+            if to is None:
+                empty += 1
+            else:
+                init_cfg[to] = init_cfg.get(to, 0) + 1
+    return empty
+
+
+def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(), trim=None, basics=None):
     """Analyse + optimisation de la manabase de deck_path ; écrit le rapport et la liste proposée.
     Relançable dans le même processus (KEYWORDS repart de zéro) : l'écran des terrains
     (LandSession) relance avec keep ({nom minuscule : quantité minimale} gardée), refuse (noms
     minuscules jamais ajoutés pendant cette session) et trim (nombre de terrains à retirer, au-dessus du
-    plafond ; relance de l'écran : aucun terrain ajouté pour compléter le deck, c'est le rôle de l'équilibrage)."""
-    keep = keep or {}
+    plafond ; relance de l'écran : aucun terrain ajouté pour compléter le deck, c'est le rôle de l'équilibrage).
+    basics : {basique minuscule : nombre exact} réglé à l'écran (touches + / -), ni plus ni moins."""
+    keep, basics = keep or {}, basics or {}
     KEYWORDS[:] = list(dict.fromkeys(k.strip().lower() for k in args.mot_cle if k.strip()))
+    TRIBAL[:] = [] if args.no_tribal else [t.strip().lower() for t in args.tribal if t.strip()]
     stem = Path(deck_name).stem
     prefs = load_prefs()
     # terrains imposés (et planchers de basiques) retirés de ce deck avec la touche r de l'écran
@@ -1284,6 +1491,13 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
                 medallions.append((c, q))
             if c["mdfc_land"]:
                 mdfcs.append((c, q))
+    if TRIBAL:      # mot-clé token : les types que le deck soutient comptent comme le tribal déclaré
+        cited = {t: n for t, n in cited_creature_types([c for c, _ in spells] + ([cmd] if cmd else [])).items()
+                 if t not in TRIBAL}
+        TRIBAL.extend(sorted(cited))
+        if cited and "token" in KEYWORDS:
+            info("  Jetons du tribal, types aussi soutenus par le deck : "
+                 + ", ".join(f"{t.capitalize()} ({n})" for t, n in sorted(cited.items())))
     total_cards = sum(q for _, q in spells) + sum(q for _, q in lands.values())
     n_lands = sum(q for _, q in lands.values())
     n_basics = sum(q for c, q in lands.values() if is_basic(c))
@@ -1296,20 +1510,9 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
         args.taille = default_size(deck_cards)
     apply_deck_scale(args.taille)
 
-    pip_total = {k: 0.0 for k in COLORS}
-    needs = {k: [] for k in COLORS}
-    for c, q in spells:
-        p = pips(c["cost"])
-        for col in COLORS:
-            if p[col] > 0 and col in identity:
-                pip_total[col] += p[col] * q
-                needs[col].append(karsten_need(p[col], c["cmc"]))
-    nonland_mv = [c["cmc"] for c, q in spells for _ in range(q)]
-    avg_mv = statistics.mean(nonland_mv) if nonland_mv else 0
-    n_ramp = sum(q for c, q in spells if is_cheap_ramp_or_draw(c))
-    # formule calée sur 99 cartes (30-40 terrains), proportionnelle à la taille visée
-    rec_99 = max(30, min(40, round(31.42 + 3.13 * avg_mv - 0.28 * n_ramp / DECK_SCALE)))
-    rec_lands = round(rec_99 * DECK_SCALE)
+    mn = mana_needs(spells, identity)
+    pip_total, needs, avg_mv, n_ramp, rec_lands = (mn[k] for k in ("pip_total", "needs", "avg_mv", "n_ramp",
+                                                                   "terrains"))
     src = count_sources(lands, rocks, mdfcs, identity)
     ideal, tgt = targets(needs, src)
 
@@ -1378,6 +1581,12 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     candidates, excl = candidate_lands(cards, set(lands), identity, ctx, syn,
                                        args.allow_game_changers, args.sans_dependance_types, legal_ids)
     candidates = [c for c in candidates if c["name"].lower() not in refuse]
+    deck_basics = Counter()
+    for c, q in lands.values():
+        if is_basic(c) and basic_color(c):
+            deck_basics[BASIC_FOR_COLOR[basic_color(c)]] += q
+    extras = utility_lands(cards, deck_names | {c["name"].lower() for c in candidates} | set(refuse),
+                           identity if legal_ids is None else legal_ids, ctx, deck_basics)
 
     locked_excluded = {}
     libre_free = set()
@@ -1397,15 +1606,15 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
         del lands[k]
         n_lands -= q
     dropped_q = sum(q for c, q in dropped.values())
-    # --libre : ces terrains restent dans le deck mais deviennent remplaçables ;
-    # les terrains Thriving sont toujours remplaçables (jamais proposés, jamais verrouillés)
-    if args.libre or any(k.startswith("thriving ") for k in locked_excluded):
-        for key in [k for k in locked_excluded
-                    if k not in LIBRE_KEEP and (args.libre or k.startswith("thriving "))]:
-            rap["remplacables"].append({"nom": lands[key][0]["name"], "raison": locked_excluded[key],
-                                        "libre": bool(args.libre)})
-            del locked_excluded[key]
-            libre_free.add(key)
+    # --libre : ces terrains restent dans le deck mais deviennent remplaçables ; les terrains Thriving sont
+    # toujours remplaçables (jamais proposés, jamais verrouillés) ; touche d de l'écran : ce terrain, pour ce deck
+    unlocked = {n.lower() for n in prefs["terrains_deverrouilles"].get(stem, [])}
+    for key in [k for k in locked_excluded
+                if k not in LIBRE_KEEP and (args.libre or k.startswith("thriving ") or k in unlocked)]:
+        rap["remplacables"].append({"nom": lands[key][0]["name"], "raison": locked_excluded[key],
+                                    "libre": bool(args.libre), "deverrouille": key in unlocked})
+        del locked_excluded[key]
+        libre_free.add(key)
     rap["exclus"] = [{"raison": reason, "terrains": n} for reason, n in excl.most_common()]
     rap["verrouilles"] = [{"nom": lands[key][0]["name"], "raison": reason} for key, reason in locked_excluded.items()]
     fam_counts = Counter(family_of(c) for c in candidates if family_of(c))
@@ -1479,7 +1688,7 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
             # basique refusé à l'écran : plus d'ajout, ses copies du deck restent possibles
             cap = movable[nm][1] if nm in movable else 0
             add_opt(nm, movable[nm][0] if nm in movable else make_basic_card(col),
-                    0 if NO_BASICS[0] else cap if nm in refuse else None, True, True)
+                    basics[nm] if nm in basics else 0 if NO_BASICS[0] else cap if nm in refuse else None, True, True)
     for key, (c, q) in movable.items():
         if key in card_of:
             continue
@@ -1495,7 +1704,7 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
 
     orig_cfg = {k: q for k, (c, q) in movable.items()}
     if NO_BASICS[0]:        # les basiques « libres » du deck sont remplacés, pas conservés
-        for k in [k for k in orig_cfg if is_basic(card_of[k])]:
+        for k in [k for k in orig_cfg if is_basic(card_of[k]) and k not in basics]:
             orig_missing += orig_cfg.pop(k)
     n_slots = sum(orig_cfg.values()) + orig_missing
     init_cfg = dict(orig_cfg)
@@ -1527,10 +1736,15 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
               f"({n_basic_searchers} carte(s) du deck cherchent des terrains de base).")
     for nm_ in retired & set(min_cfg):               # plancher retiré de ce deck (touche r)
         min_cfg[nm_] = 0
+    for nm_, n_ in prefs["planchers"].get(stem, {}).items():    # plancher fixé à la main (touche p)
+        if nm_.lower() in min_cfg:
+            min_cfg[nm_.lower()] = n_
     floor = {nm_: mn_ for nm_, mn_ in min_cfg.items() if mn_}
+    floor_shown = dict(min_cfg)
     for k_, q_ in keep.items():                      # choix gardés à l'écran des terrains
         if k_ in card_of:
             min_cfg[k_] = max(min_cfg.get(k_, 0), q_)
+    min_cfg.update(basics)                           # nombre réglé à l'écran : passe avant plancher et choix gardés
     for nm_, mn_ in min_cfg.items():                 # le départ respecte déjà le plancher
         if init_cfg.get(nm_, 0) < mn_:
             need = mn_ - init_cfg.get(nm_, 0)
@@ -1543,6 +1757,10 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
                 if init_cfg[d] == 0:
                     del init_cfg[d]
                 init_cfg[nm_] = init_cfg.get(nm_, 0) + 1
+
+    empty = cap_basics(init_cfg, basics, opts)       # départ au-dessus du nombre réglé (relance qui comble)
+    n_slots -= empty                                 # place sans terrain pour la remplir : utilitaires, équilibrage
+    orig_missing = max(0, orig_missing - empty)
 
     # Noir : Urborg et Bojuka Bog ; Vert : Yavimaya
     forced_lands = (FORCED_B_LANDS if "B" in legal_ids else []) + \
@@ -1589,7 +1807,8 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
             imposed.append(fc["name"])
             info(f"  Terrain imposé : {fc['name']}")
     excess = trim or 0                               # écran des terrains : terrains au-dessus du plafond
-    trimmed, lowered = trim_slots(init_cfg, min_cfg, excess, {v.lower() for v in BASIC_FOR_COLOR.values()})
+    trimmed, lowered = trim_slots(init_cfg, min_cfg, excess,
+                                  {v.lower() for v in BASIC_FOR_COLOR.values()} - set(basics))
 
     # sources fixes ; fixed_n : sources distinctes possibles (fetchs exclues, mo.land_caps)
     fixed_k = {k: 0.0 for k in COLORS}
@@ -1795,11 +2014,15 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     for nm_, mn_ in floor.items():
         desc.setdefault(card_of[nm_]["name"], "basique")
     return {"report_path": report_path, "prop_path": prop_path, "cmd": cmd, "rep_dir": rep_dir,
-            "cuts": cut_q, "adds": add_q, "desc": desc, "apply": apply, "total": deck_size0, "land_cap": land_cap,
+            "cuts": cut_q, "adds": add_q, "lands": n_lands, "desc": desc, "apply": apply, "total": deck_size0, "land_cap": land_cap,
             "imposed": [(n, "imposé par règle (" + ("--biland" if n.lower() in FORCE_BILANDS else "manabase") + ")")
-                        for n in imposed]
-            + [(card_of[nm_]["name"], f"plancher : au moins {mn_} par couleur") for nm_, mn_ in floor.items()],
-            "state": f"Terrains conseillés : ~{rec_lands} (le deck en avait {n_lands})"
+                        for n in imposed],
+            "locked": [(d["nom"], d["raison"]) for d in rap["verrouilles"]],
+            "extras": extras,
+            "basics": [{"name": card_of[nm_]["name"], "deck": lands[nm_][1] if nm_ in lands else 0,
+                        "proposed": cur[nm_][1] if nm_ in cur else 0, "floor": fl_}
+                       for nm_, fl_ in floor_shown.items()],
+            "state": f"Terrains conseillés : ~{rec_lands}"
             + "".join(f" · {k.lower()}(s) : {', '.join(v)}" for k, v in fed.items() if v)}
 
 
@@ -1824,6 +2047,10 @@ class LandSession:
         self.option = None                 # case d'acceptation, cochée par la vue (option["checked"])
         self.retired = []
         self.banned, self.excluded = [], []    # touches b et e depuis le dernier écran validé (journal)
+        self.unlocked = []                 # touche d depuis le dernier écran validé
+        self.basics = []                   # lignes de basiques de l'écran, qty réglée par la vue (+ / -)
+        self.exact = {}                    # {basique minuscule : nombre exact voulu} pour les relances de la session
+        self.size_loop = False             # un basique monté : retraits proposés jusqu'à la taille du deck
         from journal_choix import Journal
         self.journal = Journal("terrains", self.stem, res["cmd"], args)
         self.done = False
@@ -1837,6 +2064,17 @@ class LandSession:
                 q[c["name"]] += e["qty"]
         return q
 
+    def curve(self):
+        """Courbe de mana des sorts de la liste (ni terrains ni commandant), comme à l'équilibrage : les choix de
+        terrains ne la changent pas, elle sert à juger la manabase."""
+        deck, mv = [], {}
+        for e in parse_deck(self.res["prop_path"]):
+            c = find_card(self.cards, self.alias, e["name"]) if e["name"] else None
+            if c and not is_land(c) and c is not self.res["cmd"]:
+                deck += [c["cmc"]] * e["qty"]
+                mv[c["name"]] = c["cmc"]
+        return {"deck": deck, "mv": mv}
+
     def screen(self):
         """Ce que la vue affiche : lignes d'ajout / retrait, imposés, case, message, état, cochés au départ."""
         res, cap = self.res, self.res["land_cap"]      # cap None avec la synergie landfall : pas de plafond
@@ -1846,29 +2084,42 @@ class LandSession:
         def rows(qs):
             return [{"name": n, "qty": q, "desc": res["desc"].get(n, ""), "cats": [], "rank": None}
                     for n, q in sorted(qs.items())]
+        self.basics = [dict(b, qty=b["proposed"]) for b in res["basics"]]
         return {"adds": rows(res["adds"]), "cuts": rows(res["cuts"]), "total": res["total"],
-                "target": self.args.taille, "msg": self.msg, "state": res["state"], "preselect": self.pre,
-                "option": self.option,
-                "imposed": [{"name": n, "desc": d, "cats": [], "rank": None} for n, d in res["imposed"]]}
+                "target": self.args.taille, "msg": self.msg, "state": res["state"], "lands": res["lands"], "preselect": self.pre,
+                "option": self.option, "basics": self.basics, "curve": self.curve(),
+                "imposed": [{"name": n, "desc": d, "cats": [], "rank": None} for n, d in res["imposed"]],
+                "locked": [{"name": n, "desc": d, "cats": [], "rank": None} for n, d in res.get("locked", ())],
+                "extras": [{"name": n, "desc": d, "cats": [], "rank": self.cards[n.lower()]["edhrec"]}
+                           for n, d in res.get("extras", ())]}
 
     def ban(self, n):
-        from sets_config import ban_land
+        from choix_cartes import ban_land
         ban_land(n)
         self.banned.append(n)
-        return f"{n} : banni de la manabase, pour tous les decks (config/sets_config.json)."
+        return f"{n} : banni de la manabase, pour tous les decks (config/choix_cartes.json)."
 
     def exclude(self, n):
-        from sets_config import exclude_land
+        from choix_cartes import exclude_land
         exclude_land(self.stem, n)
         self.excluded.append(n)
 
+    def unlock(self, n):
+        from choix_cartes import unlock_land
+        unlock_land(self.stem, n)
+        self.unlocked.append(n)
+
+    def floor(self, n, q):
+        from choix_cartes import set_floor
+        set_floor(self.stem, n, q)
+
     def retire(self, n):
-        from sets_config import retire_land
+        from choix_cartes import retire_land
         retire_land(self.stem, n)
         self.retired.append(n)
 
     def _journal(self, picked, retired):
-        """Choix de cet écran (Échap : seulement b, e et r, déjà écrits dans config/sets_config.json)."""
+        """Choix de cet écran (Échap : seulement b, e et r, déjà écrits dans config/choix_cartes.json)."""
         lignes, vus = [], set()
         for sens, props, coches in (("ajout", self.res["adds"], picked[1] if picked else ()),
                                     ("retrait", self.res["cuts"], picked[0] if picked else ())):
@@ -1880,7 +2131,8 @@ class LandSession:
                     lignes.append({"carte": n, "sens": sens, "action": action, "precochee": self.pre})
         # imposés (hors propositions) : bannis ou retirés de ce deck
         lignes += [{"carte": n, "sens": "retrait", "action": a}
-                   for a, names in (("bannie", self.banned), ("retiree", retired)) for n in names if n not in vus]
+                   for a, names in (("bannie", self.banned), ("retiree", retired), ("deverrouillee", self.unlocked))
+                   for n in names if n not in vus]
         self.journal.choix("terrains", lignes)
         self.banned, self.excluded = [], []
 
@@ -1894,39 +2146,72 @@ class LandSession:
             self.done = True
             return
         cut_q = Counter({n: res["cuts"][n] for n in picked[0]})
-        add_q = Counter({n: res["adds"][n] for n in picked[1]})
+        add_q = Counter({n: res["adds"].get(n, 1) for n in picked[1]})    # absent : terrain utilitaire coché
+        # terrain utilitaire ajouté : il ne prend la place de rien, retraits proposés jusqu'à la taille du deck
+        self.size_loop |= any(n not in res["adds"] for n in picked[1])
+        lowered = False
+        for b in self.basics:              # + / - : ce basique au nombre voulu, quels que soient les choix cochés
+            if b["qty"] == b["proposed"]:
+                continue
+            n = b["name"]
+            d = b["qty"] - (b["deck"] - cut_q[n] + add_q[n])
+            if d > 0:
+                add_q[n] += d
+            else:
+                cut_q[n] -= d
+            self.exact[n.lower()] = b["qty"]
+            lowered |= b["qty"] < b["proposed"]
+            self.size_loop |= b["qty"] > b["proposed"]
         for n in retired:                  # imposé retiré : sort aussi du deck (plancher de basique : non)
             if n in res["adds"]:
                 add_q.pop(n, None)
             elif n not in BASIC_FOR_COLOR.values():
                 cut_q[n] += 1
-        res["apply"](cut_q, add_q, self.work)
+        total = res["apply"](cut_q, add_q, self.work)
         lands = self.deck_lands(self.work)
         for n in [n for n in res["cuts"] if n not in cut_q] + list(add_q):
-            self.keep[n.lower()] = lands[n]
+            if n in lands:                 # double face sort / terrain : un sort pour la manabase
+                self.keep[n.lower()] = lands[n]
         self.refuse |= {n.lower() for n in res["adds"] if n not in add_q}
         # retrait accepté : ne revient pas en ajout (un basique, si)
         self.refuse |= {n.lower() for n in cut_q if n not in BASIC_FOR_COLOR.values()}
-        over = 0 if cap is None or (self.option and self.option["checked"]) else max(0, sum(lands.values()) - cap)
-        if not over and not retired:
+        accepted = bool(self.option and self.option["checked"])
+        over = 0 if cap is None or accepted else max(0, sum(lands.values()) - cap)
+        size_over = max(0, total - self.args.taille) if self.size_loop and not accepted else 0
+        if size_over:
+            # sans elle, garder ces terrains et retirer des sorts ensuite oblige à Échap ; cochée, elle vaut
+            # aussi pour le plafond de terrains
+            self.option = {"name": f"Garder ces terrains : {total} cartes pour {self.args.taille}, sorts à retirer "
+                                   "ensuite (équilibrage)", "checked": False}
+        unlocked, self.unlocked = self.unlocked, []
+        if not over and not size_over and not retired and not lowered and not unlocked:
             res["prop_path"].write_text(self.work.read_text(encoding="utf-8"), encoding="utf-8")
             self.done = True
             return
+        # basique baissé : la relance comble la place libérée (trim None) ; sinon rien n'est ajouté
         self.res = res = run(self.args, self.work, self.deck_name, self.cards, self.alias, self.keep, self.refuse,
-                             trim=over)
-        self.msg = (f"{sum(lands.values())} terrains pour un plafond de {cap} : nouvelles propositions de retrait."
-                    if over else "Terrain imposé retiré : propositions refaites.")
+                             trim=max(over, size_over) or (None if lowered else 0), basics=self.exact)
+        self.msg = (f"{total} cartes pour {self.args.taille} : retraits proposés jusqu'à la taille du deck."
+                    if size_over else
+                    f"{sum(lands.values())} terrains pour un plafond de {cap} : nouvelles propositions de retrait."
+                    if over else "Basiques réglés : propositions refaites." if lowered
+                    else "Terrain déverrouillé : propositions refaites." if unlocked
+                    else "Terrain imposé retiré : propositions refaites.")
+        over = max(over, size_over)
         self.pre = True
         if not (res["cuts"] or res["adds"]):
             if not over:
-                self.done = True           # plus rien à proposer : run a écrit la liste choisie telle quelle
+                if not lowered:            # basique baissé : l'écran revient, les basiques restent réglables
+                    self.done = True       # plus rien à proposer : run a écrit la liste choisie telle quelle
                 return
             # trop de terrains et plus rien de retirable d'office (tout gardé ou imposé) : pas de sortie
             # sans Échap (ou la case cochée), tous les terrains du deck à cocher
             res["cuts"] = Counter({n: 1 for n in sorted(self.deck_lands(self.work))})
             self.pre = False
-            self.msg = (f"{sum(lands.values())} terrains pour un plafond de {cap} : coche les terrains à retirer, "
-                        "ou la case pour accepter (Échap garde la liste).")
+            self.msg = ((f"{total} cartes pour {self.args.taille}" if size_over else
+                         f"{sum(lands.values())} terrains pour un plafond de {cap}")
+                        + " : coche les terrains à retirer" + (", ou la case pour accepter" if self.option else "")
+                        + " (Échap garde la liste).")
 
 
 def main(argv=None):
@@ -1996,7 +2281,9 @@ def main(argv=None):
             continue
         subs = t.split("—", 1)[1].split()
         if re.search(r"Creature|Kindred|Tribal", t):
-            CREATURE_TYPES.update(subs)
+            # Time Lord en un seul type (pas Time ni Lord) ; carte non légale (B.F.M.) : pas de faux type « The »
+            if ci.get("legal", True):
+                CREATURE_TYPES.update(creature_subtypes(t))
         elif "Land" in t:
             land_subtypes.update(subs)
     CREATURE_TYPES.difference_update(land_subtypes)

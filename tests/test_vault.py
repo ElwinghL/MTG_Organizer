@@ -430,6 +430,8 @@ class DocumentationDuCode(unittest.TestCase):
         self.assertIn("- [[Decks/A|A]] (1)", t)
         self.assertIn("- [[Cartes/Bear|Bear]]", t)
         self.assertEqual(vo.creature_types({"type": "Legendary Creature — Time Lord Doctor"}), ["Time Lord", "Doctor"])
+        self.assertEqual(vo.creature_types({"type": "Creature — Human Time Lord Rogue // Instant"}),
+                         ["Human", "Time Lord", "Rogue"])
 
     def test_une_note_par_type(self):
         cartes = {"Forest": {"type": "Basic Land — Forest"}, "Elf": {"type": "Creature — Elf"},

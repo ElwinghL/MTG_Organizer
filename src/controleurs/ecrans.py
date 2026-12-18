@@ -16,7 +16,10 @@ def terrains(s, pt_input=None, pt_output=None):
         s.submit(vterm.choose({}, sc["adds"], sc["cuts"], sc["total"], sc["target"], s.ban,
                               pt_input=pt_input, pt_output=pt_output, msg=sc["msg"], title="Terrains",
                               state=sc["state"], on_retire=s.retire, preselect=sc["preselect"],
-                              on_exclude=s.exclude, option=sc["option"], imposed=sc["imposed"]))
+                              on_exclude=s.exclude, option=sc["option"], imposed=sc["imposed"],
+                              basics=sc["basics"], on_floor=s.floor, locked=sc["locked"],
+                              on_unlock=s.unlock, extras=sc["extras"], curve=sc["curve"],
+                              lands=sc["lands"]))
 
 
 def equilibrage(prop_path, stem, cmd, oracle, alias, opts, target, interactive, rep_dir):
@@ -33,9 +36,9 @@ def equilibrage(prop_path, stem, cmd, oracle, alias, opts, target, interactive, 
         sc = s.screen()
         if sc["ecran"] == "suggestions":
             s.submit(vterm.choose(sc["b"], sc["adds"], sc["cuts"], sc["total"], sc["target"], s.ban,
-                                  on_core=s.protect, msg=sc["msg"]))
+                                  on_core=s.protect, on_exclude=s.exclude, msg=sc["msg"], curve=s.curve()))
         else:
-            s.submit_deck(vterm.choose_deck(sc["rows"], sc["core"], s.set_core))
+            s.submit_deck(vterm.choose_deck(sc["rows"], sc["core"], s.set_core, curve=s.curve()))
     if s.result() is None:
         return None
     print(f"Équilibrage : liste modifiée ({s.total} cartes pour {target}) -> {lien(s.new)}")

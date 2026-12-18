@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """chaine.py — enchaîne toutes les étapes sur un deck :
 
-  manabase.py (terrains) -> équilibrage (equilibrage.py) -> si l'équilibrage a changé des cartes,
-  manabase.py relancée sur la liste équilibrée -> homogénéisation des impressions (homogeneise_sets.py)
+  manabase.py (terrains) -> équilibrage (equilibrage.py) -> si l'équilibrage a changé ce que la manabase lit
+  de la courbe (terrains conseillés, ou ±1 source visée d'une couleur), manabase.py relancée sur la liste
+  équilibrée (ou si elle a plus de cartes que la taille visée, même après Échap) -> homogénéisation des impressions (homogeneise_sets.py)
   -> vault Obsidian (lancé par homogeneise_sets.py) -> decklist finale copiée dans le presse-papier.
 
 Utilisation :
@@ -35,7 +36,7 @@ sys.path.insert(0, str(HERE))
 
 from controleurs import ecrans  # noqa: E402
 import equilibrage  # noqa: E402
-from manabase import default_size, find_card, parse_deck  # noqa: E402
+from manabase import default_size, find_card, list_needs, needs_change, parse_deck  # noqa: E402
 from scryfall_bulk import get_shared_index, reports_dir  # noqa: E402
 
 
@@ -71,13 +72,18 @@ def manabase_args(a, rest):
     return out + rest + (["--interactif"] if a.interactif else [])
 
 
-def deck_size(path, cmd, cards, alias):
-    """Taille visée, comme manabase.py : 99, ou la taille de la liste (sans commandant) à partir de 150."""
+def deck_count(path, cmd, cards, alias):
+    """Cartes de la liste, commandant exclu."""
     named = [e for e in parse_deck(path) if e["name"]]
     n = sum(e["qty"] for e in named)
     if cmd is not None and any(find_card(cards, alias, e["name"]) is cmd for e in named):
         n -= 1
-    return default_size(n)
+    return n
+
+
+def deck_size(path, cmd, cards, alias):
+    """Taille visée, comme manabase.py : 99, ou la taille de la liste (sans commandant) à partir de 150."""
+    return default_size(deck_count(path, cmd, cards, alias))
 
 
 def step(cmd):
@@ -107,9 +113,23 @@ def main(argv=None):
         print("\nÉquilibrage du deck ...\n", flush=True)
         target = a.taille or deck_size(prop, cmd, cards, alias)
         new = ecrans.equilibrage(prop, deck.stem, cmd, cards, alias, a, target, a.interactif, reports_dir())
-        if new is not None:                    # sorts changés : terrains refaits (écran compris), une seule fois
-            print(f"\nRelance de la manabase sur la liste équilibrée ({new.name}) ...\n", flush=True)
-            step(mana + [str(new), *fwd, "--nom", deck.name])
+        # Échap dans l'équilibrage avec des cartes en trop : la manabase (écran des terrains, case « Garder ces
+        # terrains ») est seule à proposer des retraits de terrains ; une liste trop courte reste à combler
+        n = deck_count(new or prop, cmd, cards, alias)
+        over = [f"{n} cartes pour {target}"] if n > target else []
+        if new is not None or over:
+            # sorts changés : terrains refaits (écran compris), une seule fois, et seulement si ce que la manabase
+            # lit de la courbe a changé ; sinon la liste équilibrée devient la liste de référence telle quelle
+            avant, apres = (list_needs(x, cmd, cards, alias, target) for x in (prop, new or prop))
+            why = (needs_change(avant, apres) if new is not None else []) + over
+            if why:
+                print(f"\nCourbe changée ou deck trop long ({' ; '.join(why)}) : relance de la manabase sur "
+                      f"{(new or prop).name} ...\n", flush=True)
+                step(mana + [str(new or prop), *fwd, "--nom", deck.name])
+            else:
+                print(f"\nCourbe presque inchangée (MV moyenne {avant['avg_mv']:.2f} → {apres['avg_mv']:.2f}, "
+                      f"{apres['terrains']} terrains conseillés) : manabase gardée.\n", flush=True)
+                prop.write_text(new.read_text(encoding="utf-8"), encoding="utf-8")
     if a.no_homogeneise:
         print("Les cartes ajoutées n'ont pas de set : lance homogeneise_sets.py pour harmoniser les impressions.")
         return 0

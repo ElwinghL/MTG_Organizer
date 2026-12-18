@@ -40,15 +40,9 @@ class Lecture(AvecFichierTemporaire):
         self.assertEqual((cfg["bannis"], cfg["terrains"]), (["sld", "msh"], "sos"))
 
     def test_mauvais_types_ignores(self):
-        self.ecrire('{"favoris": "sta", "terrains": 3, "terrains_bannis": "Tarnished Citadel"}')
+        self.ecrire('{"favoris": "sta", "terrains": 3}')
         cfg = sc.load_config()
-        self.assertEqual(cfg["favoris"], sc.DEFAULTS["favoris"])
-        self.assertNotIn("terrains_bannis", cfg)
-
-    def test_terrains_bannis_gardent_leur_casse_et_survivent_a_une_sauvegarde(self):
-        self.ecrire('{"terrains_bannis": ["Tarnished Citadel"]}')
-        sc.save_config(sc.set_state(sc.load_config(), "sld", "banni"))
-        self.assertEqual(json.loads(sc.CONFIG_FILE.read_text())["terrains_bannis"], ["Tarnished Citadel"])
+        self.assertEqual((cfg["favoris"], cfg["terrains"]), (sc.DEFAULTS["favoris"], sc.DEFAULTS["terrains"]))
 
     def test_defauts_non_modifies_par_les_appelants(self):
         sc.load_config()["favoris"].append("zzz")
@@ -82,14 +76,6 @@ class Etats(unittest.TestCase):
         self.assertEqual(cfg["bannis"], ["sld"])
 
 
-class Reinitialisation(AvecFichierTemporaire):
-    def test_reset_garde_les_terrains_bannis(self):
-        self.ecrire('{"bannis": ["sld"], "terrains_bannis": ["Tarnished Citadel"]}')
-        sc.main(["reset"])
-        d = json.loads(sc.CONFIG_FILE.read_text())
-        self.assertEqual((d["bannis"], d["terrains_bannis"]), ([], ["Tarnished Citadel"]))
-
-
 class ImpressionsEtJetonsChoisis(AvecFichierTemporaire):
     def test_impression_choisie_enregistree_et_relue(self):
         sc.save_config(sc.set_print(sc.load_config(), "Sol Ring", "TRC", 499))
@@ -112,61 +98,6 @@ class ImpressionsEtJetonsChoisis(AvecFichierTemporaire):
         sc.main(["reinitialiser"])
         cfg = sc.load_config()
         self.assertEqual((cfg["impressions"], cfg["jetons"]), ({"sol ring": ["trc", "499"]}, {"k": ["t", "1", "T"]}))
-
-
-class SuggestionsBannies(AvecFichierTemporaire):
-    """« b » dans l'écran d'équilibrage : carte bannie des suggestions, pour ce deck seulement."""
-
-    def test_suggestion_bannie_par_deck_sans_doublon(self):
-        sc.ban_suggestion("Karador", "Sol Ring")
-        sc.ban_suggestion("Karador", "sol ring")
-        sc.ban_suggestion("Goby", "Divination")
-        self.assertEqual(sc.load_config()["suggestions_bannies"], {"Karador": ["Sol Ring"], "Goby": ["Divination"]})
-
-    def test_reinitialiser_garde_les_suggestions_bannies(self):
-        sc.ban_suggestion("Goby", "Divination")
-        sc.main(["reinitialiser"])
-        self.assertEqual(sc.load_config()["suggestions_bannies"], {"Goby": ["Divination"]})
-
-    def test_ancien_format_liste(self):
-        self.ecrire('{"suggestions_bannies": []}')                 # vide : ignoré
-        self.assertEqual(sc.load_config()["suggestions_bannies"], {})
-        self.ecrire('{"suggestions_bannies": ["Sol Ring"]}')       # des noms : à qui ? arrêt
-        with self.assertRaises(SystemExit) as e:
-            sc.load_config()
-        self.assertIn("par deck", str(e.exception))
-
-    def test_coeur_par_deck_sans_doublon(self):
-        sc.mark_core("Karador", "Sol Ring")
-        sc.mark_core("Karador", "sol ring")
-        sc.mark_core("Goby", "Divination")
-        self.assertEqual(sc.load_config()["coeur"], {"Karador": ["Sol Ring"], "Goby": ["Divination"]})
-
-    def test_reinitialiser_garde_le_coeur(self):
-        sc.mark_core("Karador", "Sol Ring")
-        sc.main(["reinitialiser"])
-        self.assertEqual(sc.load_config()["coeur"], {"Karador": ["Sol Ring"]})
-
-    def test_terrains_retires_par_deck_et_terrain_banni_sans_doublon(self):
-        sc.retire_land("Goby", "Urborg, Tomb of Yawgmoth")
-        sc.retire_land("Goby", "urborg, tomb of yawgmoth")
-        sc.ban_land("Tarnished Citadel")
-        sc.ban_land("tarnished citadel")
-        cfg = sc.load_config()
-        self.assertEqual((cfg["terrains_retires"], cfg["terrains_bannis"]),
-                         ({"Goby": ["Urborg, Tomb of Yawgmoth"]}, ["Tarnished Citadel"]))
-        sc.exclude_land("Goby", "Command Beacon")
-        sc.exclude_land("Goby", "command beacon")
-        sc.main(["reinitialiser"])
-        cfg = sc.load_config()
-        self.assertEqual((cfg["terrains_retires"], cfg["terrains_exclus"]),
-                         ({"Goby": ["Urborg, Tomb of Yawgmoth"]}, {"Goby": ["Command Beacon"]}))
-
-    def test_json_invalide_arrete_sans_reecrire(self):
-        self.ecrire("{pas du json")
-        with self.assertRaises(SystemExit):
-            sc.ban_suggestion("Karador", "Sol Ring")
-        self.assertEqual(sc.CONFIG_FILE.read_text(encoding="utf-8"), "{pas du json")
 
 
 if __name__ == "__main__":

@@ -46,6 +46,42 @@ def _state_line(b):
     return "  ".join(parts)
 
 
+BLOCKS = " ▁▂▃▄▅▆▇█"
+CURVE_COLS = ["0", "1", "2", "3", "4", "5", "6", "7+"]
+
+
+def curve_lines(before, after, height=5):
+    """Courbe de mana dessinée en blocs Unicode : MV des sorts avant et après les cases cochées ; une colonne
+    de 6 caractères par MV (0 à 7+), barres de la courbe après, compte dessous, puis l'écart (vert +, rouge -).
+    Fragments prompt_toolkit (style, texte)."""
+    def hist(mvs):
+        h = [0] * len(CURVE_COLS)
+        for m in mvs:
+            h[min(int(m), len(CURVE_COLS) - 1)] += 1
+        return h
+    hb, ha = hist(before), hist(after)
+    top = max(hb + ha) or 1
+
+    def avg(mvs):
+        return sum(mvs) / len(mvs) if mvs else 0.0
+    head = f"Courbe de mana (sorts) · MV moyenne {avg(before):.2f}"
+    out = [("bold", head + (f" → {avg(after):.2f}" if sorted(before) != sorted(after) else "") + "\n")]
+    for r in range(height, 0, -1):            # de haut en bas, 8 huitièmes par ligne
+        line = ""
+        for n in ha:
+            k = max(0, min(8, round(n * height * 8 / top - (r - 1) * 8)))
+            if n and r == 1 and not k:
+                k = 1                           # une carte se voit toujours
+            line += "  " + BLOCKS[k] * 2 + "  "
+        out.append(("fg:ansicyan", line + "\n"))
+    out.append(("", "".join(f"{c:^6}" for c in CURVE_COLS) + "\n"))
+    out.append(("", "".join(f"{n:^6}" for n in ha) + "\n"))
+    for a, b in zip(ha, hb):
+        out.append(("fg:ansigreen" if a > b else "fg:ansired" if a < b else "", f"{a - b:^+6}" if a != b else " " * 6))
+    out.append(("", "\n"))
+    return out
+
+
 def _give_focus_back(win, active, activate, wait=0.1, tries=50):
     """Attend (5 s au plus) que le navigateur prenne le focus, puis le rend à la fenêtre win."""
     for _ in range(tries):
@@ -86,20 +122,22 @@ def _pt():
     return Application, get_app, KeyBindings, Layout, Window, FormattedTextControl, HSplit
 
 
-def _run(text, footer, kb, pt_input, pt_output):
-    """text : liste qui défile ; footer : rappel des touches et message, toujours visibles en bas."""
+def _run(text, footer, kb, pt_input, pt_output, header=None):
+    """header : en-tête (titre, bilan, courbe), toujours visible en haut ; text : liste qui défile ;
+    footer : rappel des touches et message, toujours visibles en bas."""
     Application, _g, _k, Layout, Window, FormattedTextControl, HSplit = _pt()
     # wrap_lines : la ligne d'état (comptes par catégorie) revient à la ligne sur un terminal étroit
     # show_cursor=False : le curseur, placé sur la ligne choisie par [SetCursorPosition], ne sert qu'à faire défiler
     body = Window(FormattedTextControl(text, show_cursor=False), wrap_lines=True)
     foot = Window(FormattedTextControl(footer), wrap_lines=True, dont_extend_height=True)
-    Application(layout=Layout(HSplit([body, foot])), key_bindings=kb,
+    head = [Window(FormattedTextControl(header), wrap_lines=True, dont_extend_height=True)] if header else []
+    Application(layout=Layout(HSplit(head + [body, foot])), key_bindings=kb,
                 full_screen=True, input=pt_input, output=pt_output).run()
 
 
 def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, open_url=None, on_core=None,
            msg="", title="Équilibrage", state=None, imposed=(), on_retire=None, preselect=False, on_exclude=None,
-           option=None):
+           option=None, basics=(), on_floor=None, locked=(), on_unlock=None, extras=(), curve=None, lands=None):
     """Écran 1, liste à cocher : (noms retirés, noms ajoutés) ; None si Échap (sortie de la boucle).
     Aucune proposition : pas d'écran, ([], []).
     ↑ ↓ naviguer, Espace cocher, → ouvrir la carte sur Scryfall (open_url, défaut : open_keep_focus),
@@ -112,64 +150,158 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
     et r (on_retire(nom) : imposé retiré de ce deck, ligne retirée ; touche absente sans on_retire), e
     (on_exclude(nom) : ajout plus jamais proposé pour ce deck, ligne retirée ; touche absente sans on_exclude).
     option : {"name", "checked"}, case en tête de l'écran (Espace la coche), relue par l'appelant après coup
-    (terrains : accepter plus de terrains que le plafond conseillé)."""
-    if not adds and not cuts and not imposed and not option:
+    (terrains : accepter plus de terrains que le plafond conseillé).
+    basics : section « Basiques », {"name", "qty" (nombre voulu), "deck", "proposed", "floor"} ; + / - changent qty,
+    p (on_floor(nom, qty)) en fait le plancher de ce deck (floor) ; dicts relus par l'appelant après coup.
+    locked : section « Verrouillés » (terrains du deck gardés par prudence, non cochable) ; d (on_unlock(nom)) :
+    remplaçable pour ce deck, ligne retirée. extras : section « Terrains utilitaires », en dernier, à cocher (jamais
+    cochés au départ), rendus avec les ajouts.
+    lands : terrains de la liste d'entrée (écran des terrains) : nombre courant en tête, suivant les coches.
+    curve : {"deck": [MV des sorts], "mv": {nom : MV}} (équilibrage) : courbe de mana en tête, avant -> après coches.
+    Titre, bilan et courbe restent en haut, les touches en bas ; seule la liste défile."""
+    if not adds and not cuts and not imposed and not option and not basics and not locked and not extras:
         return [], []
     _a, get_app, KeyBindings, *_ = _pt()
     from vault_obsidian import scry_url
     open_url = open_url or open_keep_focus
     rows = ([["option", {"name": option["name"], "desc": "", "rank": None}]] if option else []) \
-        + [["cut", p] for p in cuts] + [["add", p] for p in adds] + [["imposed", p] for p in imposed]
+        + [["cut", p] for p in cuts] + [["add", p] for p in adds] + [["imposed", p] for p in imposed] \
+        + [["locked", p] for p in locked] + [["basic", p] for p in basics] + [["extra", p] for p in extras]
     checked = {p["name"] for k, p in rows if k in ("cut", "add")} if preselect else set()
-    st = {"i": 0, "msg": msg, "result": None}
-    qty = {p["name"]: p.get("qty") or 1 for _, p in rows}
+    st = {"i": 0, "msg": msg, "result": None, "find": False, "q": ""}
+
+    def visible():
+        """Indices des lignes affichées : toutes, ou celles dont le nom contient le filtre de f (option masquée)."""
+        q = st["q"].lower()
+        return [i for i, (k, p) in enumerate(rows) if not q or (k != "option" and q in p["name"].lower())]
+
+    def snap():
+        """Ligne choisie ramenée sur une ligne affichée (filtre changé, ligne retirée par b, e, r ou d)."""
+        vis = visible()
+        if vis and st["i"] not in vis:
+            st["i"] = next((i for i in vis if i > st["i"]), vis[-1])
+
+    def move(step):
+        vis = visible()
+        if vis:
+            snap()
+            st["i"] = vis[max(0, min(len(vis) - 1, vis.index(st["i"]) + step))]
+    qty = {p["name"]: p.get("qty") or 1 for k, p in rows if k != "basic"}
+
+    def shown(k, p):
+        if k != "basic":
+            return p
+        return dict(p, rank=None, desc=f"au deck {p['deck']} · proposés {p['proposed']} · plancher {p['floor']}")
 
     def selection():
         return ([p["name"] for k, p in rows if k == "cut" and p["name"] in checked],
-                [p["name"] for k, p in rows if k == "add" and p["name"] in checked])
+                [p["name"] for k, p in rows if k in ("add", "extra") and p["name"] in checked])
+
+    def header():
+        cs, ad = selection()
+        n = total_after(total, [x for x in cs for _ in range(qty[x])], [x for x in ad for _ in range(qty[x])]) \
+            + sum(p["qty"] - p["proposed"] for p in basics)
+        out = [("bold", f"{title} : {n} / {target}" + ("" if lands is None else f" · {lands + n - total} terrains") + "\n"), ("", (_state_line(b) if state is None else state) + "\n")]
+        if curve:
+            after = list(curve["deck"])
+            for x in cs:
+                if x in curve["mv"]:            # terrain (écran des terrains) : hors courbe
+                    after.remove(curve["mv"][x])
+            out += [("", "\n")] + curve_lines(curve["deck"], after + [curve["mv"][x] for x in ad if x in curve["mv"]])
+        return out
 
     def text():
-        cs, ad = selection()
+        snap()                          # b, e, r, d retirent une ligne : la sélection reste dans le filtre
         cols = get_app().output.get_size().columns          # relu à chaque affichage : suit le redimensionnement
         name_max = max((len(_label(p)) for _, p in rows), default=10)
-        roles_max = max((len(_roles(p)) for _, p in rows), default=5)
-        n = total_after(total, [x for x in cs for _ in range(qty[x])], [x for x in ad for _ in range(qty[x])])
-        out = [("bold", f"{title} : {n} / {target}\n"), ("", (_state_line(b) if state is None else state) + "\n")]
+        roles_max = max((len(_roles(shown(k, p))) for k, p in rows), default=5)
+        out = []
         section = None
-        for i, (k, p) in enumerate(rows):
+        for i in visible():
+            k, p = rows[i]
             if k != section:
                 section = k
                 out.append(("bold", {"option": "\nOption\n", "cut": "\nRetirer\n", "add": "\nAjouter\n",
-                                     "imposed": "\nImposés (r : retirer de ce deck)\n"}[k]))
-            on = option["checked"] if k == "option" else (k == "imposed" or p["name"] in checked)   # imposé : gardé
-            line = _row_line(p, on, cols, name_max, roles_max)
+                                     "imposed": "\nImposés (r : retirer de ce deck)\n",
+                                     "extra": "\nTerrains utilitaires (non chiffrés par la manabase ; Espace : ajouter, "
+                                              "des retraits suivent jusqu'à la taille du deck)\n",
+                                     "locked": "\nVerrouillés (d : rendre remplaçable dans ce deck)\n",
+                                     "basic": "\nBasiques (+ - nombre voulu, p : en faire le plancher de ce deck)\n"}[k]))
+            on = option["checked"] if k == "option" else (k in ("imposed", "locked", "basic") or p["name"] in checked)
+            line = _row_line(shown(k, p), on, cols, name_max, roles_max)
             if i == st["i"]:
                 out.append(("[SetCursorPosition]", ""))     # la fenêtre défile pour garder la ligne visible
             out.append(("reverse" if i == st["i"] else "", line))
         return out
 
     def footer():
-        out = [("", "↑↓ naviguer  Espace cocher  → Scryfall  b bannir" + ("  c cœur du deck" if on_core else "")
+        if st["find"]:
+            return [("bold", f"Recherche : {st['q']}▏"),
+                    ("", f"  ({len(visible())} ligne(s) ; Entrée garder le filtre, Échap l'effacer)")]
+        out = [("", ("" if not st["q"] else f"Filtre « {st['q']} » (f pour le changer)\n")
+                + "↑↓ naviguer  f chercher  Espace cocher  → Scryfall  b bannir (tous les decks)" + ("  c cœur du deck" if on_core else "")
                     + ("  e exclure de ce deck" if on_exclude else "")
-                    + ("  r retirer (imposé)" if on_retire else "") + "  Entrée valider  Échap sortir")]
+                    + ("  r retirer (imposé)" if on_retire else "") + ("  + - basiques" if basics else "")
+                    + ("  p plancher" if on_floor else "") + ("  d déverrouiller" if on_unlock else "") + "  Entrée valider  Échap sortir")]
         if st["msg"]:
             out.append(("fg:ansired", "\n" + st["msg"]))
         return out
 
     kb = KeyBindings()
+    from prompt_toolkit.filters import Condition
+    from prompt_toolkit.keys import Keys
+    finding = Condition(lambda: st["find"])
+    normal = ~finding                   # en recherche, b, e, r... s'écrivent au lieu d'agir
 
     @kb.add("up")
     def _(e):
-        st["i"] = max(0, st["i"] - 1)
+        move(-1)
 
     @kb.add("down")
     def _(e):
-        st["i"] = min(len(rows) - 1, st["i"] + 1)
+        move(1)
 
-    @kb.add("space")
+    @kb.add("pageup")                  # terrains utilitaires : des centaines de lignes
+    def _(e):
+        move(-20)
+
+    @kb.add("pagedown")
+    def _(e):
+        move(20)
+
+    @kb.add("f", filter=normal)
+    def _(e):
+        st["find"], st["msg"] = True, ""
+
+    @kb.add(Keys.Any, filter=finding)
+    def _(e):
+        if e.data.isprintable():
+            st["q"] += e.data
+            snap()
+
+    @kb.add("backspace", filter=finding)
+    def _(e):
+        st["q"] = st["q"][:-1]
+        snap()
+
+    @kb.add("enter", filter=finding)
+    def _(e):
+        st["find"] = False
+        if not visible():               # rien trouvé : le filtre ne masquerait que tout
+            st["msg"], st["q"] = f"Aucune ligne pour « {st['q']} » : filtre effacé.", ""
+
+    @kb.add("escape", filter=finding)
+    def _(e):
+        st["find"], st["q"] = False, ""
+
+    @kb.add("space", filter=normal)
     def _(e):
         if rows and rows[st["i"]][0] == "imposed":
             st["msg"] = "Terrain imposé : r pour le retirer de ce deck."
+        elif rows and rows[st["i"]][0] == "locked":
+            st["msg"] = "Terrain verrouillé : d pour le rendre remplaçable dans ce deck."
+        elif rows and rows[st["i"]][0] == "basic":
+            st["msg"] = "Basique : + / - pour changer le nombre, p pour en faire le plancher de ce deck."
         elif rows and rows[st["i"]][0] == "option":
             option["checked"] = not option["checked"]
             st["msg"] = ""
@@ -177,23 +309,23 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
             checked.symmetric_difference_update({rows[st["i"]][1]["name"]})
             st["msg"] = ""
 
-    @kb.add("right")
+    @kb.add("right", filter=normal)
     def _(e):
         if rows and rows[st["i"]][0] != "option":
             open_url(scry_url({"name": rows[st["i"]][1]["name"]}))
 
-    @kb.add("b")
+    @kb.add("b", filter=normal)
     def _(e):
         if not rows or rows[st["i"]][0] == "option":
             return
         name = rows.pop(st["i"])[1]["name"]
         checked.discard(name)
-        said = on_ban(name)                # message propre à l'appelant (terrains : banni pour tous les decks)
+        said = on_ban(name)                # message de l'appelant : b bannit pour tous les decks, e pour ce deck
         st["i"] = min(st["i"], max(0, len(rows) - 1))
-        st["msg"] = said or f"{name} : bannie des suggestions de ce deck (config/sets_config.json)."
+        st["msg"] = said or f"{name} : bannie pour tous les decks (config/choix_cartes.json)."
 
     if on_core:
-        @kb.add("c")
+        @kb.add("c", filter=normal)
         def _(e):
             if not rows:
                 return
@@ -205,10 +337,10 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
             checked.discard(p["name"])
             on_core(p["name"])
             st["i"] = min(st["i"], max(0, len(rows) - 1))
-            st["msg"] = f"{p['name']} : cœur du deck, plus jamais proposée au retrait (config/sets_config.json)."
+            st["msg"] = f"{p['name']} : cœur du deck, plus jamais proposée au retrait (config/choix_cartes.json)."
 
     if on_exclude:
-        @kb.add("e")
+        @kb.add("e", filter=normal)
         def _(e):
             if not rows:
                 return
@@ -220,10 +352,10 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
             checked.discard(p["name"])
             on_exclude(p["name"])
             st["i"] = min(st["i"], max(0, len(rows) - 1))
-            st["msg"] = f"{p['name']} : plus jamais proposé pour ce deck (config/sets_config.json)."
+            st["msg"] = f"{p['name']} : plus jamais proposé pour ce deck (config/choix_cartes.json)."
 
     if on_retire:
-        @kb.add("r")
+        @kb.add("r", filter=normal)
         def _(e):
             if not rows:
                 return
@@ -234,23 +366,67 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
             rows.pop(st["i"])
             on_retire(p["name"])
             st["i"] = min(st["i"], max(0, len(rows) - 1))
-            st["msg"] = f"{p['name']} : retiré de ce deck, plus jamais imposé (config/sets_config.json)."
+            st["msg"] = f"{p['name']} : retiré de ce deck, plus jamais imposé (config/choix_cartes.json)."
 
-    @kb.add("enter")
+    if on_unlock:
+        @kb.add("d", filter=normal)
+        def _(e):
+            if not rows:
+                return
+            kind, p = rows[st["i"]]
+            if kind != "locked":
+                st["msg"] = "d : seulement pour un terrain verrouillé (section Verrouillés)."
+                return
+            rows.pop(st["i"])
+            on_unlock(p["name"])
+            st["i"] = min(st["i"], max(0, len(rows) - 1))
+            st["msg"] = f"{p['name']} : remplaçable dans ce deck (config/choix_cartes.json), propositions refaites à Entrée."
+
+    def basic_row():
+        if rows and rows[st["i"]][0] == "basic":
+            return rows[st["i"]][1]
+        st["msg"] = "+ - p : seulement pour un basique (section Basiques)."
+        return None
+
+    @kb.add("+", filter=normal)
+    def _(e):
+        p = basic_row()
+        if p:
+            p["qty"] += 1
+            st["msg"] = ""
+
+    @kb.add("-", filter=normal)
+    def _(e):
+        p = basic_row()
+        if p and p["qty"] > 0:
+            p["qty"] -= 1
+            st["msg"] = (f"{p['name']} sous le plancher ({p['floor']}) pour cet écran : p pour en faire le plancher "
+                         "de ce deck." if p["qty"] < p["floor"] else "")
+
+    if on_floor:
+        @kb.add("p", filter=normal)
+        def _(e):
+            p = basic_row()
+            if p:
+                p["floor"] = p["qty"]
+                on_floor(p["name"], p["qty"])
+                st["msg"] = f"{p['name']} : plancher de ce deck fixé à {p['qty']} (config/choix_cartes.json)."
+
+    @kb.add("enter", filter=normal)
     def _(e):
         st["result"] = selection()     # compte faux : la session applique et repropose de quoi combler
         e.app.exit()
 
-    @kb.add("escape")
+    @kb.add("escape", filter=normal)
     @kb.add("c-c")
     def _(e):
         e.app.exit()
 
-    _run(text, footer, kb, pt_input, pt_output)
+    _run(text, footer, kb, pt_input, pt_output, header)
     return st["result"]
 
 
-def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=None):
+def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=None, curve=None):
     """Écran 2, tout le deck par catégorie : noms marqués pour retrait (Entrée) ; None si Échap.
     rows : [(catégorie, {"name", "cats", "rank"})], une ligne par catégorie où la carte compte ; la marquer
     la marque partout. core : noms du cœur protégé (touche c de l'écran 1). Touches : ↑ ↓, Espace marquer
@@ -271,8 +447,7 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
         cols = get_app().output.get_size().columns
         name_max = max(len(shown(p)["name"]) for _, p in rows)
         roles_max = max(len(_roles(p)) for _, p in rows)
-        names = {p["name"] for _, p in rows}
-        out = [("bold", f"Deck complet : {len(names)} cartes (hors terrains), {len(marked)} à retirer\n")]
+        out = []
         section = None
         for i, (k, p) in enumerate(rows):
             if k != section:
@@ -336,5 +511,15 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
     def _(e):
         e.app.exit()
 
-    _run(text, footer, kb, pt_input, pt_output)
+    def header():
+        names = {p["name"] for _, p in rows}
+        out = [("bold", f"Deck complet : {len(names)} cartes (hors terrains), {len(marked)} à retirer\n")]
+        if curve:
+            after = list(curve["deck"])
+            for x in marked:
+                after.remove(curve["mv"][x])
+            out += [("", "\n")] + curve_lines(curve["deck"], after)
+        return out
+
+    _run(text, footer, kb, pt_input, pt_output, header)
     return st["result"]

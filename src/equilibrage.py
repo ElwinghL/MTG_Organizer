@@ -13,8 +13,9 @@ Avec --landfall, une fetch compte aussi dans l'utilitaire (deux déclencheurs po
 Ajouts : cartes légales, dans l'identité, classées par rang EDHREC (bulk Scryfall), les
 polyvalentes favorisées ; valeur de mana bornée par --cout-min / --cout-max (tous les ajouts, ramp compris) ;
 jamais de Game Changer ni de carte bannie pour ce deck
-(touche b, « suggestions_bannies » de config/sets_config.json). Retraits : cartes à une seule fonction ; jamais le commandant, un
-terrain, une carte maison ni une carte du cœur du deck (touche c, « coeur » de config/sets_config.json).
+(touche e, « suggestions_bannies » de config/choix_cartes.json) ou pour tous les decks (touche b,
+« suggestions_bannies_partout »). Retraits : cartes à une seule fonction ; jamais le commandant, un
+terrain, une carte maison ni une carte du cœur du deck (touche c, « coeur » de config/choix_cartes.json).
 
 Seul, le script écrit rapports/<deck>.equilibrage.txt (et .json : données, options). Avec --interactif, deux écrans :
 suggestions à cocher (↑ ↓, Espace, → Scryfall, b = bannir la suggestion pour ce deck, c = cœur du deck,
@@ -42,7 +43,7 @@ from manabase import (LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, fetch_spec, find_ca
                       is_land, options_hash, parse_deck)
 from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
 from scryfall_bulk import lien  # noqa: E402
-from sets_config import load_config  # noqa: E402
+from choix_cartes import load_choix  # noqa: E402
 from journal_choix import Journal  # noqa: E402
 import regles_speciales as rs  # noqa: E402
 import vues.texte as vt  # noqa: E402
@@ -323,11 +324,11 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
         notes.append("Commandant inconnu : pioche non ajustée, identité déduite des cartes du deck.")
         identity = set().union(*(set(c["identity"]) for _, c in deck if not is_land_card(c)))
     identity &= set("WUBRG")
-    cfg = load_config()
-    banned = cfg["suggestions_bannies"].get(stem, []) if stem else []
+    cfg = load_choix()
+    banned = (cfg["suggestions_bannies"].get(stem, []) if stem else []) + cfg["suggestions_bannies_partout"]
     core = cfg["coeur"].get(stem, []) if stem else []
     if core:
-        notes.append("Cœur du deck (jamais proposé au retrait, config/sets_config.json) : " + ", ".join(core))
+        notes.append("Cœur du deck (jamais proposé au retrait, config/choix_cartes.json) : " + ", ".join(core))
     for n in banned:
         if find_card(oracle, alias, n) is None:
             notes.append(f"suggestions_bannies : « {n} » ne correspond à aucune carte (faute de frappe ?)")
@@ -401,7 +402,7 @@ class EquilibrageSession:
         self.new = Path(rep_dir) / f"{stem}.equilibrage_propose.txt"
         self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse(prop_path)
         self.ecran, self.msg, self.changed, self.done, self.freed = "suggestions", "", False, False, set()
-        self.banned, self.cored = [], []   # touches b et c depuis le dernier écran validé (journal)
+        self.banned, self.cored, self.excluded = [], [], []   # touches b, c, e depuis le dernier écran validé (journal)
         self.journal = Journal("equilibrage", stem, cmd, opts)
 
     def _analyse(self, path):
@@ -434,17 +435,23 @@ class EquilibrageSession:
                 "categories": [k for k in self.b if k != "terrains" and name in self.b[k]["cartes"]]}
 
     def ban(self, name):
-        from sets_config import ban_suggestion
-        ban_suggestion(self.stem, name)
+        from choix_cartes import ban_suggestion_all
+        ban_suggestion_all(name)
         self.banned.append(name)
+        return f"{name} : bannie des suggestions, pour tous les decks (config/choix_cartes.json)."
+
+    def exclude(self, name):
+        from choix_cartes import ban_suggestion
+        ban_suggestion(self.stem, name)
+        self.excluded.append(name)
 
     def protect(self, name):
-        from sets_config import mark_core
+        from choix_cartes import mark_core
         mark_core(self.stem, name)
         self.cored.append(name)
 
     def set_core(self, name, on):
-        from sets_config import mark_core, unmark_core
+        from choix_cartes import mark_core, unmark_core
         (mark_core if on else unmark_core)(self.stem, name)
         (self.freed.discard if on else self.freed.add)(name)
         if on:
@@ -453,7 +460,7 @@ class EquilibrageSession:
             self.cored.remove(name)
 
     def _deck_rows(self):
-        core = {c.lower() for c in load_config()["coeur"].get(self.stem, [])}
+        core = {c.lower() for c in load_choix()["coeur"].get(self.stem, [])}
         b = self.b
         protected = {n for k in b if k != "terrains" for n in b[k]["cartes"] if n.lower() in core}
 
@@ -467,11 +474,24 @@ class EquilibrageSession:
                         "rank": c.get("edhrec") if c else None, "star": bool(c) and draw_by_others(c)})
         return [row(k, n) for k in b if k != "terrains" for n in sorted(shown(k))]
 
+    def curve(self):
+        """Courbe de l'écran : {"deck": MV des sorts de la liste courante (ni terrains ni commandant),
+        "mv": {nom : MV} des sorts du deck et des cartes proposées}, pour recalculer la courbe selon les coches."""
+        deck, mv = [], {}
+        for e in parse_deck(self.new if self.changed else self.prop_path):
+            c = find_card(self.oracle, self.alias, e["name"]) if e["name"] else None
+            if c and not is_land(c) and c is not self.cmd:
+                deck += [c["cmc"]] * e["qty"]
+                mv[e["name"]] = mv[c["name"]] = c["cmc"]     # lignes de l'écran deck : nom Scryfall
+        for p in self.adds + self.cuts:
+            mv[p["name"]] = find_card(self.oracle, self.alias, p["name"])["cmc"]
+        return {"deck": deck, "mv": mv}
+
     def screen(self):
         if self.ecran == "suggestions":
             return {"ecran": "suggestions", "b": self.b, "adds": self.adds, "cuts": self.cuts, "total": self.total,
                     "target": self.target, "msg": self.msg}
-        return {"ecran": "deck", "rows": self._deck_rows(), "core": load_config()["coeur"].get(self.stem, [])}
+        return {"ecran": "deck", "rows": self._deck_rows(), "core": load_choix()["coeur"].get(self.stem, [])}
 
     def submit(self, picked):
         """picked : (noms retirés, noms ajoutés) cochés à l'écran suggestions, None = Échap."""
@@ -482,13 +502,14 @@ class EquilibrageSession:
             for p in props:
                 n = p["name"]
                 # Échap : rien n'est appliqué, seules les touches b et c (déjà écrites) comptent
-                action = ("bannie" if n in self.banned else "coeur" if n in self.cored else "cochee" if n in coches
+                action = ("bannie" if n in self.banned else "exclue" if n in self.excluded
+                          else "coeur" if n in self.cored else "cochee" if n in coches
                           else "ignoree" if picked is not None else None)
                 if action:
                     lignes.append({"carte": n, "sens": sens, "action": action, "rang": p["rank"],
                                    "categories": p["cats"]})
         self.journal.choix("suggestions", lignes)
-        self.banned, self.cored = [], []
+        self.banned, self.cored, self.excluded = [], [], []
         if picked is None:
             self.done = True
             return

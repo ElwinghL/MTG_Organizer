@@ -29,6 +29,10 @@ RAINBOW_VALE = carte("Rainbow Vale", "Land",
 CITY = carte("City of Brass", "Land",
              "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.", "WUBRG")
 
+CABIN = ("({T}: Add {G}.)\nThis land enters tapped unless you control three or more other Forests.\nWhen this land "
+         "enters untapped, create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 "
+         "life.\")")
+
 SYN = {"fam": {}, "landfall": None, "lifeloss": None, "lifegain": None}
 
 
@@ -148,6 +152,86 @@ class Bonus(EtatGlobal):
         self.assertLess(mb.land_bonus(CITY, SYN), mb.land_bonus(sans_malus, SYN))
 
 
+class BesoinsDeLaCourbe(unittest.TestCase):
+    """Relance de la manabase après l'équilibrage (chaîne) : seulement si ce qu'elle lit de la courbe change."""
+
+    def sort(self, nom, cost, cmc):
+        return dict(carte(nom, "Sorcery", "", "G"), cost=cost, cmc=cmc)
+
+    def setUp(self):
+        mb.apply_deck_scale(99)
+
+    def test_un_sort_echange_au_meme_cout_ne_relance_pas(self):
+        avant = mb.mana_needs([(self.sort("A", "{1}{G}", 2), 10), (self.sort("B", "{3}{G}{G}", 5), 5)], {"G"})
+        apres = mb.mana_needs([(self.sort("A", "{1}{G}", 2), 10), (self.sort("C", "{3}{G}{G}", 5), 5)], {"G"})
+        self.assertEqual(mb.needs_change(avant, apres), [])
+
+    def test_courbe_qui_monte_relance_avec_la_raison(self):
+        # 10 sorts à 2 -> 10 sorts à 6 : MV moyenne +4, terrains conseillés en hausse ; GG à 2 : vert plus exigeant
+        avant = mb.mana_needs([(self.sort("A", "{1}{G}", 2), 10)], {"G"})
+        apres = mb.mana_needs([(self.sort("A", "{4}{G}{G}", 6), 10)], {"G"})
+        why = mb.needs_change(avant, apres)
+        self.assertEqual((avant["terrains"], apres["terrains"]), (38, 40))
+        self.assertTrue(why[0].startswith("terrains conseillés 38 → 40"))
+        self.assertEqual(mb.needs_change(apres, apres), [])
+
+
+class JetonsTribaux(unittest.TestCase):
+    ARGOTH = carte("Argoth, Sanctum of Nature", "Land",
+                   "This land enters tapped unless you control a legendary green creature.\n{T}: Add {G}.\n"
+                   "{2}{G}{G}, {T}: Create a 2/2 green Bear creature token, then mill three cards. "
+                   "Activate only as a sorcery.\n(Melds with Titania, Voice of Gaea.)", "G")
+    COUNTRYSIDE = carte("Abundant Countryside", "Land",
+                        "{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature "
+                        "spell.\n{6}, {T}: Create a 1/1 colorless Shapeshifter creature token with changeling. "
+                        "(It's every creature type.)")
+    MIRRORPOOL = carte("Mirrorpool", "Land",
+                       "This land enters tapped.\n{T}: Add {C}.\n{4}{C}, {T}, Sacrifice this land: Create a token "
+                       "that's a copy of target creature you control.")
+    VAULT = carte("Treasure Vault", "Artifact Land",
+                  "{T}: Add {C}.\n{X}{X}, {T}, Sacrifice this land: Create X Treasure tokens.")
+    FIELD = carte("Field of the Dead", "Land",
+                  "This land enters tapped.\n{T}: Add {C}.\nWhenever this land or another land you control enters, "
+                  "if you control seven or more lands with different names, create a 2/2 black Zombie creature token.")
+
+    def setUp(self):
+        self._sauve = list(mb.KEYWORDS), list(mb.TRIBAL)
+        mb.KEYWORDS[:] = ["token"]
+
+    def tearDown(self):
+        mb.KEYWORDS[:], mb.TRIBAL[:] = self._sauve
+
+    def test_deck_tribal_jetons_du_type_seulement(self):
+        # deck d'Ours avec --mot-cle token : un jeton Treasure ou Zombie ne sert pas le tribal
+        mb.TRIBAL[:] = ["bear"]
+        hits = [c["name"] for c in (self.ARGOTH, self.COUNTRYSIDE, self.MIRRORPOOL, self.VAULT, self.FIELD)
+                if mb.keyword_hit(c)]
+        self.assertEqual(hits, ["Argoth, Sanctum of Nature", "Abundant Countryside", "Mirrorpool"])
+
+    def test_types_cites_par_les_sorts_du_deck(self):
+        # Sporecrown Thallid (deck Fungus) fait compter les Saprolings ; un jeton donné à l'adversaire (Beast
+        # Within) ou « non-Human » ne citent pas un type joué
+        sauve = set(mb.CREATURE_TYPES)
+        mb.CREATURE_TYPES.update({"Fungus", "Saproling", "Human", "Beast"})
+        try:
+            got = mb.cited_creature_types([
+                carte("Sporecrown Thallid", "Creature — Fungus",
+                      "Each other creature you control that's a Fungus or Saproling gets +1/+1."),
+                carte("Return of the Wildspeaker", "Instant",
+                      "Choose one —\n• Draw cards equal to the greatest power among non-Human creatures you "
+                      "control.\n• Non-Human creatures you control get +3/+3 until end of turn."),
+                carte("Beast Within", "Instant",
+                      "Destroy target permanent. Its controller creates a 3/3 green Beast creature token.")])
+        finally:
+            mb.CREATURE_TYPES.clear()
+            mb.CREATURE_TYPES.update(sauve)
+        self.assertEqual(got, {"fungus": "Sporecrown Thallid", "saproling": "Sporecrown Thallid"})
+
+    def test_sans_tribal_tout_jeton_compte(self):
+        mb.TRIBAL[:] = []
+        self.assertEqual((mb.keyword_hit(self.VAULT), mb.keyword_hit(self.FIELD)), (["token"], ["token"]))
+
+
 class Exclusions(EtatGlobal):
     def test_terrain_banni(self):
         mb.BANNED_LANDS.add("arcane sanctum")
@@ -173,6 +257,104 @@ class Exclusions(EtatGlobal):
         mb.NO_BASICS[0] = True
         self.assertIsNotNone(mb.land_exclusion(WILDS, ctx(), True))
         self.assertIsNone(mb.land_exclusion(DELTA, ctx(), True))      # fetch typé : garde son intérêt
+
+
+class TerrainsUtilitaires(EtatGlobal):
+    """Terrains que la manabase ne propose pas (effet qu'elle ne sait pas chiffrer) : listés pour l'écran."""
+
+    def test_ecartes_listes_avec_leur_raison_si_le_deck_y_repond(self):
+        cabin = carte("Gingerbread Cabin", "Land — Forest", CABIN, "G", edhrec=2944)
+        arena = carte("Arena", "Land", "{3}, {T}: Tap target creature you control and target creature of an "
+                                       "opponent's. Each of those creatures deals damage equal to its power to the other.",
+                      "", edhrec=8487)
+        cradle = carte("Gaea's Cradle", "Legendary Land", "{T}: Add {G} for each creature you control.", "G",
+                       gc=True, edhrec=442)
+        mdfc = dict(carte("Turntimber Symbiosis // Turntimber, Serpentine Wood", "Sorcery", "Look at the top seven "
+                          "cards. You may put a creature card onto the battlefield with three +1/+1 counters on it.",
+                          "G", edhrec=2367), mdfc_land=True)
+        tour = carte("Reliquary Tower", "Land", "You have no maximum hand size.\n{T}: Add {C}.", "", edhrec=20)
+        sort = carte("Sort Vert", "Sorcery", "Draw a card.", "G", edhrec=1)
+        bleu = carte("Terrain Bleu", "Land", "{T}: Add {U}.", "U", edhrec=5)
+        vale = carte("Rainbow Vale", "Land", "{T}: Add one mana of any color. An opponent gains control of Rainbow "
+                                             "Vale at the beginning of the next end phase.", "WUBRG", "", edhrec=3)
+        cards = {c["name"].lower(): c for c in (cabin, arena, cradle, mdfc, tour, sort, bleu, vale, SHOCK)}
+        deck = dict(ctx(), spells=[(carte(f"Ours {i}", "Creature — Bear", "Put a +1/+1 counter on it.", "G"), 1)
+                                   for i in range(10)])
+        out = dict(mb.utility_lands(cards, set(), {"G"}, deck, {"Forest": 20}))
+        # Reliquary Tower : rien n'y répond dans le deck ; Rainbow Vale « interdit », Terrain Bleu hors identité
+        self.assertEqual(sorted(out), ["Arena", "Gaea's Cradle", "Gingerbread Cabin",
+                                       "Turntimber Symbiosis // Turntimber, Serpentine Wood"])
+        self.assertTrue(out["Gaea's Cradle"].startswith("game changer · "))
+        self.assertTrue(out["Turntimber Symbiosis // Turntimber, Serpentine Wood"].startswith("double face : sort / terrain · "))
+        self.assertTrue(out["Gingerbread Cabin"].startswith("une seule couleur · Forest ×20"))
+        self.assertTrue(out["Arena"].startswith("sans mana · "))
+        self.assertNotIn("Arena", dict(mb.utility_lands(cards, {"arena"}, {"G"}, deck, {"Forest": 20})))   # au deck
+
+    def test_pertinence_pour_le_deck_avant_le_rang(self):
+        # deck d'Ours : Argoth (crée des Bears) passe devant un terrain bien mieux classé sans lien avec le deck,
+        # et la ligne dit pourquoi ; Gingerbread Cabin compte les Forests du deck
+        argoth = carte("Argoth, Sanctum of Nature", "Legendary Land", "{T}: Add {G}.\n{2}{G}{G}, {T}: Create a "
+                       "2/2 green Bear creature token.", "G", edhrec=3947)
+        tour = carte("Reliquary Tower", "Land", "You have no maximum hand size.\n{T}: Add {C}.", "", edhrec=20)
+        cabin = carte("Gingerbread Cabin", "Land — Forest", CABIN, "G", edhrec=2944)
+        c = dict(ctx(), spells=[(carte(f"Ours {i}", "Creature — Bear", "", "G"), 1) for i in range(10)])
+        mb.CREATURE_TYPES.add("Bear")                  # rempli par main d'après l'index Scryfall
+        try:
+            out = mb.utility_lands({x["name"].lower(): x for x in (argoth, tour, cabin)}, set(), {"G"}, c,
+                                   {"Forest": 20})
+        finally:
+            mb.CREATURE_TYPES.discard("Bear")
+        # Reliquary Tower : rien n'y répond dans ce deck, absente de la section
+        self.assertEqual([n for n, _ in out], ["Argoth, Sanctum of Nature", "Gingerbread Cabin"])
+        self.assertTrue(out[0][1].endswith("· Bear"))
+        self.assertIn("· Forest ×20", out[1][1])
+
+    def test_terrain_de_mana_seul_pas_utilitaire(self):
+        # fetch ou mana seul : le rôle de l'optimiseur, pas de cette section
+        # ; une fetch à deux terrains (Blighted Woodland) est de la rampe : gardée si le deck a des basiques
+        simple = carte("Terrain Vert", "Land", "{T}: Add {G}.", "G", edhrec=1)
+        blighted = carte("Blighted Woodland", "Land", "{T}: Add {C}.\n{3}{G}, {T}, Sacrifice this land: Search your "
+                         "library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.",
+                         edhrec=995)
+        cards = {c["name"].lower(): c for c in (simple, WILDS, blighted)}
+        self.assertEqual([n for n, _ in mb.utility_lands(cards, set(), {"G"}, ctx(), {"Forest": 20})],
+                         ["Blighted Woodland"])
+
+    def test_couleur_citee_hors_identite_ecartee(self):
+        # « Red legendary creatures you control » : un deck vert n'en a pas, quoique le terrain soit incolore
+        def band(nom, couleur):
+            return carte(nom, "Land", f"{couleur} legendary creatures you control have \"bands with other legendary "
+                         "creatures.\"", "", edhrec=9000)
+        cards = {c["name"].lower(): c for c in (band("Adventurers' Guildhouse", "Green"),
+                                                 band("Mountain Stronghold", "Red"))}
+        deck = dict(ctx(), spells=[(carte(f"Ours {i}", "Legendary Creature — Bear", "", "G"), 1) for i in range(10)])
+        self.assertEqual(mb.utility_lands(cards, set(), {"G"}, deck),
+                         [("Adventurers' Guildhouse", "sans mana · créatures, légendaires")])
+
+    def test_type_choisi_compte_pour_un_deck_tribal(self):
+        # Cavern of Souls nomme un type de créature : pour un deck tribal, devant un terrain sans lien
+        cavern = carte("Cavern of Souls", "Land", "As this land enters, choose a creature type.\n{T}: Add {C}.\n"
+                       "{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen "
+                       "type, and that spell can't be countered.", "C", "", edhrec=300)
+        tour = carte("Reliquary Tower", "Land", "You have no maximum hand size.\n{T}: Add {C}.", "", edhrec=20)
+        cards = {c["name"].lower(): c for c in (cavern, tour)}
+        sauve = list(mb.TRIBAL)
+        mb.TRIBAL[:] = ["bear"]
+        try:
+            out = mb.utility_lands(cards, set(), {"G"}, dict(ctx(), tribal=["Bear"], no_tribal=False))
+        finally:
+            mb.TRIBAL[:] = sauve
+        self.assertEqual(out, [("Cavern of Souls", "incolore · type choisi (tribal)")])
+
+    def test_non_human_ne_cite_pas_human(self):
+        # Drannith Ruins : « target non-Human creature » exclut les Humains au lieu de les citer
+        drannith = carte("Drannith Ruins", "Land", "{T}: Add {C}.\n{2}, {T}: Put two +1/+1 counters on target "
+                         "non-Human creature that entered this turn.")
+        mb.CREATURE_TYPES.add("Human")
+        try:
+            self.assertEqual(mb.creature_words(drannith), set())
+        finally:
+            mb.CREATURE_TYPES.discard("Human")
 
 
 class Candidats(EtatGlobal):

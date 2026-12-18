@@ -23,6 +23,8 @@ Utilisation :
     python3 sets_config.py terrains sos
     python3 sets_config.py reinitialiser
 
+Les choix de cartes (terrains bannis, cœur, exclus...) sont dans config/choix_cartes.json (choix_cartes.py).
+
 Un set ajouté à une liste est retiré des deux autres. Les codes sont
 ceux de Scryfall (sos, sta, plst...), insensibles à la casse ; un code inconnu du
 cache Scryfall est signalé (mais accepté).
@@ -65,6 +67,8 @@ _STATE_KEY = {"favori": "favoris", "deconseille": "interdits", "banni": "bannis"
 def load_config():
     """Renvoie {"favoris": [...], "interdits": [...], "terrains": str} (défauts si
     le fichier est absent ou illisible)."""
+    from choix_cartes import migrate
+    migrate()                      # choix de cartes d'avant (terrains_bannis...) : partis avant toute sauvegarde
     cfg = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
     try:
         data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -73,23 +77,6 @@ def load_config():
                 cfg[k] = [str(x).lower() for x in data[k]]
         if isinstance(data.get("terrains"), str):
             cfg["terrains"] = data["terrains"].lower()
-        if isinstance(data.get("terrains_bannis"), list):     # noms de terrains (manabase.py)
-            cfg["terrains_bannis"] = [str(x) for x in data["terrains_bannis"]]
-        sb_ = data.get("suggestions_bannies")                 # {deck : [noms]} (equilibrage.py, touche b)
-        if isinstance(sb_, list) and sb_:
-            # ancien format, commun à tous les decks : impossible de savoir à quels decks l'appliquer
-            raise ValueError("« suggestions_bannies » est maintenant par deck : {\"<deck>\": [\"Carte\", ...]} ; "
-                             "range ces noms sous les decks voulus")
-        if isinstance(sb_, dict):
-            cfg["suggestions_bannies"] = {str(k): [str(x) for x in v] for k, v in sb_.items() if isinstance(v, list)}
-        if isinstance(data.get("terrains_exclus"), dict):     # {deck : [noms]} (manabase.py, touche e)
-            cfg["terrains_exclus"] = {str(k): [str(x) for x in v] for k, v in data["terrains_exclus"].items()
-                                      if isinstance(v, list)}
-        if isinstance(data.get("terrains_retires"), dict):    # {deck : [noms]} (manabase.py, touche r)
-            cfg["terrains_retires"] = {str(k): [str(x) for x in v] for k, v in data["terrains_retires"].items()
-                                       if isinstance(v, list)}
-        if isinstance(data.get("coeur"), dict):               # {deck : [noms]} (equilibrage.py, touche c)
-            cfg["coeur"] = {str(k): [str(x) for x in v] for k, v in data["coeur"].items() if isinstance(v, list)}
         if isinstance(data.get("impressions"), dict):         # {carte : [set, numéro]} (apercu_prints.py)
             cfg["impressions"] = {str(k).lower(): [str(v[0]).lower(), str(v[1])]
                                   for k, v in data["impressions"].items()
@@ -101,10 +88,6 @@ def load_config():
         pass                       # fichier absent : valeurs par défaut
     except ValueError as e:        # ne jamais repartir des défauts : un save les écraserait
         sys.exit(f"{CONFIG_FILE} invalide ({e}) : corrige le fichier puis relance.")
-    cfg.setdefault("suggestions_bannies", {})
-    cfg.setdefault("coeur", {})
-    cfg.setdefault("terrains_retires", {})
-    cfg.setdefault("terrains_exclus", {})
     return cfg
 
 
@@ -180,61 +163,6 @@ def set_commander(stem, name, set_code, num):
     COMMANDERS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def ban_suggestion(deck, name):
-    """Bannit une carte des suggestions de l'équilibrage, pour ce deck seulement (sans doublon)."""
-    cfg = load_config()
-    names = cfg["suggestions_bannies"].setdefault(deck, [])
-    if name.lower() not in {n.lower() for n in names}:
-        names.append(name)
-        save_config(cfg)
-
-
-def ban_land(name):
-    """Terrain banni de la manabase, pour tous les decks (touche b de l'écran des terrains)."""
-    cfg = load_config()
-    names = cfg.setdefault("terrains_bannis", [])
-    if name.lower() not in {n.lower() for n in names}:
-        names.append(name)
-        save_config(cfg)
-
-
-def exclude_land(deck, name):
-    """Terrain plus jamais proposé en ajout pour ce deck, sans être banni des autres (touche e)."""
-    cfg = load_config()
-    names = cfg["terrains_exclus"].setdefault(deck, [])
-    if name.lower() not in {n.lower() for n in names}:
-        names.append(name)
-        save_config(cfg)
-
-
-def retire_land(deck, name):
-    """Terrain imposé (Urborg, Gond Gate..., ou plancher d'un basique) retiré de ce deck (touche r)."""
-    cfg = load_config()
-    names = cfg["terrains_retires"].setdefault(deck, [])
-    if name.lower() not in {n.lower() for n in names}:
-        names.append(name)
-        save_config(cfg)
-
-
-def mark_core(deck, name):
-    """Carte du cœur de ce deck : jamais proposée au retrait par l'équilibrage (sans doublon)."""
-    cfg = load_config()
-    names = cfg["coeur"].setdefault(deck, [])
-    if name.lower() not in {n.lower() for n in names}:
-        names.append(name)
-        save_config(cfg)
-
-
-def unmark_core(deck, name):
-    """Retire une carte du cœur de ce deck (touche c de l'écran « deck complet »)."""
-    cfg = load_config()
-    names = cfg["coeur"].get(deck, [])
-    keep = [n for n in names if n.lower() != name.lower()]
-    if keep != names:
-        cfg["coeur"][deck] = keep
-        save_config(cfg)
-
-
 def save_config(cfg):
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n",
@@ -287,14 +215,9 @@ def main(argv=None):
         return 0
 
     if cmd in ("reinitialiser", "reset"):
+        # impressions et jetons choisis : conservés (les choix de cartes sont dans choix_cartes.json)
         save_config({**{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()},
-                     "terrains_bannis": cfg.get("terrains_bannis", []),   # terrains bannis et impressions
-                     "impressions": cfg.get("impressions", {}),           # choisies : conservés
-                     "jetons": cfg.get("jetons", {}),
-                     "suggestions_bannies": cfg["suggestions_bannies"],
-                     "coeur": cfg["coeur"],
-                     "terrains_retires": cfg["terrains_retires"],
-                     "terrains_exclus": cfg["terrains_exclus"]})
+                     "impressions": cfg.get("impressions", {}), "jetons": cfg.get("jetons", {})})
         print("Configuration réinitialisée.")
         show(load_config())
         return 0

@@ -43,7 +43,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent if HERE.name == "src" else HERE
 sys.path.insert(0, str(HERE))
 
-from scryfall_bulk import LINE_RE, lien  # noqa: E402  (lecteur de ligne commun)
+from scryfall_bulk import LINE_RE, creature_subtypes, lien  # noqa: E402  (lecteur de ligne commun)
 from roles import ROLE_PATTERNS, card_roles  # noqa: E402
 from sets_config import load_commanders, load_config  # noqa: E402
 import regles_speciales as rs  # noqa: E402
@@ -288,11 +288,7 @@ def main_type(c):
 def creature_types(c):
     """Types de créature de la face avant (Merfolk, Time Lord), pour une créature ou une carte Kindred (ex-Tribal).
     Un changelin maison garde ses types écrits (printed_type) : Shapeshifter sert à le retrouver."""
-    head, _, sub = c.get("printed_type", c["type"]).split("//")[0].partition("—")
-    if not any(k in head for k in ("Creature", "Kindred", "Tribal")):
-        return []
-    # Règle 205.3m : Time Lord est le seul type de créature en deux mots (la ligne de type sépare par des espaces).
-    return [w.replace("_", " ") for w in sub.replace("Time Lord", "Time_Lord").split()]
+    return creature_subtypes(c.get("printed_type", c["type"]))
 
 
 def creature_tags(c):

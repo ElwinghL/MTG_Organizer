@@ -31,17 +31,21 @@ class Etapes(unittest.TestCase):
         self.deck = self.tmp / "Deck.txt"
         self.deck.write_text("1 Forest\n", encoding="utf-8")
         (self.tmp / "Deck.manabase_proposee.txt").write_text("1 Forest\n", encoding="utf-8")
-        self._vrais = (chaine.step, chaine.get_shared_index, chaine.reports_dir, ecrans.equilibrage)
+        (self.tmp / "Deck.equilibrage_propose.txt").write_text("1 Forest\n1 Sort\n", encoding="utf-8")
+        self._vrais = (chaine.step, chaine.get_shared_index, chaine.reports_dir, ecrans.equilibrage,
+                       chaine.needs_change)
         self.etapes, self.equilibrages = [], []
         chaine.step = lambda cmd: self.etapes.append([Path(cmd[1]).name] + cmd[2:])
         chaine.get_shared_index = lambda: ({}, {})
         chaine.reports_dir = lambda: self.tmp
 
     def tearDown(self):
-        chaine.step, chaine.get_shared_index, chaine.reports_dir, ecrans.equilibrage = self._vrais
+        (chaine.step, chaine.get_shared_index, chaine.reports_dir, ecrans.equilibrage,
+         chaine.needs_change) = self._vrais
         self._dossier.cleanup()
 
-    def lancer(self, *opts, change=True):
+    def lancer(self, *opts, change=True, courbe=("terrains conseillés 36 → 37",)):
+        chaine.needs_change = lambda avant, apres: list(courbe)
         def faux_equilibrage(prop, stem, cmd, cards, alias, a, target, interactive, rep_dir):
             self.equilibrages.append((prop.name, stem, target, interactive))
             return self.tmp / "Deck.equilibrage_propose.txt" if change else None
@@ -58,9 +62,22 @@ class Etapes(unittest.TestCase):
             ["homogeneise_sets.py", str(self.tmp / "Deck.manabase_proposee.txt"), "--nom", "Deck.txt",
              "--no-clipboard"]])
 
+    def test_courbe_presque_inchangee_liste_equilibree_gardee_sans_relance(self):
+        self.lancer(courbe=())
+        self.assertEqual([e[0] for e in self.etapes], ["manabase.py", "homogeneise_sets.py"])
+        self.assertEqual((self.tmp / "Deck.manabase_proposee.txt").read_text(encoding="utf-8"), "1 Forest\n1 Sort\n")
+
     def test_equilibrage_sans_changement_pas_de_relance(self):
         self.lancer(change=False)
         self.assertEqual([e[0] for e in self.etapes], ["manabase.py", "homogeneise_sets.py"])
+
+    def test_echap_avec_cartes_en_trop_manabase_relancee(self):
+        # Échap sans rien valider, 2 cartes pour 1 : seule la manabase propose des retraits de terrains
+        prop = self.tmp / "Deck.manabase_proposee.txt"
+        prop.write_text("1 Forest\n1 Sort\n", encoding="utf-8")
+        self.lancer("--taille", "1", change=False, courbe=())
+        self.assertEqual(self.etapes[1][:2], ["manabase.py", str(prop)])
+        self.assertEqual(self.etapes[1][-2:], ["--nom", "Deck.txt"])
 
     def test_sans_equilibrage_ni_homogeneisation(self):
         self.lancer("--sans-equilibrage", "--no-homogeneise")

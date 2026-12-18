@@ -64,6 +64,15 @@ def _c(code, s):
     return f"\033[{code}m{s}\033[0m" if _USE_COLOR else s
 
 
+def creature_subtypes(type_line):
+    """Types de créature d'une ligne de type (Merfolk, Time Lord), face avant ; vide hors créature / Kindred.
+    Règle 205.3m : Time Lord est le seul type de créature en deux mots (la ligne de type sépare par des espaces)."""
+    head, _, sub = type_line.split("//")[0].partition("—")
+    if not re.search(r"Creature|Kindred|Tribal", head):
+        return []
+    return [w.replace("_", " ") for w in sub.replace("Time Lord", "Time_Lord").split()]
+
+
 def lien(chemin):
     """Chemin cliquable (lien OSC 8 vers file://) si la sortie est un terminal, sinon le texte seul :
     rapports, presse-papier et sorties redirigées restent sans séquence d'échappement."""
@@ -517,9 +526,9 @@ def _add_custom_cards(data):
     if changelings:                 # changelin : tous les types de créature à la fois
         all_types = set()
         for ci in oracle.values():
-            t = ci.get("type", "")
-            if "—" in t and re.search(r"Creature|Kindred|Tribal", t) and "Land" not in t:
-                all_types.update(t.split("—", 1)[1].split())
+            # carte non légale (B.F.M. : « The Biggest, Baddest... ») : pas de vrai type de créature
+            if ci.get("legal", True) and "Land" not in ci.get("type", ""):
+                all_types.update(creature_subtypes(ci.get("type", "")))
         for i in changelings:
             i["printed_type"] = i["type"]   # tags du vault : types écrits (Shapeshifter), pas les ~300
             head = i["type"].split("—", 1)[0].strip()

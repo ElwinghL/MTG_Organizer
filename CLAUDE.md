@@ -33,7 +33,7 @@
 - `decklist/`, `originaux/`, `config/`, `rapports/`, `vault/`, `scryfall_data/` are gitignored user data: never assume git can restore them.
 
 ## Known pitfalls
-- `config/sets_config.json` holds the user's preferences (sets, `terrains_bannis`). An invalid JSON stops the scripts on purpose: never "fix" it by rewriting defaults.
+- `config/sets_config.json` (sets, prints) and `config/choix_cartes.json` (card choices: `terrains_bannis`, core, exclusions, floors) hold the user's preferences. An invalid JSON stops the scripts on purpose: never "fix" it by rewriting defaults.
 - Card tables (FORCED_PRINTS, LAND_NAMES...) are keyed by the Scryfall name: use `oracle_key()`, never the decklist name (Barrow-Downs -> bojuka bog).
 - Decklist lines are read by `scryfall_bulk.LINE_RE` only; do not add another parser.
 
