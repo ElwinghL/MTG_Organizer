@@ -59,6 +59,12 @@
 - Before starting a chantier, create `.claude/chantiers/<short-name>.md`: start date, problem, files touched, plan, status checklist. Keep the status up to date.
 - Commit only your own changes (stage your hunks with `git apply --cached` if another agent has uncommitted edits in the same file). Once the work is finished and committed, delete the chantier file.
 
+## Session roles (ESSENTIAL)
+The user runs several Claude sessions on this project, each named after its role. A session that does not know its role asks the user before changing anything. Sessions reach each other by name (`ListAgents`, then `SendMessage`).
+- **TODO**: owns `.claude/chantiers/TODO.md` and keeps the chantiers running smoothly. It decides when an obstacle, a conflict between sessions or a priority question comes up; the other sessions apply its decision.
+- **Agent principal**: large changes, overhauls and refactors. When it needs to widen its scope or plan side tasks, it does not add them to the TODO itself: it notifies the TODO session, which adds them according to relevance and priority.
+- **Utilitaire**: side tasks and small projects that do not conflict with the chantiers in progress. It may work in parallel with Agent principal but never has priority over it: if they meet on a file, Utilitaire stops and waits until Agent principal's work on that file is finished (committed), then resumes.
+
 ## End of session
 - When the user writes "Agent, terminé.": reply with a summary of the work done in the session (changes, commits, tests, what is left open, chantier files still present). Close any chantier of yours that is finished and committed. Claude cannot run `/compact` or end the session itself: finish the summary by asking the user to type `/compact`, then `/exit`.
 - How to address the user on a given PC lives in `.claude/rules/*.local.md` (gitignored, local only).
