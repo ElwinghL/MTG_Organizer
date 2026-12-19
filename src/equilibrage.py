@@ -54,7 +54,7 @@ import vues.texte as vt  # noqa: E402
 # une carte qui n'a qu'elles reste aussi dans le cœur (son minimum et son plancher ne bougent pas).
 FREE = ("protection", "tutor", "recursion", "selection", "impulse", "jetons", "compteurs", "clones", "reduction",
         "gratuit", "anthem", "mots", "copie", "blink", "tour", "combat", "drain", "vie", "aristocrates", "mill",
-        "selfmill", "exilcim", "stax", "attaque")
+        "selfmill", "exilcim", "stax", "voltron", "vol", "doubleurs", "spells", "imblocable", "fling", "attaque")
 # thème et cœur sans maximum : beaucoup de cartes du plan du deck n'est pas un défaut
 RANGES = {"terrains": (36, 40), "ramp": (10, 12), "pioche": (10, 12), "removal": (5, 8),
           "mass": (1, 3), **{k: (None, None) for k in FREE}, "utilitaire": (4, None), "coeur": (25, None)}
@@ -68,7 +68,9 @@ ROLE_CAT = {"Ramp": "ramp", "Pioche": "pioche", "Suppression ciblée": "removal"
             "Drain": "drain", "Attaque forcée": "attaque", "Compteurs +1/+1": "compteurs", "Clones": "clones",
             "Sélection": "selection", "Lancement gratuit": "gratuit", "Blink": "blink", "Gain de vie": "vie",
             "Aristocrates": "aristocrates", "Combat supplémentaire": "combat", "Mill": "mill",
-            "Self-mill": "selfmill", "Exil du cimetière": "exilcim", "Stax": "stax"}
+            "Self-mill": "selfmill", "Exil du cimetière": "exilcim", "Stax": "stax", "Équipements et Auras": "voltron",
+            "Vol de contrôle": "vol", "Doubleurs": "doubleurs", "Déclencheurs de sorts": "spells",
+            "Imblocable": "imblocable", "Fling": "fling"}
 # Commandant qui joue des cartes hors de la main (exil, cimetière, dessus de la bibliothèque) : l'impulse draw y
 # remplace la pioche et compte en Pioche
 EXILE_DECK_RE = re.compile(r"from exile|exiled with|other than (?:your|their) hand"

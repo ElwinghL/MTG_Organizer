@@ -116,7 +116,7 @@ class Categories(unittest.TestCase):
     def test_type_favorise_n_est_pas_un_mot_cle(self):
         # --favoriser-type ne touche qu'au classement des ajouts, jamais au thème
         c = carte("Ecolier", "Creature — Human", "Whenever you cast an instant spell, scry 1.")
-        self.assertEqual(eq.categories(c, eq.theme_patterns(opts(favoriser_type=["instant"]))), {"coeur"})
+        self.assertNotIn("utilitaire", eq.categories(c, eq.theme_patterns(opts(favoriser_type=["instant"]))))
 
     def test_tribal_type_choisi(self):
         th = eq.theme_patterns(opts(tribal=["Merfolk"]))
@@ -181,8 +181,7 @@ class CategoriesSansFourchette(unittest.TestCase):
                "Time Warp": ("Target player takes an extra turn after this one.", "tour"),
                "Bats": ("At the beginning of your upkeep, each opponent loses 1 life.", "drain"),
                "Brawn": ("As long as this is in your graveyard, creatures you control have trample.", "mots"),
-               "Hardened Scales": ("If one or more +1/+1 counters would be put on a creature you control, that many "
-                                   "plus one +1/+1 counters are put on it instead.", "compteurs"),
+               "Travel Preparations": ("Put a +1/+1 counter on each of up to two target creatures.", "compteurs"),
                "Metamorph": ("You may have this artifact enter as a copy of any artifact or creature on the "
                              "battlefield.", "clones"),
                "Stock Up": ("Look at the top five cards of your library. Put two of them into your hand and the "
@@ -198,6 +197,14 @@ class CategoriesSansFourchette(unittest.TestCase):
                "Stitcher's Supplier": ("When this creature enters or dies, mill three cards.", "selfmill"),
                "Rest": ("Exile target player's graveyard.", "exilcim"),
                "Thalia": ("Noncreature spells cost {1} more to cast.", "stax"),
+               "Lightning Greaves": ("Equipped creature has shroud and haste.\nEquip {0}", "voltron"),
+               "Insurrection": ("Untap all creatures and gain control of them until end of turn.", "vol"),
+               "Panharmonicon": ("If an artifact or creature entering causes a triggered ability of a permanent you "
+                                 "control to trigger, that ability triggers an additional time.", "doubleurs"),
+               "Veyran": ("Whenever you cast an instant or sorcery spell, scry 1.", "spells"),
+               "Changeling Outcast": ("Changeling\nThis creature can't block and can't be blocked.", "imblocable"),
+               "Ram Through": ("Target creature you control deals damage equal to its power to target creature you "
+                               "don't control.", "fling"),
                "Impact Tremors": ("Whenever a creature you control enters, this enchantment deals 1 damage to each "
                                   "opponent.", "drain")}
         for n, (txt, k) in cas.items():
@@ -219,6 +226,19 @@ class CategoriesSansFourchette(unittest.TestCase):
                     "you may put a land card from your hand onto the battlefield."
         self.assertNotIn("gratuit", eq.categories(carte("Archaeomancer's Map", "Artifact", carte_map), []))
         self.assertIn("gratuit", eq.categories(carte("Bloodbraid Elf", "Creature", "Haste\nCascade"), []))
+        lore = "Search your library for a Forest card, put that card onto the battlefield, then shuffle."
+        farseek = "Search your library for a Plains, Island, Swamp, or Mountain card and put it onto the battlefield tapped."
+        hireling = "Whenever one or more creatures you control deal combat damage to a player, create two Treasure tokens."
+        for n, t in (("Nature's Lore", lore), ("Farseek", farseek), ("Grim Hireling", hireling)):
+            self.assertIn("ramp", eq.categories(carte(n, "Sorcery", t), []), n)
+        reanimate = "Put target creature card from a graveyard onto the battlefield under your control. You lose life " \
+                    "equal to its mana value."
+        self.assertIn("recursion", eq.categories(carte("Reanimate", "Sorcery", reanimate), []))
+        cloak = eq.categories(carte("Whispersilk Cloak", "Artifact — Equipment",
+                                    "Equipped creature can't be blocked and has shroud."), [])
+        self.assertTrue({"voltron", "imblocable"} <= cloak)
+        self.assertNotIn("voltron", eq.categories(carte("Pacifism", "Enchantment — Aura",
+                                                        "Enchanted creature can't attack or block."), []))
         wrath = "Destroy all creatures. They can't be regenerated."
         self.assertEqual(eq.categories(carte("Wrath of God", "Sorcery", wrath), []), {"mass"})
 

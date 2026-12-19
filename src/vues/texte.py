@@ -160,6 +160,8 @@ CATEGORIE_LABELS = {"terrains": "Terrains", "ramp": "Ramp", "pioche": "Pioche", 
                     "copie": "Copie de sort", "blink": "Blink", "tour": "Tour supp.", "combat": "Combat supp.",
                     "drain": "Drain", "vie": "Gain de vie", "aristocrates": "Aristocrates", "mill": "Mill",
                     "selfmill": "Self-mill", "exilcim": "Exil cimetière", "stax": "Stax",
+                    "voltron": "Équip. et Auras", "vol": "Vol de contrôle", "doubleurs": "Doubleurs",
+                    "spells": "Spellslinger", "imblocable": "Imblocable", "fling": "Fling",
                     "attaque": "Attaque forcée", "utilitaire": "Utilitaire", "coeur": "Cœur du deck"}
 
 
