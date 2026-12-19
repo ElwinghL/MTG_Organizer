@@ -99,7 +99,8 @@ SCRIPTS = [
         "file": "manabase.py",
         "label": "Mana base",
         "desc": "Optimise les terrains du deck seulement (changements à cocher) : "
-                "écrit rapports/<deck>.manabase_proposee.txt, sans équilibrage, impressions ni vault.",
+                "écrit rapports/<deck>.manabase_proposee.txt, sans équilibrage ; à la fin, « Valider ce deck ? » "
+                "l'écrit dans decklist/ (impressions, vault).",
         "deck": True,
         "deck_dir": ("originaux", "decklist"),   # decklist/ : revoir les terrains d'une liste déjà finale
         "options": MANA_OPTIONS,
@@ -109,7 +110,7 @@ SCRIPTS = [
         "label": "Équilibrage du deck",
         "desc": "Compte les cartes d'un deck de decklist/ par fonction (ramp, pioche, removal, balayages, "
                 "thème, cœur) et écrit rapports/<deck>.equilibrage.txt avec les retraits / ajouts proposés. "
-                "Avec --interactif, liste à cocher ; la liste modifiée est écrite dans rapports/, rien n'est relancé.",
+                "Avec --interactif, liste à cocher ; la liste modifiée est écrite dans rapports/ ; à la fin, « Valider ce deck ? » l'écrit dans decklist/ (impressions, vault).",
         "deck": True,
         "deck_dir": ("decklist", "originaux"),   # originaux/ : équilibrer avant la manabase
         "options": [
@@ -124,7 +125,7 @@ SCRIPTS = [
             ("--cout-max", "N", "Valeur de mana maximale des ajouts proposés", False),
             ("--taille", "N", "Taille du deck sans commandant (défaut 99)", False),
             ("--no-clipboard", "", "Ne copie pas la liste finale dans le presse-papier", False),
-            ("--interactif", "", "Retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt (decklist/ inchangé)", False),
+            ("--interactif", "", "Retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt (decklist/ seulement si tu valides à la fin)", False),
         ],
     },
     {

@@ -90,5 +90,32 @@ class ReutilisationDesSets(unittest.TestCase):
         self.assertEqual(hs.reuse_sets({"X": {}}, {"A": "ltc"}), {})
 
 
+class ImpressionDuDeckDansLeMemeSet(unittest.TestCase):
+    """Sort déjà dans le set choisi : son numéro ne change que si son impression n'est pas lisible."""
+
+    def setUp(self):
+        from test_illustration import impression
+        self._cache, self._forced = dict(hs._ORACLE_CACHE), dict(hs.FORCED_PRINTS)
+        hs._ORACLE_CACHE.clear()
+        hs._ORACLE_CACHE["owlbear"] = {"name": "Owlbear", "type": "Creature — Bird Bear", "prints": [
+            impression("afr", "331", frame_effects=["showcase"]), impression("afr", "198"), impression("afr", "400")]}
+
+    def tearDown(self):
+        hs._ORACLE_CACHE.clear()
+        hs._ORACLE_CACHE.update(self._cache)
+        hs.FORCED_PRINTS.clear()
+        hs.FORCED_PRINTS.update(self._forced)
+
+    def test_showcase_changee_autre_illustration_lisible_gardee(self):
+        self.assertFalse(hs.current_print_ok("owlbear", "AFR", "331"))
+        self.assertTrue(hs.current_print_ok("owlbear", "AFR", "400"))
+        self.assertFalse(hs.current_print_ok("owlbear", "AFR", "999"))       # numéro inconnu
+
+    def test_impression_imposee(self):
+        hs.FORCED_PRINTS["owlbear"] = ("afr", "198")
+        self.assertFalse(hs.current_print_ok("owlbear", "AFR", "400"))
+        self.assertTrue(hs.current_print_ok("owlbear", "AFR", "198"))
+
+
 if __name__ == "__main__":
     unittest.main()

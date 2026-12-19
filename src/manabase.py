@@ -86,11 +86,13 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir, LINE_RE, creature_subtypes, lien
+from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir, LINE_RE, lien
 from choix_cartes import load_choix as load_prefs
 import manabase_optim as mo
 import regles_speciales as rs
 import vues.texte as vt
+from synergie import (CREATURE_TYPES, TRIBAL, cited_creature_types, creature_words,  # noqa: F401
+                      load_creature_types, profile, relevance, strip_reminder as _strip_reminder)
 
 # ---------------------------------------------------------------------------
 # Paramètres modifiables
@@ -229,7 +231,6 @@ TYPE_WORDS = ("artifact", "creature", "instant", "sorcery", "enchantment",
 # ---------------------------------------------------------------------------
 USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 IDENTITY = set()
-CREATURE_TYPES = set()
 
 
 def _c(code, s):
@@ -342,10 +343,6 @@ def basic_color(c):
 
 def is_snow(c):
     return bool(re.search(r"\bSnow\b", c["type"]))
-
-
-def _strip_reminder(text):
-    return re.sub(r"\([^)]*\)", "", text)
 
 
 def pips(cost):
@@ -580,7 +577,6 @@ def family_of(c):
 
 
 KEYWORDS = []      # types / mots-clés non tribaux du deck (option --mot-cle)
-TRIBAL = []        # types tribaux du deck en minuscules (option --tribal), pour le mot-clé token
 
 
 def keyword_hit(c):
@@ -797,41 +793,6 @@ def count_matching(word, deck_spells):
         if ok:
             n += q
     return n
-
-
-def creature_words(c):
-    if not CREATURE_TYPES:
-        return set()
-    text = _strip_reminder(c["text"])
-    for nm in {c["name"], c["name"].split(",")[0]}:
-        text = text.replace(nm, " ")
-    found = set()
-    for m in re.finditer(r"\b[A-Z][a-z']+\b", text):
-        w = m.group()
-        if text[max(0, m.start() - 4):m.start()].lower() == "non-":
-            continue                        # [[Cartes/Drannith Ruins]] : « non-Human » exclut ce type, ne le cite pas
-        for cand in (w, w[:-1] if w.endswith("s") else None,
-                     w[:-3] + "f" if w.endswith("ves") else None,
-                     w[:-3] + "man" if w.endswith("men") else None):
-            if cand and cand in CREATURE_TYPES:
-                found.add(cand)
-    return found
-
-
-def cited_creature_types(spells):
-    """{type minuscule : première carte qui le cite} : types que les sorts du deck soutiennent (« Saprolings you
-    control », « other Merfolk », « that's a Fungus or Saproling »). Un type seulement nommé (jeton donné à
-    l'adversaire par Beast Within) ou exclu (« non-Human ») ne compte pas."""
-    out = {}
-    for c in spells:
-        text = _strip_reminder(c["text"])
-        for w in sorted(creature_words(c)):
-            t = re.escape(w)
-            if re.search(rf"\b(?:other|each|another|that's an?)\b(?: \w+(?:,| or| and))* {t}s?\b"
-                         rf"|(?<!non-)(?<!Non-)\b{t}s?(?: (?:creatures?|permanents?))? (?:you control|spells?|cards?)\b",
-                         text):
-                out.setdefault(w.lower(), c["name"])
-    return out
 
 
 EFFECT_SIGS = {
@@ -1262,71 +1223,8 @@ def candidate_lands(cards, in_deck, identity, ctx, syn, allow_gc, no_type_dep, l
     return candidates, excl
 
 
-# Pertinence d'un terrain utilitaire dans le deck (section « Terrains utilitaires ») : ce que le texte du
-# terrain (rappels compris : Earthbend pose des marqueurs) demande, mesuré dans les sorts du deck et le commandant
-# (compté UTILITY_CMD_WEIGHT fois, et le poids encore une fois s'il le fait lui-même : il fixe le plan).
-# (étiquette, motif du terrain, motif des sorts, champ, poids)
-UTILITY_SIGNALS = [
-    ("combat", r"\bfights?\b|damage equal to (?:its|their) power", r"\bfights?\b|damage equal to (?:its|their) power",
-     "text", 6),
-    ("créatures", r"creatures? you control|target creature you control|creature spells?", r"Creature", "type", 2),
-    ("mana par créature", r"for each creature you control", r"Creature", "type", 4),
-    ("marqueurs +1/+1", r"\+1/\+1 counter", r"\+1/\+1 counter", "text", 4),
-    ("terrains", r"search your library for [^.]*lands?|put [^.]*lands? [^.]*onto the battlefield",
-     r"Landfall|lands? (?:you control )?enters?|search your library for [^.]*land", "text", 4),
-    ("cimetière", r"graveyard", r"graveyard", "text", 2),
-    ("artefacts", r"\bartifacts?\b", r"Artifact", "type", 3),
-    ("enchantements", r"\benchantments?\b", r"Enchantment", "type", 3),
-    ("légendaires", r"\blegendary\b", r"Legendary", "type", 3),
-    ("éphémères / rituels", r"\binstant|noncreature spell|sorcery spell", r"Instant|Sorcery", "type", 3),
-    ("évasion", r"can't be blocked", r"Creature", "type", 2),
-] + [(tok, rf"\b{tok}\b", rf"\b{tok}\b", "text", 4) for tok in ("Food", "Treasure", "Clue", "Blood", "Map")]
 # couleur des permanents du deck que le terrain demande ; pas « a 2/2 green Bear creature token » (il le crée)
 COLOR_CITED_RE = re.compile(r"\b(white|blue|black|red|green)(?: legendary)? (?:creatures?|permanents?)\b(?! token)", re.I)
-UTILITY_CMD_WEIGHT = 5
-UTILITY_TYPE_WEIGHT = 6        # type de créature du deck cité (Argoth et ses Bears)
-UTILITY_BASIC_WEIGHT = 3       # type de basique du deck cité (Gingerbread Cabin et ses Forests)
-
-
-def utility_relevance(c, ctx, basic_counts):
-    """(score, [étiquettes]) : part du deck qui répond à ce que demande le terrain, poids de UTILITY_SIGNALS ;
-    plus la notoriété EDHREC (au plus 1) pour départager. basic_counts : {type de basique : copies au deck}."""
-    t = c["text"].replace("Activate only as a sorcery", "")
-    spells = list(ctx["spells"]) + ([(ctx["cmd"], UTILITY_CMD_WEIGHT)] if ctx.get("cmd") else [])
-    n = max(1, sum(q for _, q in spells))
-    score, why = 0.0, []
-
-    def share(rx, field):
-        return sum(q for s, q in spells if re.search(rx, s[field], re.I)) / n
-    types = creature_words(c)
-    if types:
-        k = sum(q for s, q in spells if any(ty in s["type"] for ty in types))
-        if k:
-            score += UTILITY_TYPE_WEIGHT * min(1.0, 3 * k / n)
-            why.append(", ".join(sorted(types)))
-    # « creature type » seulement : « the chosen type » de Thran Portal est un type de terrain
-    if TRIBAL and re.search(r"\bcreature type\b", t, re.I):
-        score += UTILITY_TYPE_WEIGHT        # Cavern of Souls, Path of Ancestry : le type du deck tribal
-        why.append("type choisi (tribal)")
-    for b, k in basic_counts.items():
-        if k and re.search(rf"\b{b}s?\b", t):
-            score += UTILITY_BASIC_WEIGHT * min(1.0, k / 10)
-            why.append(f"{b} ×{k}")
-    k = sum(basic_counts.values())
-    if k and re.search(r"\bbasic lands?\b", t, re.I):          # Blighted Woodland : cherche des basiques
-        score += UTILITY_BASIC_WEIGHT * min(1.0, k / 10)
-        why.append(f"basiques ×{k}")
-    for label, land_rx, deck_rx, field, w in UTILITY_SIGNALS:
-        if re.search(land_rx, t, re.I):
-            s = share(deck_rx, field)
-            if s:
-                # un effet du commandant (combat, marqueurs), pas son type : tout commandant est une créature
-                by_cmd = field == "text" and bool(ctx.get("cmd")) and bool(re.search(deck_rx, ctx["cmd"]["text"], re.I))
-                score += w * min(1.0, 3 * s) + (w if by_cmd else 0)
-                why.append(label + (" (commandant)" if by_cmd else ""))
-    rank = c.get("edhrec")
-    score += max(0.0, 1 - math.log10(rank) / 4) if rank else 0.0
-    return score, why
 
 
 def utility_lands(cards, skip, legal, ctx, basic_counts=None):
@@ -1335,8 +1233,9 @@ def utility_lands(cards, skip, legal, ctx, basic_counts=None):
     section « Terrains utilitaires » de l'écran, où le joueur choisit lui-même. skip : noms minuscules à ne pas lister
     (deck, candidats, refusés). Exclus : les « interdit », le mana seul (fetchs, is_fixing) et les terrains auxquels rien
     ne répond dans le deck. Renvoie [(nom, raison · ce qui répond dans le deck)],
-    du plus pertinent pour ce deck au moins pertinent (utility_relevance), puis par rang EDHREC."""
+    du plus pertinent pour ce deck au moins pertinent (synergie.relevance), puis par rang EDHREC."""
     out, seen = [], set()
+    prof = profile(ctx["spells"], ctx.get("cmd"))
     for c in cards.values():
         if id(c) in seen:
             continue
@@ -1360,7 +1259,7 @@ def utility_lands(cards, skip, legal, ctx, basic_counts=None):
         why = ("game changer" if c["gc"] else "double face : sort / terrain" if c.get("mdfc_land")
                else "sans mana" if not c["produced"] else "incolore" if not cols else "une seule couleur" if len(cols) < 2 else r.split(" (")[0] if r
                else "non retenu")
-        score, hits = utility_relevance(c, ctx, basic_counts or {})
+        score, hits = relevance(c, prof, basic_counts)
         if not hits:
             continue                        # rien dans le deck n'y répond : la moitié de la liste, du bruit
         out.append((-score, c["edhrec"] or 10 ** 9, c["name"], why + (" · " + ", ".join(hits) if hits else "")))
@@ -2259,6 +2158,7 @@ def main(argv=None):
     ap.add_argument("--interactif", action="store_true",
                     help="écran des terrains : retraits / ajouts proposés à cocher (ajouté par le lanceur)")
     ap.add_argument("--nom", help="nom du deck quand l'entrée est une liste intermédiaire (relance après équilibrage)")
+    ap.add_argument("--chaine", action="store_true", help=argparse.SUPPRESS)   # lancé par chaine.py : elle valide
     args = ap.parse_args(argv)
 
     deck_path = Path(args.deck).resolve()
@@ -2274,19 +2174,7 @@ def main(argv=None):
         if " // " in ci["name"]:
             cards.setdefault(ci["name"].split(" // ")[0].lower(), ci)
 
-    land_subtypes = set(BASIC_TYPE_COLOR)
-    for ci in cards.values():
-        t = ci["type"]
-        if "—" not in t:
-            continue
-        subs = t.split("—", 1)[1].split()
-        if re.search(r"Creature|Kindred|Tribal", t):
-            # Time Lord en un seul type (pas Time ni Lord) ; carte non légale (B.F.M.) : pas de faux type « The »
-            if ci.get("legal", True):
-                CREATURE_TYPES.update(creature_subtypes(t))
-        elif "Land" in t:
-            land_subtypes.update(subs)
-    CREATURE_TYPES.difference_update(land_subtypes)
+    load_creature_types(cards, BASIC_TYPE_COLOR)
 
     res = run(args, deck_path, deck_name, cards, alias)
     if args.interactif:
@@ -2297,7 +2185,9 @@ def main(argv=None):
     print()
     success(f"Rapport : {lien(res['report_path'])}")
     success(f"Liste proposée : {lien(res['prop_path'])}")
-    muted("Équilibrage, impressions et vault : chaine.py (entrée « Chaîne complète » du lanceur).")
+    if args.interactif and not args.chaine:
+        if not ecrans.valider(res["prop_path"], deck_name, res["cmd"]):
+            muted("Équilibrage, impressions et vault : chaine.py (entrée « Chaîne complète » du lanceur).")
 
 
 if __name__ == "__main__":

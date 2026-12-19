@@ -176,6 +176,7 @@ def fonctions(p):
               + ("*" if k == "pioche" and p.get("star") else "") for k in p["cats"]]
     salt = p.get("salt")
     return (", ".join(labels) + (" · " + ", ".join(p["fav"]) if p.get("fav") else "")
+            + (" · synergie : " + ", ".join(p["syn"]) if p.get("syn") else "")
             + (f" · sel {salt:.1f}" if salt is not None and salt >= SALT_SHOWN else ""))
 
 
@@ -194,8 +195,10 @@ def equilibrage_lignes(r):
         flag = (f"  ⚠ manque {c['manque']}" if c["manque"] else "") + (f"  ⚠ excédent {c['excedent']}"
                                                                         if c["excedent"] else "")
         L.append(f"  {CATEGORIE_LABELS[c['cle']]:<16} {c['n']:>3}   ({rng}){flag}")
+    L += ["", "Cartes qui synergisent (synergie, puis rang EDHREC)", "---------------------------------------------------"]
+    L += [ligne_proposition(p) for p in r["ajouts"] if p.get("syn")] or ["  aucune"]
     L += ["", "Ajouts proposés (rang EDHREC)", "-----------------------------"]
-    L += [ligne_proposition(p) for p in r["ajouts"]] or ["  aucun"]
+    L += [ligne_proposition(p) for p in r["ajouts"] if not p.get("syn")] or ["  aucun"]
     L += ["", "Retraits proposés", "-----------------"]
     L += [ligne_proposition(p) for p in r["retraits"]] or ["  aucun"]
     if r["notes"]:

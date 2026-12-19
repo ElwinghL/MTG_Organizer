@@ -57,8 +57,8 @@ class Etapes(unittest.TestCase):
         nouv = str(self.tmp / "Deck.equilibrage_propose.txt")
         self.assertEqual(self.equilibrages, [("Deck.manabase_proposee.txt", "Deck", 99, True)])
         self.assertEqual(self.etapes, [
-            ["manabase.py", str(self.deck), "--landfall", "--gate", "--interactif"],
-            ["manabase.py", nouv, "--landfall", "--gate", "--interactif", "--nom", "Deck.txt"],
+            ["manabase.py", "--chaine", str(self.deck), "--landfall", "--gate", "--interactif"],
+            ["manabase.py", "--chaine", nouv, "--landfall", "--gate", "--interactif", "--nom", "Deck.txt"],
             ["homogeneise_sets.py", str(self.tmp / "Deck.manabase_proposee.txt"), "--nom", "Deck.txt",
              "--no-clipboard"]])
 
@@ -76,12 +76,39 @@ class Etapes(unittest.TestCase):
         prop = self.tmp / "Deck.manabase_proposee.txt"
         prop.write_text("1 Forest\n1 Sort\n", encoding="utf-8")
         self.lancer("--taille", "1", change=False, courbe=())
-        self.assertEqual(self.etapes[1][:2], ["manabase.py", str(prop)])
+        self.assertEqual(self.etapes[1][:3], ["manabase.py", "--chaine", str(prop)])
         self.assertEqual(self.etapes[1][-2:], ["--nom", "Deck.txt"])
 
     def test_sans_equilibrage_ni_homogeneisation(self):
         self.lancer("--sans-equilibrage", "--no-homogeneise")
         self.assertEqual((self.equilibrages, [e[0] for e in self.etapes]), ([], ["manabase.py"]))
+
+
+class ValidationApresScriptSeul(unittest.TestCase):
+    """manabase.py / equilibrage.py lancés seuls : la liste choisie n'entre dans decklist/ que si elle est validée."""
+
+    def setUp(self):
+        import subprocess
+        self.appels = []
+        self._vrai = subprocess.run
+        subprocess.run = lambda cmd: self.appels.append(cmd) or subprocess.CompletedProcess(cmd, 0)
+
+    def tearDown(self):
+        import subprocess
+        subprocess.run = self._vrai
+
+    def test_non_rien_d_ecrit(self):
+        for rep in ("", "n"):
+            self.assertFalse(ecrans.valider(Path("p.txt"), "Deck.txt", None, ask=lambda q, r=rep: r))
+        def fin(q):
+            raise EOFError
+        self.assertFalse(ecrans.valider(Path("p.txt"), "Deck.txt", None, ask=fin))
+        self.assertEqual(self.appels, [])
+
+    def test_oui_homogeneisation_sous_le_nom_du_deck(self):
+        self.assertTrue(ecrans.valider(Path("p.txt"), "Deck.txt", {"name": "Chef"}, True, ask=lambda q: "o"))
+        self.assertEqual([Path(self.appels[0][1]).name] + self.appels[0][2:],
+                         ["homogeneise_sets.py", "p.txt", "--nom", "Deck.txt", "--commandant", "Chef", "--no-clipboard"])
 
 
 class Reprise(unittest.TestCase):

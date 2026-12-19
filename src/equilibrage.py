@@ -46,6 +46,7 @@ from scryfall_bulk import lien  # noqa: E402
 from choix_cartes import load_choix  # noqa: E402
 from journal_choix import Journal  # noqa: E402
 import regles_speciales as rs  # noqa: E402
+import synergie as syn  # noqa: E402
 import vues.texte as vt  # noqa: E402
 
 # Catégories sans fourchette (FREE) : affichées et comptées comme des fonctions (une carte qui pioche et force
@@ -165,6 +166,41 @@ def _asym(c, cats):
                                   for ph in re.split(r"[.\n]", c["text"]))
 
 
+def _addable(c, deck_keys, identity, banned, cmc, rule, colors):
+    """Carte proposable en ajout : sort légal hors deck, ni game changer ni bannie, dans l'identité (ou hors identité
+    permise par le commandant, dans les couleurs déjà jouées), dans les bornes de valeur de mana."""
+    return not (not c["type"] or c.get("gc") or not c.get("legal") or is_land_card(c)
+                or not (set(c["identity"]) <= identity
+                        or (rs.allowed_off_identity(rule, c) and set(c["identity"]) <= colors))
+                or c["name"].lower() in deck_keys or c["name"].lower() in banned
+                or (cmc[0] is not None and c["cmc"] < cmc[0]) or (cmc[1] is not None and c["cmc"] > cmc[1]))
+
+
+SYNERGY_SHOWN = 10
+
+
+def suggest_synergy(spells, cmd, oracle, deck_keys, identity, themes, banned, cmc=(None, None), impulse_draw=False,
+                    rule=None, colors=frozenset()):
+    """« Cartes qui synergisent » : les SYNERGY_SHOWN cartes hors deck les plus liées au deck (synergie.relevance, dans
+    les deux sens), classées par synergie puis rang EDHREC ; une carte maison (custom/), sans rang, y a sa place.
+    spells : [(quantité, carte)] du deck, terrains compris (ignorés)."""
+    prof = syn.profile([(c, q) for q, c in spells if not is_land_card(c)], cmd)
+    pool, seen = [], set()
+    for c in oracle.values():
+        if id(c) in seen or not _addable(c, deck_keys, identity, banned, cmc, rule, colors):
+            continue
+        seen.add(id(c))
+        score, why = syn.relevance(c, prof, two_way=True)
+        if why:
+            pool.append((-score, c.get("edhrec") or 10 ** 9, c["name"], c, why))
+    out = []
+    for _, _, _, c, why in sorted(pool)[:SYNERGY_SHOWN]:
+        cats = categories(c, themes, impulse_draw) & set(SUGGESTED)
+        out.append({"name": c["name"], "cats": sorted(cats), "rank": c.get("edhrec"), "syn": why, "fav": [],
+                    "asym": _asym(c, cats), "star": draw_by_others(c), "salt": c.get("salt")})
+    return out
+
+
 def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), free=0, cmc=(None, None),
                  impulse_draw=False, rule=None, colors=frozenset()):
     """[{"name", "cats", "rank"}] : pour chaque catégorie sous son minimum, le manque + 2 cartes.
@@ -176,11 +212,7 @@ def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), fre
     couleurs sont déjà jouées par le deck (colors) : un ajout n'apporte jamais de nouvelle couleur."""
     pool = []
     for c in oracle.values():
-        if (not c["type"] or c.get("custom") or c.get("gc") or not c.get("legal") or not c.get("edhrec")
-                or is_land_card(c) or not (set(c["identity"]) <= identity or
-                                           (rs.allowed_off_identity(rule, c) and set(c["identity"]) <= colors))
-                or c["name"].lower() in deck_keys or c["name"].lower() in banned
-                or (cmc[0] is not None and c["cmc"] < cmc[0]) or (cmc[1] is not None and c["cmc"] > cmc[1])):
+        if c.get("custom") or not c.get("edhrec") or not _addable(c, deck_keys, identity, banned, cmc, rule, colors):
             continue
         cats = categories(c, themes, impulse_draw) & set(SUGGESTED)
         if cats:
@@ -300,7 +332,7 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
     if lo is not None and hi is not None and lo > hi:
         sys.exit(f"--cout-min {lo} plus grand que --cout-max {hi} : aucun ajout possible.")
     entries = parse_deck(list_path)
-    deck, notes, total = [], [], 0
+    deck, notes, total, homemade = [], [], 0, []
     if lo is not None or hi is not None:
         notes.append("Ajouts limités à une valeur de mana " + " et ".join(
             x for x in (f"≥ {lo}" if lo is not None else "", f"≤ {hi}" if hi is not None else "") if x)
@@ -316,6 +348,7 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
             notes.append(f"Introuvable dans l'index (ignorée) : {e['name']}")
         elif c.get("custom"):
             notes.append(f"Carte maison (hors comptes, jamais retirée) : {e['name']}")
+            homemade.append((e["qty"], c))
         else:
             deck.append((e["qty"], c))
     if cmd:
@@ -344,8 +377,14 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
     keys = {c["name"].lower() for _, c in deck} | ({cmd["name"].lower()} if cmd else set())
     # places libres (celles des sorts retirés d'office comprises) : servent avant tout retrait « pour faire de la place »
     free = max(0, target - total + len(starved))
-    adds = suggest_adds(b, oracle, keys, identity, themes, {n.lower() for n in banned}, opts.favoriser_type, free,
-                        (lo, hi), impulse, rs.rule_of(cmd), rs.mana_colors(cmd, [c for _, c in deck]))
+    keys |= {c["name"].lower() for _, c in homemade}
+    rule, colors, ban = rs.rule_of(cmd), rs.mana_colors(cmd, [c for _, c in deck]), {n.lower() for n in banned}
+    adds = suggest_adds(b, oracle, keys, identity, themes, ban, opts.favoriser_type, free, (lo, hi), impulse, rule, colors)
+    syn.load_creature_types(oracle)
+    syn.TRIBAL[:] = [t.strip().lower() for t in opts.tribal if t.strip()]
+    synergy = suggest_synergy(deck + homemade, cmd, oracle, keys, identity, themes, ban, (lo, hi), impulse, rule, colors)
+    # une carte n'est que dans une des deux listes : la synergie d'abord
+    adds = synergy + [a for a in adds if a["name"] not in {x["name"] for x in synergy}]
     cuts = [{"name": c["name"], "cats": [], "rank": c.get("edhrec"), "salt": c.get("salt"),
              "desc": f"cherche {' / '.join(ts)} de base : moins de {MIN_SEARCHED_BASICS} au deck"}
             for c, ts in starved]
@@ -402,6 +441,7 @@ class EquilibrageSession:
         self.new = Path(rep_dir) / f"{stem}.equilibrage_propose.txt"
         self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse(prop_path)
         self.ecran, self.msg, self.changed, self.done, self.freed = "suggestions", "", False, False, set()
+        self.over = False                  # écran suggestions déjà revenu parce que le deck était trop long
         self.banned, self.cored, self.excluded = [], [], []   # touches b, c, e depuis le dernier écran validé (journal)
         self.journal = Journal("equilibrage", stem, cmd, opts)
 
@@ -491,7 +531,8 @@ class EquilibrageSession:
         if self.ecran == "suggestions":
             return {"ecran": "suggestions", "b": self.b, "adds": self.adds, "cuts": self.cuts, "total": self.total,
                     "target": self.target, "msg": self.msg}
-        return {"ecran": "deck", "rows": self._deck_rows(), "core": load_choix()["coeur"].get(self.stem, [])}
+        return {"ecran": "deck", "rows": self._deck_rows(), "core": load_choix()["coeur"].get(self.stem, []),
+                "total": self.total, "target": self.target}
 
     def submit(self, picked):
         """picked : (noms retirés, noms ajoutés) cochés à l'écran suggestions, None = Échap."""
@@ -517,10 +558,13 @@ class EquilibrageSession:
             self._apply(*picked)
         elif self.total != self.target:    # rien de coché mais des bannies ou du cœur : bilan refait quand même
             self._redo()
-        if self.total != self.target and (self.adds or self.cuts):
+        # trop long une deuxième fois de suite : le tri se fait sur le deck complet, pas sur de nouvelles propositions
+        if self.total != self.target and (self.adds or self.cuts) and not (self.over and self.total > self.target):
             # compte faux après validation : l'écran revient avec de quoi combler, bannies exclues par analyse
+            self.over = self.total > self.target
             self.msg = f"Le deck a {self.total} cartes au lieu de {self.target} : nouvelles propositions pour combler."
             return
+        self.over = False
         self.freed.clear()
         self.ecran = "deck"
 
@@ -573,12 +617,15 @@ def main(argv=None):
         if cmd is None:
             sys.exit(f"Commandant introuvable : {a.commander}")
     rep_dir = sb.reports_dir()
-    # seul, rien n'est relancé : la decklist n'est pas modifiée, la liste cochée reste dans rapports/
+    # seul, rien n'est relancé : la liste cochée reste dans rapports/, decklist/ seulement si elle est validée
     from controleurs import ecrans   # shortcut: main (ligne de commande) passe dans controleurs/ à l'étape 4
     new = ecrans.equilibrage(deck_path, deck_path.stem, cmd, oracle, alias, a, a.taille, a.interactif, rep_dir)
     print((rep_dir / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
     if new:
         print(f"Liste modifiée : {lien(new)} (decklist/ inchangé)")
+        # homogénéisation validée : elle écrit decklist/ et copie elle-même la liste finale
+        if a.interactif and ecrans.valider(new, deck_path.name, cmd, a.no_clipboard):
+            return 0
     if not a.no_clipboard:                 # liste finale : la modifiée, sinon celle analysée
         from homogeneise_sets import copy_to_clipboard
         how = copy_to_clipboard((new or deck_path).read_text(encoding="utf-8"))

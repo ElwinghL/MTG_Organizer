@@ -523,6 +523,22 @@ def pick_forced_basic(name):
     return best[0]["num"]
 
 
+def current_print_ok(key, set_code, num):
+    """Impression du deck déjà dans le set choisi : gardée si elle est lisible selon les critères de build_index
+    (une autre illustration du set, choisie exprès). Changée si elle ne l'est pas, si elle est inconnue, ou si une
+    impression précise est imposée (FORCED_PRINTS, page d'aperçu)."""
+    s = set_code.lower()
+    fp = FORCED_PRINTS.get(key)
+    if fp and fp[0] == s and fp[1] is not None:
+        return fp[1] == str(num)
+    p = next((p for p in _ORACLE_CACHE.get(key, {}).get("prints", ()) if p["set"] == s and p["num"] == str(num)), None)
+    if p is None or is_foil_only(p) or p.get("digital"):
+        return False
+    if key in ROCK_NAMES and s == ROCK_PREFERRED_SET:
+        return is_rock_print_ok(p)
+    return s in PREFERRED_SETS or is_visually_coherent(p)
+
+
 def lookup_prints(index, card_name):
     """Renvoie {set_code: collector_number} pour une carte de la decklist,
     en gérant le format 'A / B' (slash simple) utilisé dans nos fichiers
@@ -1081,8 +1097,10 @@ def main():
 
         k = oracle_key(name)
         is_land_card = k in LAND_NAMES or k.split(" // ")[0] in LAND_NAMES
-        if new_set == cur_set and is_land_card and new_num and cur_num != new_num:
-            # terrain déjà dans le bon set mais pas la bonne impression : on le change sans hésiter
+        # même set, autre impression : un terrain la change toujours ; un sort seulement si la sienne n'est pas
+        # lisible ([[Cartes/Owlbear]] : AFR 331 showcase de l'export Moxfield gardée au lieu d'AFR 198)
+        if (new_set == cur_set and new_num and cur_num != new_num
+                and (is_land_card or not current_print_ok(k, cur_set, cur_num))):
             updated_lines.append(f"{qty} {RENAME_MAP.get(name, name)} ({new_set}) {new_num}")
             entries.append({"etat": "change_meme_set", "carte": name, "avant": [cur_set, cur_num],
                             "apres": [new_set, new_num], "banni": banni})

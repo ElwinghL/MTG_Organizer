@@ -165,7 +165,8 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
     from vault_obsidian import scry_url
     open_url = open_url or open_keep_focus
     rows = ([["option", {"name": option["name"], "desc": "", "rank": None}]] if option else []) \
-        + [["cut", p] for p in cuts] + [["add", p] for p in adds] + [["imposed", p] for p in imposed] \
+        + [["cut", p] for p in cuts] + [["syn", p] for p in adds if p.get("syn")] \
+        + [["add", p] for p in adds if not p.get("syn")] + [["imposed", p] for p in imposed] \
         + [["locked", p] for p in locked] + [["basic", p] for p in basics] + [["extra", p] for p in extras]
     checked = {p["name"] for k, p in rows if k in ("cut", "add")} if preselect else set()
     st = {"i": 0, "msg": msg, "result": None, "find": False, "q": ""}
@@ -195,7 +196,7 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
 
     def selection():
         return ([p["name"] for k, p in rows if k == "cut" and p["name"] in checked],
-                [p["name"] for k, p in rows if k in ("add", "extra") and p["name"] in checked])
+                [p["name"] for k, p in rows if k in ("syn", "add", "extra") and p["name"] in checked])
 
     def header():
         cs, ad = selection()
@@ -222,6 +223,7 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
             if k != section:
                 section = k
                 out.append(("bold", {"option": "\nOption\n", "cut": "\nRetirer\n", "add": "\nAjouter\n",
+                                     "syn": "\nCartes qui synergisent (avec ce deck, avant le rang EDHREC)\n",
                                      "imposed": "\nImposés (r : retirer de ce deck)\n",
                                      "extra": "\nTerrains utilitaires (non chiffrés par la manabase ; Espace : ajouter, "
                                               "des retraits suivent jusqu'à la taille du deck)\n",
@@ -345,8 +347,8 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
             if not rows:
                 return
             kind, p = rows[st["i"]]
-            if kind != "add":
-                st["msg"] = "e : seulement pour un ajout proposé (section Ajouter)."
+            if kind not in ("add", "syn"):
+                st["msg"] = "e : seulement pour un ajout proposé (sections Cartes qui synergisent, Ajouter)."
                 return
             rows.pop(st["i"])
             checked.discard(p["name"])
@@ -426,12 +428,13 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
     return st["result"]
 
 
-def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=None, curve=None):
+def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=None, curve=None, count=None, deck=""):
     """Écran 2, tout le deck par catégorie : noms marqués pour retrait (Entrée) ; None si Échap.
     rows : [(catégorie, {"name", "cats", "rank"})], une ligne par catégorie où la carte compte ; la marquer
     la marque partout. core : noms du cœur protégé (touche c de l'écran 1). Touches : ↑ ↓, Espace marquer
     (carte du cœur : la sort seulement du cœur, sans la retirer du deck), c protéger / déprotéger
-    (on_core(nom, protégée), écrit aussitôt), → Scryfall, Entrée, Échap."""
+    (on_core(nom, protégée), écrit aussitôt), → Scryfall, Entrée, Échap. count : (cartes du deck, taille visée),
+    affiché en tête avec ce qui reste à retirer. deck : nom du deck, dans le titre."""
     if not rows:
         return []
     _a, get_app, KeyBindings, *_ = _pt()
@@ -513,7 +516,8 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
 
     def header():
         names = {p["name"] for _, p in rows}
-        out = [("bold", f"Deck complet : {len(names)} cartes (hors terrains), {len(marked)} à retirer\n")]
+        out = [("bold", f"Deck complet{' · ' + deck if deck else ''} : {len(names)} cartes (hors terrains), {len(marked)} à retirer"
+                        + (f" · deck {count[0] - len(marked)} / {count[1]}" if count else "") + "\n")]
         if curve:
             after = list(curve["deck"])
             for x in marked:

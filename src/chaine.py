@@ -97,7 +97,7 @@ def main(argv=None):
     deck = Path(a.deck).resolve()
     if not deck.exists():
         sys.exit(f"Fichier introuvable : {deck}")
-    mana = [sys.executable, str(HERE / "manabase.py")]
+    mana = [sys.executable, str(HERE / "manabase.py"), "--chaine"]     # la chaîne valide elle-même
     fwd = manabase_args(a, rest)
     step(mana + [str(deck), *fwd])
     prop = reports_dir() / f"{deck.stem}.manabase_proposee.txt"

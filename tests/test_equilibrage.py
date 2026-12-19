@@ -762,6 +762,30 @@ class Chaine(unittest.TestCase):
         self.assertTrue(s.done)
         self.assertIn("Pioche Verte", s.result().read_text(encoding="utf-8"))
 
+    def test_nom_du_deck_sur_les_ecrans(self):
+        # relance_tous enchaîne les decks : chaque écran dit lequel est affiché
+        vus = []
+        for nom, fn in (("choose", lambda *a, **k: vus.append(k["title"]) or ([], [])),
+                        ("choose_deck", lambda *a, **k: vus.append(k["deck"]) or [])):
+            self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
+            setattr(vterm, nom, fn)
+        ecrans.equilibrage(self.liste, "Mon_Deck", self.cmd, self.oracle, {}, opts(), 2, True, self.tmp)
+        self.assertEqual(vus, ["Équilibrage · Mon Deck", "Mon Deck"])
+
+    def test_trop_long_deux_fois_tri_sur_le_deck_complet(self):
+        # Pioche Verte ajoutée sans retrait : 4 cartes pour 3, l'écran 1 revient ; validé encore trop long :
+        # écran 2, le deck complet, avec le compte
+        # (deux cartes du cœur : une peut être proposée au retrait sans passer sous le plancher)
+        self.liste.write_text("1 Chef\n1 Ours\n1 Ours Bis\n1 Forest\n", encoding="utf-8")
+        oracle = oracle_de(*self.oracle.values(), carte("Ours Bis", "Creature — Bear", "", "G", edhrec=600))
+        s = eq.EquilibrageSession(self.liste, "X", self.cmd, oracle, {}, opts(), 3, self.tmp)
+        s.submit(([], ["Pioche Verte"]))
+        self.assertEqual((s.screen()["ecran"], s.total), ("suggestions", 4))
+        self.assertTrue(s.cuts)
+        s.submit(([], []))
+        sc = s.screen()
+        self.assertEqual((sc["ecran"], sc["total"], sc["target"]), ("deck", 4, 3))
+
     def journal(self):
         return [json.loads(x) for x in (self.tmp / "journal_choix.jsonl").read_text(encoding="utf-8").splitlines()]
 
@@ -882,7 +906,11 @@ class Chaine(unittest.TestCase):
         copies = []
         self.addCleanup(setattr, hs, "copy_to_clipboard", hs.copy_to_clipboard)
         hs.copy_to_clipboard = lambda t: copies.append(t) or "test"
+        valides = []                                   # question « Valider ce deck ? » : non
+        self.addCleanup(setattr, ecrans, "valider", ecrans.valider)
+        ecrans.valider = lambda path, nom, *a: valides.append((path.name, nom)) and False
         self.assertEqual(eq.main([str(deck), "--commander", "Chef", "--taille", "2", "--interactif"]), 0)
+        self.assertEqual(valides, [("Deck.equilibrage_propose.txt", "Deck.txt")])
         self.assertEqual((self.tmp / "Deck.equilibrage_propose.txt").read_text(encoding="utf-8"),
                          "1 Forest\n1 Pioche Verte\n")                    # ajouts en fin de liste
         self.assertEqual(deck.read_text(encoding="utf-8"), "1 Ours\n1 Forest\n")    # decklist intacte
