@@ -180,17 +180,18 @@ SYNERGY_SHOWN = 10
 
 
 def suggest_synergy(spells, cmd, oracle, deck_keys, identity, themes, banned, cmc=(None, None), impulse_draw=False,
-                    rule=None, colors=frozenset()):
+                    rule=None, colors=frozenset(), plan=()):
     """« Cartes qui synergisent » : les SYNERGY_SHOWN cartes hors deck les plus liées au deck (synergie.relevance, dans
     les deux sens), classées par synergie puis rang EDHREC ; une carte maison (custom/), sans rang, y a sa place.
-    spells : [(quantité, carte)] du deck, terrains compris (ignorés)."""
+    spells : [(quantité, carte)] du deck, terrains compris (ignorés). themes : motifs des catégories ; plan : thèmes
+    déclarés hors tribal (synergie.relevance)."""
     prof = syn.profile([(c, q) for q, c in spells if not is_land_card(c)], cmd)
     pool, seen = [], set()
     for c in oracle.values():
         if id(c) in seen or not _addable(c, deck_keys, identity, banned, cmc, rule, colors):
             continue
         seen.add(id(c))
-        score, why = syn.relevance(c, prof, two_way=True)
+        score, why = syn.relevance(c, prof, two_way=True, themes=plan)
         if why:
             pool.append((-score, c.get("edhrec") or 10 ** 9, c["name"], c, why))
     out = []
@@ -382,7 +383,10 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
     adds = suggest_adds(b, oracle, keys, identity, themes, ban, opts.favoriser_type, free, (lo, hi), impulse, rule, colors)
     syn.load_creature_types(oracle)
     syn.TRIBAL[:] = [t.strip().lower() for t in opts.tribal if t.strip()]
-    synergy = suggest_synergy(deck + homemade, cmd, oracle, keys, identity, themes, ban, (lo, hi), impulse, rule, colors)
+    # thèmes sans le tribal : la synergie a déjà son signal de type (sinon compté deux fois)
+    plan = theme_patterns(argparse.Namespace(**{**vars(opts), "tribal": []}))
+    synergy = suggest_synergy(deck + homemade, cmd, oracle, keys, identity, themes, ban, (lo, hi), impulse, rule, colors,
+                              plan)
     # une carte n'est que dans une des deux listes : la synergie d'abord
     adds = synergy + [a for a in adds if a["name"] not in {x["name"] for x in synergy}]
     cuts = [{"name": c["name"], "cats": [], "rank": c.get("edhrec"), "salt": c.get("salt"),

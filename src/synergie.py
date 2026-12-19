@@ -8,6 +8,7 @@ fois : parcourir l'oracle entier ne relit pas le deck à chaque carte.
 """
 import math
 import re
+from collections import Counter
 
 from scryfall_bulk import creature_subtypes
 
@@ -100,10 +101,20 @@ BASIC_WEIGHT = 3       # type de basique du deck cité (Gingerbread Cabin et ses
 MIN_SHARE = 0.15
 
 
+MIN_CITERS = 2         # type cité par une seule carte (Riders of Gavony : « Human creatures ») : pas un thème
+
+
+def _types(c):
+    """Types de créature d'une carte ; aucun pour un changelin : tous les types, donc aucun thème
+    ([[Cartes/Chat Plot de Paille]], commandant maison, ferait de chaque type cité un type du deck)."""
+    return set() if re.search(r"\bChangeling\b", c["text"]) else set(creature_subtypes(c["type"]))
+
+
 def profile(spells, cmd=None):
     """Ce que le deck est et demande, pondéré par les quantités. spells : [(carte, quantité)], hors commandant."""
     sp = list(spells) + ([(cmd, CMD_WEIGHT)] if cmd else [])
     n = max(1, sum(q for _, q in sp))
+    citers = Counter(t for s, _ in sp for t in cited_creature_types([s]))
 
     def share(rx, field):
         return sum(q for s, q in sp if re.search(rx, s[field], re.I)) / n
@@ -113,18 +124,20 @@ def profile(spells, cmd=None):
             "gives": {lb: share(crx, "text") for lb, crx, _, _, _ in SIGNALS},    # le texte du deck demande ce motif
             "cmd_does": {lb: f == "text" and bool(re.search(drx, ctext, re.I)) for lb, _, drx, f, _ in SIGNALS},
             "cmd_asks": {lb: bool(re.search(crx, ctext, re.I)) for lb, crx, _, _, _ in SIGNALS},
-            "cited": cited_creature_types([s for s, _ in sp])}
+            "types": [(_types(s), q) for s, q in sp],
+            "cited": {t for t, k in citers.items() if k >= MIN_CITERS}}
 
 
-def relevance(c, prof, basic_counts=None, two_way=False):
+def relevance(c, prof, basic_counts=None, two_way=False, themes=()):
     """(score, [étiquettes]) : part du deck qui répond à ce que demande la carte, poids de SIGNALS ; two_way : aussi
     ce que la carte apporte à ce que le deck demande (son type de créature tribal ou cité, ses motifs). Plus la
-    notoriété EDHREC (au plus 1) pour départager. basic_counts : {type de basique : copies au deck}."""
+    notoriété EDHREC (au plus 1) pour départager. basic_counts : {type de basique : copies au deck}.
+    themes : motifs du plan déclaré du deck (equilibrage.theme_patterns : --mot-cle, --landfall...), un seul bonus."""
     t = c["text"].replace("Activate only as a sorcery", "")
     score, why = 0.0, []
     types = creature_words(c)
     if types:
-        k = sum(q for s, q in prof["spells"] if any(ty in s["type"] for ty in types))
+        k = sum(q for ts, q in prof["types"] if ts & types)
         if k:
             score += TYPE_WEIGHT * min(1.0, 3 * k / prof["n"])
             why.append(", ".join(sorted(types)))
@@ -132,11 +145,19 @@ def relevance(c, prof, basic_counts=None, two_way=False):
     if TRIBAL and re.search(r"\bcreature type\b", t, re.I):
         score += TYPE_WEIGHT        # Cavern of Souls, Path of Ancestry : le type du deck tribal
         why.append("type choisi (tribal)")
+    if any(p.search(t) for p in themes):
+        score += TYPE_WEIGHT                # le plan déclaré : la dévotion pour le deck des Chats
+        why.append("thème du deck")
     if two_way:
-        own = {x.lower() for x in creature_subtypes(c["type"])} & (set(TRIBAL) | set(prof["cited"]))
-        if own:
-            score += TYPE_WEIGHT                # une Bear dans le deck d'Ayula
-            why.append(", ".join(sorted(own)))
+        own = {x.lower() for x in creature_subtypes(c["type"])}
+        if own & set(TRIBAL):
+            score += TYPE_WEIGHT                # une Bear dans le deck d'Ayula (--tribal Bear)
+            why.append(", ".join(sorted(own & set(TRIBAL))))
+        elif own & prof["cited"]:
+            # type que le deck cite sans être son tribal (Humans de Sigarda) : pèse selon les cartes de ce type
+            k = sum(q for ts, q in prof["types"] if {x.lower() for x in ts} & own & prof["cited"])
+            score += TYPE_WEIGHT * min(1.0, 3 * k / prof["n"])
+            why.append(", ".join(sorted(own & prof["cited"])))
     for b, k in (basic_counts or {}).items():
         if k and re.search(rf"\b{b}s?\b", t):
             score += BASIC_WEIGHT * min(1.0, k / 10)

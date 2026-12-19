@@ -40,6 +40,32 @@ class Pertinence(AvecTypes):
         self.assertIn("bear", why)
         self.assertIn("créatures", why)
 
+    def test_commandant_changelin_ne_fait_pas_de_chaque_type_un_theme(self):
+        # Chat Plot de Paille, changelin : une carte qui nomme les Walls ne lui répond pas
+        syn.CREATURE_TYPES.add("Wall")
+        chef = carte("Chef Changelin", "Legendary Creature — Shapeshifter Bear Cat Wall", "Changeling", "G")
+        prof = syn.profile([(ours(i), 1) for i in range(10)], chef)
+        mur = carte("Mur", "Enchantment", "Walls you control get +1/+1.", "G")
+        self.assertNotIn("Wall", syn.relevance(mur, prof)[1])
+
+    def test_type_cite_par_une_seule_carte_pas_un_theme(self):
+        syn.TRIBAL[:] = []
+        syn.CREATURE_TYPES.add("Human")
+        cite = carte("Cite", "Creature — Bear", "Other Humans you control get +1/+1.", "G")
+        humain = carte("Humain", "Creature — Human", "", "G")
+        un = syn.profile([(cite, 1)] + [(ours(i), 1) for i in range(9)])
+        deux = syn.profile([(cite, 1), (dict(cite, name="Cite Bis"), 1)] + [(ours(i), 1) for i in range(8)])
+        self.assertNotIn("human", syn.relevance(humain, un, two_way=True)[1])
+        self.assertIn("human", syn.relevance(humain, deux, two_way=True)[1])
+
+    def test_theme_declare_un_seul_bonus(self):
+        import re
+        prof = syn.profile([(ours(i), 1) for i in range(10)])
+        devot = carte("Dévot", "Sorcery", "Draw cards equal to your devotion to green.", "G")
+        plan = [re.compile(r"\bdevotion\b", re.I), re.compile(r"\bgreen\b", re.I)]
+        self.assertEqual(syn.relevance(devot, prof, themes=plan)[1].count("thème du deck"), 1)
+        self.assertNotIn("thème du deck", syn.relevance(devot, prof)[1])
+
 
 class CartesQuiSynergisent(AvecTypes):
     def test_carte_maison_sans_rang_devant_une_carte_populaire_sans_lien(self):
