@@ -1,0 +1,19 @@
+{
+    "name": "liens-vault",
+    "displayName": "Liens du vault MTG_Organizer",
+    "description": "Liens [[Cartes/Nom]] des commentaires Python : clic, aperçu au survol, complétion",
+    "version": "0.1.0",
+    "publisher": "local",
+    "license": "UNLICENSED",
+    "engines": { "vscode": "^1.85.0" },
+    "activationEvents": ["onLanguage:python"],
+    "main": "./extension.js",
+    "contributes": {
+        "commands": [
+            { "command": "liensVault.apercu", "title": "Liens du vault : aperçu Obsidian de la note" }
+        ],
+        "menus": {
+            "commandPalette": [{ "command": "liensVault.apercu", "when": "false" }]
+        }
+    }
+}

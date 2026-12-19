@@ -200,6 +200,18 @@ Options de `vault_obsidian.py` :
 
 Ne modifie pas les notes générées à la main : elles sont réécrites à chaque génération. Mets tes notes perso dans un autre dossier du vault (ex. `Notes/`), jamais écrasé.
 
+### Liens du vault dans le code (extension VSCodium)
+
+`outils/vscode-liens-vault/` rend cliquables, dans les fichiers Python, les liens `# [[Cartes/Nom]]` des commentaires : clic, la note `vault/Cartes/<Nom>.md` s'ouvre dans l'éditeur ; survol, le début de la note et un lien « Aperçu Obsidian » (extension *Obsidian Preview*, px39n) ; après `[[Cartes/`, complétion des noms des notes existantes. Le vault est celui du réglage `obsidianPreview.vaultPath`, sinon `vault/` du dossier ouvert. Une carte sans note (pas encore dans le vault) est signalée au survol : relancer le vault.
+
+Installation, sans dépendance : un lien vers le dossier, puis « Developer: Reload Window » dans VSCodium.
+
+```
+ln -s "$PWD/outils/vscode-liens-vault" ~/.vscode-oss/extensions/local.liens-vault-0.1.0
+```
+
+Le dossier est lu en place : une modification de l'extension s'applique au rechargement suivant. Pour VS Code, le dossier est `~/.vscode/extensions/`.
+
 ## Autres scripts
 
 | Script | Rôle |
