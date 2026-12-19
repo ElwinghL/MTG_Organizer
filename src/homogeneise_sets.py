@@ -27,7 +27,7 @@ Principe (set-cover glouton) :
 
 USAGE
 -----
-    python3 homogeneise_sets.py deck_filtre.txt
+    lanceur.py homogeneise deck_filtre.txt
 
 Fichiers produits à côté de l'entrée :
     - rapports/deck_filtre.sets_choisis.txt: sets retenus (autorisés + repli), et
@@ -107,9 +107,9 @@ def muted(msg, **kw):
 # terrains de base : lus dans sets_config.json (modifiable avec sets_config.py).
 # ---------------------------------------------------------------------------
 from sets_config import load_config, set_commander, CONFIG_FILE   # gérés par sets_config.py
-_CFG = load_config()
-BANNED_SETS = set(_CFG["interdits"])      # déconseillés : dernier recours
-HARD_BANNED_SETS = set(_CFG["bannis"])   # dernier recours absolu
+# remplis par apply_config (à l'import, puis à chaque homogénéisation)
+BANNED_SETS = set()       # déconseillés : dernier recours
+HARD_BANNED_SETS = set()  # dernier recours absolu
 
 # ---------------------------------------------------------------------------
 # Sets à PRIVILÉGIER explicitement, même si leurs impressions sont "spéciales"
@@ -121,7 +121,7 @@ HARD_BANNED_SETS = set(_CFG["bannis"])   # dernier recours absolu
 #           individuelles ; traitement artistique japonais distinctif)
 #   - soa : référence produit du Mystical Archive (parfois utilisé aussi)
 # ---------------------------------------------------------------------------
-PREFERRED_SETS = list(_CFG["favoris"])
+PREFERRED_SETS = []
 
 # ---------------------------------------------------------------------------
 # Table de correspondance manuelle pour les cartes renommées (Scryfall
@@ -162,8 +162,7 @@ FORCED_PRINTS = {
     "ruby medallion": ("mh3", "348"),
     "sapphire medallion": ("mh3", "349"),
 }
-# Impressions choisies dans la page d'aperçu (config/sets_config.json, « impressions ») : priment.
-FORCED_PRINTS.update({k: tuple(v) for k, v in _CFG.get("impressions", {}).items()})
+_CODE_PRINTS = dict(FORCED_PRINTS)   # table du code ; les impressions de la config s'y ajoutent (apply_config)
 # Autres cailloux : impression borderless « inversée » de ces sets, dans cet ordre, sinon The List.
 ROCK_STYLE_SETS = ["lcc", "mh3", "spg", "cmm"]
 # Artéfacts / enchantements (hors créatures) : CLB puis LTC en repli (jamais le style
@@ -315,8 +314,28 @@ SKIP_NAMES = {"island", "plains", "swamp", "mountain", "forest", "wastes"}
 # Set imposé pour les TERRAINS : les terrains de base de ce set sont obligatoires
 # (si le set en propose), et les terrains non-basiques y sont pris en priorité
 # absolue quand une impression existe (avant même STA/SOA).
-LAND_FORCED_SET = _CFG["terrains"]
-LAIR_FORCED_SET = _CFG.get("lairs", "dmr")     # les Lairs (trilands à rebond) : toujours en DMR si possible
+LAND_FORCED_SET = LAIR_FORCED_SET = None       # apply_config ; les Lairs (trilands à rebond) : DMR si possible
+
+
+def apply_config(cfg):
+    """Sets et impressions de config/sets_config.json dans les réglages du module. Relue à chaque homogénéisation :
+    le lanceur et la relance enchaînent les entrées dans un seul processus (un set passé en favori par l'entrée
+    « sets », une impression choisie dans l'aperçu valent pour la chaîne lancée ensuite)."""
+    global LAND_FORCED_SET, LAIR_FORCED_SET
+    BANNED_SETS.clear()
+    BANNED_SETS.update(cfg["interdits"])
+    HARD_BANNED_SETS.clear()
+    HARD_BANNED_SETS.update(cfg["bannis"])
+    PREFERRED_SETS[:] = cfg["favoris"]
+    FORCED_PRINTS.clear()
+    FORCED_PRINTS.update(_CODE_PRINTS)
+    # impressions choisies dans la page d'aperçu : priment sur la table du code
+    FORCED_PRINTS.update({k: tuple(v) for k, v in cfg.get("impressions", {}).items()})
+    LAND_FORCED_SET = cfg["terrains"]
+    LAIR_FORCED_SET = cfg.get("lairs", "dmr")
+
+
+apply_config(load_config())
 
 # Cailloux à mana (artefacts non-créature qui produisent du mana, ex : Sol Ring) :
 # on privilégie leurs impressions The List (plst) quand elles existent. Les
@@ -376,6 +395,7 @@ def build_index(motif=None):
     STYLE_PICK.clear()
     MOTIF_OK.clear()
     MOTIF_REJECTED.clear()
+    NEVER_SKIPPED.clear()
     motif = motif or set()
     primary, fallback, ugly, foil_only, hard = {}, {}, {}, {}, {}
 
@@ -928,11 +948,12 @@ def report_data(stem, entries, changed, unchanged, not_found, priority_coverage,
             "couvertes": covered, "cartes": cards, "lignes": entries}
 
 
-def main():
-    args = sys.argv[1:]
+def homogenise(argv):
+    """Homogénéise une liste ; rend le chemin de la decklist écrite (le vault est l'affaire de controleurs/deck.py)."""
+    apply_config(load_config())
+    args = list(argv)
     force_refresh = "--refresh" in args
     no_clipboard = "--no-clipboard" in args
-    no_vault = "--no-vault" in args
     sans_rapports = "--sans-rapports" in args
     ecraser = "--ecraser" in args
     out_dir = None
@@ -958,7 +979,7 @@ def main():
                                               "--sans-rapports", "--ecraser")]
 
     if len(args) != 1:
-        error("Usage: python3 homogeneise_sets.py <decklist.txt> [--refresh] "
+        error("Usage: lanceur.py homogeneise <decklist.txt> [--refresh] "
               "[--no-clipboard] [--no-vault] [--sortie DOSSIER] [--nom FICHIER] [--commandant NOM] "
               "[--illustration MOT]")
         sys.exit(1)
@@ -1175,15 +1196,4 @@ def main():
             warn("Impossible de copier dans le presse-papier (aucun outil trouvé) : "
                  f"ouvre {updated_path} et copie son contenu.")
 
-    # Fin de chaîne : documentation du deck dans le vault Obsidian
-    if not no_vault:
-        vscript = Path(__file__).resolve().with_name("vault_obsidian.py")
-        if vscript.exists():
-            info("\nMise à jour du vault Obsidian ...")
-            res = subprocess.run([sys.executable, str(vscript), str(updated_path), "--cartes", "--rulings"])
-            if res.returncode != 0:
-                warn(f"vault_obsidian.py a échoué (code {res.returncode}).")
-
-
-if __name__ == "__main__":
-    main()
+    return updated_path

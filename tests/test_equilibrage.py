@@ -783,7 +783,7 @@ class Chaine(unittest.TestCase):
         self.assertIn("Pioche Verte", s.result().read_text(encoding="utf-8"))
 
     def test_nom_du_deck_sur_les_ecrans(self):
-        # relance_tous enchaîne les decks : chaque écran dit lequel est affiché
+        # la relance de tous les decks les enchaîne : chaque écran dit lequel est affiché
         vus = []
         for nom, fn in (("choose", lambda *a, **k: vus.append(k["title"]) or ([], [])),
                         ("choose_deck", lambda *a, **k: vus.append(k["deck"]) or [])):
@@ -927,15 +927,16 @@ class Chaine(unittest.TestCase):
         self.addCleanup(setattr, hs, "copy_to_clipboard", hs.copy_to_clipboard)
         hs.copy_to_clipboard = lambda t: copies.append(t) or "test"
         valides = []                                   # question « Valider ce deck ? » : non
-        self.addCleanup(setattr, ecrans, "valider", ecrans.valider)
-        ecrans.valider = lambda path, nom, *a: valides.append((path.name, nom)) and False
-        self.assertEqual(eq.main([str(deck), "--commander", "Chef", "--taille", "2", "--interactif"]), 0)
+        from controleurs import deck as ctrl
+        self.addCleanup(setattr, ctrl, "valider", ctrl.valider)
+        ctrl.valider = lambda path, nom, *a: valides.append((path.name, nom)) and False
+        self.assertEqual(ctrl.equilibrage([str(deck), "--commander", "Chef", "--taille", "2", "--interactif"]), 0)
         self.assertEqual(valides, [("Deck.equilibrage_propose.txt", "Deck.txt")])
         self.assertEqual((self.tmp / "Deck.equilibrage_propose.txt").read_text(encoding="utf-8"),
                          "1 Forest\n1 Pioche Verte\n")                    # ajouts en fin de liste
         self.assertEqual(deck.read_text(encoding="utf-8"), "1 Ours\n1 Forest\n")    # decklist intacte
         self.assertEqual(copies, ["1 Forest\n1 Pioche Verte\n"])            # liste finale copiée
-        eq.main([str(deck), "--commander", "Chef", "--taille", "2", "--no-clipboard"])
+        ctrl.equilibrage([str(deck), "--commander", "Chef", "--taille", "2", "--no-clipboard"])
         self.assertEqual(len(copies), 1)                                     # --no-clipboard : rien
 
     def test_choix_appliques(self):
@@ -946,16 +947,16 @@ class Chaine(unittest.TestCase):
 
 class RelanceTousEtLanceur(unittest.TestCase):
     def test_relance_tous_interactif_par_defaut(self):
-        import relance_tous as rt
+        from controleurs import deck as rt
         cmd = rt.deck_command(Path("decklist/X.txt"), ["--landfall"], False)
-        self.assertEqual(cmd[2:], ["decklist/X.txt", "--landfall", "--no-clipboard", "--interactif"])
+        self.assertEqual(cmd, ["decklist/X.txt", "--landfall", "--no-clipboard", "--interactif"])
 
     def test_relance_tous_sans_equilibrage(self):
-        import relance_tous as rt
+        from controleurs import deck as rt
         self.assertEqual(rt.deck_command(Path("decklist/X.txt"), [], True)[-1], "--sans-equilibrage")
 
     def test_options_d_historique_ignorees(self):
-        import relance_tous as rt
+        from controleurs import deck as rt
         self.assertTrue({"--interactif", "--sans-equilibrage"} <= rt.DROP)
 
     def lanceur(self):
@@ -976,19 +977,19 @@ class RelanceTousEtLanceur(unittest.TestCase):
 
     def test_lanceur_entree_equilibrage_sur_decklist(self):
         la = self.lanceur()
-        eq_s = next(s for s in la.SCRIPTS if s["file"] == "equilibrage.py")
+        eq_s = next(s for s in la.SCRIPTS if s["entree"] == "equilibrage")
         self.assertEqual(la.deck_dirs(eq_s), ("decklist", "originaux"))
         self.assertEqual(la.deck_dirs({}), ("originaux",))
         cmd = la.build_command(eq_s, "decklist/X.txt", "--landfall")
-        self.assertEqual(cmd[2:], ["decklist/X.txt", "--landfall"])          # rapport seul : pas d'--interactif
+        self.assertEqual(cmd, ["equilibrage", "decklist/X.txt", "--landfall"])          # rapport seul : pas d'--interactif
         opts_eq = {o for o, *_ in eq_s["options"]}
         self.assertTrue({"--commander", "--favoriser-type", "--taille"} <= opts_eq)
 
     def test_aide_manabase_et_chaine_documentent_chaque_option(self):
         import re
         from aide import RACINE
-        for script, debut, fin in (("manabase.py", "def main(", "args = ap.parse_args("),
-                                   ("chaine.py", "def parser(", "return ap")):
+        for script, debut, fin in (("manabase.py", "def parser(", "return ap"),
+                                   ("controleurs/deck.py", "def chaine_parser(", "return ap")):
             src = (RACINE / "src" / script).read_text(encoding="utf-8")
             doc = src.split('"""')[1]
             main = src[src.index(debut):src.index(fin)]
@@ -998,7 +999,7 @@ class RelanceTousEtLanceur(unittest.TestCase):
 
     def test_lanceur_ajoute_interactif(self):
         la = self.lanceur()
-        mana = next(s for s in la.SCRIPTS if s["file"] == "manabase.py")
+        mana = next(s for s in la.SCRIPTS if s["entree"] == "manabase")
         self.assertEqual(la.build_command(mana, "originaux/X.txt", "--landfall")[-1], "--interactif")
         # l'écran des terrains ne dépend pas de l'équilibrage : --interactif même sans lui
         self.assertEqual(la.build_command(mana, "originaux/X.txt", "--sans-equilibrage")[-1], "--interactif")

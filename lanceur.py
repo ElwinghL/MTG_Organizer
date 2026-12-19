@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """
-lanceur.py — menu interactif en terminal pour lancer les scripts du projet.
+lanceur.py — seule entrée du programme : menu interactif en terminal, ou une entrée lancée sans menu.
 
-    python3 lanceur.py
+    python3 lanceur.py                                   menu
+    python3 lanceur.py <entrée> [options]                sans menu (entrées : controleurs/entrees.py)
+    python3 lanceur.py chaine originaux/MonDeck.txt --no-clipboard
+    python3 lanceur.py relance --dry
 
 Écran en deux colonnes :
   à gauche   1. le script (↑ ↓)
@@ -20,7 +23,7 @@ Au retour d'un script, on revient au menu avec les mêmes saisies.
 
 Dépend de prompt_toolkit : s'il manque, le lanceur crée un venv local (.venv à la
 racine), l'y installe et se relance dedans (plus de pip système nécessaire). Les noms de commandants viennent du cache Scryfall :
-lance d'abord scryfall_bulk.py (entrée « Données Scryfall ») si besoin.
+lance d'abord l'entrée « Données Scryfall » (lanceur.py scryfall) si besoin.
 """
 
 import contextlib
@@ -79,7 +82,7 @@ MANA_OPTIONS = [
 
 SCRIPTS = [
     {
-        "file": "chaine.py",
+        "entree": "chaine",
         "label": "Chaîne complète",
         "desc": "Mana base (terrains à cocher), équilibrage (retraits / ajouts à cocher), manabase refaite si "
                 "l'équilibrage a changé des cartes, harmonisation des impressions, vault, et copie de la liste "
@@ -96,7 +99,7 @@ SCRIPTS = [
         ],
     },
     {
-        "file": "manabase.py",
+        "entree": "manabase",
         "label": "Mana base",
         "desc": "Optimise les terrains du deck seulement (changements à cocher) : "
                 "écrit rapports/<deck>.manabase_proposee.txt, sans équilibrage ; à la fin, « Valider ce deck ? » "
@@ -106,7 +109,7 @@ SCRIPTS = [
         "options": MANA_OPTIONS,
     },
     {
-        "file": "equilibrage.py",
+        "entree": "equilibrage",
         "label": "Équilibrage du deck",
         "desc": "Compte les cartes d'un deck de decklist/ par fonction (ramp, pioche, removal, balayages, "
                 "thème, cœur) et écrit rapports/<deck>.equilibrage.txt avec les retraits / ajouts proposés. "
@@ -129,7 +132,7 @@ SCRIPTS = [
         ],
     },
     {
-        "file": "homogeneise_sets.py",
+        "entree": "homogeneise",
         "label": "Homogénéiser les sets",
         "desc": "Minimise le nombre de sets différents dans la liste, "
                 "basiques SOS, foils évités ; copie le résultat.",
@@ -146,7 +149,7 @@ SCRIPTS = [
         ],
     },
     {
-        "file": "vault_obsidian.py",
+        "entree": "vault",
         "label": "Vault Obsidian",
         "desc": "Documente le deck dans le vault Obsidian (vault/) : options utilisées, "
                 "liste par type avec liens Scryfall (rulings) et EDHREC, rapport de manabase.",
@@ -165,7 +168,7 @@ SCRIPTS = [
         ],
     },
     {
-        "file": "tts.py",
+        "entree": "tts",
         "label": "Import Tabletop Simulator",
         "desc": "Choisit un deck de decklist/ (ou tape son nom dans les options), puis copie une étape "
                 "à chaque Entrée : l'URL du dos de carte, la liste pour l'importeur TTS (commandant, deck, "
@@ -177,9 +180,9 @@ SCRIPTS = [
         ],
     },
     {
-        "file": "relance_tous.py",
+        "entree": "relance",
         "label": "Relancer tous les decks",
-        "desc": "Rejoue la chaîne complète (chaine.py : manabase -> équilibrage -> impressions -> vault) sur tous les decks de decklist/, "
+        "desc": "Rejoue la chaîne complète (manabase -> équilibrage -> impressions -> vault) sur tous les decks de decklist/, "
                 "avec les options de leur dernier lancement (historique).",
         "deck": False,
         "options": [
@@ -191,7 +194,7 @@ SCRIPTS = [
         ],
     },
     {
-        "file": "cartes_custom.py",
+        "entree": "cartes-custom",
         "label": "Cartes personnalisées",
         "desc": "Liste et vérifie les cartes du dossier custom/ (un .txt par carte). "
                 "Elles sont ajoutées automatiquement à l'index : utilisables comme "
@@ -200,7 +203,7 @@ SCRIPTS = [
         "options": [],
     },
     {
-        "file": "sets_config.py",
+        "entree": "sets",
         "label": "Sets favoris / interdits",
         "desc": "Ajoute ou retire des sets en favoris (privilégiés) ou interdits "
                 "(dernier recours) pour l'homogénéisation. Tab complète les "
@@ -219,7 +222,7 @@ SCRIPTS = [
         ],
     },
     {
-        "file": "apercu_prints.py",
+        "entree": "apercu",
         "label": "Aperçu des impressions",
         "desc": "Page locale (serveur, Ctrl+C pour arrêter) : les cartes d'un deck de decklist/ dans leur "
                 "impression actuelle (choisie / forcée / préférée / algo). Clic sur une carte : ses autres "
@@ -233,7 +236,7 @@ SCRIPTS = [
         ],
     },
     {
-        "file": "scryfall_bulk.py",
+        "entree": "scryfall",
         "label": "Données Scryfall",
         "desc": "Télécharge / met à jour le fichier Scryfall (sous-dossier "
                 "scryfall_data/) puis prépare l'index partagé utilisé par tous "
@@ -320,19 +323,6 @@ def deck_arg(name):
     return name if Path.cwd().resolve() == ROOT.resolve() else str(ROOT / name)
 
 
-def log_run(cmd):
-    """Historise chaque lancement dans vault/.historique.jsonl (lu par vault_obsidian.py)."""
-    import datetime
-    try:
-        d = ROOT / "vault"
-        d.mkdir(exist_ok=True)
-        with open(d / ".historique.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"date": datetime.datetime.now().isoformat(timespec="seconds"),
-                                "cmd": [str(a) for a in cmd]}, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
-
-
 def load_state():
     for p in (STATE_FILE, _OLD_STATE_FILE):
         try:
@@ -342,19 +332,29 @@ def load_state():
     return {}
 
 
-# Options de chaîne que manabase.py n'accepte plus depuis chaine.py (valeur : nombre d'arguments)
+# Options de chaîne que la manabase n'accepte plus depuis la chaîne (valeur : nombre d'arguments)
 CHAIN_ONLY = {"--favoriser-type": 1, "--cout-min": 1, "--cout-max": 1, "--sans-equilibrage": 0,
               "--no-homogeneise": 0, "--no-vault": 0, "--no-clipboard": 0, "--homogeneise": 0}
+# options mémorisées avant la refonte : rangées sous le nom du script, désormais sous le nom de l'entrée
+FILE_TO_ENTRY = {"chaine.py": "chaine", "manabase.py": "manabase", "equilibrage.py": "equilibrage",
+                 "homogeneise_sets.py": "homogeneise", "vault_obsidian.py": "vault", "tts.py": "tts",
+                 "relance_tous.py": "relance", "cartes_custom.py": "cartes-custom", "sets_config.py": "sets",
+                 "apercu_prints.py": "apercu", "scryfall_bulk.py": "scryfall"}
 
 
 def migrate_memo(state):
-    """Avant chaine.py, l'entrée « Mana base » portait toute la chaîne : ses options mémorisées deviennent
-    celles de la chaîne complète (si elle n'en a pas), et la manabase perd celles qu'elle refuserait."""
+    """Clés des scripts renommées en entrées ; et, avant la chaîne, l'entrée « Mana base » la portait : ses options
+    mémorisées deviennent celles de la chaîne complète (si elle n'en a pas), et la manabase perd celles qu'elle
+    refuserait."""
     for memo in state.get("memo_decks", {}).values():
-        old = memo.get("manabase.py")
+        for f, e in FILE_TO_ENTRY.items():
+            if f in memo:
+                old = memo.pop(f)
+                memo.setdefault(e, old)
+        old = memo.get("manabase")
         if old is None:
             continue
-        memo.setdefault("chaine.py", old)
+        memo.setdefault("chaine", old)
         toks, kept, i = split_args(old), [], 0
         while i < len(toks):
             if toks[i] in CHAIN_ONLY:
@@ -362,7 +362,7 @@ def migrate_memo(state):
                 continue
             kept.append(toks[i])
             i += 1
-        memo["manabase.py"] = shlex.join(kept)
+        memo["manabase"] = shlex.join(kept)
     return state
 
 
@@ -376,18 +376,19 @@ def save_state(state):
 
 
 def build_command(script, deck, args_text):
-    cmd = [sys.executable, str(HERE / script["file"])]
+    """[entrée, deck, options...] : lancée par controleurs/entrees.py dans ce processus."""
+    cmd = [script["entree"]]
     if script["deck"] and deck.strip():
         cmd.append(deck.strip().strip("\"'"))
     cmd += split_args(args_text)
-    if script["file"] in ("chaine.py", "manabase.py") and "--interactif" not in cmd:
+    if script["entree"] in ("chaine", "manabase") and "--interactif" not in cmd:
         cmd.append("--interactif")      # depuis le lanceur : terrains (et équilibrage) à cocher
     return cmd
 
 
 def preview(cmd):
-    parts = [Path(cmd[1]).name] + cmd[2:]
-    return "python3 " + " ".join(shlex.quote(p) if re.search(r"[\s\"']", p) else p
+    parts = cmd
+    return "lanceur.py " + " ".join(shlex.quote(p) if re.search(r"[\s\"']", p) else p
                                  for p in parts)
 
 
@@ -538,11 +539,11 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
     class ArgsCompleter(Completer):
         def get_completions(self, document, complete_event):
             before = document.text_before_cursor
-            if cur()["file"] == "sets_config.py":
+            if cur()["entree"] == "sets":
                 yield from sets_config_completions(before)
                 return
             m = re.search(r"--commander\s+(\"?)([^\"]*)$", before)
-            if m and cur()["file"] in ("chaine.py", "manabase.py", "equilibrage.py"):
+            if m and cur()["entree"] in ("chaine", "manabase", "equilibrage"):
                 raw = m.group(0).split(None, 1)[1] if len(m.group(0).split(None, 1)) > 1 else ""
                 words = m.group(2).lower().split()
                 hits = [n for n in names if all(w in n.lower() for w in words)]
@@ -552,7 +553,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
                                      display=n)
                 return
             vals = (option_values(before, value_lists)
-                    if cur()["file"] in ("chaine.py", "manabase.py", "equilibrage.py") else None)
+                    if cur()["entree"] in ("chaine", "manabase", "equilibrage") else None)
             if vals:
                 raw, hits = vals
                 for v in hits:
@@ -604,11 +605,11 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         if cur()["deck"] and key:
             state["last_deck"] = deck_box.text
         if key:
-            state.setdefault("memo_decks", {}).setdefault(key, {})[cur()["file"]] = args_box.text
+            state.setdefault("memo_decks", {}).setdefault(key, {})[cur()["entree"]] = args_box.text
 
     def memo_load_args():
         key = deck_key() if cur()["deck"] else "(sans fichier)"
-        args_box.text = state.get("memo_decks", {}).get(key, {}).get(cur()["file"], "")
+        args_box.text = state.get("memo_decks", {}).get(key, {}).get(cur()["entree"], "")
         args_box.buffer.cursor_position = len(args_box.text)
         auto.update({"key": deck_key(), "args": args_box.text})
 
@@ -629,7 +630,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         if key == auto["key"]:
             return
         untouched = args_box.text == auto["args"] or not args_box.text.strip()
-        saved = state.get("memo_decks", {}).get(key, {}).get(cur()["file"])
+        saved = state.get("memo_decks", {}).get(key, {}).get(cur()["entree"])
         if saved is not None:
             if untouched:
                 args_box.text = saved
@@ -687,7 +688,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         frags.append(("class:cmd", " " + preview(cmd) + "\n"))
         if s["deck"] and not deck_box.text.strip() and not scan_mode(s):
             frags.append(("class:warn", "\n ⚠ choisis d'abord le fichier du deck\n"))
-        if s["file"] in ("chaine.py", "manabase.py") and not names:
+        if s["entree"] in ("chaine", "manabase") and not names:
             frags.append(("class:warn",
                           "\n ⚠ pas de cache Scryfall : lance « Données Scryfall » une fois "
                           "pour l'autocomplétion des commandants.\n"))
@@ -782,7 +783,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
 
     def scan_mode(s):
         """Le vault avec --scan traite tous les .txt : pas besoin de fichier de deck."""
-        return s["file"] == "vault_obsidian.py" and ("--scan" in args_box.text or "--reset" in args_box.text)
+        return s["entree"] == "vault" and ("--scan" in args_box.text or "--reset" in args_box.text)
 
     def launch(event):
         s = cur()
@@ -891,7 +892,38 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
     return result["cmd"]
 
 
-def main():
+def run_entry(cmd):
+    """Lance une entrée dans ce processus ; un arrêt (sys.exit avec message, Ctrl+C) ou une erreur inattendue
+    (diagnostic et trace affichés) revient à l'appelant avec un code au lieu de quitter le lanceur."""
+    try:
+        # importé ici : une config invalide (sys.exit à l'import) revient au menu au lieu de quitter le lanceur
+        from controleurs.entrees import ENTREES
+        code = ENTREES[cmd[0]](cmd[1:])
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            print(e.code, file=sys.stderr)
+        code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+    except KeyboardInterrupt:
+        print("\nInterrompu.")
+        code = 130
+    except Exception as e:
+        from controleurs import deck
+        deck.unexpected_error(f"Entrée « {cmd[0]} »", e)
+        code = 1
+    return code or 0
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and not argv[0].startswith("-"):
+        # sans menu : lanceur.py <entrée> [options] (prompt_toolkit seulement pour les écrans --interactif)
+        from controleurs.entrees import ENTREES
+        if argv[0] not in ENTREES:
+            sys.exit(f"Entrée inconnue : {argv[0]} (entrées : {', '.join(ENTREES)})")
+        if "--interactif" in argv and not ensure_prompt_toolkit():
+            sys.exit(1)
+        # pas d'historique ici (comme un script lancé seul avant) : la relance historise elle-même chaque deck
+        sys.exit(run_entry(argv))
     if not ensure_prompt_toolkit():
         sys.exit(1)
     state = load_state()
@@ -908,11 +940,9 @@ def main():
         state.pop("args", None)
         save_state(state)
         print("\n$ " + preview(cmd) + "\n", flush=True)
-        log_run(cmd)
-        try:
-            subprocess.run(cmd, cwd=os.getcwd())
-        except KeyboardInterrupt:
-            print("\nInterrompu.")
+        from controleurs import deck
+        deck.log(cmd)
+        run_entry(cmd)
         try:
             rep = input("\nEntrée = retour au menu, q = quitter : ").strip().lower()
         except (EOFError, KeyboardInterrupt):

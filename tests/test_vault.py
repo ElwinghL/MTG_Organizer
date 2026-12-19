@@ -25,6 +25,15 @@ def find(n):
     return CARTES.get(k) or CARTES.get(ALIAS.get(k, ""))
 
 
+class HistoriqueDuLanceur(unittest.TestCase):
+    def test_historique_ancien_et_nouveau_format(self):
+        # avant la refonte : [python, chemin du script, ...] ; depuis : [entrée, deck, options...]
+        avant = ["python3", "/x/src/chaine.py", "decklist/D.txt", "--gate", "--commander", "Chef"]
+        apres = ["chaine", "decklist/D.txt", "--gate", "--commander", "Chef"]
+        attendu = ("chaine", [("--gate", ""), ("--commander", "Chef")])
+        self.assertEqual((vo.split_cmd(avant), vo.split_cmd(apres)), (attendu, attendu))
+
+
 class Lecture(unittest.TestCase):
     def test_meme_lecteur_que_les_autres_scripts(self):
         self.assertIs(vo.LINE_RE, sb.LINE_RE)

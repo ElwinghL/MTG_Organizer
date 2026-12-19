@@ -1,7 +1,5 @@
 """Contrôleurs des écrans à cocher en terminal : modèle (LandSession, EquilibrageSession) <-> vue (vues/terminal.py).
 Les vues sont appelées par le module (vterm.choose) : les tests les remplacent là."""
-import subprocess
-import sys
 from pathlib import Path
 
 import equilibrage as eq
@@ -9,33 +7,14 @@ from scryfall_bulk import lien
 import vues.terminal as vterm
 
 
-def valider(path, deck_name, cmd, no_clipboard=False, ask=input):
-    """Script lancé seul (manabase, équilibrage) : propose d'écrire la liste choisie comme deck final, par
-    l'homogénéisation (impressions, decklist/, vault), comme le fait la chaîne. Non ou fin d'entrée : rien d'écrit."""
-    try:
-        rep = ask(f"\nValider ce deck ({deck_name} : impressions, decklist/, vault) ? o/N ").strip().lower()
-    except EOFError:
-        rep = ""
-    if rep not in ("o", "oui"):
-        return False
-    hs = Path(__file__).resolve().parent.parent / "homogeneise_sets.py"
-    rc = subprocess.run([sys.executable, str(hs), str(path), "--nom", deck_name]
-                        + (["--commandant", cmd["name"]] if cmd else [])
-                        + (["--no-clipboard"] if no_clipboard else [])).returncode
-    if rc:
-        sys.exit(f"homogeneise_sets.py a échoué (code {rc}) : decklist/ non écrit.")
-    return True
-
-
 def _deck_title(stem):
-    """Nom du deck en tête des écrans : relance_tous enchaîne les decks, il faut savoir lequel est affiché."""
+    """Nom du deck en tête des écrans : la relance de tous les decks les enchaîne, il faut savoir lequel est affiché."""
     return stem.replace("_", " ")
 
 
 def terrains(s, pt_input=None, pt_output=None):
     """Écran des terrains (--interactif) jusqu'à s.done ; résultat dans s.res (prop_path = liste choisie).
-    s est créée par l'appelant : lancé en script, manabase est __main__ (CREATURE_TYPES rempli par son main) et
-    l'importer ici en donnerait une seconde copie vide."""
+    s est créée par l'appelant (controleurs/deck.py)."""
     while not s.done:
         sc = s.screen()
         s.submit(vterm.choose({}, sc["adds"], sc["cuts"], sc["total"], sc["target"], s.ban,

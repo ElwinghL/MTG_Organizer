@@ -5,12 +5,12 @@ scryfall_bulk.py — téléchargement et mise à jour (cache) de la base Scryfal
 Module partagé par homogeneise_sets.py et manabase.py, utilisable
 aussi seul :
 
-    python3 scryfall_bulk.py              # télécharge si le cache est absent
-    python3 scryfall_bulk.py --refresh    # met à jour seulement si Scryfall a du neuf
-    python3 scryfall_bulk.py --force      # retélécharge sans condition
-    python3 scryfall_bulk.py --info       # affiche l'emplacement et l'âge du cache
-    python3 scryfall_bulk.py --sans-index # télécharge sans préparer l'index partagé
-    python3 scryfall_bulk.py --diagnostic # vérifie que l'API Scryfall répond (code 1 sinon)
+    lanceur.py scryfall              # télécharge si le cache est absent
+    lanceur.py scryfall --refresh    # met à jour seulement si Scryfall a du neuf
+    lanceur.py scryfall --force      # retélécharge sans condition
+    lanceur.py scryfall --info       # affiche l'emplacement et l'âge du cache
+    lanceur.py scryfall --sans-index # télécharge sans préparer l'index partagé
+    lanceur.py scryfall --diagnostic # vérifie que l'API Scryfall répond (code 1 sinon)
 
 Sans --sans-index, le script prépare AUSSI l'index partagé (lecture du fichier
 compressé, une seule fois) : les autres scripts n'ont plus à l'indexer.
@@ -739,10 +739,11 @@ def diagnostic():
     return ok
 
 
-if __name__ == "__main__":
-    if "--diagnostic" in sys.argv:
+def main(argv):
+    """Entrée « Données Scryfall » du lanceur : téléchargement (--refresh, --force), --info, --diagnostic."""
+    if "--diagnostic" in argv:
         sys.exit(0 if diagnostic() else 1)
-    if "--info" in sys.argv:
+    if "--info" in argv:
         if CACHE_FILE.exists():
             age = (time.time() - CACHE_FILE.stat().st_mtime) / 86400
             print(f"{CACHE_FILE} — {CACHE_FILE.stat().st_size / 1e6:.0f} Mo, "
@@ -755,9 +756,9 @@ if __name__ == "__main__":
         else:
             print(f"Pas de cache (sera créé ici : {CACHE_FILE})")
     else:
-        download_bulk_file(force_refresh="--refresh" in sys.argv,
-                           force="--force" in sys.argv)
-        if "--sans-index" not in sys.argv:
+        download_bulk_file(force_refresh="--refresh" in argv,
+                           force="--force" in argv)
+        if "--sans-index" not in argv:
             # Prépare tout de suite l'index partagé : les autres scripts
             # (manabase, homogeneise_sets, apercu_prints, lanceur) démarrent
             # ensuite instantanément, sans indexation au premier lancement.

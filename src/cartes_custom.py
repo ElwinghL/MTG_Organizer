@@ -23,10 +23,9 @@ Format d'un fichier (voir custom/_modele.txt ; les fichiers commençant par _ so
 Une image du même nom (Chat Pelle.png) peut rester à côté : elle est simplement ignorée.
 
 Utilisation en ligne de commande :
-    python3 cartes_custom.py            liste et vérifie les cartes du dossier custom/
+    lanceur.py cartes-custom            liste et vérifie les cartes du dossier custom/
 """
 import re
-import sys
 from pathlib import Path
 
 COLORS = "WUBRG"
@@ -120,7 +119,8 @@ def load_custom_cards(folder):
     return cards, errors
 
 
-def _main():
+def main(argv=()):
+    """Entrée « Cartes personnalisées » du lanceur : liste et vérifie custom/ (aucune option)."""
     here = Path(__file__).resolve().parent
     root = here.parent if here.name.lower() == "src" else here
     folder = root / "custom"
@@ -137,6 +137,3 @@ def _main():
     print(f"{len(cards)} carte(s) personnalisée(s), {len(errors)} erreur(s).")
     return 1 if errors else 0
 
-
-if __name__ == "__main__":
-    sys.exit(_main())

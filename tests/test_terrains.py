@@ -1,5 +1,6 @@
 """Classement des terrains : entrée engagée, fetchs, ramp par type, exclusions et candidats.
 Les textes sont les textes Oracle réels des cartes citées."""
+import argparse
 import unittest
 
 from aide import carte
@@ -59,6 +60,23 @@ class EtatGlobal(unittest.TestCase):
         mb.IDENTITY.update(ident)
         mb.BANNED_LANDS.clear()
         mb.BANNED_LANDS.update(bans)
+
+
+class ReglesParDeck(EtatGlobal):
+    def setUp(self):
+        super().setUp()
+        self._forces = set(mb.FORCE_BILANDS)
+
+    def tearDown(self):
+        super().tearDown()
+        mb.FORCE_BILANDS.clear()
+        mb.FORCE_BILANDS.update(self._forces)
+
+    def test_biland_d_un_deck_pas_impose_au_suivant(self):
+        # relance de tous les decks dans un seul processus : chaque deck repart de ses propres options
+        mb.deck_land_rules(argparse.Namespace(biland=["Underground Sea"]), {"terrains_bannis": ["Arcane Sanctum"]})
+        mb.deck_land_rules(argparse.Namespace(biland=[]), {"terrains_bannis": []})
+        self.assertEqual((mb.FORCE_BILANDS, mb.BANNED_LANDS), (set(), set()))
 
 
 class EntreeEngagee(EtatGlobal):

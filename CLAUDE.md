@@ -1,4 +1,4 @@
-<!-- Généré par src/maj_claude_md.py depuis .claude/regles_generiques.md et .claude/regles_projet.md : modifier ces sources, pas ce fichier. -->
+<!-- Généré par .claude/maj_claude_md.py depuis .claude/regles_generiques.md et .claude/regles_projet.md : modifier ces sources, pas ce fichier. -->
 
 # Approach & Token Efficiency
 
@@ -24,12 +24,13 @@
 - Python: Run directly via `.venv/bin/python` or `.venv/bin/pytest` without shell activation.
 - Rust / JS: Prefer quiet flags (`cargo check -q`, `npm test -- --silent`) to reduce output logs on success.
 
-## Running scripts (ESSENTIAL)
-- When running the project scripts manually (chaine.py, homogeneise_sets.py, equilibrage.py, tts.py), ALWAYS pass `--no-clipboard` (relance_tous.py adds it itself; manabase.py never copies). Without it, xclip stays alive holding the output pipe and the command never returns.
+## Running the program (ESSENTIAL)
+- `lanceur.py` is the only entry point: the menu, or `lanceur.py <entry> [options]` without the menu (entries: `src/controleurs/entrees.py`). No file in `src/` runs on its own (`tests/test_lanceur_dossiers.py` checks it).
+- When running entries manually (chaine, homogeneise, equilibrage, tts), ALWAYS pass `--no-clipboard` (relance adds it itself; manabase never copies). Without it, xclip stays alive holding the output pipe and the command never returns.
 
 ## Data flow
-- `originaux/` (raw Moxfield exports, input) -> `chaine.py` [`manabase.py` -> `equilibrage` -> `manabase.py` again if cards changed -> `homogeneise_sets.py`] -> `decklist/<deck>.txt` (reference list) -> `vault_obsidian.py` -> `vault/`.
-- `manabase.py` only does the mana base: it writes `rapports/` and nothing else. `chaine.py` chains the steps and rewrites `decklist/`, the clipboard and the vault; to only produce reports in `rapports/`, pass `--no-homogeneise --no-vault --no-clipboard`.
+- `originaux/` (raw Moxfield exports, input) -> entry `chaine` [manabase -> equilibrage -> manabase again if cards changed -> homogeneise] -> `decklist/<deck>.txt` (reference list) -> vault -> `vault/`. The steps run in one process, chained by `src/controleurs/deck.py`.
+- Models (`src/*.py`) compute; controllers (`src/controleurs/`) chain the steps and are, once the refactor is over, the only code that reads or writes files, uses the network or the clipboard. The manabase only does the mana base: it writes `rapports/` and nothing else. The chain rewrites `decklist/`, the clipboard and the vault; to only produce reports in `rapports/`, pass `--no-homogeneise --no-vault --no-clipboard`.
 - `decklist/`, `originaux/`, `config/`, `rapports/`, `vault/`, `scryfall_data/` are gitignored user data: never assume git can restore them.
 
 ## Known pitfalls
@@ -61,7 +62,7 @@
 
 ## Session roles (ESSENTIAL)
 The user runs several Claude sessions on this project, each named after its role. A session that does not know its role asks the user before changing anything. Sessions reach each other by name (`ListAgents`, then `SendMessage`).
-- **TODO**: owns `.claude/chantiers/TODO.md` and keeps the chantiers running smoothly. It decides when an obstacle, a conflict between sessions or a priority question comes up; the other sessions apply its decision.
+- **TODO**: owns `.claude/chantiers/TODO.md` and keeps the chantiers running smoothly. It decides when an obstacle, a conflict between sessions or a priority question comes up; the other sessions apply its decision. It also reviews and integrates: before asking the user to approve a commit, the other sessions send it the staged diff (`git diff --cached`); it checks the project rules (tests on the staged snapshot, pyflakes on touched code, `[[Cartes/...]]` comments, no HTML/CSS/JS in code strings, only the session's own files staged) and gives the user its opinion. The user still approves every commit. It tracks branches until they are merged into `main` and lifts TODO dependencies once they are. It never edits code.
 - **Agent principal**: large changes, overhauls and refactors. When it needs to widen its scope or plan side tasks, it does not add them to the TODO itself: it notifies the TODO session, which adds them according to relevance and priority.
 - **Utilitaire**: side tasks and small projects that do not conflict with the chantiers in progress. It may work in parallel with Agent principal but never has priority over it: if they meet on a file, Utilitaire stops and waits until Agent principal's work on that file is finished (committed), then resumes.
 

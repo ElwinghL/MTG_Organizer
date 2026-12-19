@@ -17,10 +17,10 @@ du graphe (.obsidian/graph.json : code, decks, mots-clés, une couleur par type 
 s'ouvre sur la vue graphique globale (.obsidian/workspace.json, à générer Obsidian fermé).
 
 Usage :
-    python3 vault_obsidian.py decklist/MonDeck.txt [autres.txt ...] [--vault vault]
+    lanceur.py vault decklist/MonDeck.txt [autres.txt ...] [--vault vault]
                               [--cartes] [--rulings] [--commander NOM]
-    python3 vault_obsidian.py --scan [DOSSIER]   # tous les decks existants (decklist/ uniquement)
-    python3 vault_obsidian.py "decklist/*.txt"  # ou un dossier, ou plusieurs fichiers
+    lanceur.py vault --scan [DOSSIER]   # tous les decks existants (decklist/ uniquement)
+    lanceur.py vault "decklist/*.txt"  # ou un dossier, ou plusieurs fichiers
 
 --scan : reprend tous les .txt de decklist/ (ou du dossier indiqué), jamais ceux de la racine sans rien refaire. Les options sont retrouvées, par
 ordre de priorité, dans l'historique du lanceur (vault/.historique.jsonl), dans la mémoire des
@@ -175,9 +175,9 @@ def deck_identity(ccard, cards):
 
 
 def last_manabase_cmd(deck_file):
-    """Dernier lancement de chaine.py ou manabase.py sur ce deck (historique du lanceur), ou None."""
+    """Dernier lancement de la chaîne ou de la manabase sur ce deck (historique du lanceur), ou None."""
     return next((e for e in reversed(load_history(deck_file))
-                 if any(a.endswith(("chaine.py", "manabase.py")) for a in e["cmd"])), None)
+                 if split_cmd(e["cmd"])[0] in ("chaine", "manabase")), None)
 
 
 def tts_urls(identity, stem, config_dir):
@@ -255,7 +255,7 @@ def tts_block(identity, commander, cards, find, config_dir, moxfield=None, stem=
         L += ["Liste à coller dans l'importeur :", ""]
     L += ["```"] + lines + ["```", ""]
     if stem:
-        L += [f"Ou, dans un terminal : `python3 src/tts.py {stem}` copie la liste, puis le dos et le playmat, "
+        L += [f"Ou, dans un terminal : `lanceur.py tts {stem}` copie la liste, puis le dos et le playmat, "
               "un par un.", ""]
     if custom:
         L += ["_Cartes maison non incluses, à ajouter à la main : " + ", ".join(custom) + "._", ""]
@@ -543,9 +543,11 @@ def deck_membership(deck_files, find, all_kw):
 
 
 def split_cmd(cmd):
-    """(script, [(option, valeur)]) à partir de la ligne de commande enregistrée."""
-    script = next((Path(a).name for a in cmd if a.endswith(".py")), "?")
-    toks = cmd[cmd.index(next(a for a in cmd if a.endswith(".py"))) + 1:]
+    """(entrée, [(option, valeur)]) à partir de la ligne de commande enregistrée : [entrée, deck, options...]
+    depuis la refonte du lanceur, [python, chemin/script.py, deck, options...] avant (« chaine.py » -> « chaine »)."""
+    i = next((k for k, a in enumerate(cmd) if a.endswith(".py")), 0)
+    script = Path(cmd[i]).name.removesuffix(".py")
+    toks = cmd[i + 1:]
     opts, i = [], 0
     while i < len(toks):
         t = toks[i]
@@ -628,7 +630,7 @@ def fetch_rulings(card, cache):
     print(f"  rulings indisponibles pour {card['name']} ({last_err.__class__.__name__}: {last_err})")
     return None
 
-def main():
+def main(argv=None):
     global ARGS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("decks", nargs="*", help="decklists, dossiers ou motifs (decklist/*.txt)")
@@ -646,7 +648,7 @@ def main():
     ap.add_argument("--rulings", action="store_true", help="récupère les rulings (réseau) pour les notes de cartes")
     ap.add_argument("--moxfield", metavar="URL",
                     help="associe le deck (un seul) à son lien Moxfield, enregistré dans config/moxfield.json")
-    ARGS = ap.parse_args()
+    ARGS = ap.parse_args(argv)
     if ARGS.reset:
         import shutil
         vroot = Path(ARGS.vault)
@@ -821,7 +823,8 @@ def main():
             last = {split_cmd(e["cmd"])[0]: e for e in hist}     # dernier lancement de chaque script
             L += ["```bash"]
             for e in last.values():
-                L += [f"# {dshow(e)}", " ".join(f'"{a}"' if " " in a or "'" in a else a for a in e["cmd"][1:])]
+                shown = e["cmd"][1:] if any(a.endswith(".py") for a in e["cmd"]) else ["lanceur.py", *e["cmd"]]
+                L += [f"# {dshow(e)}", " ".join(f'"{a}"' if " " in a or "'" in a else a for a in shown)]
             L += ["```", ""]
 
         def find_rep(*suffixes):
@@ -1573,6 +1576,3 @@ def write_graph_startup(vault):
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-
-if __name__ == "__main__":
-    main()

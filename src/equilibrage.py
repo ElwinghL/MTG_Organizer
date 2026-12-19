@@ -23,11 +23,11 @@ Entrée, Échap), puis tout le deck par catégorie (Espace = retirer, c = proté
 retirées ramènent aux suggestions. Échap sort en gardant ce qui a été validé. La liste modifiée va dans
 rapports/<deck>.equilibrage_propose.txt, sans toucher à decklist/ ni rien relancer. En fin de script, la
 liste finale (modifiée, sinon celle analysée) est copiée dans le presse-papier, sauf --no-clipboard.
-Dans la chaîne, chaine.py l'appelle après la manabase, puis relance la manabase sur la liste modifiée.
+Dans la chaîne, controleurs/deck.py l'appelle après la manabase, puis relance la manabase sur la liste modifiée.
 
 Utilisation :
-    python3 src/equilibrage.py decklist/MonDeck.txt --commander "Nom" [--landfall] [--tribal Merfolk]
-    .venv/bin/python src/equilibrage.py decklist/MonDeck.txt --commander "Nom" --interactif
+    lanceur.py equilibrage decklist/MonDeck.txt --commander "Nom" [--landfall] [--tribal Merfolk]
+    lanceur.py equilibrage decklist/MonDeck.txt --commander "Nom" --interactif
 """
 import argparse
 import json
@@ -42,7 +42,6 @@ sys.path.insert(0, str(HERE))
 from manabase import (LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, fetch_spec, find_card,  # noqa: E402
                       is_land, options_hash, parse_deck)
 from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
-from scryfall_bulk import lien  # noqa: E402
 from choix_cartes import load_choix  # noqa: E402
 from journal_choix import Journal  # noqa: E402
 import regles_speciales as rs  # noqa: E402
@@ -593,7 +592,8 @@ class EquilibrageSession:
         return self.new if self.changed else None
 
 
-def main(argv=None):
+def parser():
+    """Options de l'équilibrage lancé seul (lues par controleurs/deck.py)."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck", help="decklist (chemin, ou nom d'un deck de decklist/)")
     ap.add_argument("--commander", help="commandant (identité, pioche du commandant)")
@@ -610,35 +610,4 @@ def main(argv=None):
     ap.add_argument("--no-clipboard", action="store_true", help="ne copie pas la liste finale dans le presse-papier")
     ap.add_argument("--interactif", action="store_true",
                     help="retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt")
-    a = ap.parse_args(argv)
-    import scryfall_bulk as sb
-    try:
-        deck_path = Path(a.deck) if Path(a.deck).exists() else sb.find_deck(a.deck)
-    except ValueError as e:
-        sys.exit(str(e))
-    oracle, alias = sb.get_shared_index()
-    cmd = None
-    if a.commander:
-        cmd = find_card(oracle, alias, a.commander)
-        if cmd is None:
-            sys.exit(f"Commandant introuvable : {a.commander}")
-    rep_dir = sb.reports_dir()
-    # seul, rien n'est relancé : la liste cochée reste dans rapports/, decklist/ seulement si elle est validée
-    from controleurs import ecrans   # shortcut: main (ligne de commande) passe dans controleurs/ à l'étape 4
-    new = ecrans.equilibrage(deck_path, deck_path.stem, cmd, oracle, alias, a, a.taille, a.interactif, rep_dir)
-    print((rep_dir / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
-    if new:
-        print(f"Liste modifiée : {lien(new)} (decklist/ inchangé)")
-        # homogénéisation validée : elle écrit decklist/ et copie elle-même la liste finale
-        if a.interactif and ecrans.valider(new, deck_path.name, cmd, a.no_clipboard):
-            return 0
-    if not a.no_clipboard:                 # liste finale : la modifiée, sinon celle analysée
-        from homogeneise_sets import copy_to_clipboard
-        how = copy_to_clipboard((new or deck_path).read_text(encoding="utf-8"))
-        print(f"Liste copiée dans le presse-papier ({how})." if how
-              else "Presse-papier indisponible : liste non copiée.")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return ap

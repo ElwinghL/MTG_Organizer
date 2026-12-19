@@ -10,10 +10,10 @@ La liste est la même que dans la section « Tabletop Simulator » de la note du
 le dos et le playmat viennent de config/tts.json (entrée du deck, sinon de son identité de couleur).
 
 Utilisation :
-    python3 src/tts.py                       choisit le deck dans decklist/
-    python3 src/tts.py Kenrith               nom (ou début de nom) d'un deck de decklist/, ou chemin
-    python3 src/tts.py Kenrith --commander "Kenrith, the Returned King"
-    python3 src/tts.py Kenrith --no-clipboard    affiche au lieu de copier
+    lanceur.py tts                       choisit le deck dans decklist/
+    lanceur.py tts Kenrith               nom (ou début de nom) d'un deck de decklist/, ou chemin
+    lanceur.py tts Kenrith --commander "Kenrith, the Returned King"
+    lanceur.py tts Kenrith --no-clipboard    affiche au lieu de copier
 """
 import argparse
 import contextlib
@@ -98,6 +98,3 @@ def main(argv=None):
                   else f"{label} : copie impossible (aucun outil de presse-papier), le voici :\n{text}")
     return 0
 
-
-if __name__ == "__main__":
-    sys.exit(main())

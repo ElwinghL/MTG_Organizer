@@ -9,8 +9,8 @@ Recompose CLAUDE.md (1 puis 2), affiche les différences avec le CLAUDE.md actue
 qu'après confirmation : tout changement devient une consigne pour Claude, il doit donc être relu.
 
 Utilisation :
-    python3 src/maj_claude_md.py            montre le diff, demande
-    python3 src/maj_claude_md.py --oui      écrit sans demander (après relecture du diff)
+    python3 .claude/maj_claude_md.py            montre le diff, demande
+    python3 .claude/maj_claude_md.py --oui      écrit sans demander (après relecture du diff)
 """
 import argparse
 import difflib
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 AMONT = ROOT / ".claude" / "regles_generiques.md"
 REGLES = ROOT / ".claude" / "regles_projet.md"
 CIBLE = ROOT / "CLAUDE.md"
-ENTETE = ("<!-- Généré par src/maj_claude_md.py depuis .claude/regles_generiques.md et "
+ENTETE = ("<!-- Généré par .claude/maj_claude_md.py depuis .claude/regles_generiques.md et "
           ".claude/regles_projet.md : modifier ces sources, pas ce fichier. -->\n\n")
 
 

@@ -368,12 +368,12 @@ def build_html(deck, decks, cards, pindex, cfg, token, commander=None, side=froz
     return "\n".join(out)
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck", nargs="?", help="nom (ou début de nom) d'un deck de decklist/, ou chemin")
     ap.add_argument("--port", type=int, default=8765, help="port du serveur local (défaut 8765)")
     ap.add_argument("--refresh", action="store_true", help="retélécharge le bulk Scryfall")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     sb.download_bulk_file(force_refresh=args.refresh)
     decks = sb.deck_files()
@@ -528,6 +528,3 @@ def serve(first, find, pindex, port, tok):
     finally:
         server.server_close()
 
-
-if __name__ == "__main__":
-    main()

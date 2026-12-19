@@ -13,15 +13,15 @@ lu par homogeneise_sets.py à chaque lancement.
   terrains  : set imposé pour les terrains de base (et prioritaire pour les autres).
 
 Utilisation :
-    python3 sets_config.py liste
-    python3 sets_config.py favori ajouter sos sta [--position 1]
-    python3 sets_config.py favori retirer sta
-    python3 sets_config.py interdit ajouter tmc msc
-    python3 sets_config.py interdit retirer tmc
-    python3 sets_config.py banni ajouter sld
-    python3 sets_config.py banni retirer sld
-    python3 sets_config.py terrains sos
-    python3 sets_config.py reinitialiser
+    lanceur.py sets liste
+    lanceur.py sets favori ajouter sos sta [--position 1]
+    lanceur.py sets favori retirer sta
+    lanceur.py sets interdit ajouter tmc msc
+    lanceur.py sets interdit retirer tmc
+    lanceur.py sets banni ajouter sld
+    lanceur.py sets banni retirer sld
+    lanceur.py sets terrains sos
+    lanceur.py sets reinitialiser
 
 Les choix de cartes (terrains bannis, cœur, exclus...) sont dans config/choix_cartes.json (choix_cartes.py).
 
@@ -286,6 +286,3 @@ def main(argv=None):
     print(__doc__)
     return 1
 
-
-if __name__ == "__main__":
-    sys.exit(main())

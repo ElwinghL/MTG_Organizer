@@ -4,11 +4,12 @@ manabase.py — optimise la mana base d'un deck Commander, et rien d'autre.
 
 Données Scryfall (scryfall_bulk.py, téléchargées dans scryfall_data/) -> analyse + optimisation
 -> rapports/<deck>.manabase.txt et rapports/<deck>.manabase_proposee.txt. Équilibrage,
-homogénéisation des impressions et vault : chaine.py, qui enchaîne toutes les étapes.
+homogénéisation des impressions et vault : entrée chaine (controleurs/deck.py), qui enchaîne
+toutes les étapes.
 
 Utilisation :
-    python3 manabase.py deck.txt
-    python3 manabase.py deck.txt --commander "Atraxa, Praetors' Voice" --gate --landfall
+    lanceur.py manabase deck.txt
+    lanceur.py manabase deck.txt --commander "Atraxa, Praetors' Voice" --gate --landfall
 
 Familles de terrains qui ne marchent qu'avec leurs semblables (cumulables) :
     --gate  --cave  --lair  --desert  --planet  --town
@@ -62,7 +63,7 @@ Autres options :
     --refresh         retélécharge le bulk Scryfall
     --interactif      écran des terrains : retraits / ajouts à cocher (ajouté par le lanceur) ;
                       sans lui, les changements proposés sont appliqués d'office
-    --nom FICHIER     nom du deck quand l'entrée est une liste intermédiaire (chaine.py,
+    --nom FICHIER     nom du deck quand l'entrée est une liste intermédiaire (chaîne,
                       relance après équilibrage)
 
 Fichiers (à la racine du projet, le parent de src/) : les rapports et la liste proposée
@@ -86,13 +87,13 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from scryfall_bulk import download_bulk_file, get_shared_index, reports_dir, LINE_RE, lien
+from scryfall_bulk import reports_dir, LINE_RE
 from choix_cartes import load_choix as load_prefs
 import manabase_optim as mo
 import regles_speciales as rs
 import vues.texte as vt
 from synergie import (CREATURE_TYPES, TRIBAL, cited_creature_types, creature_words,  # noqa: F401
-                      load_creature_types, profile, relevance, strip_reminder as _strip_reminder)
+                      profile, relevance, strip_reminder as _strip_reminder)
 
 # ---------------------------------------------------------------------------
 # Paramètres modifiables
@@ -1318,6 +1319,15 @@ def cap_basics(init_cfg, basics, opts):
     return empty
 
 
+def deck_land_rules(args, prefs):
+    """Terrains imposés (--biland) et bannis (config) de ce deck : vidés d'abord, sinon la relance de tous les decks
+    (un seul processus) garderait les --biland d'un deck pour les suivants."""
+    FORCE_BILANDS.clear()
+    FORCE_BILANDS.update(n.strip().lower() for n in args.biland)
+    BANNED_LANDS.clear()
+    BANNED_LANDS.update(n.strip().lower() for n in prefs.get("terrains_bannis", []))
+
+
 def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(), trim=None, basics=None):
     """Analyse + optimisation de la manabase de deck_path ; écrit le rapport et la liste proposée.
     Relançable dans le même processus (KEYWORDS repart de zéro) : l'écran des terrains
@@ -1426,8 +1436,7 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     NO_BASICS[0] = bool(args.sans_basiques or auto_nb)
     NO_PAIN[0] = bool(args.sans_degats)
     BI_ENGAGES[0] = args.bilands_engages
-    FORCE_BILANDS.update(n.strip().lower() for n in args.biland)
-    BANNED_LANDS.update(n.strip().lower() for n in load_prefs().get("terrains_bannis", []))
+    deck_land_rules(args, prefs)
     for n in sorted(BANNED_LANDS - set(cards)):
         warn(f"  terrains_bannis : « {n} » ne correspond à aucune carte (faute de frappe ?)")
     if NO_BASICS[0]:
@@ -2113,7 +2122,8 @@ class LandSession:
                         + " (Échap garde la liste).")
 
 
-def main(argv=None):
+def parser():
+    """Options de la manabase (lues par controleurs/deck.py)."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck")
     ap.add_argument("--commander")
@@ -2158,37 +2168,5 @@ def main(argv=None):
     ap.add_argument("--interactif", action="store_true",
                     help="écran des terrains : retraits / ajouts proposés à cocher (ajouté par le lanceur)")
     ap.add_argument("--nom", help="nom du deck quand l'entrée est une liste intermédiaire (relance après équilibrage)")
-    ap.add_argument("--chaine", action="store_true", help=argparse.SUPPRESS)   # lancé par chaine.py : elle valide
-    args = ap.parse_args(argv)
-
-    deck_path = Path(args.deck).resolve()
-    deck_name = args.nom or deck_path.name        # rapports, decklist/ et vault gardent le nom du deck
-    if not deck_path.exists():
-        error(f"Fichier introuvable : {deck_path}")
-        sys.exit(1)
-
-    download_bulk_file(force_refresh=args.refresh)
-    oracle, alias = get_shared_index()
-    cards = dict(oracle)
-    for ci in oracle.values():
-        if " // " in ci["name"]:
-            cards.setdefault(ci["name"].split(" // ")[0].lower(), ci)
-
-    load_creature_types(cards, BASIC_TYPE_COLOR)
-
-    res = run(args, deck_path, deck_name, cards, alias)
-    if args.interactif:
-        from controleurs import ecrans   # shortcut: main (ligne de commande) passe dans controleurs/ à l'étape 4
-        s = LandSession(args, deck_name, cards, alias, res)
-        ecrans.terrains(s)
-        res = s.res
-    print()
-    success(f"Rapport : {lien(res['report_path'])}")
-    success(f"Liste proposée : {lien(res['prop_path'])}")
-    if args.interactif and not args.chaine:
-        if not ecrans.valider(res["prop_path"], deck_name, res["cmd"]):
-            muted("Équilibrage, impressions et vault : chaine.py (entrée « Chaîne complète » du lanceur).")
-
-
-if __name__ == "__main__":
-    main()
+    ap.add_argument("--chaine", action="store_true", help=argparse.SUPPRESS)   # passage de la chaîne : elle valide
+    return ap

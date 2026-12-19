@@ -1,8 +1,13 @@
 """Composition de CLAUDE.md : règles génériques (.claude/regles_generiques.md) puis règles du projet."""
+import importlib.util
 import unittest
 
-import aide  # noqa: F401
-import maj_claude_md as m
+from aide import RACINE
+
+# outil de développement hors des sources du programme (.claude/) : importé par son chemin
+_spec = importlib.util.spec_from_file_location("maj_claude_md", RACINE / ".claude" / "maj_claude_md.py")
+m = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(m)
 
 
 class Composition(unittest.TestCase):
