@@ -796,7 +796,7 @@ def main(argv=None):
                           if rs.rule_of(ccard) and re.search(r"Rulebreaker|deck can include", ln)), None)
         if rule_line:                       # texte officiel Scryfall de la règle
             L += ["> [!info] Règle du commandant", f"> {rule_line}", ""]
-        warn = rs.warnings(ccard, [(q, c) for g in groups.values() for q, _n, c, _s, _nm in g if c])
+        warn = rs.warnings([ccard] if ccard else [], [(q, c) for g in groups.values() for q, _n, c, _s, _nm in g if c])
         if warn:
             L += ["> [!warning] Hors règles (avertissement seulement : le deck reste tel quel)"]
             L += [f"> - {card_link(n)} : {why}" for n, why in warn] + [""]

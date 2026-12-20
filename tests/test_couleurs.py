@@ -16,7 +16,7 @@ SYN = {"fam": {}, "landfall": None, "lifeloss": None, "lifegain": None}
 
 
 def ctx():
-    return {"cmd": None, "tribal": [], "no_tribal": True, "spells": [],
+    return {"cmds": [], "tribal": [], "no_tribal": True, "spells": [],
             "avail_types": set(mb.BASIC_TYPE_COLOR), "families": set(), "lifeloss_on": False}
 
 

@@ -279,18 +279,41 @@ def can_command(c):
     return ("Legendary" in c["type"] and "Creature" in c["type"]) or "can be your commander" in c["text"]
 
 
+def find_commanders(cards, alias, text):
+    """--commander « A », ou « A ; B » pour des partenaires (décision de l'utilisateur) -> [cartes]. ValueError si
+    un nom est introuvable, s'il y en a plus de deux, ou si le couple n'est pas permis (pas de repli sur un seul)."""
+    names = [n.strip() for n in text.split(";")]
+    if len(names) > 2 or not all(names):
+        raise ValueError(f"--commander : un nom, ou deux séparés par « ; », pas « {text} »")
+    cmds = []
+    for n in names:
+        c = find_card(cards, alias, n)
+        if c is None:
+            raise ValueError(f"Commandant introuvable : {n}")
+        cmds.append(c)
+    why = rs.pair_problem(*cmds) if len(cmds) == 2 else None
+    if why:
+        raise ValueError(why)
+    return cmds
+
+
 def commander_in_list(entries, cards, alias):
-    """Nom du commandant écrit dans la liste, ou None : dernier bloc (après une ligne vide) d'une seule carte à un
-    exemplaire qui peut être commandant. Place du commandant dans les exports, même après SIDEBOARD: (il y est
-    alors hors du deck). Une liste d'un seul bloc n'a pas de bloc commandant."""
+    """--commander écrit dans la liste (« A » ou « A ; B »), ou None : dernier bloc (après une ligne vide) d'une
+    carte qui peut être commandant, ou de deux partenaires permis, à un exemplaire chacune. Place des commandants
+    dans les exports, même après SIDEBOARD: (ils y sont alors hors du deck). Une liste d'un seul bloc n'en a pas."""
     if not entries or entries[-1]["bloc"] == 0:
         return None
     last = [e for e in entries if e["bloc"] == entries[-1]["bloc"]]
-    m = LINE_RE.match(last[0]["raw"]) if len(last) == 1 else None
-    if not m or int(m["qty"]) != 1:
+    ms = [LINE_RE.match(e["raw"]) for e in last] if len(last) <= 2 else [None]
+    if not all(m and int(m["qty"]) == 1 for m in ms):
         return None
-    c = find_card(cards, alias, m["name"].strip())
-    return c["name"] if c and can_command(c) else None
+    cs = [find_card(cards, alias, m["name"].strip()) for m in ms]
+    # un Background n'est pas une créature : seul le second d'un couple peut l'être
+    if not all(cs) or not can_command(cs[0]) or not (can_command(cs[-1]) or len(cs) == 2):
+        return None
+    if len(cs) == 2 and rs.pair_problem(*cs):
+        return None
+    return " ; ".join(c["name"] for c in cs)
 
 
 def _set_qty(raw, qty):
@@ -742,13 +765,13 @@ def mana_needs(spells, identity):
             "needs": needs, "avg_mv": avg_mv, "n_ramp": n_ramp}
 
 
-def list_needs(entries, cmd, cards, alias, taille):
+def list_needs(entries, cmds, cards, alias, taille):
     """mana_needs d'une liste, sans optimisation (chaîne : comparer avant / après l'équilibrage). Mêmes cartes
     et même identité que run : cartes introuvables ignorées, couleurs servies = commandant + sorts du deck."""
     deck = [(e["qty"], c) for e in entries if e["name"]
             for c in [find_card(cards, alias, e["name"])] if c]
-    if cmd:
-        identity = rs.mana_colors(cmd, [c for _, c in deck])
+    if cmds:
+        identity = rs.mana_colors(cmds, [c for _, c in deck])
     else:
         identity = set().union(*(c["identity"] for _, c in deck if not is_land(c))) & set(COLORS)
     apply_deck_scale(taille)
@@ -834,12 +857,12 @@ def effect_sigs(text):
     return {k for k, rx in EFFECT_SIGS.items() if re.search(rx, t, re.I)}
 
 
-def copies_commander_effect(c, cmd):
+def copies_commander_effect(c, cmds):
     """Terrain non basique à effet annexe (Channel, face de sort de MDFC...) qui refait,
     en moins bien, l'effet du commandant et n'apporte pas de grande diversité de couleurs."""
-    if cmd is None or is_basic(c) or len(land_colors(c, IDENTITY)) > 2:
+    if not cmds or is_basic(c) or len(land_colors(c, IDENTITY)) > 2:
         return False
-    return bool(effect_sigs(c["text"]) & effect_sigs(cmd["text"]))
+    return any(effect_sigs(c["text"]) & effect_sigs(m["text"]) for m in cmds)
 
 
 def land_price(c):
@@ -885,7 +908,7 @@ def land_exclusion(c, ctx, proposal):
         if col in IDENTITY:
             return None
         return f"change tous les terrains en {m.group(1)} mais le deck n'a pas cette couleur"
-    if proposal and copies_commander_effect(c, ctx.get("cmd")):
+    if proposal and copies_commander_effect(c, ctx["cmds"]):
         return "refait en moins bien l'effet du commandant sans diversité de couleurs"
     if name in EXCLUDED_LAND_NAMES or re.search(r"opponent gains control of", text, re.I):
         return "interdit : donne le terrain à l'adversaire (type Rainbow Vale)"
@@ -1259,7 +1282,7 @@ def utility_lands(cards, skip, legal, ctx, basic_counts=None):
     ne répond dans le deck. Renvoie [(nom, raison · ce qui répond dans le deck)],
     du plus pertinent pour ce deck au moins pertinent (synergie.relevance), puis par rang EDHREC."""
     out, seen = [], set()
-    prof = profile(ctx["spells"], ctx.get("cmd"))
+    prof = profile(ctx["spells"], ctx["cmds"])
     for c in cards.values():
         if id(c) in seen:
             continue
@@ -1380,20 +1403,21 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         warn(f"Introuvable (ignorée dans l'analyse) : \"{m}\" (carte renommée ?)")
 
     # --- Identité ---
-    cmd = None
+    cmds = []
     CMD_IDENTITY[0] = None
     CMD_CHANGELING[0] = False      # relance dans le même processus : rien ne doit rester du deck précédent
     if args.commander:
-        cmd = find_card(cards, alias, args.commander)
-        if cmd is None:
-            error(f"Commandant introuvable : {args.commander}")
+        try:
+            cmds = find_commanders(cards, alias, args.commander)
+        except ValueError as e:
+            error(str(e))
             sys.exit(1)
         # carte hors identité au deck (Rulebreaker, zozoterie entre amis) : ses couleurs sont servies,
         # par des basiques seulement (legal_ids : terrains non basiques et cailloux dans l'identité permise)
-        identity = rs.mana_colors(cmd, [c for _, c in deck])
-        legal_ids = rs.land_identity(cmd)
-        CMD_IDENTITY[0] = set(cmd["identity"]) & set(COLORS)
-        CMD_CHANGELING[0] = bool(re.search(r"^\s*Changeling\b", cmd["text"], re.I | re.M))
+        identity = rs.mana_colors(cmds, [c for _, c in deck])
+        legal_ids = rs.land_identity(cmds)
+        CMD_IDENTITY[0] = rs.identity(cmds)
+        CMD_CHANGELING[0] = any(re.search(r"^\s*Changeling\b", m["text"], re.I | re.M) for m in cmds)
     else:
         identity = set()
         for _, c in deck:
@@ -1424,7 +1448,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
             if c["mdfc_land"]:
                 mdfcs.append((c, q))
     if TRIBAL:      # mot-clé token : les types que le deck soutient comptent comme le tribal déclaré
-        cited = {t: n for t, n in cited_creature_types([c for c, _ in spells] + ([cmd] if cmd else [])).items()
+        cited = {t: n for t, n in cited_creature_types([c for c, _ in spells] + cmds).items()
                  if t not in TRIBAL}
         TRIBAL.extend(sorted(cited))
         if cited and "token" in KEYWORDS:
@@ -1435,9 +1459,9 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     n_basics = sum(q for c, q in lands.values() if is_basic(c))
 
     # --- Taille visée du deck (sans commandant) : repères adaptés ---
-    cmd_in_list = cmd is not None and any(
-        find_card(cards, alias, e["name"]) is cmd for e in entries if e["name"] is not None)
-    deck_cards = sum(e["qty"] for e in entries if e["name"] is not None) - (1 if cmd_in_list else 0)
+    in_list = {id(find_card(cards, alias, e["name"])) for e in entries if e["name"] is not None}
+    cmds_in_list = [m for m in cmds if id(m) in in_list]      # commandants écrits dans le deck : hors des 99
+    deck_cards = sum(e["qty"] for e in entries if e["name"] is not None) - len(cmds_in_list)
     if args.taille is None:
         args.taille = default_size(deck_cards)
     apply_deck_scale(args.taille)
@@ -1504,7 +1528,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         for mm in re.finditer(r"Each land is an? (Plains|Island|Swamp|Mountain|Forest) in addition",
                               c["text"]):
             avail_types.add(mm.group(1))
-    ctx = {"cmd": cmd, "tribal": args.tribal, "no_tribal": args.no_tribal, "spells": spells, "avail_types": avail_types,
+    ctx = {"cmds": cmds, "tribal": args.tribal, "no_tribal": args.no_tribal, "spells": spells, "avail_types": avail_types,
            "families": set(syn["fam"]), "lifeloss_on": bool(syn["lifeloss"])}
 
     # --- Candidats à l'ajout ---
@@ -1559,9 +1583,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     had_basic = {basic_color(c) for c, q in lands.values()
                  if is_basic(c) and q > 0 and basic_color(c) in identity}
     deck_size0 = sum(e["qty"] for e in entries if e["name"] is not None)
-    if cmd is not None and any(find_card(cards, alias, e["name"]) is cmd
-                               for e in entries if e["name"] is not None):
-        deck_size0 -= 1
+    deck_size0 -= len(cmds_in_list)
     deck_size0 -= dropped_q
     orig_missing = max(0, args.taille - deck_size0) if trim is None else 0
     # Plafond : terrains conseillés + LAND_EXTRA, sauf synergie landfall
@@ -1765,12 +1787,16 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         cmc = int(round(c["cmc"]))
         if cmc < 1:
             continue
-        w = q / (1 + 0.1 * cmc) * (3.0 if (cmd is not None and c is cmd) else 1.0)
+        w = q / (1 + 0.1 * cmc) * (3.0 if any(c is m for m in cmds) else 1.0)
         spell_list.append({"pips": hard_pips(c["cost"], identity), "cmc": cmc, "weight": w})
     groups = mo.build_groups(spell_list)
     N = args.taille
     # commandant qui produit du mana (The Unluckiest Planeswalker, Arzakon...) : une source de plus après son tour
-    cmd_cols = frozenset(produced_colors(cmd, identity)) if cmd is not None else frozenset()
+    # shortcut: partenaires, la simulation ne lance qu'un commandant (celui qui produit du mana, le moins cher) ; à
+    # affiner si les simulations le demandent
+    producers = [m for m in cmds if produced_colors(m, identity)]
+    cmd = min(producers or cmds, key=lambda m: m["cmc"]) if cmds else None
+    cmd_cols = frozenset(produced_colors(cmd, identity)) if cmd else frozenset()
     cmd_src = (cmd_cols, mo.commander_turn(hard_pips(cmd["cost"], identity), cmd["cmc"])) if cmd_cols else None
 
     ramp_basic = sum(q for c, q in spells if re.search(
@@ -1865,7 +1891,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     room = missing_wanted - orig_missing
     if room > 0:
         util_adds = propose_utilities(cards, deck_names | set(refuse), identity, spells, rocks, medallions,
-                                      room, args.allow_game_changers, KEYWORDS, legal_ids, rs.rule_of(cmd))
+                                      room, args.allow_game_changers, KEYWORDS, legal_ids, rs.deck_rule(cmds))
         rap["utilitaires"] = {"places": room, "ajouts": [{"nom": c["name"], "mv": int(c["cmc"]),
                                                          "desc": utility_label(c, identity)} for c in util_adds]}
         if util_adds:
@@ -1909,7 +1935,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
 
     # --- Rapport en données (affiché et écrit par le contrôleur, mis en forme par vues/texte.py) ---
     options = {k: v for k, v in vars(args).items() if k != "deck"}
-    report_json = {"version": 1, "commandant": cmd["name"] if cmd is not None else None, "options": options,
+    report_json = {"version": 1, "commandant": " ; ".join(m["name"] for m in cmds) or None, "options": options,
                    "empreinte": options_hash(options), "rapport": rap}
 
     def resolve(name):
@@ -1923,8 +1949,8 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         for k_, (c_, q_) in dropped.items():
             to_cut[c_["name"].lower()] += q_
         new_lines = build_proposed_lines(entries, resolve, to_cut, Counter(add_q))
-        if cmd is not None and not cmd_in_list:  # homogénéisé avec le deck, puis sorti de la decklist (--commandant)
-            new_lines.insert(0, f"1 {cmd['name'].replace(' // ', ' / ')}")
+        for m in reversed([m for m in cmds if m not in cmds_in_list]):   # homogénéisés avec le deck, puis
+            new_lines.insert(0, f"1 {m['name'].replace(' // ', ' / ')}")        # sortis de la decklist (--commandant)
         return new_lines, deck_size0 - sum(cut_q.values()) + sum(add_q.values())
 
     cut_q, add_q = Counter(c["name"] for c in cuts), Counter(c["name"] for c in adds + util_adds)
@@ -1933,7 +1959,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     desc.update({c["name"]: utility_label(c, identity) for c in util_adds})
     for nm_, mn_ in floor.items():
         desc.setdefault(card_of[nm_]["name"], "basique")
-    return {"report_json": report_json, "proposal": proposal, "cmd": cmd,
+    return {"report_json": report_json, "proposal": proposal, "cmds": cmds,
             "cuts": cut_q, "adds": add_q, "lands": n_lands, "desc": desc, "apply": apply, "total": deck_size0, "land_cap": land_cap,
             "imposed": [(n, "imposé par règle (" + ("--biland" if n.lower() in FORCE_BILANDS else "manabase") + ")")
                         for n in imposed],
@@ -1991,7 +2017,7 @@ class LandSession:
         deck, mv = [], {}
         for e in parse_lines("\n".join(self.res["proposal"])):
             c = find_card(self.cards, self.alias, e["name"]) if e["name"] else None
-            if c and not is_land(c) and c is not self.res["cmd"]:
+            if c and not is_land(c) and all(c is not m for m in self.res["cmds"]):
                 deck += [c["cmc"]] * e["qty"]
                 mv[c["name"]] = c["cmc"]
         return {"deck": deck, "mv": mv}

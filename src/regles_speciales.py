@@ -142,6 +142,42 @@ def rule_of(cmd):
             "terrains": bool(ANY_LAND_RE.search(cmd["text"]))}
 
 
+def deck_rule(cmds):
+    """Règle du deck (rule_of) d'après ses commandants : celle du premier qui en a une ; None sinon."""
+    return next((r for r in map(rule_of, cmds) if r), None)
+
+
+def identity(cmds):
+    """Identité couleur des commandants : union (partenaires)."""
+    return set().union(*(c["identity"] for c in cmds)) & set("WUBRG")
+
+
+PARTNER_RE = re.compile(r"^Partner(?:—(?P<groupe>[^(\n]+?))?(?: \(|$)", re.M)
+PARTNER_WITH_RE = re.compile(r"^Partner with (?P<nom>[^(\n]+?)(?: \(|$)", re.M)
+
+
+def pair_problem(a, b):
+    """Pourquoi a et b ne peuvent pas commander ensemble (texte), ou None : Partner (ou Partner—groupe identique),
+    Partner with l'autre, Friends forever, Choose a Background avec un Background, Doctor's companion avec un
+    Doctor."""
+    def has(c, s):
+        return re.search(rf"^{s}\b", c["text"], re.M)
+    pa, pb = PARTNER_RE.search(a["text"]), PARTNER_RE.search(b["text"])
+    if pa and pb and pa["groupe"] == pb["groupe"]:
+        return None
+    wa, wb = PARTNER_WITH_RE.search(a["text"]), PARTNER_WITH_RE.search(b["text"])
+    if wa and wb and wa["nom"] == b["name"] and wb["nom"] == a["name"]:
+        return None
+    if has(a, "Friends forever") and has(b, "Friends forever"):
+        return None
+    for x, y in ((a, b), (b, a)):
+        if has(x, "Choose a Background") and _sub(y, "Background"):
+            return None
+        if has(x, "Doctor's companion") and _sub(y, "Doctor"):
+            return None
+    return f"{a['name']} et {b['name']} ne peuvent pas commander ensemble (ni Partner, ni Background, ni Doctor)"
+
+
 def allowed_off_identity(rule, c):
     """Carte hors identité qu'on peut PROPOSER (équilibrage, utilitaires de mana) : le prédicat la reconnaît."""
     return bool(rule and rule["autorise"] and rule["autorise"](c))
@@ -151,29 +187,29 @@ def is_land(c):
     return _is(c, "Land")
 
 
-def mana_colors(cmd, cards):
-    """Couleurs que la manabase sert : commandant + cartes non-terrains du deck. Une carte hors identité
+def mana_colors(cmds, cards):
+    """Couleurs que la manabase sert : commandants + cartes non-terrains du deck. Une carte hors identité
     présente est supposée voulue (Rulebreaker, ou zozoterie entre amis, signalée par warnings)."""
-    cols = set(cmd["identity"]) if cmd else set()
+    cols = identity(cmds)
     for c in cards:
         if not is_land(c):
             cols |= set(c["identity"])
     return cols & set("WUBRG")
 
 
-def land_identity(cmd):
-    """Identité des terrains non basiques et des cailloux proposés : celle du commandant, toutes les couleurs
-    si son Rulebreaker autorise tous les terrains (Grizzlegom)."""
-    rule = rule_of(cmd)
-    return set("WUBRG") if rule and rule["terrains"] else set(cmd["identity"]) & set("WUBRG")
+def land_identity(cmds):
+    """Identité des terrains non basiques et des cailloux proposés : celle des commandants, toutes les couleurs
+    si un Rulebreaker autorise tous les terrains (Grizzlegom)."""
+    rule = deck_rule(cmds)
+    return set("WUBRG") if rule and rule["terrains"] else identity(cmds)
 
 
-def max_copies(c, cmd=None):
+def max_copies(c, cmds=()):
     """Exemplaires permis dans un deck Commander : 1, sauf basiques et cartes qui le disent."""
     if "Basic" in _types(c):
         return INF
     # [[Cartes/Mister Cheddar, Cheese Sliver]] : en commandant, autant de chaque Sliver qu'on veut
-    if cmd is not None and cmd["name"] == "Mister Cheddar, Cheese Sliver" and _sub(c, "Sliver"):
+    if any(m["name"] == "Mister Cheddar, Cheese Sliver" for m in cmds) and _sub(c, "Sliver"):
         return INF
     m = COPIES_RE.search(c["text"])
     if m:
@@ -203,11 +239,11 @@ def rules_broken(c):
     return out
 
 
-def warnings(cmd, entries):
-    """[(carte, raison)] pour un deck [(quantité, carte)] : non légale en Commander, hors identité sans règle
-    qui l'autorise, trop d'exemplaires. Avertissement seulement : rien n'est retiré."""
-    rule = rule_of(cmd)
-    ident = set(cmd["identity"]) if cmd else None
+def warnings(cmds, entries):
+    """[(carte, raison)] pour un deck [(quantité, carte)] et ses commandants (liste, vide si inconnus) : non légale
+    en Commander, hors identité sans règle qui l'autorise, trop d'exemplaires. Avertissement seulement."""
+    rule = deck_rule(cmds)
+    ident = identity(cmds) if cmds else None
     qty = {}
     for q, c in entries:
         qty[c["name"]] = qty.get(c["name"], 0) + q
@@ -218,7 +254,7 @@ def warnings(cmd, entries):
         seen.add(c["name"])
         if not c.get("legal", True):
             out.append((c["name"], "non légale en Commander"))
-        if qty[c["name"]] > max_copies(c, cmd):
+        if qty[c["name"]] > max_copies(c, cmds):
             out.append((c["name"], f"{qty[c['name']]} exemplaires"))
         if ident is None or set(c["identity"]) <= ident:
             continue

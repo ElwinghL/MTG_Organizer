@@ -16,14 +16,14 @@ import manabase as mb
 import vues.texte as vt
 
 
-def analyser(f, cmd, oracle, alias, o, target, stem=None):
+def analyser(f, cmds, oracle, alias, o, target, stem=None):
     """eq.analyse sur un fichier, choix de cartes relus comme le fait le contrôleur."""
-    return eq.analyse(ctrl.read_entries(f), cmd, oracle, alias, o, target, cf.load_choix(), stem)
+    return eq.analyse(ctrl.read_entries(f), cmds, oracle, alias, o, target, cf.load_choix(), stem)
 
 
-def nouvelle_session(path, stem, cmd, oracle, alias, o, target):
-    return eq.EquilibrageSession(path.read_text(encoding="utf-8").splitlines(), stem, cmd, oracle, alias, o, target,
-                                 ctrl.EqStore(stem, cmd, o))
+def nouvelle_session(path, stem, cmds, oracle, alias, o, target):
+    return eq.EquilibrageSession(path.read_text(encoding="utf-8").splitlines(), stem, cmds, oracle, alias, o, target,
+                                 ctrl.EqStore(stem, cmds, o))
 
 
 def opts(**kw):
@@ -134,11 +134,11 @@ class Categories(unittest.TestCase):
 class Bilan(unittest.TestCase):
     def test_commandant_qui_pioche_abaisse_la_pioche(self):
         cmd = carte("Chef", "Legendary Creature — Human", "Whenever you attack, draw a card.")
-        b = eq.bilan([(1, carte("Divination", "Sorcery", PIOCHE))], cmd, [])
+        b = eq.bilan([(1, carte("Divination", "Sorcery", PIOCHE))], [cmd], [])
         self.assertEqual((b["pioche"]["min"], b["pioche"]["max"], b["pioche"]["n"]), (9, 11, 1))
 
     def test_quantites_et_bornes(self):
-        b = eq.bilan([(36, TERRAIN), (2, carte("Ours", "Creature — Bear", ""))], None, [])
+        b = eq.bilan([(36, TERRAIN), (2, carte("Ours", "Creature — Bear", ""))], [], [])
         self.assertEqual((b["terrains"]["n"], b["coeur"]["n"], b["coeur"]["max"]), (36, 2, None))
         self.assertEqual((b["utilitaire"]["min"], b["utilitaire"]["max"]), (None, None))   # sans thème
 
@@ -159,20 +159,20 @@ class AttaqueForcee(unittest.TestCase):
     def test_pioche_et_attaque_forcee_retiree_apres_les_cartes_a_une_fonction(self):
         bident = carte("Bident of Thassa", "Legendary Enchantment Artifact", BIDENT, "U", edhrec=9000)
         deck = [(1, bident)] + [(1, carte(f"P{i}", "Sorcery", PIOCHE, "U", edhrec=10)) for i in range(14)]
-        b = eq.bilan(deck, None, [])
+        b = eq.bilan(deck, [], [])
         self.assertEqual(eq.categories(bident, []), {"pioche", "attaque"})
         self.assertEqual((b["attaque"]["n"], b["attaque"]["min"], b["attaque"]["max"]), (1, None, None))
         # 15 pioches pour 10 à 12 : 5 retraits possibles, ceux à une fonction d'abord malgré le rang de Bident
-        cuts = [p["name"] for p in eq.suggest_cuts(b, deck, None, [], 2)]
+        cuts = [p["name"] for p in eq.suggest_cuts(b, deck, [], [], 2)]
         self.assertEqual(len(cuts), 5)
         self.assertNotIn("Bident of Thassa", cuts)
         # cartes à une fonction protégées (touche c), pioche au-dessus de son minimum : Bident part
         keep = {f"p{i}" for i in range(14)}
-        self.assertEqual([p["name"] for p in eq.suggest_cuts(b, deck, None, [], 1, keep)], ["Bident of Thassa"])
+        self.assertEqual([p["name"] for p in eq.suggest_cuts(b, deck, [], [], 1, keep)], ["Bident of Thassa"])
 
     def test_jamais_ajoutee_pour_l_attaque_seule(self):
         goad = carte("Provoc", "Sorcery", "Goad target creature.", "U", edhrec=1)
-        b = eq.bilan([], None, [])
+        b = eq.bilan([], [], [])
         self.assertNotIn("Provoc", [p["name"] for p in eq.suggest_adds(b, oracle_de(goad), set(), {"U"}, [], set(),
                                                                         free=5)])
 
@@ -269,7 +269,7 @@ class Suggestions(unittest.TestCase):
         bon["cmc"] = 6
         petit = carte("Petit", "Sorcery", PIOCHE, "G", edhrec=1)
         petit["cmc"] = 2
-        b = eq.bilan([], None, [])
+        b = eq.bilan([], [], [])
         noms = lambda cmc: [p["name"] for p in eq.suggest_adds(b, oracle_de(bon, petit), set(), set("G"), [],
                                                                 set(), cmc=cmc)]
         self.assertEqual(noms((5, None)), ["Gros"])
@@ -278,7 +278,7 @@ class Suggestions(unittest.TestCase):
 
     def test_cout_min_superieur_au_max_arrete(self):
         with self.assertRaises(SystemExit):
-            eq.analyse([], None, {}, {}, opts(cout_min=5, cout_max=3), 99, {})
+            eq.analyse([], [], {}, {}, opts(cout_min=5, cout_max=3), 99, {})
 
     def test_suggestions_filtrees(self):
         bonne = carte("Bonne Pioche", "Sorcery", PIOCHE, "U", edhrec=10)
@@ -292,7 +292,7 @@ class Suggestions(unittest.TestCase):
             dict(carte("Maison", "Sorcery", PIOCHE, "U", edhrec=7), custom=True),
             carte("Sans Rang", "Sorcery", PIOCHE, "U"),
         ]
-        b = eq.bilan(self.deck_sans_pioche(), None, [])
+        b = eq.bilan(self.deck_sans_pioche(), [], [])
         adds = eq.suggest_adds(b, oracle_de(bonne, *exclues), {"deja la"}, {"U", "G"}, [], {"bannie"})
         self.assertEqual([a["name"] for a in adds], ["Bonne Pioche"])
 
@@ -301,20 +301,20 @@ class Suggestions(unittest.TestCase):
         dfc = carte("Pioche Recto // Verso", "Sorcery", PIOCHE, "U", edhrec=1)
         cards = ctrl._cards(oracle_de(dfc))
         self.assertEqual(len(cards), 2)
-        adds = eq.suggest_adds(eq.bilan(self.deck_sans_pioche(), None, []), cards, set(), {"U", "G"}, [], set())
+        adds = eq.suggest_adds(eq.bilan(self.deck_sans_pioche(), [], []), cards, set(), {"U", "G"}, [], set())
         self.assertEqual([a["name"] for a in adds], ["Pioche Recto // Verso"])
 
     def test_entree_reversible_sans_type_ignoree(self):
         # « Sol Ring // Sol Ring » (impression réversible) : entrée d'index sans type, pas une vraie carte
         rev = dict(carte("Sol Ring // Sol Ring", "", "{T}: Add {C}{C}.", "", edhrec=1))
-        b = eq.bilan(self.deck_sans_pioche(), None, [])
+        b = eq.bilan(self.deck_sans_pioche(), [], [])
         self.assertEqual(eq.suggest_adds(b, oracle_de(rev), set(), {"U", "G"}, [], set()), [])
 
     def test_suggestions_classees_polyvalence(self):
         simple = carte("Simple", "Sorcery", PIOCHE, "U", edhrec=10)
         double = carte("Double", "Creature — Elf", RAMP + " " + PIOCHE, "G", edhrec=14)
         ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]   # ramp au minimum : seule la pioche manque
-        b = eq.bilan(ramps, None, [])
+        b = eq.bilan(ramps, [], [])
         adds = eq.suggest_adds(b, oracle_de(simple, double), set(), {"U", "G"}, [], set())
         self.assertEqual([a["name"] for a in adds], ["Double", "Simple"])   # 14 / 1,5 < 10
 
@@ -322,7 +322,7 @@ class Suggestions(unittest.TestCase):
         simple = carte("Simple", "Sorcery", PIOCHE, "U", edhrec=10)
         bete = carte("Bete", "Artifact Creature — Golem", PIOCHE, "U", edhrec=15)
         ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]   # seule la pioche manque
-        b = eq.bilan(ramps, None, [])
+        b = eq.bilan(ramps, [], [])
         sans = eq.suggest_adds(b, oracle_de(simple, bete), set(), {"U"}, [], set())
         avec = eq.suggest_adds(b, oracle_de(simple, bete), set(), {"U"}, [], set(), {"creature"})
         self.assertEqual([a["name"] for a in sans], ["Simple", "Bete"])
@@ -332,7 +332,7 @@ class Suggestions(unittest.TestCase):
         ephemere = carte("Ephemere", "Instant", PIOCHE, "U", edhrec=10)
         bete = carte("Bete", "Enchantment Creature — Golem", PIOCHE, "U", edhrec=15)
         ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]   # seule la pioche manque
-        b = eq.bilan(ramps, None, [])
+        b = eq.bilan(ramps, [], [])
         def noms(fav):
             return [a["name"] for a in eq.suggest_adds(b, oracle_de(ephemere, bete), set(), {"U"}, [], set(), fav)]
         self.assertEqual(noms(["creature", "instant"]), ["Bete", "Ephemere"])    # 15 / 4 < 10 / 2
@@ -343,7 +343,7 @@ class Suggestions(unittest.TestCase):
     def test_balayage_asymetrique_favorise_et_affiche(self):
         sym = carte("Sym", "Sorcery", MASS, "W", edhrec=10)
         asym = carte("Asym", "Sorcery", "Destroy all creatures your opponents control.", "W", edhrec=15)
-        adds = eq.suggest_adds(eq.bilan([], None, []), oracle_de(sym, asym), set(), {"W"}, [], set())
+        adds = eq.suggest_adds(eq.bilan([], [], []), oracle_de(sym, asym), set(), {"W"}, [], set())
         masses = [a for a in adds if a["cats"] == ["mass"]]
         self.assertEqual([a["name"] for a in masses], ["Asym", "Sym"])            # 15 / 2 < 10
         self.assertIn("Mass removal asymétrique", vt.fonctions(masses[0]))
@@ -358,13 +358,13 @@ class Suggestions(unittest.TestCase):
                 [carte(f"R{i}", "Artifact", RAMP, "U", edhrec=i + 10) for i in range(5)]
         deck = [(1, carte(f"D{i}", "Sorcery", PIOCHE, "U")) for i in range(12)]      # pioche 12 = max
         deck += [(1, carte(f"A{i}", "Artifact", RAMP, "U")) for i in range(10)]     # ramp 10 = min
-        adds = eq.suggest_adds(eq.bilan(deck, None, []), oracle_de(*cands), set(), {"U"}, [], set(), free=3)
+        adds = eq.suggest_adds(eq.bilan(deck, [], []), oracle_de(*cands), set(), {"U"}, [], set(), free=3)
         self.assertEqual([a["name"] for a in adds], ["R0", "R1"])        # 2 places de ramp avant son max (12)
 
     def test_manque_plus_deux_alternatives(self):
         cands = [carte(f"P{i}", "Sorcery", PIOCHE, "U", edhrec=i + 1) for i in range(20)]
         deck = [(1, carte(f"D{i}", "Sorcery", PIOCHE, "U")) for i in range(7)]   # pioche 7, min 10
-        adds = eq.suggest_adds(eq.bilan(deck, None, []), oracle_de(*cands), set(), {"U"}, [], set())
+        adds = eq.suggest_adds(eq.bilan(deck, [], []), oracle_de(*cands), set(), {"U"}, [], set())
         self.assertEqual(sum("pioche" in a["cats"] for a in adds), 5)
 
 
@@ -374,19 +374,19 @@ class Retraits(unittest.TestCase):
         masses = [carte(f"M{i}", "Sorcery", MASS, edhrec=100 + i) for i in range(5)]   # 5 > max 3
         deck = [(1, cmd), (1, TERRAIN), (1, carte("Ours", "Creature — Bear", "", edhrec=99999)),
                 (1, dict(carte("Maison", "Sorcery", MASS), custom=True))] + [(1, m) for m in masses]
-        cuts = eq.suggest_cuts(eq.bilan(deck, cmd, []), deck, cmd, [], 0)
+        cuts = eq.suggest_cuts(eq.bilan(deck, [cmd], []), deck, [cmd], [], 0)
         self.assertEqual([c["name"] for c in cuts], ["M4", "M3"])   # excédent 2, rang le moins bon d'abord
 
     def test_retrait_ne_passe_pas_sous_le_minimum(self):
         ramps = [carte(f"R{i}", "Artifact", RAMP, edhrec=10 + i) for i in range(10)]   # ramp 10 = min
-        cuts = eq.suggest_cuts(eq.bilan([(1, r) for r in ramps], None, []), [(1, r) for r in ramps], None, [], 3)
+        cuts = eq.suggest_cuts(eq.bilan([(1, r) for r in ramps], [], []), [(1, r) for r in ramps], [], [], 3)
         self.assertEqual(cuts, [])
 
     def test_coeur_retire_seulement_au_dessus_de_30_et_en_dernier(self):
         ramps = [carte(f"R{i}", "Artifact", RAMP, edhrec=10 + i) for i in range(11)]   # 11, min 10
         coeur = [carte(f"Ours{i}", "Creature — Bear", "", edhrec=99999 - i) for i in range(32)]
         deck = [(1, r) for r in ramps] + [(1, c) for c in coeur]
-        cuts = eq.suggest_cuts(eq.bilan(deck, None, []), deck, None, [], 5)
+        cuts = eq.suggest_cuts(eq.bilan(deck, [], []), deck, [], [], 5)
         self.assertEqual([c["name"] for c in cuts], ["R10", "Ours0", "Ours1"])   # cœur ramené à 30, pas plus
 
     def test_theme_et_coeur_sans_maximum(self):
@@ -395,14 +395,14 @@ class Retraits(unittest.TestCase):
                     edhrec=5000 + i) for i in range(20)]
         ours = [carte(f"Ours{i}", "Creature — Bear", "", edhrec=9000 + i) for i in range(40)]
         deck = [(1, c) for c in lf + ours]
-        b = eq.bilan(deck, None, th)
+        b = eq.bilan(deck, [], th)
         self.assertEqual((b["utilitaire"]["max"], b["coeur"]["max"]), (None, None))
-        self.assertEqual(eq.suggest_cuts(b, deck, None, th, 0), [])     # aucun excédent à retirer
+        self.assertEqual(eq.suggest_cuts(b, deck, [], th, 0), [])     # aucun excédent à retirer
 
     def test_type_favorise_affiche(self):
         bete = carte("Bete", "Artifact Creature — Golem", PIOCHE + " " + REMOVAL, "U", edhrec=15)
         ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]
-        adds = eq.suggest_adds(eq.bilan(ramps, None, []), oracle_de(bete), set(), {"U"}, [], set(), {"creature"})
+        adds = eq.suggest_adds(eq.bilan(ramps, [], []), oracle_de(bete), set(), {"U"}, [], set(), {"creature"})
         self.assertEqual((adds[0]["cats"], adds[0]["fav"]), (["pioche", "removal"], ["creature"]))
         self.assertIn("Pioche, Removal ciblé · creature", vt.ligne_proposition(adds[0]))
 
@@ -411,26 +411,26 @@ class Retraits(unittest.TestCase):
         lf = [carte(f"L{i}", "Creature — Elemental", "Landfall — Whenever a land you control enters, gain 1 life.",
                     edhrec=5000 + i) for i in range(14)]   # utilitaire 14, max 12
         deck = [(1, c) for c in lf]
-        cuts = eq.suggest_cuts(eq.bilan(deck, None, th), deck, None, th, 6)
+        cuts = eq.suggest_cuts(eq.bilan(deck, [], th), deck, [], th, 6)
         self.assertEqual([c["name"] for c in cuts], ["L13", "L12"])   # excédent seulement
 
     def test_carte_du_coeur_jamais_retiree(self):
         masses = [carte(f"M{i}", "Sorcery", MASS, edhrec=100 + i) for i in range(5)]   # 5 > max 3
         deck = [(1, m) for m in masses]
-        cuts = eq.suggest_cuts(eq.bilan(deck, None, []), deck, None, [], 0, keep={"m4"})
+        cuts = eq.suggest_cuts(eq.bilan(deck, [], []), deck, [], [], 0, keep={"m4"})
         self.assertEqual([c["name"] for c in cuts], ["M3", "M2"])
 
     def test_balayage_symetrique_retire_avant_l_asymetrique(self):
         masses = [carte(f"M{i}", "Sorcery", MASS, edhrec=100 + i) for i in range(3)]
         asym = carte("Asym", "Sorcery", "Destroy all creatures your opponents control.", edhrec=9999)
         deck = [(1, c) for c in masses + [asym]]                                   # 4 > max 3
-        cuts = eq.suggest_cuts(eq.bilan(deck, None, []), deck, None, [], 0)
+        cuts = eq.suggest_cuts(eq.bilan(deck, [], []), deck, [], [], 0)
         self.assertEqual([c["name"] for c in cuts], ["M2"])                        # pas Asym, pire rang
 
     def test_polyvalente_jamais_retiree(self):
         multi = [carte(f"X{i}", "Creature — Elf", MASS + " " + PIOCHE, edhrec=10 + i) for i in range(5)]
         deck = [(1, m) for m in multi]
-        self.assertEqual(eq.suggest_cuts(eq.bilan(deck, None, []), deck, None, [], 0), [])
+        self.assertEqual(eq.suggest_cuts(eq.bilan(deck, [], []), deck, [], [], 0), [])
 
 
 class Analyse(unittest.TestCase):
@@ -444,13 +444,13 @@ class Analyse(unittest.TestCase):
     def tearDown(self):
         cf.CONFIG_FILE = self.vrai
 
-    def lancer(self, lignes, cmd=None, target=99):
+    def lancer(self, lignes, target=99):
         f = self.tmp / "deck.txt"
         f.write_text("\n".join(lignes) + "\n", encoding="utf-8")
         ours = carte("Ours", "Creature — Bear", "", "G", edhrec=500)
         maison = dict(carte("Maison", "Sorcery", PIOCHE, "G"), custom=True)
         oracle = oracle_de(ours, maison, TERRAIN, carte("Pioche Verte", "Sorcery", PIOCHE, "G", edhrec=3))
-        return analyser(f, cmd, oracle, {}, opts(), target, "deck")
+        return analyser(f, [], oracle, {}, opts(), target, "deck")
 
     def test_introuvable_et_maison_signalees_hors_comptes(self):
         b, adds, cuts, notes, entries, total = self.lancer(["1 Ours", "1 Maison", "1 Inconnue"])
@@ -484,7 +484,7 @@ class Analyse(unittest.TestCase):
         f = self.tmp / "deck.txt"
         f.write_text("1 Chef\n1 Ours\n", encoding="utf-8")
         oracle = oracle_de(cmd, carte("Ours", "Creature — Bear", "", "G", edhrec=500))
-        b, adds, cuts, notes, entries, total = analyser(f, cmd, oracle, {}, opts(), 1)
+        b, adds, cuts, notes, entries, total = analyser(f, [cmd], oracle, {}, opts(), 1)
         self.assertEqual((total, b["coeur"]["n"]), (1, 1))
 
     def test_coeur_du_deck_lu_dans_la_config(self):
@@ -502,9 +502,9 @@ class Analyse(unittest.TestCase):
         f.write_text("".join(f"1 {c['name']}\n" for c in cartes) + "72 Ours\n", encoding="utf-8")
         oracle = oracle_de(*cartes, carte("Ours", "Creature — Bear", "", "G", edhrec=500),
                            carte("Rasage", "Sorcery", MASS, "G", edhrec=5))
-        cuts = analyser(f, None, oracle, {}, opts(), 99, "deck")[2]
+        cuts = analyser(f, [], oracle, {}, opts(), 99, "deck")[2]
         self.assertEqual(cuts, [])
-        self.assertEqual(len(analyser(f, None, oracle, {}, opts(), 98, "deck")[2]), 1)   # complet : 1 retrait
+        self.assertEqual(len(analyser(f, [], oracle, {}, opts(), 98, "deck")[2]), 1)   # complet : 1 retrait
 
     def test_sort_qui_cherche_un_basique_absent_retire(self):
         # une seule Plains : Chercheur (basic Plains) est retiré d'office, sa place sert aux ajouts ;
@@ -517,7 +517,7 @@ class Analyse(unittest.TestCase):
                            carte("Fixeur", "Sorcery", cherche.format("Forest or Plains"), "", "GW", edhrec=41),
                            carte("Cultivate", "Sorcery", cherche.format("land"), "", "G", edhrec=42),
                            carte("Ours", "Creature — Bear", "", "GW", edhrec=500))
-        b, adds, cuts, notes, entries, total = analyser(f, None, oracle, {}, opts(), 99, "deck")
+        b, adds, cuts, notes, entries, total = analyser(f, [], oracle, {}, opts(), 99, "deck")
         self.assertEqual([c["name"] for c in cuts if "desc" in c], ["Chercheur"])
         self.assertEqual(cuts[0]["desc"], "cherche Plains de base : moins de 2 au deck")
         self.assertNotIn("Chercheur", [n for k in b.values() for n in k["cartes"]])    # hors bilan
@@ -528,7 +528,7 @@ class Analyse(unittest.TestCase):
         f = self.tmp / "deck.txt"
         f.write_text("".join(f"1 {c['name']}\n" for c in cartes), encoding="utf-8")
         oracle = oracle_de(*cartes)
-        n99, n101 = (len(analyser(f, None, oracle, {}, opts(), t, "deck")[2]) for t in (99, 101))
+        n99, n101 = (len(analyser(f, [], oracle, {}, opts(), t, "deck")[2]) for t in (99, 101))
         self.assertEqual(n99 - n101, 2)
 
     def test_taille_400(self):
@@ -538,13 +538,13 @@ class Analyse(unittest.TestCase):
 
     def test_fourchettes_proportionnelles_a_la_taille(self):
         th = eq.theme_patterns(opts(landfall=True))
-        b = eq.bilan([], None, th, 198)                                       # deck deux fois plus grand
+        b = eq.bilan([], [], th, 198)                                       # deck deux fois plus grand
         self.assertEqual({k: (v["min"], v["max"]) for k, v in b.items()},
                          {"terrains": (72, 80), "ramp": (20, 24), "pioche": (20, 24), "removal": (10, 16),
                           "mass": (2, 6), **{k: (None, None) for k in eq.FREE}, "utilitaire": (8, None),
                           "coeur": (50, None)})
         self.assertEqual((b["utilitaire"]["floor"], b["coeur"]["floor"]), (24, 60))
-        petit = eq.bilan([], None, [], 59)                                     # jamais 0 pour une fonction
+        petit = eq.bilan([], [], [], 59)                                     # jamais 0 pour une fonction
         self.assertEqual((petit["mass"]["min"], petit["ramp"]["min"]), (1, 6))
 
     def test_rapport_ecrit(self):
@@ -556,7 +556,7 @@ class Analyse(unittest.TestCase):
     def test_rapport_json(self):
         b, adds, cuts, notes, entries, total = self.lancer(["1 Ours"])
         d = eq.report_json(eq.report_data("MonDeck", b, adds, cuts, notes, total, 99),
-                           carte("Chef", "Legendary Creature", ""), opts(landfall=True))
+                           [carte("Chef", "Legendary Creature", "")], opts(landfall=True))
         self.assertEqual((d["version"], d["commandant"], d["options"]["landfall"]), (1, "Chef", True))
         self.assertEqual(d["empreinte"], mb.options_hash(d["options"]))
         r = d["rapport"]
@@ -601,7 +601,7 @@ class Ecran(unittest.TestCase):
         self.assertEqual(vterm.total_after(99, ["X"], ["Y"]), 99)
 
     def test_coeur_et_absence_d_ecran(self):
-        self.assertEqual(vterm.choose(eq.bilan([], None, []), [], [], 99, 99, print, on_core=print), ([], []))
+        self.assertEqual(vterm.choose(eq.bilan([], [], []), [], [], 99, 99, print, on_core=print), ([], []))
 
     def test_ligne_a_la_largeur_du_terminal(self):
         p = {"name": "Nom De Carte Vraiment Tres Long Pour Un Terminal", "cats": ["pioche", "removal"],
@@ -615,7 +615,7 @@ class Ecran(unittest.TestCase):
         self.assertIn("Pioche, Removal ciblé · creature", vterm._row_line(p, True, 200, 48))
 
     def test_aucune_proposition_pas_d_ecran(self):
-        self.assertEqual(vterm.choose(eq.bilan([], None, []), [], [], 99, 99, print), ([], []))
+        self.assertEqual(vterm.choose(eq.bilan([], [], []), [], [], 99, 99, print), ([], []))
 
     def test_sans_prompt_toolkit_message_clair(self):
         import sys
@@ -623,7 +623,7 @@ class Ecran(unittest.TestCase):
         sys.modules["prompt_toolkit"] = None          # import impossible, comme hors du venv
         try:
             with self.assertRaises(SystemExit) as e:
-                vterm.choose(eq.bilan([], None, []), self.ADDS, self.CUTS, 99, 99, print)
+                vterm.choose(eq.bilan([], [], []), self.ADDS, self.CUTS, 99, 99, print)
         finally:
             if ancien is None:
                 del sys.modules["prompt_toolkit"]
@@ -637,7 +637,7 @@ class Ecran(unittest.TestCase):
         bannies = []
         with create_pipe_input() as inp:
             inp.send_text(touches)
-            res = vterm.choose(eq.bilan([], None, []), list(self.ADDS), list(self.CUTS), 99, 99, bannies.append,
+            res = vterm.choose(eq.bilan([], [], []), list(self.ADDS), list(self.CUTS), 99, 99, bannies.append,
                             pt_input=inp, pt_output=DummyOutput(), open_url=open_url,
                             on_core=coeur.append if coeur is not None else None)
         return res, bannies
@@ -734,7 +734,7 @@ class EcranDeck(unittest.TestCase):
         adds = [{"name": f"Carte{i:02d}", "cats": ["pioche"], "rank": i} for i in range(60)]
         with create_pipe_input() as inp:
             inp.send_text("\x1b[B" * 50 + "\x1b")
-            vterm.choose(eq.bilan([], None, []), adds, [], 99, 99, print, pt_input=inp, pt_output=out,
+            vterm.choose(eq.bilan([], [], []), adds, [], 99, 99, print, pt_input=inp, pt_output=out,
                          curve={"deck": [1, 2, 2, 3], "mv": {n["name"]: 2 for n in adds}})
         fin = buf.getvalue()[-3000:]                   # dernier affichage : après la descente
         self.assertIn("Carte50", fin)
@@ -769,12 +769,12 @@ class Chaine(unittest.TestCase):
             for nom, seq in (("choose", seq1), ("choose_deck", seq2)):
                 self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
                 setattr(vterm, nom, lambda *a, _s=seq, **k: next(_s))
-        return ctrl.equilibrer(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, interactive)
+        return ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, interactive)
 
     def test_courbe_de_la_session(self):
         # sorts de la liste (ni commandant ni terrain) et MV des cartes proposées, pour la courbe de l'écran
         self.oracle["ours"]["cmc"], self.oracle["pioche verte"]["cmc"] = 2, 3
-        s = nouvelle_session(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2)
+        s = nouvelle_session(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2)
         c = s.curve()
         self.assertEqual((c["deck"], c["mv"]["Pioche Verte"], c["mv"]["Ours"]), ([2], 3, 2))
         s.submit(([], ["Pioche Verte"]))
@@ -782,7 +782,7 @@ class Chaine(unittest.TestCase):
 
     def test_session_pilotee_sans_ecran(self):
         # ce que fera la vue web : écran 1, écran 2, fin, sans prompt_toolkit
-        s = nouvelle_session(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2)
+        s = nouvelle_session(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2)
         sc = s.screen()
         self.assertEqual(sc["ecran"], "suggestions")
         self.assertIn("Pioche Verte", [p["name"] for p in sc["adds"]])
@@ -801,7 +801,7 @@ class Chaine(unittest.TestCase):
                         ("choose_deck", lambda *a, **k: vus.append(k["deck"]) or [])):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        ctrl.equilibrer(self.liste, "Mon_Deck", self.cmd, self.oracle, {}, opts(), 2, True)
+        ctrl.equilibrer(self.liste, "Mon_Deck", [self.cmd], self.oracle, {}, opts(), 2, True)
         self.assertEqual(vus, ["Équilibrage · Mon Deck", "Mon Deck"])
 
     def test_trop_long_deux_fois_tri_sur_le_deck_complet(self):
@@ -810,7 +810,7 @@ class Chaine(unittest.TestCase):
         # (deux cartes du cœur : une peut être proposée au retrait sans passer sous le plancher)
         self.liste.write_text("1 Chef\n1 Ours\n1 Ours Bis\n1 Forest\n", encoding="utf-8")
         oracle = oracle_de(*self.oracle.values(), carte("Ours Bis", "Creature — Bear", "", "G", edhrec=600))
-        s = nouvelle_session(self.liste, "X", self.cmd, oracle, {}, opts(), 3)
+        s = nouvelle_session(self.liste, "X", [self.cmd], oracle, {}, opts(), 3)
         s.submit(([], ["Pioche Verte"]))
         self.assertEqual((s.screen()["ecran"], s.total), ("suggestions", 4))
         self.assertTrue(s.cuts)
@@ -824,7 +824,7 @@ class Chaine(unittest.TestCase):
     def test_choix_journalises(self):
         # une ligne par carte et par décision, à côté de config/sets_config.json : de quoi croiser plus tard
         oracle = oracle_de(*self.oracle.values(), carte("Pioche Bis", "Sorcery", PIOCHE, "G", edhrec=4))
-        s = nouvelle_session(self.liste, "X", self.cmd, oracle, {}, opts(landfall=True), 2)
+        s = nouvelle_session(self.liste, "X", [self.cmd], oracle, {}, opts(landfall=True), 2)
         sc = s.screen()
         proposes = [p["name"] for p in sc["adds"]]
         self.assertGreater(len(proposes), 1)
@@ -847,7 +847,7 @@ class Chaine(unittest.TestCase):
         self.assertEqual((pv["rang"], pv["categories"]), (3, ["pioche"]))
 
     def test_b_tous_les_decks_e_ce_deck(self):
-        s = nouvelle_session(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2)
+        s = nouvelle_session(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2)
         self.assertIn("tous les decks", s.ban("Pioche Verte"))
         s.exclude("Autre Carte")
         cfg = cf.load_choix()
@@ -855,10 +855,10 @@ class Chaine(unittest.TestCase):
                          (["Pioche Verte"], {"X": ["Autre Carte"]}))
 
     def test_echap_ne_journalise_que_bannies_et_coeur(self):
-        s = nouvelle_session(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2)
+        s = nouvelle_session(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2)
         s.submit(None)
         self.assertFalse((self.tmp / "journal_choix.jsonl").exists())      # rien de choisi : rien d'écrit
-        s = nouvelle_session(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2)
+        s = nouvelle_session(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2)
         s.ban("Pioche Verte")
         s.submit(None)
         self.assertEqual([(c["carte"], c["action"]) for c in self.journal() if c["type"] == "choix"],
@@ -878,7 +878,7 @@ class Chaine(unittest.TestCase):
                         ("choose_deck", lambda rows, core, f, **k: next(deck)(f))):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        self.assertIsNone(ctrl.equilibrer(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True))
+        self.assertIsNone(ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, True))
         self.assertEqual(len(vus), 2)
         self.assertNotIn("Ours", cf.load_choix()["coeur"].get("X", []))
 
@@ -890,7 +890,7 @@ class Chaine(unittest.TestCase):
                         ("choose_deck", lambda rows, *a, **k: vues.extend(rows) or [])):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        ctrl.equilibrer(self.liste, "X", self.cmd, self.oracle, {}, opts(), 3, True)
+        ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 3, True)
         self.assertEqual(sorted(k for k, p in vues if p["name"] == "Pioche Verte"), ["coeur", "pioche"])
 
     def test_compte_faux_l_ecran_revient_avec_de_nouvelles_propositions(self):
@@ -901,7 +901,7 @@ class Chaine(unittest.TestCase):
                         ("choose_deck", lambda *a, **k: [])):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        new = ctrl.equilibrer(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True)
+        new = ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, True)
         self.assertEqual(len(vus), 2)
         self.assertIn("Pioche Verte", vus[1][0])
         self.assertIn("au lieu de 2", vus[1][1])

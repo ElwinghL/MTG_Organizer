@@ -222,7 +222,7 @@ class Boucle(unittest.TestCase):
         """Écritures de l'écran : celles du contrôleur, dans la config de test (cf.CONFIG_FILE) ; le rapport des
         relances n'est pas affiché (les faux résultats de run n'en ont pas)."""
         from controleurs import deck
-        st = deck.LandStore("Deck", None, args or argparse.Namespace())
+        st = deck.LandStore("Deck", [], args or argparse.Namespace())
         st.afficher = lambda res: None
         return st
 
@@ -237,7 +237,7 @@ class Boucle(unittest.TestCase):
                     sum(deck.values()) - sum(cut_q.values()) + sum(add_q.values()))
         return {"proposal": apply(cuts, adds)[0], "cuts": Counter(cuts), "adds": Counter(adds),
                 "desc": {}, "apply": apply, "total": sum(deck.values()), "state": "", "lands": 0,
-                "imposed": [(n, "imposé") for n in imposed], "land_cap": cap, "cmd": None,
+                "imposed": [(n, "imposé") for n in imposed], "land_cap": cap, "cmds": [],
                 "basics": [dict(b) for b in basics]}
 
     def lancer(self, premier, reponses, suivants):

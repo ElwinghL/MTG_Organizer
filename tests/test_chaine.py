@@ -123,14 +123,14 @@ class ValidationApresScriptSeul(unittest.TestCase):
 
     def test_non_rien_d_ecrit(self):
         for rep in ("", "n"):
-            self.assertFalse(chaine.valider(Path("p.txt"), "Deck.txt", None, ask=lambda q, r=rep: r))
+            self.assertFalse(chaine.valider(Path("p.txt"), "Deck.txt", [], ask=lambda q, r=rep: r))
         def fin(q):
             raise EOFError
-        self.assertFalse(chaine.valider(Path("p.txt"), "Deck.txt", None, ask=fin))
+        self.assertFalse(chaine.valider(Path("p.txt"), "Deck.txt", [], ask=fin))
         self.assertEqual(self.appels, [])
 
     def test_oui_homogeneisation_sous_le_nom_du_deck(self):
-        self.assertTrue(chaine.valider(Path("p.txt"), "Deck.txt", {"name": "Chef"}, True, ask=lambda q: "o"))
+        self.assertTrue(chaine.valider(Path("p.txt"), "Deck.txt", [{"name": "Chef"}], True, ask=lambda q: "o"))
         self.assertEqual(self.appels, [["p.txt", "--nom", "Deck.txt", "--commandant", "Chef", "--no-clipboard"]])
 
 

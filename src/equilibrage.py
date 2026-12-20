@@ -124,26 +124,26 @@ def categories(c, themes, impulse_draw=False):
     return cats
 
 
-def _counted(c, cmd):
-    return not c.get("custom") and not (cmd and c["name"] == cmd["name"])
+def _counted(c, cmds):
+    return not c.get("custom") and all(c["name"] != m["name"] for m in cmds)
 
 
-def bilan(deck, cmd, themes, size=99, impulse_draw=False):
+def bilan(deck, cmds, themes, size=99, impulse_draw=False):
     """{catégorie: {"n", "min", "max", "floor", "cartes"}} ; deck : [(qté, carte)]. Cartes maison et
-    commandant hors comptes. Sans thème, utilitaire sans bornes ; thème et cœur sans maximum.
+    commandants (liste, partenaires compris) hors comptes. Sans thème, utilitaire sans bornes ; thème et cœur sans maximum.
     Fourchettes et planchers (ROOM_FLOOR) calés sur 99 cartes, multipliés par size / 99 (--taille),
     jamais sous 1."""
     def sc(x):
         return None if x is None else max(1, round(x * size / 99))
     b = {k: {"n": 0, "min": sc(lo), "max": sc(hi), "floor": sc(ROOM_FLOOR.get(k)), "cartes": []}
          for k, (lo, hi) in RANGES.items()}
-    if cmd and "Pioche" in card_roles(cmd):        # le commandant est une source de pioche de plus
-        b["pioche"]["min"] -= 1
-        b["pioche"]["max"] -= 1
+    draw = sum("Pioche" in card_roles(m) for m in cmds)    # chaque commandant qui pioche : une source de plus
+    b["pioche"]["min"] -= draw
+    b["pioche"]["max"] -= draw
     if not themes:
         b["utilitaire"]["min"] = None
     for q, c in deck:
-        if not _counted(c, cmd):
+        if not _counted(c, cmds):
             continue
         for k in categories(c, themes, impulse_draw):
             b[k]["n"] += q
@@ -176,13 +176,13 @@ def _addable(c, deck_keys, identity, banned, cmc, rule, colors):
 SYNERGY_SHOWN = 10
 
 
-def suggest_synergy(spells, cmd, oracle, deck_keys, identity, themes, banned, cmc=(None, None), impulse_draw=False,
+def suggest_synergy(spells, cmds, oracle, deck_keys, identity, themes, banned, cmc=(None, None), impulse_draw=False,
                     rule=None, colors=frozenset(), plan=()):
     """« Cartes qui synergisent » : les SYNERGY_SHOWN cartes hors deck les plus liées au deck (synergie.relevance, dans
     les deux sens), classées par synergie puis rang EDHREC ; une carte maison (custom/), sans rang, y a sa place.
     spells : [(quantité, carte)] du deck, terrains compris (ignorés). themes : motifs des catégories ; plan : thèmes
     déclarés hors tribal (synergie.relevance)."""
-    prof = syn.profile([(c, q) for q, c in spells if not is_land_card(c)], cmd)
+    prof = syn.profile([(c, q) for q, c in spells if not is_land_card(c)], cmds)
     pool, seen = [], set()
     for c in oracle.values():
         if id(c) in seen or not _addable(c, deck_keys, identity, banned, cmc, rule, colors):
@@ -257,14 +257,14 @@ def _worst_first(c):
     return (r is None, -(r or 0))     # rang le moins bon d'abord, cartes sans rang en dernier
 
 
-def suggest_cuts(b, deck, cmd, themes, n_needed, keep=frozenset(), impulse_draw=False):
+def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw=False):
     """[{"name", "cats", "rank"}] : excédents d'abord, puis de quoi faire n_needed places sans faire
     passer une catégorie sous son minimum (plancher ROOM_FLOOR s'il y en a un), pour chacune des catégories
     de la carte. Cartes à une seule fonction d'abord (cœur en dernier), puis à plusieurs fonctions.
     keep : noms en minuscules des cartes du cœur de ce deck (touche c), jamais retirées."""
     cand = []
     for _q, c in deck:
-        if not _counted(c, cmd) or is_land_card(c) or c["name"].lower() in keep:
+        if not _counted(c, cmds) or is_land_card(c) or c["name"].lower() in keep:
             continue
         cats = categories(c, themes, impulse_draw)
         cand.append((cats, c))
@@ -328,8 +328,9 @@ def starved_searchers(deck):
     return out
 
 
-def analyse(entries, cmd, oracle, alias, opts, target, prefs, stem=None):
-    """Tout le calcul, sans écran ni fichier : (bilan, ajouts, retraits, notes, entrées, total).
+def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
+    """Tout le calcul, sans écran ni fichier : (bilan, ajouts, retraits, notes, entrées, total). cmds : commandants
+    (liste de cartes, vide si inconnus).
     entries : lignes de la liste lues (manabase.parse_lines) ; prefs : choix de cartes (controleurs/config.load_choix)."""
     lo, hi = opts.cout_min, opts.cout_max
     if lo is not None and hi is not None and lo > hi:
@@ -343,8 +344,8 @@ def analyse(entries, cmd, oracle, alias, opts, target, prefs, stem=None):
         if e["name"] is None:
             continue
         c = find_card(oracle, alias, e["name"])
-        if cmd and c is not None and c["name"] == cmd["name"]:
-            continue                   # ligne du commandant ajoutée par la manabase : hors des 99
+        if c is not None and any(c["name"] == m["name"] for m in cmds):
+            continue                   # ligne d'un commandant ajoutée par la manabase : hors des 99
         total += e["qty"]
         if c is None:
             notes.append(f"Introuvable dans l'index (ignorée) : {e['name']}")
@@ -353,8 +354,8 @@ def analyse(entries, cmd, oracle, alias, opts, target, prefs, stem=None):
             homemade.append((e["qty"], c))
         else:
             deck.append((e["qty"], c))
-    if cmd:
-        identity = set(cmd["identity"])
+    if cmds:
+        identity = rs.identity(cmds)
     else:
         notes.append("Commandant inconnu : pioche non ajustée, identité déduite des cartes du deck.")
         identity = set().union(*(set(c["identity"]) for _, c in deck if not is_land_card(c)))
@@ -372,21 +373,21 @@ def analyse(entries, cmd, oracle, alias, opts, target, prefs, stem=None):
                if c["name"].lower() not in {n.lower() for n in core}]          # cœur : jamais retiré
     gone = {c["name"] for c, _ in starved}
     deck = [(q, c) for q, c in deck if c["name"] not in gone]       # hors bilan : leur place sert aux ajouts
-    impulse = bool(cmd and EXILE_DECK_RE.search(cmd["text"]))
+    impulse = any(EXILE_DECK_RE.search(m["text"]) for m in cmds)
     if impulse:
         notes.append("Impulse draw compté en Pioche : le commandant joue des cartes hors de la main.")
-    b = bilan(deck, cmd, themes, target, impulse)
-    keys = {c["name"].lower() for _, c in deck} | ({cmd["name"].lower()} if cmd else set())
+    b = bilan(deck, cmds, themes, target, impulse)
+    keys = {c["name"].lower() for _, c in deck} | {m["name"].lower() for m in cmds}
     # places libres (celles des sorts retirés d'office comprises) : servent avant tout retrait « pour faire de la place »
     free = max(0, target - total + len(starved))
     keys |= {c["name"].lower() for _, c in homemade}
-    rule, colors, ban = rs.rule_of(cmd), rs.mana_colors(cmd, [c for _, c in deck]), {n.lower() for n in banned}
+    rule, colors, ban = rs.deck_rule(cmds), rs.mana_colors(cmds, [c for _, c in deck]), {n.lower() for n in banned}
     adds = suggest_adds(b, oracle, keys, identity, themes, ban, opts.favoriser_type, free, (lo, hi), impulse, rule, colors)
     syn.load_creature_types(oracle)
     syn.TRIBAL[:] = [t.strip().lower() for t in opts.tribal if t.strip()]
     # thèmes sans le tribal : la synergie a déjà son signal de type (sinon compté deux fois)
     plan = theme_patterns(argparse.Namespace(**{**vars(opts), "tribal": []}))
-    synergy = suggest_synergy(deck + homemade, cmd, oracle, keys, identity, themes, ban, (lo, hi), impulse, rule, colors,
+    synergy = suggest_synergy(deck + homemade, cmds, oracle, keys, identity, themes, ban, (lo, hi), impulse, rule, colors,
                               plan)
     # une carte n'est que dans une des deux listes : la synergie d'abord
     adds = synergy + [a for a in adds if a["name"] not in {x["name"] for x in synergy}]
@@ -395,7 +396,7 @@ def analyse(entries, cmd, oracle, alias, opts, target, prefs, stem=None):
             for c, ts in starved]
     # deck trop long (la manabase ne règle plus la taille, seulement le plafond de terrains) : le surplus en plus
     over = max(0, total - len(starved) - target)
-    cuts += suggest_cuts(b, deck, cmd, themes, max(0, sum(_deficits(b).values()) - free) + over,
+    cuts += suggest_cuts(b, deck, cmds, themes, max(0, sum(_deficits(b).values()) - free) + over,
                          {n.lower() for n in core}, impulse)
     if total != target:
         notes.append(f"Le deck compte {total} cartes pour une cible de {target}.")
@@ -420,10 +421,10 @@ def report_data(stem, b, adds, cuts, notes, total, target):
             "notes": notes}
 
 
-def report_json(data, cmd, opts):
+def report_json(data, cmds, opts):
     """Contenu de rapports/<deck>.equilibrage.json (écrit par controleurs/deck.py) : données, options, empreinte."""
     options = {k: v for k, v in vars(opts).items() if k != "deck"}
-    return {"version": REPORT_JSON_VERSION, "commandant": cmd["name"] if cmd is not None else None,
+    return {"version": REPORT_JSON_VERSION, "commandant": " ; ".join(m["name"] for m in cmds) or None,
             "options": options, "empreinte": options_hash(options), "rapport": data}
 
 
@@ -438,8 +439,8 @@ class EquilibrageSession:
     Usage : tant que not done, afficher screen() puis submit(coches) ou submit_deck(marquées) selon
     screen()["ecran"] ; result() = lignes de la liste modifiée, ou None."""
 
-    def __init__(self, lines, stem, cmd, oracle, alias, opts, target, store):
-        self.stem, self.cmd, self.oracle, self.alias = stem, cmd, oracle, alias
+    def __init__(self, lines, stem, cmds, oracle, alias, opts, target, store):
+        self.stem, self.cmds, self.oracle, self.alias = stem, cmds, oracle, alias
         self.opts, self.target, self.store = opts, target, store
         self.work = list(lines)            # liste analysée, puis modifiée par chaque écran validé
         self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse()
@@ -448,7 +449,7 @@ class EquilibrageSession:
         self.banned, self.cored, self.excluded = [], [], []   # touches b, c, e depuis le dernier écran validé (journal)
 
     def _analyse(self):
-        return analyse(parse_lines("\n".join(self.work)), self.cmd, self.oracle, self.alias, self.opts, self.target,
+        return analyse(parse_lines("\n".join(self.work)), self.cmds, self.oracle, self.alias, self.opts, self.target,
                        self.store.prefs(), self.stem)
 
     def _redo(self):
@@ -517,7 +518,7 @@ class EquilibrageSession:
         deck, mv = [], {}
         for e in parse_lines("\n".join(self.work)):
             c = find_card(self.oracle, self.alias, e["name"]) if e["name"] else None
-            if c and not is_land(c) and c is not self.cmd:
+            if c and not is_land(c) and all(c is not m for m in self.cmds):
                 deck += [c["cmc"]] * e["qty"]
                 mv[e["name"]] = mv[c["name"]] = c["cmc"]     # lignes de l'écran deck : nom Scryfall
         for p in self.adds + self.cuts:

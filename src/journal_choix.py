@@ -20,8 +20,8 @@ class Journal:
     """Une session d'écran (un deck, un outil) ; la ligne session n'est écrite qu'au premier choix : un
     lancement sans écran ne laisse rien. ecrire(lignes) : ajout au fichier (controleurs/config.ecrire_journal)."""
 
-    def __init__(self, outil, deck, cmd, opts, ecrire):
-        self.outil, self.deck, self.cmd, self.opts = outil, deck, cmd, opts
+    def __init__(self, outil, deck, cmds, opts, ecrire):
+        self.outil, self.deck, self.cmds, self.opts = outil, deck, cmds, opts
         self._write = ecrire
         self.id = None
 
@@ -34,11 +34,11 @@ class Journal:
             from manabase import options_hash   # manabase importe ce module (écran des terrains)
             self.id = uuid.uuid4().hex
             options = {k: v for k, v in vars(self.opts).items() if k != "deck"}
-            ident = set(self.cmd["identity"]) if self.cmd is not None else set()
+            ident = set().union(*(m["identity"] for m in self.cmds))
             head = [{"v": VERSION, "type": "session", "id": self.id, "date": time.strftime("%Y-%m-%d"),
                      "outil": self.outil, "deck": self.deck,
-                     "commandant": self.cmd["name"] if self.cmd is not None else None,
-                     "couleurs": "".join(c for c in "WUBRG" if c in ident) if self.cmd is not None else None,
+                     "commandant": " ; ".join(m["name"] for m in self.cmds) or None,
+                     "couleurs": "".join(c for c in "WUBRG" if c in ident) if self.cmds else None,
                      "options": options, "empreinte": options_hash(options)}]
         self._write(head + [{"v": VERSION, "type": "choix", "session": self.id, "ecran": ecran,
                              "precochee": False, "rang": None, "categories": [], **x} for x in lignes])

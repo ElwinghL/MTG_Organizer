@@ -24,13 +24,13 @@ class RegleDuCommandant(unittest.TestCase):
         self.assertIsNone(rs.rule_of(ROUGE))
 
     def test_tous_terrains(self):
-        self.assertEqual(rs.land_identity(GRIZZLEGOM), set("WUBRG"))
-        self.assertEqual(rs.land_identity(UNLUCKY), {"R"})
+        self.assertEqual(rs.land_identity([GRIZZLEGOM]), set("WUBRG"))
+        self.assertEqual(rs.land_identity([UNLUCKY]), {"R"})
 
     def test_rulebreaker_absent_de_la_table_accepte_le_deck(self):
         r = rs.rule_of(carte("Nouveau", "Legendary Creature", "Rulebreaker — something new.", "U"))
         self.assertIsNone(r["autorise"])
-        self.assertEqual(rs.warnings(carte("Nouveau", "Legendary Creature", "Rulebreaker — x.", "U"),
+        self.assertEqual(rs.warnings([carte("Nouveau", "Legendary Creature", "Rulebreaker — x.", "U")],
                                      [(1, carte("Rouge", "Instant", "", "R"))]), [])
 
     def test_force_et_universes_beyond(self):
@@ -44,7 +44,7 @@ class RegleDuCommandant(unittest.TestCase):
 
     def test_couleurs_servies(self):
         cartes = [carte("Curse", "Enchantment — Aura Curse", "", "B"), carte("Island", "Basic Land — Island", "", "U")]
-        self.assertEqual(rs.mana_colors(UNLUCKY, cartes), {"R", "B"})      # terrains : sans effet
+        self.assertEqual(rs.mana_colors([UNLUCKY], cartes), {"R", "B"})      # terrains : sans effet
 
 
 class Avertissements(unittest.TestCase):
@@ -53,22 +53,22 @@ class Avertissements(unittest.TestCase):
                 (3, carte("Island", "Basic Land — Island", "", "U")),              # basique : autorisé
                 (1, carte("Tropical", "Land", "", "UG")),                          # non basique : non
                 (1, carte("Sort Noir", "Instant", "", "B"))]                       # pas une Aura : non
-        self.assertEqual(rs.warnings(UNLUCKY, deck), [("Tropical", "hors de l'identité du commandant"),
+        self.assertEqual(rs.warnings([UNLUCKY], deck), [("Tropical", "hors de l'identité du commandant"),
                                                        ("Sort Noir", "hors de l'identité du commandant")])
-        self.assertEqual([n for n, _ in rs.warnings(ROUGE, deck)], ["Curse", "Island", "Tropical", "Sort Noir"])
+        self.assertEqual([n for n, _ in rs.warnings([ROUGE], deck)], ["Curse", "Island", "Tropical", "Sort Noir"])
 
     def test_legalite_et_exemplaires(self):
         rats = carte("Relentless Rats", "Creature — Rat", "A deck can have any number of cards named Relentless Rats.", "B")
         nains = carte("Seven Dwarves", "Creature — Dwarf", "A deck can have up to seven cards named Seven Dwarves.", "R")
         deck = [(20, rats), (8, nains), (2, carte("Sol Ring", "Artifact", "", "")),
                 (1, carte("Bannie", "Sorcery", "", "B", legal=False))]
-        self.assertEqual(rs.warnings(None, deck), [("Seven Dwarves", "8 exemplaires"), ("Sol Ring", "2 exemplaires"),
+        self.assertEqual(rs.warnings([], deck), [("Seven Dwarves", "8 exemplaires"), ("Sol Ring", "2 exemplaires"),
                                                    ("Bannie", "non légale en Commander")])
 
     def test_mister_cheddar_slivers_multiples(self):
         cheddar = carte("Mister Cheddar, Cheese Sliver", "Legendary Creature — Rat Sliver", "", "B")
         sliver = carte("Muscle Sliver", "Creature — Sliver", "", "G")
-        self.assertEqual(rs.max_copies(sliver, cheddar), rs.INF)
+        self.assertEqual(rs.max_copies(sliver, [cheddar]), rs.INF)
         self.assertEqual(rs.max_copies(sliver), 1)
 
     def test_regles_brisees(self):
@@ -86,7 +86,7 @@ class Effets(unittest.TestCase):
         noire = carte("Aura Noire", "Enchantment — Aura", "Draw a card.", "B", edhrec=1)
         bleue = carte("Aura Bleue", "Enchantment — Aura", "Draw a card.", "U", edhrec=2)
         sort = carte("Sort Noir", "Sorcery", "Draw a card.", "B", edhrec=3)
-        b = eq.bilan([(1, carte("Ours", "Creature — Bear", "", "R"))], None, [])
+        b = eq.bilan([(1, carte("Ours", "Creature — Bear", "", "R"))], [], [])
         oracle = {c["name"].lower(): c for c in (noire, bleue, sort)}
         adds = eq.suggest_adds(b, oracle, set(), {"R"}, [], set(), rule=rs.rule_of(UNLUCKY), colors={"R", "B"})
         self.assertEqual([a["name"] for a in adds], ["Aura Noire"])

@@ -3,7 +3,7 @@ synergie.py : pertinence d'une carte pour un deck, commune aux terrains utilitai
 et aux « Cartes qui synergisent » de l'équilibrage. Ne dépend pas du rang EDHREC : une carte maison (custom/) y a sa
 place ; le rang ne sert qu'à départager (au plus 1 point).
 
-Usage : prof = profile(sorts, commandant), puis relevance(carte, prof) pour chaque candidate. Le profil est calculé une
+Usage : prof = profile(sorts, commandants), puis relevance(carte, prof) pour chaque candidate. Le profil est calculé une
 fois : parcourir l'oracle entier ne relit pas le deck à chaque carte.
 """
 import math
@@ -110,15 +110,16 @@ def _types(c):
     return set() if re.search(r"\bChangeling\b", c["text"]) else set(creature_subtypes(c["type"]))
 
 
-def profile(spells, cmd=None):
-    """Ce que le deck est et demande, pondéré par les quantités. spells : [(carte, quantité)], hors commandant."""
-    sp = list(spells) + ([(cmd, CMD_WEIGHT)] if cmd else [])
+def profile(spells, cmds=()):
+    """Ce que le deck est et demande, pondéré par les quantités. spells : [(carte, quantité)], hors commandants
+    (cmds : liste, partenaires compris)."""
+    sp = list(spells) + [(m, CMD_WEIGHT) for m in cmds]
     n = max(1, sum(q for _, q in sp))
     citers = Counter(t for s, _ in sp for t in cited_creature_types([s]))
 
     def share(rx, field):
         return sum(q for s, q in sp if re.search(rx, s[field], re.I)) / n
-    ctext = cmd["text"] if cmd else ""
+    ctext = "\n".join(m["text"] for m in cmds)
     return {"spells": sp, "n": n,
             "asks": {lb: share(drx, f) for lb, _, drx, f, _ in SIGNALS},          # le deck a ce que la carte demande
             "gives": {lb: share(crx, "text") for lb, crx, _, _, _ in SIGNALS},    # le texte du deck demande ce motif

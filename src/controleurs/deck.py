@@ -85,18 +85,30 @@ def commander_from_list(path, cards, alias):
     return name
 
 
-def deck_count(path, cmd, cards, alias):
-    """Cartes de la liste, commandant exclu."""
+def deck_count(path, cmds, cards, alias):
+    """Cartes de la liste, commandants exclus."""
     named = [e for e in read_entries(path) if e["name"]]
-    n = sum(e["qty"] for e in named)
-    if cmd is not None and any(mb.find_card(cards, alias, e["name"]) is cmd for e in named):
-        n -= 1
-    return n
+    found = {id(mb.find_card(cards, alias, e["name"])) for e in named}
+    return sum(e["qty"] for e in named) - sum(id(m) in found for m in cmds)
 
 
-def deck_size(path, cmd, cards, alias):
-    """Taille visée, comme la manabase : 99, ou la taille de la liste (sans commandant) à partir de 150."""
-    return mb.default_size(deck_count(path, cmd, cards, alias))
+def deck_size(path, cmds, cards, alias):
+    """Taille visée, comme la manabase : 99, ou la taille de la liste (sans commandants) à partir de 150."""
+    return mb.default_size(deck_count(path, cmds, cards, alias))
+
+
+def commanders(cards, alias, text):
+    """Commandants de --commander (liste de cartes, vide sans option) ; arrêt sur un nom introuvable ou un couple
+    de partenaires non permis."""
+    try:
+        return mb.find_commanders(cards, alias, text) if text else []
+    except ValueError as e:
+        sys.exit(str(e))
+
+
+def commander_option(cmds):
+    """Valeur de --commandant (homogénéisation) : « A », ou « A ; B » pour des partenaires."""
+    return ["--commandant", " ; ".join(m["name"] for m in cmds)] if cmds else []
 
 
 def _cards(oracle):
@@ -118,7 +130,7 @@ def unexpected_error(what, exc):
     return f"ÉCHEC ({type(exc).__name__} : {exc})"
 
 
-def valider(path, deck_name, cmd, no_clipboard=False, ask=input):
+def valider(path, deck_name, cmds, no_clipboard=False, ask=input):
     """Manabase ou équilibrage seuls : propose d'écrire la liste choisie comme deck final, par l'homogénéisation
     (impressions, decklist/, vault), comme le fait la chaîne. Non ou fin d'entrée : rien d'écrit."""
     try:
@@ -127,7 +139,7 @@ def valider(path, deck_name, cmd, no_clipboard=False, ask=input):
         rep = ""
     if rep not in ("o", "oui"):
         return False
-    homogeneisation([str(path), "--nom", deck_name] + (["--commandant", cmd["name"]] if cmd else [])
+    homogeneisation([str(path), "--nom", deck_name] + commander_option(cmds)
                     + (["--no-clipboard"] if no_clipboard else []))
     return True
 
@@ -151,9 +163,9 @@ class LandStore:
     prefs = staticmethod(config.load_choix)
     afficher = staticmethod(afficher_manabase)
 
-    def __init__(self, stem, cmd, args):
+    def __init__(self, stem, cmds, args):
         from journal_choix import Journal
-        self._journal = Journal("terrains", stem, cmd, args, config.ecrire_journal)
+        self._journal = Journal("terrains", stem, cmds, args, config.ecrire_journal)
 
     def journal(self, lignes):
         self._journal.choix("terrains", lignes)
@@ -182,26 +194,26 @@ class EqStore:
     unmark_core = staticmethod(config.unmark_core)
     prefs = staticmethod(config.load_choix)
 
-    def __init__(self, stem, cmd, opts):
+    def __init__(self, stem, cmds, opts):
         from journal_choix import Journal
-        self._journal = Journal("equilibrage", stem, cmd, opts, config.ecrire_journal)
+        self._journal = Journal("equilibrage", stem, cmds, opts, config.ecrire_journal)
 
     def journal(self, ecran, lignes):
         self._journal.choix(ecran, lignes)
 
 
-def equilibrer(path, stem, cmd, cards, alias, opts, target, interactive):
+def equilibrer(path, stem, cmds, cards, alias, opts, target, interactive):
     """Étape d'équilibrage (entrée equilibrage et chaîne) : rapport dans rapports/, puis, si interactive, les deux
     écrans. Rend rapports/<deck>.equilibrage_propose.txt s'il y a eu des changements, sinon None. Ne relance rien :
     la relance de la manabase est l'affaire de la chaîne."""
     lines = Path(path).read_text(encoding="utf-8").splitlines()
-    s = eq.EquilibrageSession(lines, stem, cmd, cards, alias, opts, target, EqStore(stem, cmd, opts))
+    s = eq.EquilibrageSession(lines, stem, cmds, cards, alias, opts, target, EqStore(stem, cmds, opts))
     rep_dir = donnees.reports_dir()
     report = rep_dir / f"{stem}.equilibrage.txt"
     data = s.report()
     report.write_text("\n".join(vt.equilibrage_lignes(data)) + "\n", encoding="utf-8")
     report.with_suffix(".json").write_text(
-        json.dumps(eq.report_json(data, cmd, opts), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        json.dumps(eq.report_json(data, cmds, opts), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"Rapport d'équilibrage : {lien(report)}")
     if not interactive:
         return None
@@ -234,7 +246,7 @@ def manabase(argv):
     if args.interactif:
         # Rapport à jour dans rapports/ même si l'écran est quitté par Ctrl+C ou une erreur.
         write_manabase(stem, res)
-        s = mb.LandSession(args, deck_name, cards, alias, res, LandStore(stem, res["cmd"], args))
+        s = mb.LandSession(args, deck_name, cards, alias, res, LandStore(stem, res["cmds"], args))
         ecrans.terrains(s)
         res = s.res
     report, prop = write_manabase(stem, res)
@@ -242,7 +254,7 @@ def manabase(argv):
     mb.success(f"Rapport : {lien(report)}")
     mb.success(f"Liste proposée : {lien(prop)}")
     if args.interactif and not args.chaine:
-        if not valider(prop, deck_name, res["cmd"]):
+        if not valider(prop, deck_name, res["cmds"]):
             mb.muted("Équilibrage, impressions et vault : entrée « Chaîne complète » du lanceur.")
 
 
@@ -257,17 +269,13 @@ def equilibrage(argv):
     oracle, alias = donnees.get_shared_index()
     if not a.commander:
         a.commander = commander_from_list(deck_path, oracle, alias)
-    cmd = None
-    if a.commander:
-        cmd = eq.find_card(oracle, alias, a.commander)
-        if cmd is None:
-            sys.exit(f"Commandant introuvable : {a.commander}")
-    new = equilibrer(deck_path, deck_path.stem, cmd, oracle, alias, a, a.taille, a.interactif)
+    cmds = commanders(_cards(oracle), alias, a.commander)
+    new = equilibrer(deck_path, deck_path.stem, cmds, oracle, alias, a, a.taille, a.interactif)
     print((donnees.reports_dir() / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
     if new:
         print(f"Liste modifiée : {lien(new)} (decklist/ inchangé)")
         # homogénéisation validée : elle écrit decklist/ et copie elle-même la liste finale
-        if a.interactif and valider(new, deck_path.name, cmd, a.no_clipboard):
+        if a.interactif and valider(new, deck_path.name, cmds, a.no_clipboard):
             return 0
     if not a.no_clipboard:                 # liste finale : la modifiée, sinon celle analysée
         how = presse_papier.copier((new or deck_path).read_text(encoding="utf-8"))
@@ -280,6 +288,10 @@ def homogeneisation(argv):
     """Impressions harmonisées (homogeneise_sets) : rapports/, decklist/, impression du commandant
     (config/commandants.json), presse-papier, puis le vault (sauf --no-vault)."""
     a = hs.parser().parse_args(argv)
+    if a.commandant and ";" in a.commandant:
+        # shortcut: partenaires pas encore suivis par l'impression du commandant (commandants.json), partie 2
+        sys.exit(f"Homogénéisation : deux commandants ({a.commandant}) pas encore pris en charge ; "
+                 "utilise --no-homogeneise pour la chaîne.")
     # relue à chaque fois : le lanceur enchaîne les entrées dans un processus, la config a pu changer entre deux
     hs.apply_config(config.load_config())
     in_path = Path(a.deck)
@@ -351,26 +363,27 @@ def chaine(argv):
     if not a.commander:                  # avant manabase_args : la manabase et l'homogénéisation le reçoivent
         oracle, alias = donnees.get_shared_index()
         a.commander = commander_from_list(deck, _cards(oracle), alias)
+    if a.commander and ";" in a.commander and not a.no_homogeneise:     # avant tout calcul : rien de perdu
+        sys.exit(f"Chaîne : deux commandants ({a.commander}), que l'homogénéisation ne prend pas encore en charge ; "
+                 "relance avec --no-homogeneise.")
     fwd = manabase_args(a, rest)
     manabase(["--chaine", str(deck), *fwd])
     prop = donnees.reports_dir() / f"{deck.stem}.manabase_proposee.txt"
     oracle, alias = donnees.get_shared_index()
     cards = _cards(oracle)
-    cmd = mb.find_card(cards, alias, a.commander) if a.commander else None
-    if a.commander and cmd is None:
-        sys.exit(f"Commandant introuvable : {a.commander}")
+    cmds = commanders(cards, alias, a.commander)
     if not a.sans_equilibrage:
         print("\nÉquilibrage du deck ...\n", flush=True)
-        target = a.taille or deck_size(prop, cmd, cards, alias)
-        new = equilibrer(prop, deck.stem, cmd, cards, alias, a, target, a.interactif)
+        target = a.taille or deck_size(prop, cmds, cards, alias)
+        new = equilibrer(prop, deck.stem, cmds, cards, alias, a, target, a.interactif)
         # Échap dans l'équilibrage avec des cartes en trop : la manabase (écran des terrains, case « Garder ces
         # terrains ») est seule à proposer des retraits de terrains ; une liste trop courte reste à combler
-        n = deck_count(new or prop, cmd, cards, alias)
+        n = deck_count(new or prop, cmds, cards, alias)
         over = [f"{n} cartes pour {target}"] if n > target else []
         if new is not None or over:
             # sorts changés : terrains refaits (écran compris), une seule fois, et seulement si ce que la manabase
             # lit de la courbe a changé ; sinon la liste équilibrée devient la liste de référence telle quelle
-            avant, apres = (mb.list_needs(read_entries(x), cmd, cards, alias, target) for x in (prop, new or prop))
+            avant, apres = (mb.list_needs(read_entries(x), cmds, cards, alias, target) for x in (prop, new or prop))
             why = (mb.needs_change(avant, apres) if new is not None else []) + over
             if why:
                 print(f"\nCourbe changée ou deck trop long ({' ; '.join(why)}) : relance de la manabase sur "
@@ -384,7 +397,7 @@ def chaine(argv):
         print("Les cartes ajoutées n'ont pas de set : lance l'homogénéisation pour harmoniser les impressions.")
         return 0
     print(f"\nHomogénéisation des impressions ({prop.name}) ...\n", flush=True)
-    homogeneisation([str(prop), "--nom", deck.name] + (["--commandant", cmd["name"]] if cmd else [])
+    homogeneisation([str(prop), "--nom", deck.name] + commander_option(cmds)
                     + (["--no-clipboard"] if a.no_clipboard else []) + (["--no-vault"] if a.no_vault else []))
     return 0
 

@@ -45,7 +45,7 @@ class Pertinence(AvecTypes):
         # Chat Plot de Paille, changelin : une carte qui nomme les Walls ne lui répond pas
         syn.CREATURE_TYPES.add("Wall")
         chef = carte("Chef Changelin", "Legendary Creature — Shapeshifter Bear Cat Wall", "Changeling", "G")
-        prof = syn.profile([(ours(i), 1) for i in range(10)], chef)
+        prof = syn.profile([(ours(i), 1) for i in range(10)], [chef])
         mur = carte("Mur", "Enchantment", "Walls you control get +1/+1.", "G")
         self.assertNotIn("Wall", syn.relevance(mur, prof)[1])
 
@@ -74,7 +74,7 @@ class CartesQuiSynergisent(AvecTypes):
         populaire = carte("Pioche", "Sorcery", "Draw a card.", "G", edhrec=1)
         terrain = carte("Forest", "Basic Land — Forest", "({T}: Add {G}.)", "G", edhrec=1)
         deck = [(1, ours(i)) for i in range(10)]
-        out = eq.suggest_synergy(deck, None, oracle_de(maison, populaire, terrain), set(), set("G"), [], set())
+        out = eq.suggest_synergy(deck, [], oracle_de(maison, populaire, terrain), set(), set("G"), [], set())
         self.assertEqual([p["name"] for p in out], ["Chat Ours"])
         self.assertIn("bear", out[0]["syn"])
 
@@ -85,7 +85,7 @@ class CartesQuiSynergisent(AvecTypes):
             p = Path(d) / "Deck.txt"
             p.write_text("".join(f"1 Ours {i}\n" for i in range(10)), encoding="utf-8")
             oracle = oracle_de(both, *(ours(i) for i in range(10)))
-            adds = eq.analyse(mb.parse_lines(p.read_text(encoding="utf-8")), None, oracle, {}, opts(tribal=["Bear"]), 99, {
+            adds = eq.analyse(mb.parse_lines(p.read_text(encoding="utf-8")), [], oracle, {}, opts(tribal=["Bear"]), 99, {
                 "suggestions_bannies": {}, "suggestions_bannies_partout": [], "coeur": {}})[1]
         names = [a["name"] for a in adds]
         self.assertEqual(names.count("Ours Pioche"), 1)
@@ -100,7 +100,7 @@ class Ecran(unittest.TestCase):
                 {"name": "Chat Ours", "cats": [], "rank": None, "syn": ["bear"]}]
         with create_pipe_input() as inp:
             inp.send_text(" \r")
-            res = vterm.choose(eq.bilan([], None, []), adds, [], 99, 99, print, pt_input=inp,
+            res = vterm.choose(eq.bilan([], [], []), adds, [], 99, 99, print, pt_input=inp,
                                pt_output=DummyOutput())
         self.assertEqual(res, ([], ["Chat Ours"]))
 
