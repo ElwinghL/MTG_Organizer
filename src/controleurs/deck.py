@@ -76,6 +76,15 @@ def read_entries(path):
     return mb.parse_lines(Path(path).read_text(encoding="utf-8"))
 
 
+def commander_from_list(path, cards, alias):
+    """Commandant écrit dans la liste (dernier bloc, même après SIDEBOARD:), utilisé faute de --commander ; None
+    sinon. Annoncé : c'est une déduction, --commander la remplace."""
+    name = mb.commander_in_list(read_entries(path), cards, alias)
+    if name:
+        print(f"Commandant lu dans la liste : {name} (--commander pour en donner un autre).")
+    return name
+
+
 def deck_count(path, cmd, cards, alias):
     """Cartes de la liste, commandant exclu."""
     named = [e for e in read_entries(path) if e["name"]]
@@ -217,6 +226,8 @@ def manabase(argv):
     oracle, alias = donnees.get_shared_index()
     cards = _cards(oracle)
     syn.load_creature_types(cards, mb.BASIC_TYPE_COLOR)
+    if not args.commander:
+        args.commander = commander_from_list(deck_path, cards, alias)
     res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, config.load_choix())
     afficher_manabase(res)
     stem = Path(deck_name).stem
@@ -244,6 +255,8 @@ def equilibrage(argv):
     except ValueError as e:
         sys.exit(str(e))
     oracle, alias = donnees.get_shared_index()
+    if not a.commander:
+        a.commander = commander_from_list(deck_path, oracle, alias)
     cmd = None
     if a.commander:
         cmd = eq.find_card(oracle, alias, a.commander)
@@ -335,6 +348,9 @@ def chaine(argv):
     deck = Path(a.deck).resolve()
     if not deck.exists():
         sys.exit(f"Fichier introuvable : {deck}")
+    if not a.commander:                  # avant manabase_args : la manabase et l'homogénéisation le reçoivent
+        oracle, alias = donnees.get_shared_index()
+        a.commander = commander_from_list(deck, _cards(oracle), alias)
     fwd = manabase_args(a, rest)
     manabase(["--chaine", str(deck), *fwd])
     prop = donnees.reports_dir() / f"{deck.stem}.manabase_proposee.txt"

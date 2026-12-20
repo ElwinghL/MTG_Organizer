@@ -257,16 +257,40 @@ def parse_lines(text):
     """Entrées d'une decklist (texte déjà lu par le contrôleur)."""
     entries = []
     side = False                 # après SIDEBOARD: / MAYBEBOARD: : lignes gardées, hors du deck
+    bloc, vide = 0, False        # bloc : groupe de lignes séparé par des lignes vides (commander_in_list)
     for raw in text.splitlines():
         if not raw.strip():
+            vide = True
             continue
+        if vide and entries:
+            bloc += 1
+        vide = False
         side = side or raw.strip().rstrip(":").lower() in ("sideboard", "maybeboard")
         m = None if side else LINE_RE.match(raw)
         if m:
-            entries.append({"raw": raw, "qty": int(m["qty"]), "name": m["name"].strip()})
+            entries.append({"raw": raw, "qty": int(m["qty"]), "name": m["name"].strip(), "bloc": bloc})
         else:
-            entries.append({"raw": raw, "qty": 0, "name": None, "side": side})
+            entries.append({"raw": raw, "qty": 0, "name": None, "side": side, "bloc": bloc})
     return entries
+
+
+def can_command(c):
+    """Carte qui peut être commandant : créature légendaire, ou texte « can be your commander »."""
+    return ("Legendary" in c["type"] and "Creature" in c["type"]) or "can be your commander" in c["text"]
+
+
+def commander_in_list(entries, cards, alias):
+    """Nom du commandant écrit dans la liste, ou None : dernier bloc (après une ligne vide) d'une seule carte à un
+    exemplaire qui peut être commandant. Place du commandant dans les exports, même après SIDEBOARD: (il y est
+    alors hors du deck). Une liste d'un seul bloc n'a pas de bloc commandant."""
+    if not entries or entries[-1]["bloc"] == 0:
+        return None
+    last = [e for e in entries if e["bloc"] == entries[-1]["bloc"]]
+    m = LINE_RE.match(last[0]["raw"]) if len(last) == 1 else None
+    if not m or int(m["qty"]) != 1:
+        return None
+    c = find_card(cards, alias, m["name"].strip())
+    return c["name"] if c and can_command(c) else None
 
 
 def _set_qty(raw, qty):
