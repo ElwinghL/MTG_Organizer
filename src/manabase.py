@@ -87,8 +87,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from scryfall_bulk import reports_dir, LINE_RE
-from choix_cartes import load_choix as load_prefs
+from scryfall_bulk import LINE_RE
 import manabase_optim as mo
 import regles_speciales as rs
 import vues.texte as vt
@@ -256,9 +255,15 @@ def options_hash(options):
 
 
 def parse_deck(path):
+    """shortcut: lit le fichier, pour l'équilibrage seulement ; supprimé en c3 (le contrôleur lit, parse_lines analyse)."""
+    return parse_lines(Path(path).read_text(encoding="utf-8"))
+
+
+def parse_lines(text):
+    """Entrées d'une decklist (texte déjà lu par le contrôleur)."""
     entries = []
     side = False                 # après SIDEBOARD: / MAYBEBOARD: : lignes gardées, hors du deck
-    for raw in Path(path).read_text(encoding="utf-8").splitlines():
+    for raw in text.splitlines():
         if not raw.strip():
             continue
         side = side or raw.strip().rstrip(":").lower() in ("sideboard", "maybeboard")
@@ -719,10 +724,10 @@ def mana_needs(spells, identity):
             "needs": needs, "avg_mv": avg_mv, "n_ramp": n_ramp}
 
 
-def list_needs(path, cmd, cards, alias, taille):
+def list_needs(entries, cmd, cards, alias, taille):
     """mana_needs d'une liste, sans optimisation (chaîne : comparer avant / après l'équilibrage). Mêmes cartes
     et même identité que run : cartes introuvables ignorées, couleurs servies = commandant + sorts du deck."""
-    deck = [(e["qty"], c) for e in parse_deck(path) if e["name"]
+    deck = [(e["qty"], c) for e in entries if e["name"]
             for c in [find_card(cards, alias, e["name"])] if c]
     if cmd:
         identity = rs.mana_colors(cmd, [c for _, c in deck])
@@ -1328,8 +1333,9 @@ def deck_land_rules(args, prefs):
     BANNED_LANDS.update(n.strip().lower() for n in prefs.get("terrains_bannis", []))
 
 
-def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(), trim=None, basics=None):
-    """Analyse + optimisation de la manabase de deck_path ; écrit le rapport et la liste proposée.
+def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozenset(), trim=None, basics=None):
+    """Analyse + optimisation de la manabase d'une liste (entries : parse_lines) ; rend le rapport (texte et
+    JSON) et la liste proposée, que le contrôleur écrit. prefs : choix de cartes (choix_cartes.load_choix).
     Relançable dans le même processus (KEYWORDS repart de zéro) : l'écran des terrains
     (LandSession) relance avec keep ({nom minuscule : quantité minimale} gardée), refuse (noms
     minuscules jamais ajoutés pendant cette session) et trim (nombre de terrains à retirer, au-dessus du
@@ -1339,12 +1345,10 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
     KEYWORDS[:] = list(dict.fromkeys(k.strip().lower() for k in args.mot_cle if k.strip()))
     TRIBAL[:] = [] if args.no_tribal else [t.strip().lower() for t in args.tribal if t.strip()]
     stem = Path(deck_name).stem
-    prefs = load_prefs()
     # terrains imposés (et planchers de basiques) retirés de ce deck avec la touche r de l'écran
     retired = {n.lower() for n in prefs["terrains_retires"].get(stem, [])}
     # touche e : jamais proposés pour ce deck, traités comme un refus permanent (les autres decks gardent le terrain)
     refuse = set(refuse) | {n.lower() for n in prefs["terrains_exclus"].get(stem, [])}
-    entries = parse_deck(deck_path)
     deck, missing = [], []
     for e in entries:
         if e["name"] is None:
@@ -1884,44 +1888,39 @@ def run(args, deck_path, deck_name, cards, alias, keep=None, refuse=frozenset(),
                                          "plus_haut_mieux": higher_better, "type": kind}
                                         for label, key, higher_better, kind in rows]}
 
-    # --- Fichiers ---
-    rep_dir = reports_dir()
-    report_path = rep_dir / f"{stem}.manabase.txt"
+    # --- Rapport (écrit par le contrôleur) ---
     lines = vt.manabase_lignes(rap)
     print()                              # sépare le rapport des messages de progression
     for s, colr, ou in lines:
         if ou != "fichier":
             print(_c(colr, s) if colr else s, flush=True)
-    report_path.write_text("\n".join(s for s, _, ou in lines if ou != "console") + "\n", encoding="utf-8")
+    report_text = "\n".join(s for s, _, ou in lines if ou != "console") + "\n"
     options = {k: v for k, v in vars(args).items() if k != "deck"}
-    (rep_dir / f"{stem}.manabase.json").write_text(json.dumps(
-        {"version": 1, "commandant": cmd["name"] if cmd is not None else None, "options": options,
-         "empreinte": options_hash(options), "rapport": rap}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    report_json = {"version": 1, "commandant": cmd["name"] if cmd is not None else None, "options": options,
+                   "empreinte": options_hash(options), "rapport": rap}
 
     def resolve(name):
         c = find_card(cards, alias, name)
         return c["name"].lower() if c else None
 
-    def apply(cut_q, add_q, path):
-        """Écrit dans path la liste d'entrée avec ces retraits / ajouts ({nom : qté}) ; renvoie sa taille
-        (sans commandant). Les terrains interdits du deck sont toujours retirés."""
+    def apply(cut_q, add_q):
+        """(lignes, taille sans commandant) de la liste d'entrée avec ces retraits / ajouts ({nom : qté}). Les
+        terrains interdits du deck sont toujours retirés."""
         to_cut = Counter({n.lower(): q for n, q in cut_q.items()})
         for k_, (c_, q_) in dropped.items():
             to_cut[c_["name"].lower()] += q_
         new_lines = build_proposed_lines(entries, resolve, to_cut, Counter(add_q))
         if cmd is not None and not cmd_in_list:  # homogénéisé avec le deck, puis sorti de la decklist (--commandant)
             new_lines.insert(0, f"1 {cmd['name'].replace(' // ', ' / ')}")
-        Path(path).write_text("\n".join(new_lines) + "\n", encoding="utf-8")
-        return deck_size0 - sum(cut_q.values()) + sum(add_q.values())
+        return new_lines, deck_size0 - sum(cut_q.values()) + sum(add_q.values())
 
-    prop_path = rep_dir / f"{stem}.manabase_proposee.txt"
     cut_q, add_q = Counter(c["name"] for c in cuts), Counter(c["name"] for c in adds + util_adds)
-    apply(cut_q, add_q, prop_path)
+    proposal, _ = apply(cut_q, add_q)
     desc = {c["name"]: describe(c, syn) for c in cuts + adds}
     desc.update({c["name"]: utility_label(c, identity) for c in util_adds})
     for nm_, mn_ in floor.items():
         desc.setdefault(card_of[nm_]["name"], "basique")
-    return {"report_path": report_path, "prop_path": prop_path, "cmd": cmd, "rep_dir": rep_dir,
+    return {"report_text": report_text, "report_json": report_json, "proposal": proposal, "cmd": cmd,
             "cuts": cut_q, "adds": add_q, "lands": n_lands, "desc": desc, "apply": apply, "total": deck_size0, "land_cap": land_cap,
             "imposed": [(n, "imposé par règle (" + ("--biland" if n.lower() in FORCE_BILANDS else "manabase") + ")")
                         for n in imposed],
@@ -1942,15 +1941,18 @@ class LandSession:
     l'est, run est relancé pour retirer le surplus (choix gardés en keep, ajouts décochés refusés pour la
     session) et l'écran revient ; si plus rien n'est retirable d'office, tous les terrains du deck sont à cocher.
     Seul Échap sort avant. ban (tous les decks), exclude (ce deck) et retire (un imposé, de ce deck et du deck :
-    propositions refaites) viennent des touches b, e et r. Chaque écran validé écrit ses choix au journal
-    (journal_choix.py).
+    propositions refaites) viennent des touches b, e et r. Chaque écran validé envoie ses choix au journal.
+    Aucun fichier : les touches, le journal et les choix relus avant une relance passent par store (fourni par le
+    contrôleur : ban_land(n), exclude_land(stem, n), unlock_land(stem, n), set_floor(stem, n, q),
+    retire_land(stem, n), journal(lignes), prefs()).
     Usage : tant que not done, afficher screen(), puis submit(coches) ; res = dernier résultat de run,
-    prop_path = liste choisie."""
+    res["proposal"] = liste choisie (lignes)."""
 
-    def __init__(self, args, deck_name, cards, alias, res):
+    def __init__(self, args, deck_name, cards, alias, res, store):
         self.args, self.deck_name, self.cards, self.alias, self.res = args, deck_name, cards, alias, res
+        self.store = store
         self.stem = Path(deck_name).stem
-        self.work = res["rep_dir"] / f"{self.stem}.terrains_coches.txt"
+        self.work = []                     # liste cochée de cet écran (lignes)
         self.keep, self.refuse, self.msg, self.pre = {}, set(), "", True
         self.option = None                 # case d'acceptation, cochée par la vue (option["checked"])
         self.retired = []
@@ -1959,14 +1961,12 @@ class LandSession:
         self.basics = []                   # lignes de basiques de l'écran, qty réglée par la vue (+ / -)
         self.exact = {}                    # {basique minuscule : nombre exact voulu} pour les relances de la session
         self.size_loop = False             # un basique monté : retraits proposés jusqu'à la taille du deck
-        from journal_choix import Journal
-        self.journal = Journal("terrains", self.stem, res["cmd"], args)
         self.done = False
 
-    def deck_lands(self, path):
+    def deck_lands(self, lines):
         """{nom : quantité} des terrains de la liste (commandant exclu : jamais un terrain)."""
         q = Counter()
-        for e in parse_deck(path):
+        for e in parse_lines("\n".join(lines)):
             c = find_card(self.cards, self.alias, e["name"]) if e["name"] else None
             if c and is_land(c):
                 q[c["name"]] += e["qty"]
@@ -1976,7 +1976,7 @@ class LandSession:
         """Courbe de mana des sorts de la liste (ni terrains ni commandant), comme à l'équilibrage : les choix de
         terrains ne la changent pas, elle sert à juger la manabase."""
         deck, mv = [], {}
-        for e in parse_deck(self.res["prop_path"]):
+        for e in parse_lines("\n".join(self.res["proposal"])):
             c = find_card(self.cards, self.alias, e["name"]) if e["name"] else None
             if c and not is_land(c) and c is not self.res["cmd"]:
                 deck += [c["cmc"]] * e["qty"]
@@ -1986,7 +1986,7 @@ class LandSession:
     def screen(self):
         """Ce que la vue affiche : lignes d'ajout / retrait, imposés, case, message, état, cochés au départ."""
         res, cap = self.res, self.res["land_cap"]      # cap None avec la synergie landfall : pas de plafond
-        if self.option is None and cap is not None and sum(self.deck_lands(res["prop_path"]).values()) > cap:
+        if self.option is None and cap is not None and sum(self.deck_lands(res["proposal"]).values()) > cap:
             self.option = {"name": f"J'accepte plus de {cap} terrains (plafond conseillé)", "checked": False}
 
         def rows(qs):
@@ -2002,28 +2002,23 @@ class LandSession:
                            for n, d in res.get("extras", ())]}
 
     def ban(self, n):
-        from choix_cartes import ban_land
-        ban_land(n)
+        self.store.ban_land(n)
         self.banned.append(n)
         return f"{n} : banni de la manabase, pour tous les decks (config/choix_cartes.json)."
 
     def exclude(self, n):
-        from choix_cartes import exclude_land
-        exclude_land(self.stem, n)
+        self.store.exclude_land(self.stem, n)
         self.excluded.append(n)
 
     def unlock(self, n):
-        from choix_cartes import unlock_land
-        unlock_land(self.stem, n)
+        self.store.unlock_land(self.stem, n)
         self.unlocked.append(n)
 
     def floor(self, n, q):
-        from choix_cartes import set_floor
-        set_floor(self.stem, n, q)
+        self.store.set_floor(self.stem, n, q)
 
     def retire(self, n):
-        from choix_cartes import retire_land
-        retire_land(self.stem, n)
+        self.store.retire_land(self.stem, n)
         self.retired.append(n)
 
     def _journal(self, picked, retired):
@@ -2041,7 +2036,7 @@ class LandSession:
         lignes += [{"carte": n, "sens": "retrait", "action": a}
                    for a, names in (("bannie", self.banned), ("retiree", retired), ("deverrouillee", self.unlocked))
                    for n in names if n not in vus]
-        self.journal.choix("terrains", lignes)
+        self.store.journal(lignes)
         self.banned, self.excluded = [], []
 
     def submit(self, picked):
@@ -2050,7 +2045,7 @@ class LandSession:
         self.retired = []
         self._journal(picked, retired)
         if picked is None:
-            res["apply"](Counter(), Counter(), res["prop_path"])
+            res["proposal"], _ = res["apply"](Counter(), Counter())
             self.done = True
             return
         cut_q = Counter({n: res["cuts"][n] for n in picked[0]})
@@ -2075,7 +2070,7 @@ class LandSession:
                 add_q.pop(n, None)
             elif n not in BASIC_FOR_COLOR.values():
                 cut_q[n] += 1
-        total = res["apply"](cut_q, add_q, self.work)
+        self.work, total = res["apply"](cut_q, add_q)
         lands = self.deck_lands(self.work)
         for n in [n for n in res["cuts"] if n not in cut_q] + list(add_q):
             if n in lands:                 # double face sort / terrain : un sort pour la manabase
@@ -2093,11 +2088,12 @@ class LandSession:
                                    "ensuite (équilibrage)", "checked": False}
         unlocked, self.unlocked = self.unlocked, []
         if not over and not size_over and not retired and not lowered and not unlocked:
-            res["prop_path"].write_text(self.work.read_text(encoding="utf-8"), encoding="utf-8")
+            res["proposal"] = self.work
             self.done = True
             return
         # basique baissé : la relance comble la place libérée (trim None) ; sinon rien n'est ajouté
-        self.res = res = run(self.args, self.work, self.deck_name, self.cards, self.alias, self.keep, self.refuse,
+        self.res = res = run(self.args, parse_lines("\n".join(self.work)), self.deck_name, self.cards, self.alias,
+                             self.store.prefs(), self.keep, self.refuse,
                              trim=max(over, size_over) or (None if lowered else 0), basics=self.exact)
         self.msg = (f"{total} cartes pour {self.args.taille} : retraits proposés jusqu'à la taille du deck."
                     if size_over else
@@ -2110,7 +2106,7 @@ class LandSession:
         if not (res["cuts"] or res["adds"]):
             if not over:
                 if not lowered:            # basique baissé : l'écran revient, les basiques restent réglables
-                    self.done = True       # plus rien à proposer : run a écrit la liste choisie telle quelle
+                    self.done = True       # plus rien à proposer : run a rendu la liste choisie telle quelle
                 return
             # trop de terrains et plus rien de retirable d'office (tout gardé ou imposé) : pas de sortie
             # sans Échap (ou la case cochée), tous les terrains du deck à cocher

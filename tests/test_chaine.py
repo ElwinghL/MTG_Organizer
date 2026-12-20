@@ -84,6 +84,25 @@ class Etapes(unittest.TestCase):
         self.assertEqual((self.equilibrages, [e[0] for e in self.etapes]), ([], ["manabase"]))
 
 
+class EcrituresDeLaManabase(unittest.TestCase):
+    """La manabase rend rapport, JSON et liste proposée ; le contrôleur les écrit dans rapports/."""
+
+    def test_trois_fichiers_dans_rapports(self):
+        with tempfile.TemporaryDirectory() as d:
+            vrai = sb.reports_dir
+            self.addCleanup(setattr, sb, "reports_dir", vrai)
+            sb.reports_dir = lambda: Path(d)
+            res = {"report_text": "Rapport\n", "report_json": {"version": 1, "rapport": {"terrains": 36}},
+                   "proposal": ["1 Forest", "1 Sol Ring"]}
+            report, prop = chaine.write_manabase("Deck", res)
+            self.assertEqual((report.read_text(encoding="utf-8"), prop.read_text(encoding="utf-8")),
+                             ("Rapport\n", "1 Forest\n1 Sol Ring\n"))
+            self.assertEqual((report.name, prop.name), ("Deck.manabase.txt", "Deck.manabase_proposee.txt"))
+            import json
+            self.assertEqual(json.loads((Path(d) / "Deck.manabase.json").read_text(encoding="utf-8")),
+                             res["report_json"])
+
+
 class ValidationApresScriptSeul(unittest.TestCase):
     """Manabase / équilibrage seuls : la liste choisie n'entre dans decklist/ que si elle est validée."""
 

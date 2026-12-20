@@ -13,7 +13,7 @@ def _deck_title(stem):
 
 
 def terrains(s, pt_input=None, pt_output=None):
-    """Écran des terrains (--interactif) jusqu'à s.done ; résultat dans s.res (prop_path = liste choisie).
+    """Écran des terrains (--interactif) jusqu'à s.done ; résultat dans s.res (proposal = liste choisie).
     s est créée par l'appelant (controleurs/deck.py)."""
     while not s.done:
         sc = s.screen()

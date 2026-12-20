@@ -32,6 +32,11 @@ def ligne(n, q=1, desc=""):
 
 
 @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+def texte(res):
+    """Liste choisie par l'écran, telle que le contrôleur l'écrit."""
+    return "\n".join(res["proposal"]) + "\n"
+
+
 class Ecran(unittest.TestCase):
     def clavier(self, touches, imposed=(), exclus=None, basics=(), planchers=None):
         from prompt_toolkit.input import create_pipe_input
@@ -214,18 +219,21 @@ class Boucle(unittest.TestCase):
         sc.CONFIG_FILE = self._vrai
         self._dossier.cleanup()
 
+    def store(self, args=None):
+        """Écritures de l'écran : celles du contrôleur, dans la config de test (sc.CONFIG_FILE)."""
+        from controleurs import deck
+        return deck.LandStore("Deck", None, args or argparse.Namespace())
+
     def res(self, deck, cuts, adds, imposed=(), cap=None, basics=()):
         """Faux résultat de run : deck = {nom : qté} de la liste d'entrée."""
-        prop = self.tmp / f"Deck{len(list(self.tmp.glob('Deck*.manabase_proposee.txt')))}.manabase_proposee.txt"
 
-        def apply(cut_q, add_q, path):
+        def apply(cut_q, add_q):
             q = Counter(deck)
             q.subtract(cut_q)
             q.update(add_q)
-            Path(path).write_text("".join(f"{v} {n}\n" for n, v in q.items() if v > 0), encoding="utf-8")
-            return sum(deck.values()) - sum(cut_q.values()) + sum(add_q.values())
-        apply(cuts, adds, prop)
-        return {"prop_path": prop, "rep_dir": self.tmp, "cuts": Counter(cuts), "adds": Counter(adds),
+            return ([f"{v} {n}" for n, v in q.items() if v > 0],
+                    sum(deck.values()) - sum(cut_q.values()) + sum(add_q.values()))
+        return {"proposal": apply(cuts, adds)[0], "cuts": Counter(cuts), "adds": Counter(adds),
                 "desc": {}, "apply": apply, "total": sum(deck.values()), "state": "", "lands": 0,
                 "imposed": [(n, "imposé") for n in imposed], "land_cap": cap, "cmd": None,
                 "basics": [dict(b) for b in basics]}
@@ -241,27 +249,27 @@ class Boucle(unittest.TestCase):
             r = next(reponses)
             return r(on_retire, k.get("option"), k.get("basics")) if callable(r) else r
 
-        def run(args, path, name, cards, alias, keep, refuse, trim, basics=None):
-            self.relances.append((Path(path).read_text(encoding="utf-8"), dict(keep), set(refuse), trim))
+        def run(args, entries, name, cards, alias, prefs, keep, refuse, trim, basics=None):
+            self.relances.append(("".join(e["raw"] + "\n" for e in entries), dict(keep), set(refuse), trim))
             self.exacts.append(dict(basics or {}))
             return next(suivants)
         self.exacts = []
         vterm.choose, mb.run = choose, run
         taille = premier["total"] - sum(premier["cuts"].values()) + sum(premier["adds"].values())
-        s = mb.LandSession(argparse.Namespace(taille=taille), "Deck.txt", CARDS, {}, premier)
+        s = mb.LandSession(argparse.Namespace(taille=taille), "Deck.txt", CARDS, {}, store=self.store(), res=premier)
         ecrans.terrains(s)
         return s.res
 
     def test_liste_cochee_sans_relance(self):
         r = self.lancer(self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}),
                         [(["Island"], ["Watery Grave"])], [])
-        self.assertEqual((self.relances, r["prop_path"].read_text(encoding="utf-8")),
+        self.assertEqual((self.relances, texte(r)),
                          ([], "2 Island\n1 Watery Grave\n"))
 
     def test_ajout_decoche_sous_le_plafond_pas_de_relance(self):
         # la boucle suit le plafond de terrains, pas la taille du deck : la place va à l'équilibrage
         r = self.lancer(self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}, cap=3), [(["Island"], [])], [])
-        self.assertEqual((self.relances, r["prop_path"].read_text(encoding="utf-8")), ([], "2 Island\n"))
+        self.assertEqual((self.relances, texte(r)), ([], "2 Island\n"))
 
     def test_retrait_accepte_ne_revient_pas_en_ajout_sauf_basique(self):
         premier = self.res({"Island": 3, "Watery Grave": 1}, {"Island": 1, "Watery Grave": 1}, {"Steam Vents": 1},
@@ -299,14 +307,14 @@ class Boucle(unittest.TestCase):
         self.assertEqual(self.options[0], {"name": "J'accepte plus de 3 terrains (plafond conseillé)",
                                            "checked": False})
         self.assertEqual([x[3] for x in self.relances], [2])
-        self.assertEqual(r["prop_path"].read_text(encoding="utf-8"), "3 Island\n")
+        self.assertEqual(texte(r), "3 Island\n")
 
     def test_trop_de_terrains_case_cochee_accepte(self):
         def accepter(on_retire, option, basics):
             option["checked"] = True
             return [], []
         r = self.lancer(self.res({"Island": 5}, {}, {}, cap=3), [accepter], [])
-        self.assertEqual((self.relances, r["prop_path"].read_text(encoding="utf-8")), ([], "5 Island\n"))
+        self.assertEqual((self.relances, texte(r)), ([], "5 Island\n"))
 
     def test_sous_le_plafond_pas_de_case(self):
         self.lancer(self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}, cap=3), [(["Island"], ["Watery Grave"])], [])
@@ -317,17 +325,19 @@ class Boucle(unittest.TestCase):
         def run(*a, **k):
             raise AssertionError("relance inattendue")
         mb.run = run
-        s = mb.LandSession(argparse.Namespace(taille=5), "Deck.txt", CARDS, {}, self.res({"Island": 5}, {}, {}, cap=3))
+        s = mb.LandSession(argparse.Namespace(taille=5), "Deck.txt", CARDS, {}, store=self.store(),
+                           res=self.res({"Island": 5}, {}, {}, cap=3))
         sc = s.screen()
         self.assertEqual((sc["option"], s.done), ({"name": "J'accepte plus de 3 terrains (plafond conseillé)",
                                                   "checked": False}, False))
         sc["option"]["checked"] = True
         s.submit(([], []))
-        self.assertEqual((s.done, s.res["prop_path"].read_text(encoding="utf-8")), (True, "5 Island\n"))
+        self.assertEqual((s.done, texte(s.res)), (True, "5 Island\n"))
 
     def test_choix_journalises(self):
-        s = mb.LandSession(argparse.Namespace(taille=5), "Deck.txt", CARDS, {},
-                           self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1, "Autre Terrain": 1}))
+        args = argparse.Namespace(taille=5)
+        s = mb.LandSession(args, "Deck.txt", CARDS, {}, store=self.store(args),
+                           res=self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1, "Autre Terrain": 1}))
         s.exclude("Autre Terrain")
         s.submit((["Island"], ["Watery Grave"]))
         session, *choix = (json.loads(x) for x in
@@ -350,7 +360,7 @@ class Boucle(unittest.TestCase):
         r = self.lancer(premier, [self.regler("Forest", 2), ([], ["Watery Grave"])], [second])
         self.assertEqual((self.relances[0][0], self.relances[0][3], self.exacts), ("2 Forest\n1 Island\n", None,
                                                                                   [{"forest": 2}]))
-        self.assertEqual(r["prop_path"].read_text(encoding="utf-8"), "2 Forest\n1 Island\n1 Watery Grave\n")
+        self.assertEqual(texte(r), "2 Forest\n1 Island\n1 Watery Grave\n")
 
     def test_basique_monte_deck_trop_long_retraits_jusqu_a_la_taille(self):
         # 4 cartes pour 4 ; une Forest de plus : 5 pour 4, la relance retire un terrain (trim 1) ; retrait
@@ -377,12 +387,12 @@ class Boucle(unittest.TestCase):
         r = self.lancer(premier, [self.regler("Forest", 4), accepter], [second])
         self.assertEqual(self.options[1], {"name": "Garder ces terrains : 5 cartes pour 4, sorts à retirer ensuite "
                                                    "(équilibrage)", "checked": False})
-        self.assertEqual((len(self.relances), r["prop_path"].read_text(encoding="utf-8")), (1, "4 Forest\n1 Island\n"))
+        self.assertEqual((len(self.relances), texte(r)), (1, "4 Forest\n1 Island\n"))
 
     def test_basique_non_touche_pas_de_relance(self):
         forest = {"name": "Forest", "deck": 3, "proposed": 2, "floor": 2}
         r = self.lancer(self.res({"Forest": 3}, {"Forest": 1}, {}, basics=[forest]), [([], [])], [])
-        self.assertEqual((self.relances, r["prop_path"].read_text(encoding="utf-8")), ([], "3 Forest\n"))
+        self.assertEqual((self.relances, texte(r)), ([], "3 Forest\n"))
 
     def test_verrouille_debloque_memorise_et_relance(self):
         premier = self.res({"Island": 3, "Evendo": 1}, {}, {})
@@ -395,8 +405,8 @@ class Boucle(unittest.TestCase):
         test = self
 
         class Session(mb_session):
-            def __init__(self, *a):
-                super().__init__(*a)
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
                 test.session = self
         mb.LandSession = Session
         try:
@@ -405,7 +415,7 @@ class Boucle(unittest.TestCase):
             mb.LandSession = mb_session
         self.assertEqual(self.relances[0][0], "3 Island\n1 Evendo\n")
         self.assertEqual(cc.load_choix()["terrains_deverrouilles"], {"Deck": ["Evendo"]})
-        self.assertEqual(r["prop_path"].read_text(encoding="utf-8"), "3 Island\n1 Watery Grave\n")
+        self.assertEqual(texte(r), "3 Island\n1 Watery Grave\n")
 
     def test_terrain_utilitaire_coche_deck_trop_long_retraits(self):
         # 4 cartes pour 4 ; Arena cochée (hors propositions) : 5 pour 4, la relance retire un terrain (trim 1)
@@ -413,21 +423,23 @@ class Boucle(unittest.TestCase):
         second = self.res({"Forest": 3, "Island": 1, "Arena": 1}, {"Forest": 1}, {})
         r = self.lancer(premier, [([], ["Arena"]), (["Forest"], [])], [second])
         self.assertEqual([(x[0], x[3]) for x in self.relances], [("3 Forest\n1 Island\n1 Arena\n", 1)])
-        self.assertEqual(r["prop_path"].read_text(encoding="utf-8"), "2 Forest\n1 Island\n1 Arena\n")
+        self.assertEqual(texte(r), "2 Forest\n1 Island\n1 Arena\n")
 
     def test_courbe_des_sorts_en_tete(self):
         # écran des terrains : la courbe des sorts (Sol Ring), les terrains n'y comptent pas
-        s = mb.LandSession(argparse.Namespace(taille=4), "Deck.txt", CARDS, {}, self.res({"Island": 3, "Sol Ring": 1}, {}, {}))
+        s = mb.LandSession(argparse.Namespace(taille=4), "Deck.txt", CARDS, {}, store=self.store(),
+                           res=self.res({"Island": 3, "Sol Ring": 1}, {}, {}))
         self.assertEqual(s.screen()["curve"], {"deck": [1], "mv": {"Sol Ring": 1}})
 
     def test_plancher_memorise_pour_ce_deck(self):
-        s = mb.LandSession(argparse.Namespace(taille=3), "Deck.txt", CARDS, {}, self.res({"Forest": 3}, {}, {}))
+        s = mb.LandSession(argparse.Namespace(taille=3), "Deck.txt", CARDS, {}, store=self.store(),
+                           res=self.res({"Forest": 3}, {}, {}))
         s.floor("Forest", 2)
         self.assertEqual(cc.load_choix()["planchers"], {"Deck": {"Forest": 2}})
 
     def test_echap_garde_la_liste_d_entree(self):
         r = self.lancer(self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}), [None], [])
-        self.assertEqual(r["prop_path"].read_text(encoding="utf-8"), "3 Island\n")
+        self.assertEqual(texte(r), "3 Island\n")
 
 
 if __name__ == "__main__":

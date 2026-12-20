@@ -25,9 +25,11 @@ Options partagées avec la manabase (aussi lues par l'équilibrage) :
     --cout-min N / --cout-max N  valeur de mana min / max des ajouts proposés (tous, ramp compris)
 """
 import argparse
+import json
 import sys
 from pathlib import Path
 
+import choix_cartes
 from controleurs import ecrans
 import equilibrage as eq
 import homogeneise_sets as hs
@@ -70,9 +72,14 @@ def manabase_args(a, rest):
     return out + rest + (["--interactif"] if a.interactif else [])
 
 
+def read_entries(path):
+    """Entrées d'une decklist : le contrôleur lit, le modèle analyse le texte."""
+    return mb.parse_lines(Path(path).read_text(encoding="utf-8"))
+
+
 def deck_count(path, cmd, cards, alias):
     """Cartes de la liste, commandant exclu."""
-    named = [e for e in mb.parse_deck(path) if e["name"]]
+    named = [e for e in read_entries(path) if e["name"]]
     n = sum(e["qty"] for e in named)
     if cmd is not None and any(mb.find_card(cards, alias, e["name"]) is cmd for e in named):
         n -= 1
@@ -117,6 +124,37 @@ def valider(path, deck_name, cmd, no_clipboard=False, ask=input):
     return True
 
 
+class LandStore:
+    """Écritures de l'écran des terrains (touches b, e, d, r, planchers, journal) et choix relus avant une relance :
+    LandSession n'écrit rien elle-même."""
+    ban_land = staticmethod(choix_cartes.ban_land)
+    exclude_land = staticmethod(choix_cartes.exclude_land)
+    unlock_land = staticmethod(choix_cartes.unlock_land)
+    set_floor = staticmethod(choix_cartes.set_floor)
+    retire_land = staticmethod(choix_cartes.retire_land)
+    prefs = staticmethod(choix_cartes.load_choix)
+
+    def __init__(self, stem, cmd, args):
+        from journal_choix import Journal
+        self._journal = Journal("terrains", stem, cmd, args)
+
+    def journal(self, lignes):
+        self._journal.choix("terrains", lignes)
+
+
+def write_manabase(stem, res):
+    """Rapport (texte, JSON) et liste proposée du dernier passage de la manabase dans rapports/ ; rend
+    (rapport, liste proposée)."""
+    rep_dir = sb.reports_dir()
+    report = rep_dir / f"{stem}.manabase.txt"
+    report.write_text(res["report_text"], encoding="utf-8")
+    (rep_dir / f"{stem}.manabase.json").write_text(
+        json.dumps(res["report_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    prop = rep_dir / f"{stem}.manabase_proposee.txt"
+    prop.write_text("\n".join(res["proposal"]) + "\n", encoding="utf-8")
+    return report, prop
+
+
 def manabase(argv):
     """Manabase seule (ou un passage de la chaîne, --chaine : la chaîne valide elle-même)."""
     args = mb.parser().parse_args(argv)
@@ -128,16 +166,20 @@ def manabase(argv):
     oracle, alias = sb.get_shared_index()
     cards = _cards(oracle)
     syn.load_creature_types(cards, mb.BASIC_TYPE_COLOR)
-    res = mb.run(args, deck_path, deck_name, cards, alias)
+    res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, choix_cartes.load_choix())
+    stem = Path(deck_name).stem
     if args.interactif:
-        s = mb.LandSession(args, deck_name, cards, alias, res)
+        # Rapport à jour dans rapports/ même si l'écran est quitté par Ctrl+C ou une erreur.
+        write_manabase(stem, res)
+        s = mb.LandSession(args, deck_name, cards, alias, res, LandStore(stem, res["cmd"], args))
         ecrans.terrains(s)
         res = s.res
+    report, prop = write_manabase(stem, res)
     print()
-    mb.success(f"Rapport : {lien(res['report_path'])}")
-    mb.success(f"Liste proposée : {lien(res['prop_path'])}")
+    mb.success(f"Rapport : {lien(report)}")
+    mb.success(f"Liste proposée : {lien(prop)}")
     if args.interactif and not args.chaine:
-        if not valider(res["prop_path"], deck_name, res["cmd"]):
+        if not valider(prop, deck_name, res["cmd"]):
             mb.muted("Équilibrage, impressions et vault : entrée « Chaîne complète » du lanceur.")
 
 
@@ -208,7 +250,7 @@ def chaine(argv):
         if new is not None or over:
             # sorts changés : terrains refaits (écran compris), une seule fois, et seulement si ce que la manabase
             # lit de la courbe a changé ; sinon la liste équilibrée devient la liste de référence telle quelle
-            avant, apres = (mb.list_needs(x, cmd, cards, alias, target) for x in (prop, new or prop))
+            avant, apres = (mb.list_needs(read_entries(x), cmd, cards, alias, target) for x in (prop, new or prop))
             why = (mb.needs_change(avant, apres) if new is not None else []) + over
             if why:
                 print(f"\nCourbe changée ou deck trop long ({' ; '.join(why)}) : relance de la manabase sur "
