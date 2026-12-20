@@ -7,6 +7,7 @@ from pathlib import Path
 
 import aide  # noqa: F401  (ajoute src/ au chemin)
 import manabase as mb
+from controleurs.deck import read_entries
 import homogeneise_sets as hs
 
 
@@ -14,7 +15,7 @@ def entrees(texte):
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "deck.txt"
         p.write_text(texte, encoding="utf-8")
-        return mb.parse_deck(p)
+        return read_entries(p)
 
 
 def resolve(nom):

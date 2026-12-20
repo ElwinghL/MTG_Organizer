@@ -254,11 +254,6 @@ def options_hash(options):
 # ---------------------------------------------------------------------------
 
 
-def parse_deck(path):
-    """shortcut: lit le fichier, pour l'équilibrage seulement ; supprimé en c3 (le contrôleur lit, parse_lines analyse)."""
-    return parse_lines(Path(path).read_text(encoding="utf-8"))
-
-
 def parse_lines(text):
     """Entrées d'une decklist (texte déjà lu par le contrôleur)."""
     entries = []
@@ -283,7 +278,7 @@ def _set_qty(raw, qty):
 def build_proposed_lines(entries, resolve, to_cut, add_total):
     """Lignes de la liste proposée : retraits appliqués, ajouts fusionnés.
 
-    entries : sortie de parse_deck ; resolve(nom) -> nom Scryfall en minuscules (ou None) ;
+    entries : sortie de parse_lines ; resolve(nom) -> nom Scryfall en minuscules (ou None) ;
     to_cut : {nom Scryfall minuscule: exemplaires à retirer} ; add_total : {nom Scryfall: nombre}.
     Une carte ajoutée déjà présente dans le deck principal voit la quantité de sa première
     ligne augmenter (set et numéro conservés) ; sinon elle va sur une nouvelle ligne avant le

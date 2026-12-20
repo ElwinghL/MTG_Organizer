@@ -6,6 +6,7 @@ from pathlib import Path
 import aide  # noqa: F401
 from aide import carte
 import equilibrage as eq
+import manabase as mb
 import synergie as syn
 import vues.terminal as vterm
 from test_equilibrage import opts, oracle_de
@@ -84,7 +85,8 @@ class CartesQuiSynergisent(AvecTypes):
             p = Path(d) / "Deck.txt"
             p.write_text("".join(f"1 Ours {i}\n" for i in range(10)), encoding="utf-8")
             oracle = oracle_de(both, *(ours(i) for i in range(10)))
-            adds = eq.analyse(p, None, oracle, {}, opts(tribal=["Bear"]), 99)[1]
+            adds = eq.analyse(mb.parse_lines(p.read_text(encoding="utf-8")), None, oracle, {}, opts(tribal=["Bear"]), 99, {
+                "suggestions_bannies": {}, "suggestions_bannies_partout": [], "coeur": {}})[1]
         names = [a["name"] for a in adds]
         self.assertEqual(names.count("Ours Pioche"), 1)
         self.assertTrue(adds[names.index("Ours Pioche")]["syn"])

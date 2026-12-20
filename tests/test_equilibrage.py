@@ -11,9 +11,19 @@ import vault_obsidian as vo
 import choix_cartes as cc
 import equilibrage as eq
 import vues.terminal as vterm
-from controleurs import ecrans
+from controleurs import deck as ctrl
 import manabase as mb
 import vues.texte as vt
+
+
+def analyser(f, cmd, oracle, alias, o, target, stem=None):
+    """eq.analyse sur un fichier, choix de cartes relus comme le fait le contrôleur."""
+    return eq.analyse(ctrl.read_entries(f), cmd, oracle, alias, o, target, cc.load_choix(), stem)
+
+
+def nouvelle_session(path, stem, cmd, oracle, alias, o, target):
+    return eq.EquilibrageSession(path.read_text(encoding="utf-8").splitlines(), stem, cmd, oracle, alias, o, target,
+                                 ctrl.EqStore(stem, cmd, o))
 
 
 def opts(**kw):
@@ -272,7 +282,7 @@ class Suggestions(unittest.TestCase):
 
     def test_cout_min_superieur_au_max_arrete(self):
         with self.assertRaises(SystemExit):
-            eq.analyse(Path("inutile.txt"), None, {}, {}, opts(cout_min=5, cout_max=3), 99)
+            eq.analyse([], None, {}, {}, opts(cout_min=5, cout_max=3), 99, {})
 
     def test_suggestions_filtrees(self):
         bonne = carte("Bonne Pioche", "Sorcery", PIOCHE, "U", edhrec=10)
@@ -437,7 +447,7 @@ class Analyse(unittest.TestCase):
         ours = carte("Ours", "Creature — Bear", "", "G", edhrec=500)
         maison = dict(carte("Maison", "Sorcery", PIOCHE, "G"), custom=True)
         oracle = oracle_de(ours, maison, TERRAIN, carte("Pioche Verte", "Sorcery", PIOCHE, "G", edhrec=3))
-        return eq.analyse(f, cmd, oracle, {}, opts(), target, "deck")
+        return analyser(f, cmd, oracle, {}, opts(), target, "deck")
 
     def test_introuvable_et_maison_signalees_hors_comptes(self):
         b, adds, cuts, notes, entries, total = self.lancer(["1 Ours", "1 Maison", "1 Inconnue"])
@@ -471,7 +481,7 @@ class Analyse(unittest.TestCase):
         f = self.tmp / "deck.txt"
         f.write_text("1 Chef\n1 Ours\n", encoding="utf-8")
         oracle = oracle_de(cmd, carte("Ours", "Creature — Bear", "", "G", edhrec=500))
-        b, adds, cuts, notes, entries, total = eq.analyse(f, cmd, oracle, {}, opts(), 1)
+        b, adds, cuts, notes, entries, total = analyser(f, cmd, oracle, {}, opts(), 1)
         self.assertEqual((total, b["coeur"]["n"]), (1, 1))
 
     def test_coeur_du_deck_lu_dans_la_config(self):
@@ -489,9 +499,9 @@ class Analyse(unittest.TestCase):
         f.write_text("".join(f"1 {c['name']}\n" for c in cartes) + "72 Ours\n", encoding="utf-8")
         oracle = oracle_de(*cartes, carte("Ours", "Creature — Bear", "", "G", edhrec=500),
                            carte("Rasage", "Sorcery", MASS, "G", edhrec=5))
-        cuts = eq.analyse(f, None, oracle, {}, opts(), 99, "deck")[2]
+        cuts = analyser(f, None, oracle, {}, opts(), 99, "deck")[2]
         self.assertEqual(cuts, [])
-        self.assertEqual(len(eq.analyse(f, None, oracle, {}, opts(), 98, "deck")[2]), 1)   # complet : 1 retrait
+        self.assertEqual(len(analyser(f, None, oracle, {}, opts(), 98, "deck")[2]), 1)   # complet : 1 retrait
 
     def test_sort_qui_cherche_un_basique_absent_retire(self):
         # une seule Plains : Chercheur (basic Plains) est retiré d'office, sa place sert aux ajouts ;
@@ -504,7 +514,7 @@ class Analyse(unittest.TestCase):
                            carte("Fixeur", "Sorcery", cherche.format("Forest or Plains"), "", "GW", edhrec=41),
                            carte("Cultivate", "Sorcery", cherche.format("land"), "", "G", edhrec=42),
                            carte("Ours", "Creature — Bear", "", "GW", edhrec=500))
-        b, adds, cuts, notes, entries, total = eq.analyse(f, None, oracle, {}, opts(), 99, "deck")
+        b, adds, cuts, notes, entries, total = analyser(f, None, oracle, {}, opts(), 99, "deck")
         self.assertEqual([c["name"] for c in cuts if "desc" in c], ["Chercheur"])
         self.assertEqual(cuts[0]["desc"], "cherche Plains de base : moins de 2 au deck")
         self.assertNotIn("Chercheur", [n for k in b.values() for n in k["cartes"]])    # hors bilan
@@ -515,7 +525,7 @@ class Analyse(unittest.TestCase):
         f = self.tmp / "deck.txt"
         f.write_text("".join(f"1 {c['name']}\n" for c in cartes), encoding="utf-8")
         oracle = oracle_de(*cartes)
-        n99, n101 = (len(eq.analyse(f, None, oracle, {}, opts(), t, "deck")[2]) for t in (99, 101))
+        n99, n101 = (len(analyser(f, None, oracle, {}, opts(), t, "deck")[2]) for t in (99, 101))
         self.assertEqual(n99 - n101, 2)
 
     def test_taille_400(self):
@@ -536,17 +546,14 @@ class Analyse(unittest.TestCase):
 
     def test_rapport_ecrit(self):
         b, adds, cuts, notes, entries, total = self.lancer(["1 Ours"])
-        r = self.tmp / "MonDeck.equilibrage.txt"
-        eq.write_report(r, eq.report_data("MonDeck", b, adds, cuts, notes, total, 99), None, opts())
-        t = r.read_text(encoding="utf-8")
+        t = "\n".join(vt.equilibrage_lignes(eq.report_data("MonDeck", b, adds, cuts, notes, total, 99)))
         self.assertIn("10-12", t)
         self.assertIn("Pioche Verte", t)
 
     def test_rapport_json(self):
         b, adds, cuts, notes, entries, total = self.lancer(["1 Ours"])
-        eq.write_report(self.tmp / "MonDeck.equilibrage.txt", eq.report_data("MonDeck", b, adds, cuts, notes, total, 99),
-                        carte("Chef", "Legendary Creature", ""), opts(landfall=True))
-        d = json.loads((self.tmp / "MonDeck.equilibrage.json").read_text(encoding="utf-8"))
+        d = eq.report_json(eq.report_data("MonDeck", b, adds, cuts, notes, total, 99),
+                           carte("Chef", "Legendary Creature", ""), opts(landfall=True))
         self.assertEqual((d["version"], d["commandant"], d["options"]["landfall"]), (1, "Chef", True))
         self.assertEqual(d["empreinte"], mb.options_hash(d["options"]))
         r = d["rapport"]
@@ -741,6 +748,9 @@ class Chaine(unittest.TestCase):
         import sets_config as sc
         self.sc, self.vrai = sc, sc.CONFIG_FILE
         sc.CONFIG_FILE = self.tmp / "sets_config.json"
+        import scryfall_bulk as sb
+        self.addCleanup(setattr, sb, "reports_dir", sb.reports_dir)
+        sb.reports_dir = lambda: self.tmp
         self.liste = self.tmp / "X.manabase_proposee.txt"
         self.liste.write_text("1 Chef\n1 Ours\n1 Forest\n", encoding="utf-8")
         self.cmd = carte("Chef", "Legendary Creature — Human", "", "G", edhrec=50)
@@ -757,12 +767,12 @@ class Chaine(unittest.TestCase):
             for nom, seq in (("choose", seq1), ("choose_deck", seq2)):
                 self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
                 setattr(vterm, nom, lambda *a, _s=seq, **k: next(_s))
-        return ecrans.equilibrage(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, interactive, self.tmp)
+        return ctrl.equilibrer(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, interactive)
 
     def test_courbe_de_la_session(self):
         # sorts de la liste (ni commandant ni terrain) et MV des cartes proposées, pour la courbe de l'écran
         self.oracle["ours"]["cmc"], self.oracle["pioche verte"]["cmc"] = 2, 3
-        s = eq.EquilibrageSession(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, self.tmp)
+        s = nouvelle_session(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2)
         c = s.curve()
         self.assertEqual((c["deck"], c["mv"]["Pioche Verte"], c["mv"]["Ours"]), ([2], 3, 2))
         s.submit(([], ["Pioche Verte"]))
@@ -770,7 +780,7 @@ class Chaine(unittest.TestCase):
 
     def test_session_pilotee_sans_ecran(self):
         # ce que fera la vue web : écran 1, écran 2, fin, sans prompt_toolkit
-        s = eq.EquilibrageSession(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, self.tmp)
+        s = nouvelle_session(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2)
         sc = s.screen()
         self.assertEqual(sc["ecran"], "suggestions")
         self.assertIn("Pioche Verte", [p["name"] for p in sc["adds"]])
@@ -780,7 +790,7 @@ class Chaine(unittest.TestCase):
         self.assertIn("Pioche Verte", {p["name"] for _, p in sc["rows"]})
         s.submit_deck([])
         self.assertTrue(s.done)
-        self.assertIn("Pioche Verte", s.result().read_text(encoding="utf-8"))
+        self.assertIn("1 Pioche Verte", s.result())
 
     def test_nom_du_deck_sur_les_ecrans(self):
         # la relance de tous les decks les enchaîne : chaque écran dit lequel est affiché
@@ -789,7 +799,7 @@ class Chaine(unittest.TestCase):
                         ("choose_deck", lambda *a, **k: vus.append(k["deck"]) or [])):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        ecrans.equilibrage(self.liste, "Mon_Deck", self.cmd, self.oracle, {}, opts(), 2, True, self.tmp)
+        ctrl.equilibrer(self.liste, "Mon_Deck", self.cmd, self.oracle, {}, opts(), 2, True)
         self.assertEqual(vus, ["Équilibrage · Mon Deck", "Mon Deck"])
 
     def test_trop_long_deux_fois_tri_sur_le_deck_complet(self):
@@ -798,7 +808,7 @@ class Chaine(unittest.TestCase):
         # (deux cartes du cœur : une peut être proposée au retrait sans passer sous le plancher)
         self.liste.write_text("1 Chef\n1 Ours\n1 Ours Bis\n1 Forest\n", encoding="utf-8")
         oracle = oracle_de(*self.oracle.values(), carte("Ours Bis", "Creature — Bear", "", "G", edhrec=600))
-        s = eq.EquilibrageSession(self.liste, "X", self.cmd, oracle, {}, opts(), 3, self.tmp)
+        s = nouvelle_session(self.liste, "X", self.cmd, oracle, {}, opts(), 3)
         s.submit(([], ["Pioche Verte"]))
         self.assertEqual((s.screen()["ecran"], s.total), ("suggestions", 4))
         self.assertTrue(s.cuts)
@@ -812,7 +822,7 @@ class Chaine(unittest.TestCase):
     def test_choix_journalises(self):
         # une ligne par carte et par décision, à côté de config/sets_config.json : de quoi croiser plus tard
         oracle = oracle_de(*self.oracle.values(), carte("Pioche Bis", "Sorcery", PIOCHE, "G", edhrec=4))
-        s = eq.EquilibrageSession(self.liste, "X", self.cmd, oracle, {}, opts(landfall=True), 2, self.tmp)
+        s = nouvelle_session(self.liste, "X", self.cmd, oracle, {}, opts(landfall=True), 2)
         sc = s.screen()
         proposes = [p["name"] for p in sc["adds"]]
         self.assertGreater(len(proposes), 1)
@@ -835,7 +845,7 @@ class Chaine(unittest.TestCase):
         self.assertEqual((pv["rang"], pv["categories"]), (3, ["pioche"]))
 
     def test_b_tous_les_decks_e_ce_deck(self):
-        s = eq.EquilibrageSession(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, self.tmp)
+        s = nouvelle_session(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2)
         self.assertIn("tous les decks", s.ban("Pioche Verte"))
         s.exclude("Autre Carte")
         cfg = cc.load_choix()
@@ -843,10 +853,10 @@ class Chaine(unittest.TestCase):
                          (["Pioche Verte"], {"X": ["Autre Carte"]}))
 
     def test_echap_ne_journalise_que_bannies_et_coeur(self):
-        s = eq.EquilibrageSession(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, self.tmp)
+        s = nouvelle_session(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2)
         s.submit(None)
         self.assertFalse((self.tmp / "journal_choix.jsonl").exists())      # rien de choisi : rien d'écrit
-        s = eq.EquilibrageSession(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, self.tmp)
+        s = nouvelle_session(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2)
         s.ban("Pioche Verte")
         s.submit(None)
         self.assertEqual([(c["carte"], c["action"]) for c in self.journal() if c["type"] == "choix"],
@@ -866,7 +876,7 @@ class Chaine(unittest.TestCase):
                         ("choose_deck", lambda rows, core, f, **k: next(deck)(f))):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        self.assertIsNone(ecrans.equilibrage(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True, self.tmp))
+        self.assertIsNone(ctrl.equilibrer(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True))
         self.assertEqual(len(vus), 2)
         self.assertNotIn("Ours", cc.load_choix()["coeur"].get("X", []))
 
@@ -878,7 +888,7 @@ class Chaine(unittest.TestCase):
                         ("choose_deck", lambda rows, *a, **k: vues.extend(rows) or [])):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        ecrans.equilibrage(self.liste, "X", self.cmd, self.oracle, {}, opts(), 3, True, self.tmp)
+        ctrl.equilibrer(self.liste, "X", self.cmd, self.oracle, {}, opts(), 3, True)
         self.assertEqual(sorted(k for k, p in vues if p["name"] == "Pioche Verte"), ["coeur", "pioche"])
 
     def test_compte_faux_l_ecran_revient_avec_de_nouvelles_propositions(self):
@@ -889,7 +899,7 @@ class Chaine(unittest.TestCase):
                         ("choose_deck", lambda *a, **k: [])):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        new = ecrans.equilibrage(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True, self.tmp)
+        new = ctrl.equilibrer(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True)
         self.assertEqual(len(vus), 2)
         self.assertIn("Pioche Verte", vus[1][0])
         self.assertIn("au lieu de 2", vus[1][1])

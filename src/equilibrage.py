@@ -17,11 +17,11 @@ jamais de Game Changer ni de carte bannie pour ce deck
 « suggestions_bannies_partout »). Retraits : cartes à une seule fonction ; jamais le commandant, un
 terrain, une carte maison ni une carte du cœur du deck (touche c, « coeur » de config/choix_cartes.json).
 
-Seul, le script écrit rapports/<deck>.equilibrage.txt (et .json : données, options). Avec --interactif, deux écrans :
+L'entrée equilibrage (controleurs/deck.py) écrit rapports/<deck>.equilibrage.txt (et .json : données, options). Avec --interactif, deux écrans :
 suggestions à cocher (↑ ↓, Espace, → Scryfall, b = bannir la suggestion pour ce deck, c = cœur du deck,
 Entrée, Échap), puis tout le deck par catégorie (Espace = retirer, c = protéger / déprotéger) ; des cartes
 retirées ramènent aux suggestions. Échap sort en gardant ce qui a été validé. La liste modifiée va dans
-rapports/<deck>.equilibrage_propose.txt, sans toucher à decklist/ ni rien relancer. En fin de script, la
+rapports/<deck>.equilibrage_propose.txt, sans toucher à decklist/ ni rien relancer. En fin d'entrée, la
 liste finale (modifiée, sinon celle analysée) est copiée dans le presse-papier, sauf --no-clipboard.
 Dans la chaîne, controleurs/deck.py l'appelle après la manabase, puis relance la manabase sur la liste modifiée.
 
@@ -30,7 +30,6 @@ Utilisation :
     lanceur.py equilibrage decklist/MonDeck.txt --commander "Nom" --interactif
 """
 import argparse
-import json
 import re
 from collections import Counter
 import sys
@@ -40,13 +39,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from manabase import (LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, fetch_spec, find_card,  # noqa: E402
-                      is_land, options_hash, parse_deck)
+                      is_land, options_hash, parse_lines)
 from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
-from choix_cartes import load_choix  # noqa: E402
-from journal_choix import Journal  # noqa: E402
 import regles_speciales as rs  # noqa: E402
 import synergie as syn  # noqa: E402
-import vues.texte as vt  # noqa: E402
 
 # Catégories sans fourchette (FREE) : affichées et comptées comme des fonctions (une carte qui pioche et force
 # l'attaque n'est plus à fonction unique, donc plus proposée au retrait), mais ni ajout ni retrait pour les remplir ;
@@ -328,12 +324,12 @@ def starved_searchers(deck):
     return out
 
 
-def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
-    """Tout le calcul, sans écran : (bilan, ajouts, retraits, notes, entrées, total)."""
+def analyse(entries, cmd, oracle, alias, opts, target, prefs, stem=None):
+    """Tout le calcul, sans écran ni fichier : (bilan, ajouts, retraits, notes, entrées, total).
+    entries : lignes de la liste lues (manabase.parse_lines) ; prefs : choix de cartes (choix_cartes.load_choix)."""
     lo, hi = opts.cout_min, opts.cout_max
     if lo is not None and hi is not None and lo > hi:
         sys.exit(f"--cout-min {lo} plus grand que --cout-max {hi} : aucun ajout possible.")
-    entries = parse_deck(list_path)
     deck, notes, total, homemade = [], [], 0, []
     if lo is not None or hi is not None:
         notes.append("Ajouts limités à une valeur de mana " + " et ".join(
@@ -359,7 +355,7 @@ def analyse(list_path, cmd, oracle, alias, opts, target, stem=None):
         notes.append("Commandant inconnu : pioche non ajustée, identité déduite des cartes du deck.")
         identity = set().union(*(set(c["identity"]) for _, c in deck if not is_land_card(c)))
     identity &= set("WUBRG")
-    cfg = load_choix()
+    cfg = prefs
     banned = (cfg["suggestions_bannies"].get(stem, []) if stem else []) + cfg["suggestions_bannies_partout"]
     core = cfg["coeur"].get(stem, []) if stem else []
     if core:
@@ -420,14 +416,11 @@ def report_data(stem, b, adds, cuts, notes, total, target):
             "notes": notes}
 
 
-def write_report(path, data, cmd, opts):
-    """path : rapports/<deck>.equilibrage.txt ; les données vont à côté, en .json, avec les options et leur empreinte."""
-    path = Path(path)
-    path.write_text("\n".join(vt.equilibrage_lignes(data)) + "\n", encoding="utf-8")
+def report_json(data, cmd, opts):
+    """Contenu de rapports/<deck>.equilibrage.json (écrit par controleurs/deck.py) : données, options, empreinte."""
     options = {k: v for k, v in vars(opts).items() if k != "deck"}
-    path.with_suffix(".json").write_text(json.dumps(
-        {"version": REPORT_JSON_VERSION, "commandant": cmd["name"] if cmd is not None else None, "options": options,
-         "empreinte": options_hash(options), "rapport": data}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return {"version": REPORT_JSON_VERSION, "commandant": cmd["name"] if cmd is not None else None,
+            "options": options, "empreinte": options_hash(options), "rapport": data}
 
 
 class EquilibrageSession:
@@ -436,35 +429,34 @@ class EquilibrageSession:
     cartes retirées ou sorties du cœur à l'écran deck : bilan refait, retour aux suggestions ; aucune : fin.
     Un compte faux après validation des suggestions : l'écran revient avec de quoi combler. None (Échap) : fin,
     en gardant ce qui a été validé. ban et protect viennent des touches b et c de l'écran suggestions, set_core
-    de la touche c de l'écran deck. Chaque écran validé écrit ses choix au journal (journal_choix.py).
+    de la touche c de l'écran deck. Chaque écran validé écrit ses choix au journal. Rien n'est écrit ici : choix de
+    cartes et journal passent par store (controleurs/deck.py, EqStore), la liste de travail reste en mémoire.
     Usage : tant que not done, afficher screen() puis submit(coches) ou submit_deck(marquées) selon
-    screen()["ecran"] ; result() = liste modifiée (rep_dir/<deck>.equilibrage_propose.txt) ou None."""
+    screen()["ecran"] ; result() = lignes de la liste modifiée, ou None."""
 
-    def __init__(self, prop_path, stem, cmd, oracle, alias, opts, target, rep_dir):
-        self.prop_path, self.stem, self.cmd, self.oracle, self.alias = prop_path, stem, cmd, oracle, alias
-        self.opts, self.target = opts, target
-        self.new = Path(rep_dir) / f"{stem}.equilibrage_propose.txt"
-        self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse(prop_path)
+    def __init__(self, lines, stem, cmd, oracle, alias, opts, target, store):
+        self.stem, self.cmd, self.oracle, self.alias = stem, cmd, oracle, alias
+        self.opts, self.target, self.store = opts, target, store
+        self.work = list(lines)            # liste analysée, puis modifiée par chaque écran validé
+        self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse()
         self.ecran, self.msg, self.changed, self.done, self.freed = "suggestions", "", False, False, set()
         self.over = False                  # écran suggestions déjà revenu parce que le deck était trop long
         self.banned, self.cored, self.excluded = [], [], []   # touches b, c, e depuis le dernier écran validé (journal)
-        self.journal = Journal("equilibrage", stem, cmd, opts)
 
-    def _analyse(self, path):
-        return analyse(path, self.cmd, self.oracle, self.alias, self.opts, self.target, self.stem)
+    def _analyse(self):
+        return analyse(parse_lines("\n".join(self.work)), self.cmd, self.oracle, self.alias, self.opts, self.target,
+                       self.store.prefs(), self.stem)
 
     def _redo(self):
         """Bilan refait sur la liste courante (bannies, cœur changés) sans rien appliquer."""
-        self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse(
-            self.new if self.changed else self.prop_path)
+        self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse()
 
     def _apply(self, cut_names, add_names):
         from manabase import build_proposed_lines
-        lines = build_proposed_lines(self.entries, self._resolve, {n.lower(): 1 for n in cut_names},
-                                     {n: 1 for n in add_names})
-        self.new.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.work = build_proposed_lines(self.entries, self._resolve, {n.lower(): 1 for n in cut_names},
+                                         {n: 1 for n in add_names})
         self.changed = True
-        self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse(self.new)
+        self._redo()
 
     def _resolve(self, n):
         c = find_card(self.oracle, self.alias, n)
@@ -480,24 +472,20 @@ class EquilibrageSession:
                 "categories": [k for k in self.b if k != "terrains" and name in self.b[k]["cartes"]]}
 
     def ban(self, name):
-        from choix_cartes import ban_suggestion_all
-        ban_suggestion_all(name)
+        self.store.ban_suggestion_all(name)
         self.banned.append(name)
         return f"{name} : bannie des suggestions, pour tous les decks (config/choix_cartes.json)."
 
     def exclude(self, name):
-        from choix_cartes import ban_suggestion
-        ban_suggestion(self.stem, name)
+        self.store.ban_suggestion(self.stem, name)
         self.excluded.append(name)
 
     def protect(self, name):
-        from choix_cartes import mark_core
-        mark_core(self.stem, name)
+        self.store.mark_core(self.stem, name)
         self.cored.append(name)
 
     def set_core(self, name, on):
-        from choix_cartes import mark_core, unmark_core
-        (mark_core if on else unmark_core)(self.stem, name)
+        (self.store.mark_core if on else self.store.unmark_core)(self.stem, name)
         (self.freed.discard if on else self.freed.add)(name)
         if on:
             self.cored.append(name)
@@ -505,7 +493,7 @@ class EquilibrageSession:
             self.cored.remove(name)
 
     def _deck_rows(self):
-        core = {c.lower() for c in load_choix()["coeur"].get(self.stem, [])}
+        core = {c.lower() for c in self.store.prefs()["coeur"].get(self.stem, [])}
         b = self.b
         protected = {n for k in b if k != "terrains" for n in b[k]["cartes"] if n.lower() in core}
 
@@ -523,7 +511,7 @@ class EquilibrageSession:
         """Courbe de l'écran : {"deck": MV des sorts de la liste courante (ni terrains ni commandant),
         "mv": {nom : MV} des sorts du deck et des cartes proposées}, pour recalculer la courbe selon les coches."""
         deck, mv = [], {}
-        for e in parse_deck(self.new if self.changed else self.prop_path):
+        for e in parse_lines("\n".join(self.work)):
             c = find_card(self.oracle, self.alias, e["name"]) if e["name"] else None
             if c and not is_land(c) and c is not self.cmd:
                 deck += [c["cmc"]] * e["qty"]
@@ -536,7 +524,7 @@ class EquilibrageSession:
         if self.ecran == "suggestions":
             return {"ecran": "suggestions", "b": self.b, "adds": self.adds, "cuts": self.cuts, "total": self.total,
                     "target": self.target, "msg": self.msg}
-        return {"ecran": "deck", "rows": self._deck_rows(), "core": load_choix()["coeur"].get(self.stem, []),
+        return {"ecran": "deck", "rows": self._deck_rows(), "core": self.store.prefs()["coeur"].get(self.stem, []),
                 "total": self.total, "target": self.target}
 
     def submit(self, picked):
@@ -554,7 +542,7 @@ class EquilibrageSession:
                 if action:
                     lignes.append({"carte": n, "sens": sens, "action": action, "rang": p["rank"],
                                    "categories": p["cats"]})
-        self.journal.choix("suggestions", lignes)
+        self.store.journal("suggestions", lignes)
         self.banned, self.cored, self.excluded = [], [], []
         if picked is None:
             self.done = True
@@ -575,7 +563,7 @@ class EquilibrageSession:
 
     def submit_deck(self, marked):
         """marked : noms marqués pour retrait à l'écran deck, None = Échap."""
-        self.journal.choix("deck", [{"carte": n, "sens": "retrait", "action": a, **self._info(n)}
+        self.store.journal("deck", [{"carte": n, "sens": "retrait", "action": a, **self._info(n)}
                                     for a, names in (("retiree", marked or []), ("coeur", self.cored),
                                                      ("decoeur", sorted(self.freed))) for n in names])
         self.cored = []
@@ -589,7 +577,7 @@ class EquilibrageSession:
         self.ecran = "suggestions"
 
     def result(self):
-        return self.new if self.changed else None
+        return self.work if self.changed else None
 
 
 def parser():

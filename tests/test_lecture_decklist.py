@@ -6,7 +6,7 @@ une carte à la fois dans le deck et au sideboard (Sol Ring), une carte foil au 
 import unittest
 
 from aide import FIXTURES
-import manabase as mb
+from controleurs.deck import read_entries
 import homogeneise_sets as hs
 import vault_obsidian as vo
 
@@ -15,7 +15,7 @@ DECK = FIXTURES / "deck_cas_limites.txt"
 
 class LectureManabase(unittest.TestCase):
     def setUp(self):
-        self.entries = mb.parse_deck(DECK)
+        self.entries = read_entries(DECK)
         self.cartes = [(e["qty"], e["name"]) for e in self.entries if e["name"]]
 
     def test_lignes_vides_et_blancs_ignores(self):
@@ -59,7 +59,7 @@ class LectureManabase(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
             f.write("1 Sol Ring\nMaybeboard\n1 Mana Crypt\n")
         try:
-            self.assertEqual([e["name"] for e in mb.parse_deck(f.name) if e["name"]], ["Sol Ring"])
+            self.assertEqual([e["name"] for e in read_entries(f.name) if e["name"]], ["Sol Ring"])
         finally:
             os.unlink(f.name)
 
@@ -84,7 +84,7 @@ class LectureHomogeneise(unittest.TestCase):
     def test_meme_lecture_que_manabase_hors_sideboard(self):
         # homogeneise lit aussi le sideboard (ses impressions sont harmonisées), pas manabase
         a = [(int(l["qty"]), l["name"]) for l in self.lignes if l["parsed"]]
-        b = [(e["qty"], e["name"]) for e in mb.parse_deck(DECK) if e["name"]]
+        b = [(e["qty"], e["name"]) for e in read_entries(DECK) if e["name"]]
         self.assertEqual(a, b + [(1, "Lightning Bolt")])
 
 
@@ -105,7 +105,7 @@ class ExportMoxfieldAvecSideboard(unittest.TestCase):
     SIDE = [(1, "Regna's Sanction"), (1, "Krav, the Unredeemed"), (1, "Sol Ring")]
 
     def test_manabase_et_vault_lisent_les_memes_99_cartes(self):
-        mana = [(e["qty"], e["name"]) for e in mb.parse_deck(self.EXPORT) if e["name"]]
+        mana = [(e["qty"], e["name"]) for e in read_entries(self.EXPORT) if e["name"]]
         vault = [(q, n) for q, n, _s, _nm in vo.parse_deck(self.EXPORT)]
         self.assertEqual(sum(q for q, _n in mana), 99)
         self.assertEqual(mana, vault)
@@ -116,7 +116,7 @@ class ExportMoxfieldAvecSideboard(unittest.TestCase):
     def test_homogeneise_harmonise_aussi_le_sideboard(self):
         lignes = hs.parse_deck(self.EXPORT)
         cartes = [(int(l["qty"]), l["name"]) for l in lignes if l["parsed"]]
-        mana = [(e["qty"], e["name"]) for e in mb.parse_deck(self.EXPORT) if e["name"]]
+        mana = [(e["qty"], e["name"]) for e in read_entries(self.EXPORT) if e["name"]]
         self.assertEqual(cartes, mana + self.SIDE)
         self.assertIn({"raw": "SIDEBOARD:", "parsed": False}, lignes)
 

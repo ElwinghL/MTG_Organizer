@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from aide import RACINE
-from controleurs import deck as chaine, ecrans
+from controleurs import deck as chaine
 import scryfall_bulk as sb
 
 
@@ -32,7 +32,7 @@ class Etapes(unittest.TestCase):
         (self.tmp / "Deck.manabase_proposee.txt").write_text("1 Forest\n", encoding="utf-8")
         (self.tmp / "Deck.equilibrage_propose.txt").write_text("1 Forest\n1 Sort\n", encoding="utf-8")
         self._vrais = (chaine.manabase, chaine.homogeneisation, sb.get_shared_index, sb.reports_dir,
-                       ecrans.equilibrage, chaine.mb.needs_change)
+                       chaine.equilibrer, chaine.mb.needs_change)
         self.etapes, self.equilibrages = [], []
         chaine.manabase = lambda argv: self.etapes.append(["manabase", *argv])
         chaine.homogeneisation = lambda argv: self.etapes.append(["homogeneisation", *argv])
@@ -40,16 +40,16 @@ class Etapes(unittest.TestCase):
         sb.reports_dir = lambda: self.tmp
 
     def tearDown(self):
-        (chaine.manabase, chaine.homogeneisation, sb.get_shared_index, sb.reports_dir, ecrans.equilibrage,
+        (chaine.manabase, chaine.homogeneisation, sb.get_shared_index, sb.reports_dir, chaine.equilibrer,
          chaine.mb.needs_change) = self._vrais
         self._dossier.cleanup()
 
     def lancer(self, *opts, change=True, courbe=("terrains conseillés 36 → 37",)):
         chaine.mb.needs_change = lambda avant, apres: list(courbe)
-        def faux_equilibrage(prop, stem, cmd, cards, alias, a, target, interactive, rep_dir):
+        def faux_equilibrage(prop, stem, cmd, cards, alias, a, target, interactive):
             self.equilibrages.append((prop.name, stem, target, interactive))
             return self.tmp / "Deck.equilibrage_propose.txt" if change else None
-        ecrans.equilibrage = faux_equilibrage
+        chaine.equilibrer = faux_equilibrage
         self.assertEqual(chaine.chaine([str(self.deck), "--landfall", "--gate", *opts]), 0)
 
     def test_equilibrage_change_manabase_refaite_avec_ecran(self):

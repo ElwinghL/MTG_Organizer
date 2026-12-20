@@ -38,6 +38,7 @@ import scryfall_bulk as sb
 import synergie as syn
 from scryfall_bulk import lien
 import vault_obsidian
+import vues.texte as vt
 
 
 def chaine_parser():
@@ -155,6 +156,48 @@ def write_manabase(stem, res):
     return report, prop
 
 
+class EqStore:
+    """Écritures des écrans d'équilibrage (touches b, e, c, journal) et choix relus à chaque bilan :
+    EquilibrageSession n'écrit rien elle-même."""
+    ban_suggestion_all = staticmethod(choix_cartes.ban_suggestion_all)
+    ban_suggestion = staticmethod(choix_cartes.ban_suggestion)
+    mark_core = staticmethod(choix_cartes.mark_core)
+    unmark_core = staticmethod(choix_cartes.unmark_core)
+    prefs = staticmethod(choix_cartes.load_choix)
+
+    def __init__(self, stem, cmd, opts):
+        from journal_choix import Journal
+        self._journal = Journal("equilibrage", stem, cmd, opts)
+
+    def journal(self, ecran, lignes):
+        self._journal.choix(ecran, lignes)
+
+
+def equilibrer(path, stem, cmd, cards, alias, opts, target, interactive):
+    """Étape d'équilibrage (entrée equilibrage et chaîne) : rapport dans rapports/, puis, si interactive, les deux
+    écrans. Rend rapports/<deck>.equilibrage_propose.txt s'il y a eu des changements, sinon None. Ne relance rien :
+    la relance de la manabase est l'affaire de la chaîne."""
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    s = eq.EquilibrageSession(lines, stem, cmd, cards, alias, opts, target, EqStore(stem, cmd, opts))
+    rep_dir = sb.reports_dir()
+    report = rep_dir / f"{stem}.equilibrage.txt"
+    data = s.report()
+    report.write_text("\n".join(vt.equilibrage_lignes(data)) + "\n", encoding="utf-8")
+    report.with_suffix(".json").write_text(
+        json.dumps(eq.report_json(data, cmd, opts), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"Rapport d'équilibrage : {lien(report)}")
+    if not interactive:
+        return None
+    ecrans.equilibrage(s)
+    lines = s.result()
+    if lines is None:
+        return None
+    new = rep_dir / f"{stem}.equilibrage_propose.txt"
+    new.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Équilibrage : liste modifiée ({s.total} cartes pour {target}) -> {lien(new)}")
+    return new
+
+
 def manabase(argv):
     """Manabase seule (ou un passage de la chaîne, --chaine : la chaîne valide elle-même)."""
     args = mb.parser().parse_args(argv)
@@ -197,9 +240,8 @@ def equilibrage(argv):
         cmd = eq.find_card(oracle, alias, a.commander)
         if cmd is None:
             sys.exit(f"Commandant introuvable : {a.commander}")
-    rep_dir = sb.reports_dir()
-    new = ecrans.equilibrage(deck_path, deck_path.stem, cmd, oracle, alias, a, a.taille, a.interactif, rep_dir)
-    print((rep_dir / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
+    new = equilibrer(deck_path, deck_path.stem, cmd, oracle, alias, a, a.taille, a.interactif)
+    print((sb.reports_dir() / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
     if new:
         print(f"Liste modifiée : {lien(new)} (decklist/ inchangé)")
         # homogénéisation validée : elle écrit decklist/ et copie elle-même la liste finale
@@ -242,7 +284,7 @@ def chaine(argv):
     if not a.sans_equilibrage:
         print("\nÉquilibrage du deck ...\n", flush=True)
         target = a.taille or deck_size(prop, cmd, cards, alias)
-        new = ecrans.equilibrage(prop, deck.stem, cmd, cards, alias, a, target, a.interactif, sb.reports_dir())
+        new = equilibrer(prop, deck.stem, cmd, cards, alias, a, target, a.interactif)
         # Échap dans l'équilibrage avec des cartes en trop : la manabase (écran des terrains, case « Garder ces
         # terrains ») est seule à proposer des retraits de terrains ; une liste trop courte reste à combler
         n = deck_count(new or prop, cmd, cards, alias)
