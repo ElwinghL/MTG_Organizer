@@ -42,22 +42,40 @@ STATES = ("favori", "neutre", "deconseille", "banni")
 _STATE_KEY = {"favori": "favoris", "deconseille": "interdits", "banni": "bannis"}
 
 
+def _textes(v, n=None):
+    """v est une liste de textes (de n éléments si n est donné)."""
+    return isinstance(v, list) and all(isinstance(x, str) for x in v) and (n is None or len(v) == n)
+
+
 def normalise(data):
-    """{"favoris", "interdits", "bannis", "terrains"[, "impressions", "jetons"]} depuis le JSON lu (défauts pour
-    les clés absentes ; entrées de mauvais type ignorées)."""
+    """{"favoris", "interdits", "bannis", "terrains"[, "impressions", "jetons"]} depuis le JSON lu, défauts pour les
+    clés absentes. Une valeur mal typée lève ValueError : l'ignorer la ferait effacer par la sauvegarde suivante.
+    Les clés inconnues (ajoutées à la main) sont gardées telles quelles, pour la même raison."""
+    if not isinstance(data, dict):
+        raise ValueError("le fichier doit contenir un objet JSON {...}")
     cfg = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
+    cfg.update({k: v for k, v in data.items() if k not in DEFAULTS and k not in ("impressions", "jetons")})
     for k in ("favoris", "interdits", "bannis"):
-        if isinstance(data.get(k), list):
-            cfg[k] = [str(x).lower() for x in data[k]]
-    if isinstance(data.get("terrains"), str):
+        if k in data:
+            if not _textes(data[k]):
+                raise ValueError(f"« {k} » doit être une liste de codes de set, par exemple [\"sta\", \"sos\"]")
+            cfg[k] = [x.lower() for x in data[k]]
+    if "terrains" in data:
+        if not isinstance(data["terrains"], str):
+            raise ValueError("« terrains » doit être un code de set, par exemple \"sos\"")
         cfg["terrains"] = data["terrains"].lower()
-    if isinstance(data.get("impressions"), dict):         # {carte : [set, numéro]} (apercu_prints.py)
-        cfg["impressions"] = {str(k).lower(): [str(v[0]).lower(), str(v[1])]
-                              for k, v in data["impressions"].items()
-                              if isinstance(v, list) and len(v) == 2}
-    if isinstance(data.get("jetons"), dict):              # {oracle_id du jeton : [set, numéro, nom]}
-        cfg["jetons"] = {str(k): [str(v[0]).lower(), str(v[1]), str(v[2])]
-                         for k, v in data["jetons"].items() if isinstance(v, list) and len(v) == 3}
+    if "impressions" in data:                             # {carte : [set, numéro]} (apercu_prints.py)
+        imp = data["impressions"]
+        bad = [k for k, v in imp.items() if not _textes(v, 2)] if isinstance(imp, dict) else ["impressions"]
+        if bad:
+            raise ValueError(f"« impressions » : {bad[0]} doit valoir [\"set\", \"numéro\"]")
+        cfg["impressions"] = {k.lower(): [v[0].lower(), v[1]] for k, v in imp.items()}
+    if "jetons" in data:                                  # {oracle_id du jeton : [set, numéro, nom]}
+        jet = data["jetons"]
+        bad = [k for k, v in jet.items() if not _textes(v, 3)] if isinstance(jet, dict) else ["jetons"]
+        if bad:
+            raise ValueError(f"« jetons » : {bad[0]} doit valoir [\"set\", \"numéro\", \"nom\"]")
+        cfg["jetons"] = {k: [v[0].lower(), v[1], v[2]] for k, v in jet.items()}
     return cfg
 
 
@@ -147,9 +165,8 @@ def main(argv=None):
         return 0
 
     if cmd in ("reinitialiser", "reset"):
-        # impressions et jetons choisis : conservés (les choix de cartes sont dans choix_cartes.json)
-        save_config({**{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()},
-                     "impressions": cfg.get("impressions", {}), "jetons": cfg.get("jetons", {})})
+        # seules les listes de sets reviennent aux défauts : impressions, jetons et clés ajoutées à la main restent
+        save_config({**cfg, **{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}})
         print("Configuration réinitialisée.")
         show(load_config())
         return 0

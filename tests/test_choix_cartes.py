@@ -71,6 +71,24 @@ class Choix(AvecDossierTemporaire):
             cf.load_choix()
         self.assertIn("par deck", str(e.exception))
 
+    def test_mauvais_types_arretent_sans_reecrire(self):
+        for data, cle in (({"coeur": {"Deck": "Sol Ring"}}, "Deck"), ({"terrains_bannis": "Bog"}, "terrains_bannis"),
+                          ({"planchers": {"Deck": {"Forest": "2"}}}, "Deck"), ({"terrains_exclus": []}, "terrains_exclus"),
+                          ({"planchers": {"Deck": {"Forest": True}}}, "Deck")):
+            with self.subTest(data):
+                self.ecrire("choix_cartes.json", data)
+                avant = (Path(self._dossier.name) / "choix_cartes.json").read_text(encoding="utf-8")
+                with self.assertRaises(SystemExit) as e:
+                    cf.ban_land("Sol Ring")
+                self.assertIn(cle, str(e.exception))
+                self.assertEqual((Path(self._dossier.name) / "choix_cartes.json").read_text(encoding="utf-8"), avant)
+
+    def test_cle_inconnue_gardee_a_la_sauvegarde(self):
+        self.ecrire("choix_cartes.json", {"terrains_bannis": [], "mes_notes": ["à garder"]})
+        cf.ban_land("Bojuka Bog")
+        self.assertEqual(self.lire("choix_cartes.json"),
+                         {**cf.load_choix(), "mes_notes": ["à garder"], "terrains_bannis": ["Bojuka Bog"]})
+
     def test_json_invalide_arrete_sans_reecrire(self):
         self.ecrire("choix_cartes.json", "{pas du json")
         with self.assertRaises(SystemExit):

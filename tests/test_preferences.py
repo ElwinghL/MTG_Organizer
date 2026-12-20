@@ -40,10 +40,20 @@ class Lecture(AvecFichierTemporaire):
         cfg = cf.load_config()
         self.assertEqual((cfg["bannis"], cfg["terrains"]), (["sld", "msh"], "sos"))
 
-    def test_mauvais_types_ignores(self):
-        self.ecrire('{"favoris": "sta", "terrains": 3}')
-        cfg = cf.load_config()
-        self.assertEqual((cfg["favoris"], cfg["terrains"]), (sc.DEFAULTS["favoris"], sc.DEFAULTS["terrains"]))
+    def test_mauvais_types_arretent_sans_toucher_au_fichier(self):
+        for texte, cle in (('{"favoris": "sta"}', "favoris"), ('{"terrains": 3}', "terrains"),
+                           ('{"bannis": ["sld", 1]}', "bannis"), ('["sta"]', "objet JSON")):
+            with self.subTest(texte):
+                self.ecrire(texte)
+                with self.assertRaises(SystemExit) as e:
+                    cf.load_config()
+                self.assertIn(cle, str(e.exception))
+                self.assertEqual(cf.CONFIG_FILE.read_text(encoding="utf-8"), texte)
+
+    def test_cle_inconnue_gardee_a_la_sauvegarde(self):
+        self.ecrire('{"favoris": ["sta"], "note": {"a": 1}}')
+        cf.save_config(sc.set_state(cf.load_config(), "sos", "favori"))
+        self.assertEqual(json.loads(cf.CONFIG_FILE.read_text(encoding="utf-8"))["note"], {"a": 1})
 
     def test_defauts_non_modifies_par_les_appelants(self):
         cf.load_config()["favoris"].append("zzz")
@@ -89,16 +99,23 @@ class ImpressionsEtJetonsChoisis(AvecFichierTemporaire):
         cf.save_config(sc.set_token(cf.load_config(), "oid-1"))
         self.assertEqual(cf.load_config()["jetons"], {})
 
-    def test_entrees_mal_formees_ignorees(self):
-        self.ecrire('{"impressions": {"a": ["x"], "b": ["sld", 1]}, "jetons": {"k": ["t", "1"]}}')
-        cfg = cf.load_config()
-        self.assertEqual((cfg["impressions"], cfg["jetons"]), ({"b": ["sld", "1"]}, {}))
+    def test_entrees_mal_formees_arretent(self):
+        for texte, cle in (('{"impressions": {"a": ["x"]}}', "a"), ('{"impressions": {"b": ["sld", 1]}}', "b"),
+                           ('{"impressions": {"c": ["sld", "1", "2"]}}', "c"), ('{"jetons": {"k": ["t", "1"]}}', "k"),
+                           ('{"jetons": []}', "jetons")):
+            with self.subTest(texte):
+                self.ecrire(texte)
+                with self.assertRaises(SystemExit) as e:
+                    cf.load_config()
+                self.assertIn(cle, str(e.exception))
 
     def test_reinitialiser_garde_les_choix(self):
         cf.save_config(sc.set_token(sc.set_print(cf.load_config(), "Sol Ring", "trc", "499"), "k", "t", "1", "T"))
+        cf.save_config({**cf.load_config(), "note": "à la main", "favoris": ["zzz"]})
         sc.main(["reinitialiser"])
         cfg = cf.load_config()
         self.assertEqual((cfg["impressions"], cfg["jetons"]), ({"sol ring": ["trc", "499"]}, {"k": ["t", "1", "T"]}))
+        self.assertEqual((cfg["note"], cfg["favoris"]), ("à la main", sc.DEFAULTS["favoris"]))
 
 
 if __name__ == "__main__":

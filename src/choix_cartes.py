@@ -21,24 +21,47 @@ PER_DECK = ("suggestions_bannies", "coeur", "terrains_exclus", "terrains_retires
 KEYS = ALL_DECKS + PER_DECK + ("planchers",)
 
 
+def _textes(v):
+    return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+
+def _planchers(v):
+    return isinstance(v, dict) and all(type(n) is int for n in v.values())     # bool exclu (True vaut 1)
+
+
 def normalise(data):
-    """{clé : valeur} pour toutes les clés de KEYS (listes ou dicts vides si absentes), depuis le JSON lu. Entrées de
-    mauvais type ignorées ; ValueError pour l'ancien format liste de « suggestions_bannies » (impossible de savoir à
-    quels decks) ou un plancher non entier."""
-    c = {k: [] for k in ALL_DECKS}
+    """{clé : valeur} pour toutes les clés de KEYS (listes ou dicts vides si absentes), depuis le JSON lu. Une valeur
+    mal typée lève ValueError (l'ignorer la ferait effacer par la sauvegarde suivante), comme l'ancien format liste de
+    « suggestions_bannies » (impossible de savoir à quels decks). Les clés inconnues sont gardées telles quelles."""
+    if not isinstance(data, dict):
+        raise ValueError("le fichier doit contenir un objet JSON {...}")
+    c = {k: v for k, v in data.items() if k not in KEYS}
+    c.update({k: [] for k in ALL_DECKS})
     c.update({k: {} for k in PER_DECK + ("planchers",)})
     for k in ALL_DECKS:
-        if isinstance(data.get(k), list):
-            c[k] = [str(x) for x in data[k]]
-    if isinstance(data.get("suggestions_bannies"), list) and data["suggestions_bannies"]:
+        if k in data:
+            if not _textes(data[k]):
+                raise ValueError(f"« {k} » doit être une liste de noms de cartes : [\"Carte\", ...]")
+            c[k] = list(data[k])
+    if data.get("suggestions_bannies") == []:             # ancien format, vide : rien à ranger
+        data = {k: v for k, v in data.items() if k != "suggestions_bannies"}
+    if isinstance(data.get("suggestions_bannies"), list):
         raise ValueError("« suggestions_bannies » est par deck : {\"<deck>\": [\"Carte\", ...]} ; "
                          "range ces noms sous les decks voulus")
     for k in PER_DECK:
-        if isinstance(data.get(k), dict):
-            c[k] = {str(d): [str(x) for x in v] for d, v in data[k].items() if isinstance(v, list)}
-    if isinstance(data.get("planchers"), dict):
-        c["planchers"] = {str(d): {str(b): int(n) for b, n in v.items()} for d, v in data["planchers"].items()
-                          if isinstance(v, dict)}
+        if k in data:
+            v = data[k]
+            bad = [d for d, x in v.items() if not _textes(x)] if isinstance(v, dict) else [k]
+            if bad:
+                raise ValueError(f"« {k} » : {bad[0]} doit valoir une liste de noms de cartes "
+                                 f"({{\"<deck>\": [\"Carte\", ...]}})")
+            c[k] = {d: list(x) for d, x in v.items()}
+    if "planchers" in data:
+        v = data["planchers"]
+        bad = [d for d, x in v.items() if not _planchers(x)] if isinstance(v, dict) else ["planchers"]
+        if bad:
+            raise ValueError(f"« planchers » : {bad[0]} doit valoir {{\"<basique>\": nombre entier}}")
+        c["planchers"] = {d: dict(x) for d, x in v.items()}
     return c
 
 
