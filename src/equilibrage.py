@@ -208,8 +208,12 @@ def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), fre
     cartes dont aucune fonction n'est à son maximum.
     rule (regles_speciales.rule_of du commandant) : une carte hors identité qu'il autorise est proposée si ses
     couleurs sont déjà jouées par le deck (colors) : un ajout n'apporte jamais de nouvelle couleur."""
-    pool = []
+    pool, deja = [], set()
     for c in oracle.values():
+        # carte double face : deck._cards ajoute la clé de sa face avant vers la même fiche, sinon proposée deux fois
+        if id(c) in deja:
+            continue
+        deja.add(id(c))
         if c.get("custom") or not c.get("edhrec") or not _addable(c, deck_keys, identity, banned, cmc, rule, colors):
             continue
         cats = categories(c, themes, impulse_draw) & set(SUGGESTED)

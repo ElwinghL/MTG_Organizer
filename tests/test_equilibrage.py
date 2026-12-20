@@ -296,6 +296,14 @@ class Suggestions(unittest.TestCase):
         adds = eq.suggest_adds(b, oracle_de(bonne, *exclues), {"deja la"}, {"U", "G"}, [], {"bannie"})
         self.assertEqual([a["name"] for a in adds], ["Bonne Pioche"])
 
+    def test_carte_double_face_proposee_une_fois(self):
+        # index de la chaîne (deck._cards) : la face avant pointe sur la même fiche que le nom complet
+        dfc = carte("Pioche Recto // Verso", "Sorcery", PIOCHE, "U", edhrec=1)
+        cards = ctrl._cards(oracle_de(dfc))
+        self.assertEqual(len(cards), 2)
+        adds = eq.suggest_adds(eq.bilan(self.deck_sans_pioche(), None, []), cards, set(), {"U", "G"}, [], set())
+        self.assertEqual([a["name"] for a in adds], ["Pioche Recto // Verso"])
+
     def test_entree_reversible_sans_type_ignoree(self):
         # « Sol Ring // Sol Ring » (impression réversible) : entrée d'index sans type, pas une vraie carte
         rev = dict(carte("Sol Ring // Sol Ring", "", "{T}: Add {C}{C}.", "", edhrec=1))
