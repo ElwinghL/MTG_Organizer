@@ -32,7 +32,8 @@ class DossiersDesDecks(unittest.TestCase):
     def test_aucun_modele_n_importe_les_vues(self):
         # décision du 2026-12-20 : un modèle ne fabrique jamais de texte de vue, le contrôleur appelle vues/
         import re
-        # vault_obsidian : refondu à l'étape c6 (contrôleur du vault), il importe encore vues.texte d'ici là
+        # vault_obsidian rend les notes du vault (markdown) avec vues.texte : c'est une vue ; son passage dans vues/
+        # reste à décider (code_files, liens [[Cartes/...]] et tests le lisent dans src/)
         exceptions = {"vault_obsidian.py"}
         fautifs = [p.name for p in (RACINE / "src").glob("*.py") if p.name not in exceptions
                    and re.search(r"^\s*(import vues|from vues)\b", p.read_text(encoding="utf-8"), re.M)]

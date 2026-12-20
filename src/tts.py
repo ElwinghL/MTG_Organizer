@@ -25,6 +25,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import vault_obsidian as vo  # noqa: E402
+from controleurs import config, vault as cv  # noqa: E402
+from controleurs.donnees import ROOT  # noqa: E402
 
 def choose_deck(files):
     if not files:
@@ -45,16 +47,15 @@ def steps(deck_file, explicit_commander=None):
         oracle, alias = sb.get_shared_index()
         links, prints = sb.get_token_index()
     find = lambda n: vo.lookup(oracle, alias, n)
-    vo.ARGS = argparse.Namespace(vault=str(vo.ROOT / "vault"))   # lu par load_history
     stem = deck_file.stem
-    commander, ccard = vo.deck_commander(stem, explicit_commander, vo.last_manabase_cmd(deck_file),
+    commander, ccard = cv.deck_commander(stem, explicit_commander, cv.last_manabase_cmd(deck_file),
                                          oracle, find)
-    cards, side = vo.parse_deck(deck_file), vo.parse_deck(deck_file, side=True)
+    cards, side = cv.parse_deck(deck_file), cv.parse_deck(deck_file, side=True)
     tokens = vo.deck_tokens(cards + side + [(1, commander, None, None)] * bool(commander), find, links, prints,
-                            forced=vo.load_config().get("jetons"))
-    lines, custom = vo.tts_list(commander, cards, find, side, tokens, stem)
+                            forced=config.load_config().get("jetons"))
+    lines, custom = vo.tts_list(commander, cards, find, side, tokens, stem, config.load_commanders())
     identity = ("".join(c for c in "WUBRG" if c in ccard["identity"]) or "C") if ccard else None
-    urls = vo.tts_urls(identity, stem, vo.ROOT / "config")
+    urls = cv.tts_urls(identity, stem, ROOT / "config")
     label = f"Liste de {stem} ({'commandant : ' + commander if commander else 'commandant inconnu'})"
     if custom:
         label += f" ; cartes maison à ajouter à la main : {', '.join(custom)}"
