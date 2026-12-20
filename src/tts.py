@@ -40,7 +40,7 @@ def choose_deck(files):
 
 def steps(deck_file, explicit_commander=None):
     """[(libellé, texte à copier)] : dos, liste, puis playmat s'il existe."""
-    import scryfall_bulk as sb
+    from controleurs import donnees as sb
     with contextlib.redirect_stdout(io.StringIO()):          # messages d'index : inutiles ici
         oracle, alias = sb.get_shared_index()
         links, prints = sb.get_token_index()
@@ -73,7 +73,7 @@ def main(argv=None):
     ap.add_argument("--commander", help="commandant (sinon déduit de l'historique ou du rapport de manabase)")
     ap.add_argument("--no-clipboard", action="store_true", help="affiche chaque étape au lieu de la copier")
     a = ap.parse_args(argv)
-    import scryfall_bulk as sb
+    from controleurs import donnees as sb
     try:
         deck_file = sb.find_deck(a.deck) if a.deck else choose_deck(sb.deck_files())
     except ValueError as e:

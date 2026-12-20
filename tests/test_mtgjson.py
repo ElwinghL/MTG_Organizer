@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 import mtgjson as mj
+from controleurs import donnees
 from vues.texte import fonctions
 
 ATOMIC = {"Stasis": [{"edhrecSaltiness": 3.05}],
@@ -32,14 +33,14 @@ class Complement(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "c.json"
             f.write_text(json.dumps({"version": "x", "cartes": mj.build_complement(atomic, DECKS)}))
-            garde, mj.COMPLEMENT_FILE = mj.COMPLEMENT_FILE, f
+            garde, donnees.COMPLEMENT_FILE = donnees.COMPLEMENT_FILE, f
             try:
-                mj.merge(oracle)
+                mj.merge(oracle, donnees.load_complement())
                 f.write_text(json.dumps({"cartes": {}}))
                 with self.assertRaises(SystemExit):                # fichier abîmé : arrêt, pas de valeurs vides
-                    mj.load()
+                    donnees.load_complement()
             finally:
-                mj.COMPLEMENT_FILE = garde
+                donnees.COMPLEMENT_FILE = garde
         self.assertEqual(oracle["stasis"]["salt"], 3.05)
         self.assertEqual(oracle["bruna, the fading light"]["salt"], 0.5)        # meld : nom MTGJSON à deux faces
         self.assertNotIn("salt", oracle["sol ring"])

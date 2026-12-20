@@ -83,9 +83,10 @@ class RolesPartages(unittest.TestCase):
 
 class RangEdhrec(unittest.TestCase):
     def test_index_garde_le_meilleur_rang_des_impressions(self):
-        import gzip, json, tempfile, contextlib, io
+        import gzip, json, tempfile
         from pathlib import Path
         import scryfall_bulk as sb
+        from controleurs import donnees
         base = {"name": "Rhystic Study", "lang": "en", "layout": "normal", "type_line": "Enchantment",
                 "oracle_text": "", "color_identity": ["U"], "legalities": {"commander": "legal"}}
         with tempfile.TemporaryDirectory() as d:
@@ -97,12 +98,7 @@ class RangEdhrec(unittest.TestCase):
                         c["edhrec_rank"] = rk
                     g.write(json.dumps(c) + "\n")
                 g.write(json.dumps(dict(base, name="Sans Rang", set="x", collector_number="2")) + "\n")
-            vrai, sb.CACHE_FILE = sb.CACHE_FILE, f
-            try:
-                with contextlib.redirect_stdout(io.StringIO()):
-                    oracle, _ = sb._build_shared_raw()
-            finally:
-                sb.CACHE_FILE = vrai
+            oracle, _ = sb.build_shared(donnees.bulk_cards(f))
         self.assertEqual((oracle["rhystic study"]["edhrec"], oracle["sans rang"]["edhrec"]), (46, None))
 
 
@@ -748,9 +744,9 @@ class Chaine(unittest.TestCase):
         import sets_config as sc
         self.sc, self.vrai = sc, sc.CONFIG_FILE
         sc.CONFIG_FILE = self.tmp / "sets_config.json"
-        import scryfall_bulk as sb
-        self.addCleanup(setattr, sb, "reports_dir", sb.reports_dir)
-        sb.reports_dir = lambda: self.tmp
+        from controleurs import donnees
+        self.addCleanup(setattr, donnees, "reports_dir", donnees.reports_dir)
+        donnees.reports_dir = lambda: self.tmp
         self.liste = self.tmp / "X.manabase_proposee.txt"
         self.liste.write_text("1 Chef\n1 Ours\n1 Forest\n", encoding="utf-8")
         self.cmd = carte("Chef", "Legendary Creature — Human", "", "G", edhrec=50)
@@ -922,10 +918,10 @@ class Chaine(unittest.TestCase):
         self.assertIsNone(self.lancer(True, ([], [])))
 
     def test_seul_interactif_ecrit_la_liste_sans_relance(self):
-        import scryfall_bulk as sb
+        from controleurs import donnees
         vus = {}
-        for mod, nom, val in [(sb, "get_shared_index", lambda: (self.oracle, {})),
-                              (sb, "reports_dir", lambda: self.tmp),
+        for mod, nom, val in [(donnees, "get_shared_index", lambda: (self.oracle, {})),
+                              (donnees, "reports_dir", lambda: self.tmp),
                               (vterm, "choose", lambda *a, **k: (["Ours"], ["Pioche Verte"])),
                               (vterm, "choose_deck", lambda *a, **k: [])]:
             self.addCleanup(setattr, mod, nom, getattr(mod, nom))

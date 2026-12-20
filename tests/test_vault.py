@@ -4,6 +4,7 @@ import unittest
 
 from aide import FIXTURES
 import scryfall_bulk as sb
+from controleurs import donnees
 import vault_obsidian as vo
 
 A, B = FIXTURES / "vault_deck_a.txt", FIXTURES / "vault_deck_b.txt"
@@ -496,11 +497,7 @@ class ImpressionsJouees(unittest.TestCase):
                   "illustration_id": "b", "image_uris": {"small": "s-b", "art_crop": "a-b"}}
         with gzip.open(f, "wt", encoding="utf-8") as g:
             g.write("[\n" + json.dumps(carte) + ",\n" + json.dumps(simple) + "\n]\n")
-        vrai, sb.CACHE_FILE = sb.CACHE_FILE, f
-        try:
-            idx = sb._build_print_raw()
-        finally:
-            sb.CACHE_FILE = vrai
+        idx = sb.build_prints(donnees.bulk_cards(f))
         self.assertEqual(idx[("mid", "5")], ("Midnight Hunt", "2021", "s-r", [["r", "a-r"], ["v", "a-v"]]))
         self.assertEqual(idx[("m21", "1")][3], [["b", "a-b"]])
 
@@ -539,8 +536,7 @@ class LiensCodeCartes(unittest.TestCase):
                      "index Scryfall absent (scryfall_data/)")
 class LiensDuCodeValides(unittest.TestCase):
     def test_chaque_lien_du_code_mene_a_une_carte(self):
-        import scryfall_bulk as sb
-        oracle, _alias = sb.get_shared_index()
+        oracle, _alias = donnees.get_shared_index()
         by = vo.refs_by_card(vo.card_refs(vo.code_files()))
         self.assertTrue(by)
         vo.resolve_card_refs(by, lambda n: oracle.get(n.lower()))

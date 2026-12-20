@@ -6,7 +6,7 @@ from aide import carte
 import equilibrage as eq
 import manabase as mb
 import regles_speciales as rs
-import scryfall_bulk as sb
+from controleurs import donnees
 
 UNLUCKY = carte("The Unluckiest Planeswalker", "Legendary Planeswalker",
                 "Rulebreaker — A deck with this commander can have Aura cards of any color identity and any basic "
@@ -100,10 +100,10 @@ class Effets(unittest.TestCase):
         self.assertTrue(ok(carte("Aura Noire", "Enchantment — Aura", "", "B")))
 
 
-@unittest.skipUnless(sb.CACHE_FILE.exists(), "index Scryfall absent (scryfall_data/)")
+@unittest.skipUnless(donnees.CACHE_FILE.exists(), "index Scryfall absent (scryfall_data/)")
 class TableComplete(unittest.TestCase):
     def test_chaque_rulebreaker_de_l_oracle_est_dans_la_table(self):
-        oracle, _alias = sb.get_shared_index()
+        oracle, _alias = donnees.get_shared_index()
         noms = {c["name"] for c in oracle.values() if re.search(r"^Rulebreaker", c["text"], re.M)}
         self.assertEqual(noms - set(rs.RULEBREAKERS), set())
         for n in list(rs.RULEBREAKERS) + list(rs.GAME_RULES):

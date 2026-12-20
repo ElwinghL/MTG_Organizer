@@ -175,7 +175,7 @@ def known_set_codes():
         import contextlib
         import io
         sys.path.insert(0, str(_HERE))
-        from scryfall_bulk import CACHE_FILE, get_shared_index
+        from controleurs.donnees import CACHE_FILE, get_shared_index
         if not CACHE_FILE.exists():
             return set()
         with contextlib.redirect_stdout(io.StringIO()):

@@ -46,13 +46,9 @@ Aucune dépendance externe (urllib + json suffisent).
 import sys
 import os
 import re
-import time
-import json
 import difflib
 from collections import Counter
-from urllib.parse import quote
-from urllib.request import urlopen, Request
-from scryfall_bulk import HEADERS, LINE_RE, art_search, download_bulk_file, get_shared_index  # index partagé
+from scryfall_bulk import LINE_RE
 import vues.texte as vt
 
 # ---------------------------------------------------------------------------
@@ -366,7 +362,7 @@ FORCED_BASICS = {}      # nom de basique (minuscules) -> impressions du set impo
 # Indexation locale : nom de carte -> {set_code: collector_number}
 # ---------------------------------------------------------------------------
 
-def build_index(motif=None):
+def build_index(oracle, alias, motif=None):
     """Vue 'impressions' de l'index partagé (le bulk n'est parsé qu'une fois,
     par scryfall_bulk.py, pour tous les scripts). Ici on applique seulement
     NOS réglages (sets bannis, set préféré, critères visuels) : instantané.
@@ -377,8 +373,8 @@ def build_index(motif=None):
       "fallback" : tout le reste -> utilisé SEULEMENT si "primary" est vide
                    pour cette carte.
     motif : {(set, numéro)} de --illustration ; remplit MOTIF_OK (impressions motif retenues par les
-    mêmes critères que primary) et MOTIF_REJECTED (les autres, avec la raison)."""
-    oracle, alias = get_shared_index()
+    mêmes critères que primary) et MOTIF_REJECTED (les autres, avec la raison).
+    oracle, alias : index partagé (controleurs/donnees.py, get_shared_index)."""
     _ORACLE_CACHE.clear()
     _ORACLE_CACHE.update(oracle)
     ALIASES.clear()
@@ -596,19 +592,6 @@ def resolve_alias(card_name):
         if real:
             return real.title()
     return None
-
-
-def scryfall_fuzzy_name(card_name):
-    """Dernier recours : demande à l'API Scryfall (1 requête, uniquement pour
-    les cartes introuvables) quel est le nom officiel le plus proche."""
-    try:
-        url = "https://api.scryfall.com/cards/named?fuzzy=" + quote(card_name)
-        with urlopen(Request(url, headers=HEADERS), timeout=15) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        time.sleep(0.12)  # courtoisie envers l'API (limite ~10 req/s)
-        return data.get("name")
-    except Exception:
-        return None
 
 
 def suggest_similar_names(index_keys, card_name, n=3, cutoff=0.72):
@@ -896,21 +879,26 @@ def parser():
     return ap
 
 
-def homogenise(a, text, stem):
-    """Homogénéise une liste (text : contenu déjà lu, stem : nom du deck pour le rapport ; a : parser()). Rend un
-    dict : lignes (decklist finale, commandant retiré), commandant ((nom, set, numéro) ou None), rapport (données),
-    rapport_json, sets_texte, rapport_texte, illustration (lignes ou None), et les décomptes du message de fin
-    (bilan_final). Rien n'est écrit : controleurs/deck.py écrit rapports/, decklist/ et config/commandants.json.
-    La config des sets est appliquée par l'appelant (apply_config) ; bulk, index et réseau : c5."""
-    force_refresh, commandant, illustration = a.refresh, a.commandant, a.illustration
+def afficher_config():
+    """Réglages des sets en tête de l'homogénéisation (appelé par controleurs/deck.py, config appliquée)."""
     muted(f"Configuration des sets ({CONFIG_FILE.name}) : favoris "
           f"{', '.join(s.upper() for s in PREFERRED_SETS) or '—'} ; déconseillés "
           f"{', '.join(sorted(s.upper() for s in BANNED_SETS)) or '—'} ; bannis "
           f"{', '.join(sorted(s.upper() for s in HARD_BANNED_SETS)) or '—'} ; "
           f"terrains {LAND_FORCED_SET.upper()}.")
-    download_bulk_file(force_refresh=force_refresh)
-    motif_date, motif = art_search(illustration, refresh=force_refresh) if illustration else (None, None)
-    primary_index, fallback_index = build_index(motif)
+
+
+def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda name: None):
+    """Homogénéise une liste (text : contenu déjà lu, stem : nom du deck pour le rapport ; a : parser()). Rend un
+    dict : lignes (decklist finale, commandant retiré), commandant ((nom, set, numéro) ou None), rapport (données),
+    rapport_json, sets_texte, rapport_texte, illustration (lignes ou None), et les décomptes du message de fin
+    (bilan_final). Rien n'est écrit : controleurs/deck.py écrit rapports/, decklist/ et config/commandants.json.
+    La config des sets est appliquée par l'appelant (apply_config). oracle, alias : index partagé ; motif :
+    (date, {(set, numéro)}) de --illustration (donnees.art_search) ; fuzzy(nom) : nom Scryfall le plus proche
+    d'une carte introuvable, ou None (donnees.scryfall_fuzzy_name)."""
+    commandant, illustration = a.commandant, a.illustration
+    motif_date, motif = motif
+    primary_index, fallback_index = build_index(oracle, alias, motif)
 
     deck = parse_lines(text)
     total = len(deck)
@@ -943,7 +931,7 @@ def homogenise(a, text, stem):
                 info(f"Renommée/alias : \"{name}\" → \"{real}\" "
                      f"(trouvée via un nom alternatif Scryfall)")
         if not allowed and not banned:
-            official = scryfall_fuzzy_name(name)
+            official = fuzzy(name)
             if official and official.lower() != name.lower():
                 warn(f"Introuvable : \"{name}\" — Scryfall propose : "
                      f"\"{official}\" (ajoute {{\"{name}\": \"{official}\"}} "

@@ -30,11 +30,10 @@ import sys
 from pathlib import Path
 
 import choix_cartes
-from controleurs import ecrans, presse_papier
+from controleurs import donnees, ecrans, presse_papier
 import equilibrage as eq
 import homogeneise_sets as hs
 import manabase as mb
-import scryfall_bulk as sb
 import sets_config
 import synergie as syn
 from scryfall_bulk import lien
@@ -147,7 +146,7 @@ class LandStore:
 def write_manabase(stem, res):
     """Rapport (texte, JSON) et liste proposée du dernier passage de la manabase dans rapports/ ; rend
     (rapport, liste proposée)."""
-    rep_dir = sb.reports_dir()
+    rep_dir = donnees.reports_dir()
     report = rep_dir / f"{stem}.manabase.txt"
     report.write_text(res["report_text"], encoding="utf-8")
     (rep_dir / f"{stem}.manabase.json").write_text(
@@ -180,7 +179,7 @@ def equilibrer(path, stem, cmd, cards, alias, opts, target, interactive):
     la relance de la manabase est l'affaire de la chaîne."""
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     s = eq.EquilibrageSession(lines, stem, cmd, cards, alias, opts, target, EqStore(stem, cmd, opts))
-    rep_dir = sb.reports_dir()
+    rep_dir = donnees.reports_dir()
     report = rep_dir / f"{stem}.equilibrage.txt"
     data = s.report()
     report.write_text("\n".join(vt.equilibrage_lignes(data)) + "\n", encoding="utf-8")
@@ -206,8 +205,8 @@ def manabase(argv):
     deck_name = args.nom or deck_path.name        # rapports, decklist/ et vault gardent le nom du deck
     if not deck_path.exists():
         sys.exit(f"Fichier introuvable : {deck_path}")
-    sb.download_bulk_file(force_refresh=args.refresh)
-    oracle, alias = sb.get_shared_index()
+    donnees.download_bulk_file(force_refresh=args.refresh)
+    oracle, alias = donnees.get_shared_index()
     cards = _cards(oracle)
     syn.load_creature_types(cards, mb.BASIC_TYPE_COLOR)
     res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, choix_cartes.load_choix())
@@ -232,17 +231,17 @@ def equilibrage(argv):
     est validée."""
     a = eq.parser().parse_args(argv)
     try:
-        deck_path = Path(a.deck) if Path(a.deck).exists() else sb.find_deck(a.deck)
+        deck_path = Path(a.deck) if Path(a.deck).exists() else donnees.find_deck(a.deck)
     except ValueError as e:
         sys.exit(str(e))
-    oracle, alias = sb.get_shared_index()
+    oracle, alias = donnees.get_shared_index()
     cmd = None
     if a.commander:
         cmd = eq.find_card(oracle, alias, a.commander)
         if cmd is None:
             sys.exit(f"Commandant introuvable : {a.commander}")
     new = equilibrer(deck_path, deck_path.stem, cmd, oracle, alias, a, a.taille, a.interactif)
-    print((sb.reports_dir() / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
+    print((donnees.reports_dir() / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
     if new:
         print(f"Liste modifiée : {lien(new)} (decklist/ inchangé)")
         # homogénéisation validée : elle écrit decklist/ et copie elle-même la liste finale
@@ -265,10 +264,15 @@ def homogeneisation(argv):
     if not in_path.exists():
         hs.error(f"Fichier introuvable : {in_path}")
         sys.exit(1)
-    res = hs.homogenise(a, in_path.read_text(encoding="utf-8"), in_path.stem)
-    dest = Path(a.sortie) if a.sortie else sb.decklist_dir()
+    hs.afficher_config()
+    donnees.download_bulk_file(force_refresh=a.refresh)
+    motif = donnees.art_search(a.illustration, refresh=a.refresh) if a.illustration else (None, None)
+    oracle, alias = donnees.get_shared_index()
+    res = hs.homogenise(a, in_path.read_text(encoding="utf-8"), in_path.stem, oracle, alias, motif,
+                        donnees.scryfall_fuzzy_name)
+    dest = Path(a.sortie) if a.sortie else donnees.decklist_dir()
     dest.mkdir(parents=True, exist_ok=True)
-    rep_dir = sb.reports_dir()
+    rep_dir = donnees.reports_dir()
     report_path = rep_dir / f"{in_path.stem}.rapport.txt"
     sets_path = rep_dir / f"{in_path.stem}.sets_choisis.txt"
     illus_path = rep_dir / f"{in_path.stem}.illustration.txt"
@@ -319,8 +323,8 @@ def chaine(argv):
         sys.exit(f"Fichier introuvable : {deck}")
     fwd = manabase_args(a, rest)
     manabase(["--chaine", str(deck), *fwd])
-    prop = sb.reports_dir() / f"{deck.stem}.manabase_proposee.txt"
-    oracle, alias = sb.get_shared_index()
+    prop = donnees.reports_dir() / f"{deck.stem}.manabase_proposee.txt"
+    oracle, alias = donnees.get_shared_index()
     cards = _cards(oracle)
     cmd = mb.find_card(cards, alias, a.commander) if a.commander else None
     if a.commander and cmd is None:

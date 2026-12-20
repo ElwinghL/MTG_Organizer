@@ -8,7 +8,7 @@ from urllib.error import HTTPError
 
 import aide  # noqa: F401
 import homogeneise_sets as hs
-import scryfall_bulk as sb
+from controleurs import donnees
 
 
 class FausseReponse(io.BytesIO):
@@ -28,13 +28,13 @@ def page(cartes, suivante=None):
 class RechercheArt(unittest.TestCase):
     def setUp(self):
         self._dossier = tempfile.TemporaryDirectory()
-        self._vrais = sb.ART_CACHE_FILE, sb.urlopen, sb.time.sleep
-        sb.ART_CACHE_FILE = Path(self._dossier.name) / "illustrations.json"
-        sb.time.sleep = lambda s: None
+        self._vrais = donnees.ART_CACHE_FILE, donnees.urlopen, donnees.time.sleep
+        donnees.ART_CACHE_FILE = Path(self._dossier.name) / "illustrations.json"
+        donnees.time.sleep = lambda s: None
         self.urls = []
 
     def tearDown(self):
-        sb.ART_CACHE_FILE, sb.urlopen, sb.time.sleep = self._vrais
+        donnees.ART_CACHE_FILE, donnees.urlopen, donnees.time.sleep = self._vrais
         self._dossier.cleanup()
 
     def reseau(self, *reponses):
@@ -46,47 +46,47 @@ class RechercheArt(unittest.TestCase):
             if isinstance(r, Exception):
                 raise r
             return r
-        sb.urlopen = fausse
+        donnees.urlopen = fausse
 
     def test_deux_pages_puis_cache_sans_reseau(self):
         self.reseau(page([("Chat", "mh3", "12")], "https://suite"), page([("Chien", "one", "5")]))
-        date, prints = sb.art_search("Cat")
+        date, prints = donnees.art_search("Cat")
         self.assertEqual(prints, {("mh3", "12"), ("one", "5")})
-        cache = json.loads(sb.ART_CACHE_FILE.read_text(encoding="utf-8"))
+        cache = json.loads(donnees.ART_CACHE_FILE.read_text(encoding="utf-8"))
         self.assertEqual(cache["cat"]["prints"], [["Chat", "mh3", "12"], ["Chien", "one", "5"]])
         self.assertEqual(cache["cat"]["date"], date)
         self.reseau(OSError("pas de réseau"))
-        self.assertEqual(sb.art_search(" CAT ")[1], prints)
+        self.assertEqual(donnees.art_search(" CAT ")[1], prints)
         self.assertEqual(len(self.urls), 2)
 
     def test_refresh_refait_la_recherche(self):
         self.reseau(page([("Chat", "mh3", "12")]), page([("Chat", "mh3", "13")]))
-        sb.art_search("cat")
-        self.assertEqual(sb.art_search("cat", refresh=True)[1], {("mh3", "13")})
+        donnees.art_search("cat")
+        self.assertEqual(donnees.art_search("cat", refresh=True)[1], {("mh3", "13")})
 
     def test_aucun_resultat_mis_en_cache(self):
         self.reseau(HTTPError("u", 404, "Not Found", {}, None))
-        self.assertEqual(sb.art_search("zzz")[1], set())
-        self.assertEqual(json.loads(sb.ART_CACHE_FILE.read_text(encoding="utf-8"))["zzz"]["prints"], [])
+        self.assertEqual(donnees.art_search("zzz")[1], set())
+        self.assertEqual(json.loads(donnees.ART_CACHE_FILE.read_text(encoding="utf-8"))["zzz"]["prints"], [])
 
     def test_mot_avec_espaces_entre_guillemets(self):
         self.reseau(page([]))
-        sb.art_search(" Black  Cat ")
+        donnees.art_search(" Black  Cat ")
         self.assertIn("q=art%3A%22black+cat%22", self.urls[0])
         self.assertIn("unique=prints", self.urls[0])
-        self.assertIn("black cat", json.loads(sb.ART_CACHE_FILE.read_text(encoding="utf-8")))
+        self.assertIn("black cat", json.loads(donnees.ART_CACHE_FILE.read_text(encoding="utf-8")))
 
     def test_reseau_indisponible_sans_cache_arrete(self):
         self.reseau(OSError("pas de réseau"))
         with self.assertRaises(SystemExit):
-            sb.art_search("cat")
-        self.assertFalse(sb.ART_CACHE_FILE.exists())
+            donnees.art_search("cat")
+        self.assertFalse(donnees.ART_CACHE_FILE.exists())
 
     def test_cache_invalide_arrete_sans_ecraser(self):
-        sb.ART_CACHE_FILE.write_text("{oups", encoding="utf-8")
+        donnees.ART_CACHE_FILE.write_text("{oups", encoding="utf-8")
         with self.assertRaises(SystemExit):
-            sb.art_search("cat")
-        self.assertEqual(sb.ART_CACHE_FILE.read_text(encoding="utf-8"), "{oups")
+            donnees.art_search("cat")
+        self.assertEqual(donnees.ART_CACHE_FILE.read_text(encoding="utf-8"), "{oups")
 
 
 def impression(set_code, num, **k):
@@ -104,25 +104,19 @@ class ImpressionsMotif(unittest.TestCase):
         "a // b": {"name": "A // B", "type": "Instant // Instant", "prints": [impression("snc", "3")]},
     }
 
-    def setUp(self):
-        self._vrai = hs.get_shared_index
-        hs.get_shared_index = lambda: (self.ORACLE, {})
-
     def tearDown(self):
-        hs.get_shared_index = lambda: ({}, {})      # vide les tables globales sans lire le vrai index
-        hs.build_index()
-        hs.get_shared_index = self._vrai
+        hs.build_index({}, {})      # vide les tables globales sans lire le vrai index
 
     def test_retenues_et_ecartees(self):
-        hs.build_index(motif={("mh3", "12"), ("one", "5"), ("snc", "3")})
+        hs.build_index(self.ORACLE, {}, motif={("mh3", "12"), ("one", "5"), ("snc", "3")})
         self.assertEqual(hs.MOTIF_OK["x"], {"mh3": "12"})
         self.assertEqual(hs.MOTIF_OK["a // b"], {"snc": "3"})
         self.assertEqual(hs.MOTIF_OK["a"], {"snc": "3"})       # face avant, comme l'index primary
         self.assertEqual(hs.MOTIF_REJECTED["x"], [("one", "5", "foil seul")])
 
     def test_sans_motif_rien(self):
-        hs.build_index(motif={("mh3", "12")})
-        hs.build_index()
+        hs.build_index(self.ORACLE, {}, motif={("mh3", "12")})
+        hs.build_index(self.ORACLE, {})
         self.assertEqual((hs.MOTIF_OK, hs.MOTIF_REJECTED), ({}, {}))
 
 

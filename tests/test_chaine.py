@@ -9,6 +9,7 @@ from pathlib import Path
 from aide import RACINE
 from controleurs import deck as chaine
 import scryfall_bulk as sb
+from controleurs import donnees
 
 
 class Options(unittest.TestCase):
@@ -31,16 +32,16 @@ class Etapes(unittest.TestCase):
         self.deck.write_text("1 Forest\n", encoding="utf-8")
         (self.tmp / "Deck.manabase_proposee.txt").write_text("1 Forest\n", encoding="utf-8")
         (self.tmp / "Deck.equilibrage_propose.txt").write_text("1 Forest\n1 Sort\n", encoding="utf-8")
-        self._vrais = (chaine.manabase, chaine.homogeneisation, sb.get_shared_index, sb.reports_dir,
+        self._vrais = (chaine.manabase, chaine.homogeneisation, donnees.get_shared_index, donnees.reports_dir,
                        chaine.equilibrer, chaine.mb.needs_change)
         self.etapes, self.equilibrages = [], []
         chaine.manabase = lambda argv: self.etapes.append(["manabase", *argv])
         chaine.homogeneisation = lambda argv: self.etapes.append(["homogeneisation", *argv])
-        sb.get_shared_index = lambda: ({}, {})
-        sb.reports_dir = lambda: self.tmp
+        donnees.get_shared_index = lambda: ({}, {})
+        donnees.reports_dir = lambda: self.tmp
 
     def tearDown(self):
-        (chaine.manabase, chaine.homogeneisation, sb.get_shared_index, sb.reports_dir, chaine.equilibrer,
+        (chaine.manabase, chaine.homogeneisation, donnees.get_shared_index, donnees.reports_dir, chaine.equilibrer,
          chaine.mb.needs_change) = self._vrais
         self._dossier.cleanup()
 
@@ -89,9 +90,9 @@ class EcrituresDeLaManabase(unittest.TestCase):
 
     def test_trois_fichiers_dans_rapports(self):
         with tempfile.TemporaryDirectory() as d:
-            vrai = sb.reports_dir
+            vrai = donnees.reports_dir
             self.addCleanup(setattr, sb, "reports_dir", vrai)
-            sb.reports_dir = lambda: Path(d)
+            donnees.reports_dir = lambda: Path(d)
             res = {"report_text": "Rapport\n", "report_json": {"version": 1, "rapport": {"terrains": 36}},
                    "proposal": ["1 Forest", "1 Sol Ring"]}
             report, prop = chaine.write_manabase("Deck", res)

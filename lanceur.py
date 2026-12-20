@@ -261,7 +261,7 @@ def load_card_data():
     """Renvoie (noms de commandants, types de créature, codes de set, mots-clés Scryfall).
     Vides si pas de cache."""
     try:
-        from scryfall_bulk import CACHE_FILE, get_shared_index
+        from controleurs.donnees import CACHE_FILE, get_shared_index
         if not CACHE_FILE.exists():
             return [], [], [], []
         with contextlib.redirect_stdout(io.StringIO()):

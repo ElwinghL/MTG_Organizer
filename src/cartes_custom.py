@@ -26,7 +26,6 @@ Utilisation en ligne de commande :
     lanceur.py cartes-custom            liste et vérifie les cartes du dossier custom/
 """
 import re
-from pathlib import Path
 
 COLORS = "WUBRG"
 _FIELDS = {
@@ -59,9 +58,9 @@ def _symbol_colors(text):
     return cols
 
 
-def parse_card(path):
-    """Lit un fichier de carte. Renvoie (clé, info) ou lève ValueError."""
-    raw = Path(path).read_text(encoding="utf-8-sig")
+def parse_card(raw):
+    """Carte maison d'après le texte de son fichier (lu par controleurs/donnees.py). Renvoie (clé, info) ou lève
+    ValueError."""
     fields, text_lines, in_text = {}, [], False
     for line in raw.splitlines():
         if in_text:
@@ -102,29 +101,11 @@ def parse_card(path):
     return name.lower(), info
 
 
-def load_custom_cards(folder):
-    """Renvoie ({clé: info}, [erreurs]) pour tous les .txt du dossier (hors _*.txt)."""
-    cards, errors = {}, []
-    folder = Path(folder)
-    if not folder.is_dir():
-        return cards, errors
-    for p in sorted(folder.glob("*.txt")):
-        if p.name.startswith("_"):
-            continue
-        try:
-            key, info = parse_card(p)
-            cards[key] = info
-        except (ValueError, OSError) as e:
-            errors.append(f"{p.name} : {e}")
-    return cards, errors
-
-
 def main(argv=()):
     """Entrée « Cartes personnalisées » du lanceur : liste et vérifie custom/ (aucune option)."""
-    here = Path(__file__).resolve().parent
-    root = here.parent if here.name.lower() == "src" else here
-    folder = root / "custom"
-    cards, errors = load_custom_cards(folder)
+    from controleurs import donnees
+    folder = donnees.ROOT / donnees.CUSTOM_DIRNAME
+    cards, errors = donnees.load_custom_cards(folder)
     print(f"Dossier : {folder}")
     if not folder.is_dir():
         print("Le dossier custom/ n'existe pas : crée-le et ajoutes-y tes cartes (.txt).")

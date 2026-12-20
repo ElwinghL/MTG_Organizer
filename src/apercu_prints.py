@@ -39,7 +39,8 @@ from urllib.parse import parse_qs, quote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import scryfall_bulk as sb  # noqa: E402
+from controleurs import donnees as sb  # noqa: E402
+from scryfall_bulk import LINE_RE  # noqa: E402
 import homogeneise_sets as hs  # noqa: E402
 import sets_config as sc  # noqa: E402
 import vault_obsidian as vo  # noqa: E402
@@ -96,7 +97,7 @@ def deck_cards(path, find):
     """[(qté, nom, set, num, carte)] du deck puis du sideboard, sans doublon de nom."""
     seen, out = set(), []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
-        m = sb.LINE_RE.match(line)
+        m = LINE_RE.match(line)
         if m and m["name"].strip().lower() not in seen:
             seen.add(m["name"].strip().lower())
             out.append((int(m["qty"]), m["name"].strip(), m["set"], m["num"], find(m["name"])))
@@ -110,7 +111,7 @@ def rewrite_line(path, key, set_code, num, find):
     text = p.read_text(encoding="utf-8")
     lines, n = text.splitlines(), 0
     for i, line in enumerate(lines):
-        m = sb.LINE_RE.match(line)
+        m = LINE_RE.match(line)
         c = find(m["name"]) if m else None
         if c and c["name"].lower() == key:
             lines[i] = f"{m['qty']} {m['name'].strip()} ({set_code.upper()}) {num}"

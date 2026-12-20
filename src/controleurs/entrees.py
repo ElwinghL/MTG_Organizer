@@ -3,8 +3,7 @@ Aucun fichier de src/ ne se lance seul ; chaque entrée prend la liste des optio
 (None vaut 0)."""
 import apercu_prints
 import cartes_custom
-from controleurs import deck
-import scryfall_bulk
+from controleurs import deck, donnees
 import sets_config
 import tts
 import vault_obsidian
@@ -20,5 +19,5 @@ ENTREES = {
     "sets": sets_config.main,
     "cartes-custom": cartes_custom.main,
     "apercu": apercu_prints.main,
-    "scryfall": scryfall_bulk.main,
+    "scryfall": donnees.main,
 }

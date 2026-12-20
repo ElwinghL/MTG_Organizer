@@ -715,7 +715,7 @@ def main(argv=None):
         print(f"Lien Moxfield enregistré pour {Path(ARGS.decks[0]).stem}")
     MOXFIELD = moxfield_links(ROOT / "config")
 
-    import scryfall_bulk as sb
+    from controleurs import donnees as sb
     oracle, alias = sb.get_shared_index()            # télécharge le bulk s'il manque
     global TOKENS
     TOKENS = sb.get_token_index()
@@ -906,7 +906,7 @@ def main(argv=None):
         for k in card_keywords(find(n), all_kw):
             kw_cards.setdefault(k, set()).add(n)
             kw_decks.setdefault(k, set()).update(ds)
-    import scryfall_bulk as _sb
+    from controleurs import donnees as _sb
     write_keyword_notes(vault, kw_cards, kw_decks, ARGS.cartes, _sb.download_comp_rules())
     write_type_notes(vault, card_decks, find, ARGS.cartes)
     write_creature_type_notes(vault, card_decks, find, ARGS.cartes)
@@ -922,7 +922,7 @@ def main(argv=None):
                 if st and num:
                     prints_of.setdefault(n, {})[d] = (st.lower(), num)
         if ARGS.rulings:
-            import scryfall_bulk as _sb
+            from controleurs import donnees as _sb
             global BULK_RULINGS
             BULK_RULINGS = _sb.download_rulings() or {}
             if BULK_RULINGS:

@@ -8,7 +8,7 @@ from pathlib import Path
 import aide  # noqa: F401
 import apercu_prints as ap
 import homogeneise_sets as hs
-import scryfall_bulk as sb
+from controleurs import donnees
 
 CARTES = {"sol ring": {"name": "Sol Ring", "type": "Artifact", "prints": []},
           "fire // ice": {"name": "Fire // Ice", "type": "Instant", "prints": []},
@@ -95,16 +95,16 @@ class ChoixDuDeck(unittest.TestCase):
         self._d.cleanup()
 
     def test_nom_exact_prioritaire(self):
-        self.assertEqual(sb.find_deck("kenrith", self.files), self.files[0])
+        self.assertEqual(donnees.find_deck("kenrith", self.files), self.files[0])
 
     def test_debut_de_nom(self):
-        self.assertEqual(sb.find_deck("arz", self.files), self.files[2])
+        self.assertEqual(donnees.find_deck("arz", self.files), self.files[2])
 
     def test_ambigu_ou_absent(self):
         with self.assertRaises(ValueError):
-            sb.find_deck("ken", self.files)
+            donnees.find_deck("ken", self.files)
         with self.assertRaises(ValueError):
-            sb.find_deck("zzz", self.files)
+            donnees.find_deck("zzz", self.files)
 
 
 if __name__ == "__main__":
