@@ -29,7 +29,7 @@ USAGE
 -----
     lanceur.py homogeneise deck_filtre.txt
 
-Fichiers produits à côté de l'entrée :
+Fichiers écrits par controleurs/deck.py à partir de ce que rend homogenise() :
     - rapports/deck_filtre.sets_choisis.txt: sets retenus (autorisés + repli), et
       combien de cartes chacun couvre
     - rapports/deck_filtre.rapport.txt      : détail carte par carte
@@ -44,19 +44,15 @@ Aucune dépendance externe (urllib + json suffisent).
 """
 
 import sys
-import shutil
-import subprocess
-import tempfile
 import os
 import re
 import time
 import json
 import difflib
 from collections import Counter
-from pathlib import Path
 from urllib.parse import quote
 from urllib.request import urlopen, Request
-from scryfall_bulk import HEADERS, LINE_RE, art_search, download_bulk_file, get_shared_index, reports_dir, decklist_dir, lien  # index partagé
+from scryfall_bulk import HEADERS, LINE_RE, art_search, download_bulk_file, get_shared_index  # index partagé
 import vues.texte as vt
 
 # ---------------------------------------------------------------------------
@@ -106,7 +102,7 @@ def muted(msg, **kw):
 # Sets bannis "en dernier recours seulement", favoris (PREFERRED_SETS) et set des
 # terrains de base : lus dans sets_config.json (modifiable avec sets_config.py).
 # ---------------------------------------------------------------------------
-from sets_config import load_config, set_commander, CONFIG_FILE   # gérés par sets_config.py
+from sets_config import load_config, CONFIG_FILE   # gérés par sets_config.py
 # remplis par apply_config (à l'import, puis à chaque homogénéisation)
 BANNED_SETS = set()       # déconseillés : dernier recours
 HARD_BANNED_SETS = set()  # dernier recours absolu
@@ -671,25 +667,24 @@ def pop_commander(lines, name):
     return None, lines
 
 
-def parse_deck(path):
+def parse_lines(text):
+    """Lignes d'une decklist (texte déjà lu par le contrôleur)."""
     lines = []
-    with open(path, encoding="utf-8") as f:
-        for raw in f:
-            raw = raw.rstrip("\n")
-            if not raw.strip():
-                continue
-            m = LINE_RE.match(raw)
-            if not m:
-                lines.append({"raw": raw, "parsed": False})
-                continue
-            lines.append({
-                "raw": raw,
-                "parsed": True,
-                "qty": m.group("qty"),
-                "name": m.group("name").strip(),
-                "set": (m.group("set") or "").upper(),   # set/numéro facultatifs
-                "num": m.group("num") or "",
-            })
+    for raw in text.splitlines():
+        if not raw.strip():
+            continue
+        m = LINE_RE.match(raw)
+        if not m:
+            lines.append({"raw": raw, "parsed": False})
+            continue
+        lines.append({
+            "raw": raw,
+            "parsed": True,
+            "qty": m.group("qty"),
+            "name": m.group("name").strip(),
+            "set": (m.group("set") or "").upper(),   # set/numéro facultatifs
+            "num": m.group("num") or "",
+        })
     return lines
 
 
@@ -729,73 +724,8 @@ def greedy_set_cover(card_sets):
     return chosen_order, coverage
 
 
-
 # ---------------------------------------------------------------------------
-# Presse-papier (multiplateforme, sans dépendance)
-# ---------------------------------------------------------------------------
-
-def copy_to_clipboard(text):
-    """Copie `text` dans le presse-papier. Renvoie le nom de la méthode
-    utilisée, ou None si aucune n'a fonctionné."""
-    data = text.encode("utf-8")
-    attempts = []
-    if sys.platform.startswith("win"):
-        def win_powershell():
-            # Fichier temporaire UTF-8 relu par PowerShell : gère les accents.
-            with tempfile.NamedTemporaryFile("wb", suffix=".txt", delete=False) as f:
-                f.write(data)
-                tmp = f.name
-            try:
-                ps = shutil.which("powershell") or shutil.which("pwsh")
-                if not ps:
-                    return False
-                cmd = (f"Get-Content -Raw -Encoding UTF8 -LiteralPath '{tmp}' "
-                       f"| Set-Clipboard")
-                r = subprocess.run([ps, "-NoProfile", "-Command", cmd],
-                                   capture_output=True, timeout=20)
-                return r.returncode == 0
-            finally:
-                try:
-                    os.unlink(tmp)
-                except OSError:
-                    pass
-        attempts.append(("PowerShell Set-Clipboard", win_powershell))
-    elif sys.platform == "darwin":
-        def mac():
-            env = dict(os.environ, LC_ALL="en_US.UTF-8")
-            return subprocess.run(["pbcopy"], input=data, env=env,
-                                  timeout=10).returncode == 0
-        if shutil.which("pbcopy"):
-            attempts.append(("pbcopy", mac))
-    else:
-        for tool, cmd in (("wl-copy", ["wl-copy"]),
-                          ("xclip", ["xclip", "-selection", "clipboard"]),
-                          ("xsel", ["xsel", "--clipboard", "--input"])):
-            if shutil.which(cmd[0]):
-                attempts.append((tool, lambda c=cmd: subprocess.run(
-                    c, input=data, timeout=10).returncode == 0))
-
-    def tk():
-        import tkinter
-        root = tkinter.Tk()
-        root.withdraw()
-        root.clipboard_clear()
-        root.clipboard_append(text)
-        root.update()      # le contenu reste disponible après destroy() sous Windows/macOS
-        root.destroy()
-        return True
-    attempts.append(("tkinter", tk))
-
-    for name, fn in attempts:
-        try:
-            if fn():
-                return name
-        except Exception:
-            continue
-    return None
-
-# ---------------------------------------------------------------------------
-# Main
+# Homogénéisation d'une liste
 # ---------------------------------------------------------------------------
 
 _ORACLE_CACHE = {}
@@ -948,47 +878,31 @@ def report_data(stem, entries, changed, unchanged, not_found, priority_coverage,
             "couvertes": covered, "cartes": cards, "lignes": entries}
 
 
-def homogenise(argv):
-    """Homogénéise une liste ; rend le chemin de la decklist écrite (le vault est l'affaire de controleurs/deck.py)."""
-    apply_config(load_config())
-    args = list(argv)
-    force_refresh = "--refresh" in args
-    no_clipboard = "--no-clipboard" in args
-    sans_rapports = "--sans-rapports" in args
-    ecraser = "--ecraser" in args
-    out_dir = None
-    out_name = None
-    commandant = None
-    illustration = None
-    for flag in ("--sortie", "--nom", "--commandant", "--illustration"):
-        if flag in args:
-            i = args.index(flag)
-            if i + 1 >= len(args):
-                error(f"{flag} attend une valeur.")
-                sys.exit(1)
-            if flag == "--sortie":
-                out_dir = Path(args[i + 1])
-            elif flag == "--commandant":
-                commandant = args[i + 1]
-            elif flag == "--illustration":
-                illustration = args[i + 1]
-            else:
-                out_name = args[i + 1]
-            del args[i:i + 2]
-    args = [a for a in args if a not in ("--refresh", "--no-clipboard", "--no-vault",
-                                              "--sans-rapports", "--ecraser")]
+def parser():
+    """Options de l'homogénéisation (lues par controleurs/deck.py)."""
+    import argparse
+    ap = argparse.ArgumentParser(prog="lanceur.py homogeneise", description="Homogénéise les impressions d'une liste.")
+    ap.add_argument("deck", help="decklist à homogénéiser")
+    ap.add_argument("--refresh", action="store_true", help="retélécharge le bulk Scryfall")
+    ap.add_argument("--no-clipboard", action="store_true", help="ne copie pas la decklist dans le presse-papier")
+    ap.add_argument("--no-vault", action="store_true", help="ne met pas à jour le vault Obsidian")
+    ap.add_argument("--sans-rapports", action="store_true", help="n'écrit rien dans rapports/")
+    ap.add_argument("--ecraser", action="store_true", help="autorise la sortie à remplacer l'entrée")
+    ap.add_argument("--sortie", metavar="DOSSIER", help="dossier de la decklist écrite (défaut decklist/)")
+    ap.add_argument("--nom", metavar="FICHIER", help="nom de la decklist écrite (défaut : celui de l'entrée)")
+    ap.add_argument("--commandant", metavar="NOM", help="commandant : sa ligne sort de la liste, son impression "
+                    "va dans config/commandants.json")
+    ap.add_argument("--illustration", metavar="MOT", help="impressions dont l'illustration montre ce motif")
+    return ap
 
-    if len(args) != 1:
-        error("Usage: lanceur.py homogeneise <decklist.txt> [--refresh] "
-              "[--no-clipboard] [--no-vault] [--sortie DOSSIER] [--nom FICHIER] [--commandant NOM] "
-              "[--illustration MOT]")
-        sys.exit(1)
 
-    in_path = Path(args[0])
-    if not in_path.exists():
-        error(f"Fichier introuvable : {in_path}")
-        sys.exit(1)
-
+def homogenise(a, text, stem):
+    """Homogénéise une liste (text : contenu déjà lu, stem : nom du deck pour le rapport ; a : parser()). Rend un
+    dict : lignes (decklist finale, commandant retiré), commandant ((nom, set, numéro) ou None), rapport (données),
+    rapport_json, sets_texte, rapport_texte, illustration (lignes ou None), et les décomptes du message de fin
+    (bilan_final). Rien n'est écrit : controleurs/deck.py écrit rapports/, decklist/ et config/commandants.json.
+    La config des sets est appliquée par l'appelant (apply_config) ; bulk, index et réseau : c5."""
+    force_refresh, commandant, illustration = a.refresh, a.commandant, a.illustration
     muted(f"Configuration des sets ({CONFIG_FILE.name}) : favoris "
           f"{', '.join(s.upper() for s in PREFERRED_SETS) or '—'} ; déconseillés "
           f"{', '.join(sorted(s.upper() for s in BANNED_SETS)) or '—'} ; bannis "
@@ -998,7 +912,7 @@ def homogenise(argv):
     motif_date, motif = art_search(illustration, refresh=force_refresh) if illustration else (None, None)
     primary_index, fallback_index = build_index(motif)
 
-    deck = parse_deck(in_path)
+    deck = parse_lines(text)
     total = len(deck)
 
     custom_names = {k for k, v in get_shared_index_cached().items() if v.get("custom")}
@@ -1136,64 +1050,34 @@ def homogenise(argv):
                             "banni": banni})
             changed += 1
 
-    # Decklist à jour (copiée dans le presse-papier) : <racine>/decklist/<même nom
-    # que le fichier de départ> ; fichiers secondaires : <racine>/rapports/.
-    dest = out_dir or decklist_dir()
-    dest.mkdir(parents=True, exist_ok=True)
-    rep_dir = reports_dir()
-    report_path = rep_dir / (in_path.stem + ".rapport.txt")
-    updated_path = dest / (out_name or in_path.name)
-    if updated_path.resolve() == in_path.resolve() and not ecraser:     # ne jamais écraser l'entrée
-        updated_path = dest / (updated_path.stem + ".homogene" + updated_path.suffix)
-    sets_path = rep_dir / (in_path.stem + ".sets_choisis.txt")
-    illus_path = rep_dir / (in_path.stem + ".illustration.txt")
-
-    if not sans_rapports:
-        data = report_data(in_path.stem, entries, changed, unchanged, not_found, priority_coverage, chosen_order,
-                           banned_chosen_order, total_covered, total_cards)
-        sets_path.write_text(vt.sets_choisis_texte(data), encoding="utf-8")
-        report_path.write_text(vt.homogeneisation_texte(data), encoding="utf-8")
-        report_path.with_name(in_path.stem + ".homogeneisation.json").write_text(json.dumps(
-            {"version": REPORT_JSON_VERSION, "commandant": commandant, "illustration": illustration, "rapport": data},
-            ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        if illustration:
-            illus_path.write_text("\n".join(illustration_report(
-                illustration, motif_date, restricted, res, without_motif, card_allowed, card_allowed_full,
-                card_banned, MOTIF_OK, MOTIF_REJECTED)) + "\n", encoding="utf-8")
-
+    data = report_data(stem, entries, changed, unchanged, not_found, priority_coverage, chosen_order,
+                       banned_chosen_order, total_covered, total_cards)
+    illus = (illustration_report(illustration, motif_date, restricted, res, without_motif, card_allowed,
+                                 card_allowed_full, card_banned, MOTIF_OK, MOTIF_REJECTED) if illustration else None)
     updated_lines = merge_duplicate_lines(updated_lines)   # ex. 18 + 5 Island devenues (SOS) 268
+    cmd = None
     if commandant:                       # son impression sert à la liste Tabletop Simulator du vault
         cmd_line, updated_lines = pop_commander(updated_lines, commandant)
         m = LINE_RE.match(cmd_line or "")
-        if m:                            # config/commandants.json, éditable aussi depuis la page d'aperçu
-            set_commander(updated_path.stem, m.group("name").strip(), m.group("set"), m.group("num"))
-    with open(updated_path, "w", encoding="utf-8") as f:
-        f.write("\n".join(updated_lines) + "\n")
+        if m:
+            cmd = (m.group("name").strip(), m.group("set"), m.group("num"))
+    return {"lignes": updated_lines, "commandant": cmd, "rapport": data,
+            "rapport_json": {"version": REPORT_JSON_VERSION, "commandant": commandant, "illustration": illustration,
+                             "rapport": data},
+            "sets_texte": vt.sets_choisis_texte(data), "rapport_texte": vt.homogeneisation_texte(data),
+            "illustration": illus, "changes": changed, "inchangees": unchanged, "introuvables": not_found,
+            "basiques_changes": basics_changed, "basiques_absents": basics_missing}
 
+
+def bilan_final(res):
+    """Message de fin (décomptes, basiques) ; les liens des fichiers écrits suivent (controleurs/deck.py)."""
     print("\n" + "=" * 60)
-    success(f"Terminé : {changed} changements, {unchanged} déjà optimales, "
-            f"{not_found} introuvables.")
-    if FORCED_BASICS or basics_missing:
-        info(f"Terrains de base forcés en {LAND_FORCED_SET.upper()} : {basics_changed} ligne(s) changée(s)"
+    success(f"Terminé : {res['changes']} changements, {res['inchangees']} déjà optimales, "
+            f"{res['introuvables']} introuvables.")
+    if FORCED_BASICS or res["basiques_absents"]:
+        info(f"Terrains de base forcés en {LAND_FORCED_SET.upper()} : {res['basiques_changes']} ligne(s) changée(s)"
              + (f" ; sans impression {LAND_FORCED_SET.upper()} : "
-                f"{', '.join(sorted(basics_missing))}" if basics_missing else ""))
+                f"{', '.join(sorted(res['basiques_absents']))}" if res["basiques_absents"] else ""))
     else:
         warn(f"Aucun terrain de base du set {LAND_FORCED_SET.upper()} trouvé dans "
              f"le bulk : basiques laissés inchangés (essaie --refresh).")
-    if not sans_rapports:
-        info(f"Sets choisis      : {lien(sets_path)}")
-        info(f"Rapport détaillé  : {lien(report_path)}")
-        if illustration:
-            info(f"Illustration      : {lien(illus_path)}")
-    info(f"Decklist à jour   : {lien(updated_path)}")
-
-    if not no_clipboard:
-        how = copy_to_clipboard("\n".join(updated_lines) + "\n")
-        if how:
-            success(f"Decklist à jour copiée dans le presse-papier ({len(updated_lines)} "
-                    f"lignes, via {how}) : colle-la directement dans Moxfield.")
-        else:
-            warn("Impossible de copier dans le presse-papier (aucun outil trouvé) : "
-                 f"ouvre {updated_path} et copie son contenu.")
-
-    return updated_path

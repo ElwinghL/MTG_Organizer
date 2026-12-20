@@ -66,7 +66,7 @@ class LectureManabase(unittest.TestCase):
 
 class LectureHomogeneise(unittest.TestCase):
     def setUp(self):
-        self.lignes = hs.parse_deck(DECK)
+        self.lignes = hs.parse_lines(DECK.read_text(encoding="utf-8"))
         self.par_nom = {l["name"]: l for l in self.lignes if l["parsed"]}
 
     def test_set_mis_en_majuscules(self):
@@ -114,7 +114,7 @@ class ExportMoxfieldAvecSideboard(unittest.TestCase):
         self.assertEqual([(q, n) for q, n, _s, _nm in vo.parse_deck(self.EXPORT, side=True)], self.SIDE)
 
     def test_homogeneise_harmonise_aussi_le_sideboard(self):
-        lignes = hs.parse_deck(self.EXPORT)
+        lignes = hs.parse_lines(self.EXPORT.read_text(encoding="utf-8"))
         cartes = [(int(l["qty"]), l["name"]) for l in lignes if l["parsed"]]
         mana = [(e["qty"], e["name"]) for e in read_entries(self.EXPORT) if e["name"]]
         self.assertEqual(cartes, mana + self.SIDE)

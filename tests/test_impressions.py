@@ -122,22 +122,24 @@ class ConfigRelueAChaqueHomogeneisation(unittest.TestCase):
     (entrée « sets », page d'aperçu, fichier modifié à la main) vaut pour la suivante."""
 
     def setUp(self):
-        self._vrai = hs.load_config
-        self.addCleanup(lambda: (setattr(hs, "load_config", self._vrai), hs.apply_config(self._vrai())))
+        import sets_config
+        from controleurs import deck as ctrl
+        self.sc, self.ctrl, self._vrai = sets_config, ctrl, sets_config.load_config
+        self.addCleanup(lambda: (setattr(sets_config, "load_config", self._vrai), hs.apply_config(self._vrai())))
 
     def test_config_changee_entre_deux_homogeneisations(self):
         cfg = {"favoris": ["sos"], "interdits": ["tmc"], "bannis": ["sld"], "terrains": "sos",
                "impressions": {"sol ring": ["cmm", "400"]}}
-        hs.load_config = lambda: cfg
-        with self.assertRaises(SystemExit):            # sans liste : arrêt après la relecture de la config
-            hs.homogenise([])
+        self.sc.load_config = lambda: cfg
+        with self.assertRaises(SystemExit):            # liste absente : arrêt après la relecture de la config
+            self.ctrl.homogeneisation(["absente.txt"])
         self.assertEqual((hs.PREFERRED_SETS, hs.BANNED_SETS, hs.HARD_BANNED_SETS, hs.LAND_FORCED_SET),
                          (["sos"], {"tmc"}, {"sld"}, "sos"))
         self.assertEqual(hs.FORCED_PRINTS["sol ring"], ("cmm", "400"))      # la config prime sur le code
         self.assertIn("bojuka bog", hs.FORCED_PRINTS)                        # la table du code reste
         cfg.update(favoris=["fdn"], impressions={})
         with self.assertRaises(SystemExit):
-            hs.homogenise([])
+            self.ctrl.homogeneisation(["absente.txt"])
         self.assertEqual((hs.PREFERRED_SETS, hs.FORCED_PRINTS["sol ring"]), (["fdn"], ("sld", "1494")))
 
 

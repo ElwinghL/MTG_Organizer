@@ -79,7 +79,7 @@ def main(argv=None):
     except ValueError as e:
         sys.exit(str(e))
 
-    from homogeneise_sets import copy_to_clipboard
+    from controleurs.presse_papier import copier as copy_to_clipboard
     todo = steps(deck_file, a.commander)
     for i, (label, text) in enumerate(todo):
         if i:

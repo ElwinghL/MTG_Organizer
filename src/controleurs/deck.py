@@ -30,11 +30,12 @@ import sys
 from pathlib import Path
 
 import choix_cartes
-from controleurs import ecrans
+from controleurs import ecrans, presse_papier
 import equilibrage as eq
 import homogeneise_sets as hs
 import manabase as mb
 import scryfall_bulk as sb
+import sets_config
 import synergie as syn
 from scryfall_bulk import lien
 import vault_obsidian
@@ -248,16 +249,59 @@ def equilibrage(argv):
         if a.interactif and valider(new, deck_path.name, cmd, a.no_clipboard):
             return 0
     if not a.no_clipboard:                 # liste finale : la modifiée, sinon celle analysée
-        how = hs.copy_to_clipboard((new or deck_path).read_text(encoding="utf-8"))
+        how = presse_papier.copier((new or deck_path).read_text(encoding="utf-8"))
         print(f"Liste copiée dans le presse-papier ({how})." if how
               else "Presse-papier indisponible : liste non copiée.")
     return 0
 
 
 def homogeneisation(argv):
-    """Impressions harmonisées, decklist/ écrite, puis le vault (sauf --no-vault)."""
-    path = hs.homogenise([a for a in argv if a != "--no-vault"])
-    if "--no-vault" in argv:
+    """Impressions harmonisées (homogeneise_sets) : rapports/, decklist/, impression du commandant
+    (config/commandants.json), presse-papier, puis le vault (sauf --no-vault)."""
+    a = hs.parser().parse_args(argv)
+    # relue à chaque fois : le lanceur enchaîne les entrées dans un processus, la config a pu changer entre deux
+    hs.apply_config(sets_config.load_config())
+    in_path = Path(a.deck)
+    if not in_path.exists():
+        hs.error(f"Fichier introuvable : {in_path}")
+        sys.exit(1)
+    res = hs.homogenise(a, in_path.read_text(encoding="utf-8"), in_path.stem)
+    dest = Path(a.sortie) if a.sortie else sb.decklist_dir()
+    dest.mkdir(parents=True, exist_ok=True)
+    rep_dir = sb.reports_dir()
+    report_path = rep_dir / f"{in_path.stem}.rapport.txt"
+    sets_path = rep_dir / f"{in_path.stem}.sets_choisis.txt"
+    illus_path = rep_dir / f"{in_path.stem}.illustration.txt"
+    path = dest / (a.nom or in_path.name)
+    if path.resolve() == in_path.resolve() and not a.ecraser:     # ne jamais écraser l'entrée
+        path = dest / (path.stem + ".homogene" + path.suffix)
+    if not a.sans_rapports:
+        sets_path.write_text(res["sets_texte"], encoding="utf-8")
+        report_path.write_text(res["rapport_texte"], encoding="utf-8")
+        (rep_dir / f"{in_path.stem}.homogeneisation.json").write_text(
+            json.dumps(res["rapport_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        if res["illustration"] is not None:
+            illus_path.write_text("\n".join(res["illustration"]) + "\n", encoding="utf-8")
+    if res["commandant"]:                # config/commandants.json, éditable aussi depuis la page d'aperçu
+        sets_config.set_commander(path.stem, *res["commandant"])
+    text = "\n".join(res["lignes"]) + "\n"
+    path.write_text(text, encoding="utf-8")
+    hs.bilan_final(res)
+    if not a.sans_rapports:
+        hs.info(f"Sets choisis      : {lien(sets_path)}")
+        hs.info(f"Rapport détaillé  : {lien(report_path)}")
+        if res["illustration"] is not None:
+            hs.info(f"Illustration      : {lien(illus_path)}")
+    hs.info(f"Decklist à jour   : {lien(path)}")
+    if not a.no_clipboard:
+        how = presse_papier.copier(text)
+        if how:
+            hs.success(f"Decklist à jour copiée dans le presse-papier ({len(res['lignes'])} "
+                       f"lignes, via {how}) : colle-la directement dans Moxfield.")
+        else:
+            hs.warn("Impossible de copier dans le presse-papier (aucun outil trouvé) : "
+                    f"ouvre {path} et copie son contenu.")
+    if a.no_vault:
         return
     hs.info("\nMise à jour du vault Obsidian ...")
     try:

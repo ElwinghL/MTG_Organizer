@@ -932,10 +932,10 @@ class Chaine(unittest.TestCase):
             setattr(mod, nom, val)
         deck = self.tmp / "Deck.txt"
         deck.write_text("1 Ours\n1 Forest\n", encoding="utf-8")
-        import homogeneise_sets as hs
+        from controleurs import presse_papier
         copies = []
-        self.addCleanup(setattr, hs, "copy_to_clipboard", hs.copy_to_clipboard)
-        hs.copy_to_clipboard = lambda t: copies.append(t) or "test"
+        self.addCleanup(setattr, presse_papier, "copier", presse_papier.copier)
+        presse_papier.copier = lambda t: copies.append(t) or "test"
         valides = []                                   # question « Valider ce deck ? » : non
         from controleurs import deck as ctrl
         self.addCleanup(setattr, ctrl, "valider", ctrl.valider)
