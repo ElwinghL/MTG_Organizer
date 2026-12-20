@@ -4,6 +4,7 @@ decklist/*
 originaux/*
 !originaux/.gitkeep
 /*.txt
+!/requirements.txt
 
 # Cartes maison (amis) : seul le modèle est versionné
 custom/*
