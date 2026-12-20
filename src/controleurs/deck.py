@@ -398,16 +398,27 @@ _DECK_ENTRIES = ("chaine", "manabase", "chaine.py", "manabase.py")
 
 
 def load_history():
-    import json
-    out = []
+    """Lancements historisés (vault/.historique.jsonl). Fichier absent : historique vide. Ligne illisible : arrêt,
+    sinon la relance reprendrait sans bruit des options plus anciennes pour ce deck."""
+    if not HISTORY_FILE.exists():
+        return []
     try:
-        for ln in HISTORY_FILE.read_text(encoding="utf-8").splitlines():
-            try:
-                out.append(json.loads(ln))
-            except ValueError:
-                pass
-    except OSError:
-        pass
+        lignes = HISTORY_FILE.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as e:
+        sys.exit(f"Historique illisible : {HISTORY_FILE} ({e}).")
+    out = []
+    for n, ln in enumerate(lignes, 1):
+        if not ln.strip():
+            continue
+        try:
+            e = json.loads(ln)
+        except ValueError as err:
+            e, why = None, err
+        else:
+            why = "objet attendu"
+        if not isinstance(e, dict):
+            sys.exit(f"{HISTORY_FILE}, ligne {n} illisible ({why}) : corrige ou supprime cette ligne, puis relance.")
+        out.append(e)
     return out
 
 
@@ -444,14 +455,14 @@ def merge_options(hist, extra):
 def log(cmd):
     """Historise un lancement dans vault/.historique.jsonl (lu par le vault et par la relance)."""
     import datetime
-    import json
     try:
         HISTORY_FILE.parent.mkdir(exist_ok=True)
         with open(HISTORY_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps({"date": datetime.datetime.now().isoformat(timespec="seconds"),
                                 "cmd": [str(a) for a in cmd]}, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+    except OSError as e:                 # le lancement continue ; seule la relance perdra ces options
+        print(f"Attention : lancement non historisé dans {HISTORY_FILE} ({e}) ; la relance ne retrouvera pas "
+              "ces options.", file=sys.stderr)
 
 
 def deck_command(deck, full, sans_equilibrage):
