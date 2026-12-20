@@ -1,5 +1,7 @@
 """Index Scryfall en lecture seule : ni téléchargement ni reconstruction (les tests sur l'index réel s'en servent)."""
+import contextlib
 import gzip
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,6 +44,38 @@ class IndexEnLectureSeule(unittest.TestCase):
         donnees.save_index("shared", sig, ({"ours": {"name": "Ours"}}, {}))
         oracle, _alias = donnees.get_shared_index(lecture_seule=True)
         self.assertEqual(oracle, {"ours": {"name": "Ours"}})
+
+    def test_index_illisible_echoue_au_lieu_d_etre_ignore(self):
+        with gzip.open(donnees.CACHE_FILE, "wt", encoding="utf-8") as f:
+            f.write("[\n]\n")
+        donnees._index_path("shared").write_bytes(b"coupe en plein")
+        with self.assertRaises(RuntimeError) as e:
+            donnees.get_shared_index(lecture_seule=True)
+        self.assertIn("illisible", str(e.exception))
+
+
+class IndexIllisible(unittest.TestCase):
+    """Usage normal : un .idx abîmé se signale, puis l'appelant reconstruit l'index."""
+
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dossier.cleanup)
+        self.addCleanup(setattr, donnees, "CACHE_FILE", donnees.CACHE_FILE)
+        donnees.CACHE_FILE = Path(self._dossier.name) / "bulk.jsonl.gz"
+        with gzip.open(donnees.CACHE_FILE, "wt", encoding="utf-8") as f:
+            f.write("[\n]\n")
+
+    def test_message_puis_none(self):
+        donnees._index_path("tokens").write_bytes(b"\x80\x05coupe")
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            self.assertIsNone(donnees.load_index("tokens", "sig"))
+        self.assertIn("illisible", sortie.getvalue())
+
+    def test_index_valide_relu(self):
+        donnees.save_index("tokens", "sig", {"a": 1})
+        self.assertEqual(donnees.load_index("tokens", "sig"), {"a": 1})
+        self.assertIsNone(donnees.load_index("tokens", "autre"))
 
 
 class EcritureSure(unittest.TestCase):

@@ -357,20 +357,25 @@ def _index_path(name):
     return CACHE_FILE.with_name(f"{CACHE_FILE.name}.{name}.idx")
 
 
-def load_index(name, signature):
-    """Renvoie l'index mis en cache, ou None s'il est absent / périmé
-    (bulk modifié, ou code/réglages différents)."""
+def load_index(name, signature, lecture_seule=False):
+    """Renvoie l'index mis en cache, ou None s'il est absent / périmé (bulk modifié, ou code/réglages différents).
+    Illisible (fichier coupé, abîmé) : message puis None, l'appelant le reconstruit ; en lecture seule, RuntimeError
+    (un test sur l'index réel doit échouer, pas être ignoré comme si l'index manquait)."""
     path = _index_path(name)
     if not path.exists() or not CACHE_FILE.exists():
         return None
     try:
         with open(path, "rb") as f:
             blob = pickle.load(f)
-        if blob.get("bulk") == _bulk_fingerprint() and blob.get("sig") == signature:
-            return blob["data"]
-    except Exception:
-        pass
-    return None
+        fresh = blob.get("bulk") == _bulk_fingerprint() and blob.get("sig") == signature
+        return blob["data"] if fresh else None
+    except Exception as e:         # pickle lève des types variés (UnpicklingError, EOFError, ...) sur un fichier abîmé
+        if lecture_seule:
+            raise RuntimeError(f"{path} illisible ({type(e).__name__}: {e}) : relance la chaîne pour le "
+                               "reconstruire") from e
+        print(_c("33", f"Cache d'index {path.name} illisible ({type(e).__name__}: {e}) : reconstruction."),
+              flush=True)
+        return None
 
 
 def save_index(name, signature, data):
@@ -442,7 +447,7 @@ def get_shared_index(force=False, lecture_seule=False):
         print(_c("33", "Fichier Scryfall absent : téléchargement automatique."), flush=True)
         download_bulk_file()
     sig = sb.make_signature(sb.build_shared, sb._front_type, sb.SKIP_LAYOUTS)
-    data = None if force else load_index("shared", sig)
+    data = None if force else load_index("shared", sig, lecture_seule)
     if data is None and lecture_seule:
         return None
     if data is not None:
