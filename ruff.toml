@@ -1,0 +1,6 @@
+# ruff check : mêmes règles que pyflakes (F), mais les « # noqa » sont respectés.
+# ruff format : reformatage du dépôt prévu après l'étape c de la refonte, d'ici là non bloquant en CI.
+line-length = 120
+
+[lint]
+select = ["F"]

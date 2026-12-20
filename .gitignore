@@ -5,6 +5,7 @@ originaux/*
 !originaux/.gitkeep
 /*.txt
 !/requirements.txt
+!/requirements-dev.txt
 
 # Cartes maison (amis) : seul le modèle est versionné
 custom/*
@@ -38,6 +39,11 @@ scryfall_data/*
 .venv/
 __pycache__/
 *.pyc
+
+# Couverture des tests (coverage run, coverage json, coverage html)
+.coverage
+coverage.json
+htmlcov/
 
 # Instructions Claude propres à un PC (nom de l'utilisateur...)
 .claude/rules/*.local.md
