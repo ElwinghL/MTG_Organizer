@@ -205,28 +205,41 @@ class SortieDeLHomogeneisation(unittest.TestCase):
         self.entree = self.tmp / "Deck.txt"
         self.entree.write_text("1 Ours\n", encoding="utf-8")
 
-    def lancer(self, *opts):
+    def lancer(self, *opts, vault=False):
         import contextlib
         import io
         with contextlib.redirect_stdout(io.StringIO()):
-            self.ctrl.homogeneisation([str(self.entree), "--sortie", str(self.tmp), "--no-clipboard", "--no-vault",
-                                       *opts])
+            self.ctrl.homogeneisation([str(self.entree), "--sortie", str(self.tmp), "--no-clipboard",
+                                       *([] if vault else ["--no-vault"]), *opts])
 
-    def test_meme_dossier_sans_ecraser_entree_intacte(self):
+    def test_meme_dossier_sans_ecraser_copie_dans_rapports(self):
+        # dans decklist/, deck_files prendrait la copie pour un deck (relance, vault, aperçu)
         self.lancer()
         self.assertEqual(self.entree.read_text(encoding="utf-8"), "1 Ours\n")
-        self.assertEqual((self.tmp / "Deck.homogene.txt").read_text(encoding="utf-8"), "1 Ours (M21) 1\n")
+        self.assertEqual((self.tmp / "rapports" / "Deck.homogene.txt").read_text(encoding="utf-8"),
+                         "1 Ours (M21) 1\n")
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["Deck.txt", "rapports"])
+        self.assertEqual(self.commandants, [("Deck", "Chef", "M21", "2")])
+
+    def test_copie_sans_mise_a_jour_du_vault(self):
+        vus = []
+        self.addCleanup(setattr, self.ctrl.vault_obsidian, "main", self.ctrl.vault_obsidian.main)
+        self.ctrl.vault_obsidian.main = vus.append
+        self.lancer(vault=True)
+        self.assertEqual(vus, [])
+        self.lancer("--nom", "Final.txt", vault=True)
+        self.assertEqual(vus, [[str(self.tmp / "Final.txt"), "--cartes", "--rulings"]])
 
     def test_ecraser_remplace_l_entree(self):
         self.lancer("--ecraser")
         self.assertEqual(self.entree.read_text(encoding="utf-8"), "1 Ours (M21) 1\n")
 
     def test_sans_rapports_rien_dans_rapports(self):
-        self.lancer("--sans-rapports")
+        self.lancer("--sans-rapports", "--nom", "Final.txt")
         self.assertEqual(list((self.tmp / "rapports").iterdir()), [])
 
     def test_rapports_ecrits(self):
-        self.lancer()
+        self.lancer("--nom", "Final.txt")
         self.assertEqual(sorted(p.name for p in (self.tmp / "rapports").iterdir()),
                          ["Deck.homogeneisation.json", "Deck.rapport.txt", "Deck.sets_choisis.txt"])
 

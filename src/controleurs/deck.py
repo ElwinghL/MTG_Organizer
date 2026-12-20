@@ -286,8 +286,10 @@ def homogeneisation(argv):
     sets_path = rep_dir / f"{in_path.stem}.sets_choisis.txt"
     illus_path = rep_dir / f"{in_path.stem}.illustration.txt"
     path = dest / (a.nom or in_path.name)
-    if path.resolve() == in_path.resolve() and not a.ecraser:     # ne jamais écraser l'entrée
-        path = dest / (path.stem + ".homogene" + path.suffix)
+    deck = path.stem                     # nom du deck : le commandant y est noté, jamais sous « X.homogene »
+    copie = path.resolve() == in_path.resolve() and not a.ecraser
+    if copie:                            # ne jamais écraser l'entrée ; la copie va dans rapports/ : dans decklist/,
+        path = rep_dir / f"{deck}.homogene{path.suffix}"     # deck_files la prendrait pour un deck
     if not a.sans_rapports:
         sets_path.write_text(vt.sets_choisis_texte(res["rapport"]), encoding="utf-8")
         report_path.write_text(vt.homogeneisation_texte(res["rapport"]), encoding="utf-8")
@@ -296,7 +298,7 @@ def homogeneisation(argv):
         if res["illustration"] is not None:
             illus_path.write_text("\n".join(res["illustration"]) + "\n", encoding="utf-8")
     if res["commandant"]:                # config/commandants.json, éditable aussi depuis la page d'aperçu
-        config.set_commander(path.stem, *res["commandant"])
+        config.set_commander(deck, *res["commandant"])
     text = "\n".join(res["lignes"]) + "\n"
     donnees.ecrire_texte(path, text)              # decklist/ : jamais laissée vide ou coupée
     hs.bilan_final(res)
@@ -315,6 +317,9 @@ def homogeneisation(argv):
             hs.warn("Impossible de copier dans le presse-papier (aucun outil trouvé) : "
                     f"ouvre {path} et copie son contenu.")
     if a.no_vault:
+        return
+    if copie:                            # le deck d'entrée est inchangé ; la copie n'a pas de note dans le vault
+        hs.info("\nVault Obsidian inchangé : la liste d'entrée n'a pas été modifiée (--ecraser pour la remplacer).")
         return
     hs.info("\nMise à jour du vault Obsidian ...")
     try:
