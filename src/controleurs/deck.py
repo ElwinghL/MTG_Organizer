@@ -298,7 +298,7 @@ def homogeneisation(argv):
     if res["commandant"]:                # config/commandants.json, éditable aussi depuis la page d'aperçu
         config.set_commander(path.stem, *res["commandant"])
     text = "\n".join(res["lignes"]) + "\n"
-    path.write_text(text, encoding="utf-8")
+    donnees.ecrire_texte(path, text)              # decklist/ : jamais laissée vide ou coupée
     hs.bilan_final(res)
     if not a.sans_rapports:
         hs.info(f"Sets choisis      : {lien(sets_path)}")

@@ -8,7 +8,7 @@ import sys
 
 import choix_cartes as cc
 import sets_config as sc
-from controleurs.donnees import ROOT
+from controleurs.donnees import ROOT, ecrire_texte
 
 CONFIG_FILE = ROOT / "config" / "sets_config.json"
 COMMANDERS_FILE = ROOT / "config" / "commandants.json"
@@ -39,8 +39,7 @@ def _read(path):
 
 
 def _write(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    ecrire_texte(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 # ---------------------------------------------------------------------------

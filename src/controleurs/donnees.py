@@ -31,6 +31,7 @@ Depuis le 20 juillet 2026 Scryfall ne fournit plus que du JSONL compressé
 import gzip
 import json
 import lzma
+import os
 import pickle
 import re
 import sys
@@ -329,6 +330,23 @@ def download_rulings(force=False):
 # ---------------------------------------------------------------------------
 # Cache d'index (mutualisé : chaque outil y range l'index qu'il construit)
 # ---------------------------------------------------------------------------
+
+def ecrire_texte(path, text):
+    """Écrit text (UTF-8) dans path sans jamais laisser un fichier vide ou coupé (Ctrl+C, plantage, disque plein) :
+    fichier temporaire dans le même dossier, écrit jusqu'au disque, puis os.replace, qui remplace d'un coup."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.part")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
 
 def _bulk_fingerprint():
     st = CACHE_FILE.stat()

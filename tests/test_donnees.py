@@ -44,5 +44,31 @@ class IndexEnLectureSeule(unittest.TestCase):
         self.assertEqual(oracle, {"ours": {"name": "Ours"}})
 
 
+class EcritureSure(unittest.TestCase):
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dossier.cleanup)
+        self.f = Path(self._dossier.name) / "sous" / "choix.json"
+
+    def test_ecrit_et_ne_laisse_rien_a_cote(self):
+        donnees.ecrire_texte(self.f, "nouveau\n")
+        donnees.ecrire_texte(self.f, "remplacé\n")
+        self.assertEqual(self.f.read_text(encoding="utf-8"), "remplacé\n")
+        self.assertEqual([x.name for x in self.f.parent.iterdir()], ["choix.json"])
+
+    def test_ecriture_interrompue_garde_l_ancien_fichier(self):
+        donnees.ecrire_texte(self.f, "ancien\n")
+        vrai = donnees.os.fsync
+        self.addCleanup(setattr, donnees.os, "fsync", vrai)
+
+        def coupure(fd):
+            raise KeyboardInterrupt
+        donnees.os.fsync = coupure                     # Ctrl+C pendant l'écriture
+        with self.assertRaises(KeyboardInterrupt):
+            donnees.ecrire_texte(self.f, "nouveau, coupé")
+        self.assertEqual(self.f.read_text(encoding="utf-8"), "ancien\n")
+        self.assertEqual([x.name for x in self.f.parent.iterdir()], ["choix.json"])
+
+
 if __name__ == "__main__":
     unittest.main()

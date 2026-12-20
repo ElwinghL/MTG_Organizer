@@ -369,8 +369,8 @@ def migrate_memo(state):
 def save_state(state):
     try:
         data = {k: v for k, v in state.items() if not k.startswith("_")}
-        STATE_FILE.parent.mkdir(exist_ok=True)
-        STATE_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        from controleurs.donnees import ecrire_texte
+        ecrire_texte(STATE_FILE, json.dumps(data, ensure_ascii=False))
     except Exception:
         pass
 
