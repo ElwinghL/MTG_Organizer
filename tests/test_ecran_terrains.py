@@ -220,9 +220,12 @@ class Boucle(unittest.TestCase):
         self._dossier.cleanup()
 
     def store(self, args=None):
-        """Écritures de l'écran : celles du contrôleur, dans la config de test (sc.CONFIG_FILE)."""
+        """Écritures de l'écran : celles du contrôleur, dans la config de test (sc.CONFIG_FILE) ; le rapport des
+        relances n'est pas affiché (les faux résultats de run n'en ont pas)."""
         from controleurs import deck
-        return deck.LandStore("Deck", None, args or argparse.Namespace())
+        st = deck.LandStore("Deck", None, args or argparse.Namespace())
+        st.afficher = lambda res: None
+        return st
 
     def res(self, deck, cuts, adds, imposed=(), cap=None, basics=()):
         """Faux résultat de run : deck = {nom : qté} de la liste d'entrée."""

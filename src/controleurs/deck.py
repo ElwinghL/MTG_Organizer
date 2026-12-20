@@ -125,6 +125,14 @@ def valider(path, deck_name, cmd, no_clipboard=False, ask=input):
     return True
 
 
+def afficher_manabase(res):
+    """Rapport de la manabase dans la console (après chaque passage, relances de l'écran des terrains comprises)."""
+    print()                              # sépare le rapport des messages de progression
+    for s, colr, ou in vt.manabase_lignes(res["report_json"]["rapport"]):
+        if ou != "fichier":
+            print(mb._c(colr, s) if colr else s, flush=True)
+
+
 class LandStore:
     """Écritures de l'écran des terrains (touches b, e, d, r, planchers, journal) et choix relus avant une relance :
     LandSession n'écrit rien elle-même."""
@@ -134,6 +142,7 @@ class LandStore:
     set_floor = staticmethod(choix_cartes.set_floor)
     retire_land = staticmethod(choix_cartes.retire_land)
     prefs = staticmethod(choix_cartes.load_choix)
+    afficher = staticmethod(afficher_manabase)
 
     def __init__(self, stem, cmd, args):
         from journal_choix import Journal
@@ -148,7 +157,8 @@ def write_manabase(stem, res):
     (rapport, liste proposée)."""
     rep_dir = donnees.reports_dir()
     report = rep_dir / f"{stem}.manabase.txt"
-    report.write_text(res["report_text"], encoding="utf-8")
+    report.write_text("\n".join(s for s, _, ou in vt.manabase_lignes(res["report_json"]["rapport"])
+                                 if ou != "console") + "\n", encoding="utf-8")
     (rep_dir / f"{stem}.manabase.json").write_text(
         json.dumps(res["report_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     prop = rep_dir / f"{stem}.manabase_proposee.txt"
@@ -210,6 +220,7 @@ def manabase(argv):
     cards = _cards(oracle)
     syn.load_creature_types(cards, mb.BASIC_TYPE_COLOR)
     res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, choix_cartes.load_choix())
+    afficher_manabase(res)
     stem = Path(deck_name).stem
     if args.interactif:
         # Rapport à jour dans rapports/ même si l'écran est quitté par Ctrl+C ou une erreur.
@@ -280,8 +291,8 @@ def homogeneisation(argv):
     if path.resolve() == in_path.resolve() and not a.ecraser:     # ne jamais écraser l'entrée
         path = dest / (path.stem + ".homogene" + path.suffix)
     if not a.sans_rapports:
-        sets_path.write_text(res["sets_texte"], encoding="utf-8")
-        report_path.write_text(res["rapport_texte"], encoding="utf-8")
+        sets_path.write_text(vt.sets_choisis_texte(res["rapport"]), encoding="utf-8")
+        report_path.write_text(vt.homogeneisation_texte(res["rapport"]), encoding="utf-8")
         (rep_dir / f"{in_path.stem}.homogeneisation.json").write_text(
             json.dumps(res["rapport_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         if res["illustration"] is not None:

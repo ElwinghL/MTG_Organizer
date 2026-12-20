@@ -29,6 +29,15 @@ class DossiersDesDecks(unittest.TestCase):
         self.assertEqual(sorted(s["entree"] for s in la.SCRIPTS if s["entree"] not in ENTREES), [])
 
 
+    def test_aucun_modele_n_importe_les_vues(self):
+        # décision d'Elwingh (2026-12-20) : un modèle ne fabrique jamais de texte de vue, le contrôleur appelle vues/
+        import re
+        # vault_obsidian : refondu à l'étape c6 (contrôleur du vault), il importe encore vues.texte d'ici là
+        exceptions = {"vault_obsidian.py"}
+        fautifs = [p.name for p in (RACINE / "src").glob("*.py") if p.name not in exceptions
+                   and re.search(r"^\s*(import vues|from vues)\b", p.read_text(encoding="utf-8"), re.M)]
+        self.assertEqual(fautifs, [])
+
     def test_erreur_inattendue_retour_au_menu(self):
         # un bug dans une entrée : diagnostic et trace, code 1, le menu reprend (pas de sortie du lanceur)
         import contextlib

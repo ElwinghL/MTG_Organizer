@@ -8,7 +8,6 @@ from pathlib import Path
 
 from aide import RACINE
 from controleurs import deck as chaine
-import scryfall_bulk as sb
 from controleurs import donnees
 
 
@@ -91,13 +90,17 @@ class EcrituresDeLaManabase(unittest.TestCase):
     def test_trois_fichiers_dans_rapports(self):
         with tempfile.TemporaryDirectory() as d:
             vrai = donnees.reports_dir
-            self.addCleanup(setattr, sb, "reports_dir", vrai)
+            self.addCleanup(setattr, donnees, "reports_dir", vrai)
             donnees.reports_dir = lambda: Path(d)
-            res = {"report_text": "Rapport\n", "report_json": {"version": 1, "rapport": {"terrains": 36}},
+            # mise en forme : vues/texte.py ; les lignes « console » ne vont pas dans le fichier
+            self.addCleanup(setattr, chaine.vt, "manabase_lignes", chaine.vt.manabase_lignes)
+            chaine.vt.manabase_lignes = lambda rap: [(f"Terrains {rap['terrains']}", None, "tous"),
+                                                     ("Pour la console", None, "console")]
+            res = {"report_json": {"version": 1, "rapport": {"terrains": 36}},
                    "proposal": ["1 Forest", "1 Sol Ring"]}
             report, prop = chaine.write_manabase("Deck", res)
             self.assertEqual((report.read_text(encoding="utf-8"), prop.read_text(encoding="utf-8")),
-                             ("Rapport\n", "1 Forest\n1 Sol Ring\n"))
+                             ("Terrains 36\n", "1 Forest\n1 Sol Ring\n"))
             self.assertEqual((report.name, prop.name), ("Deck.manabase.txt", "Deck.manabase_proposee.txt"))
             import json
             self.assertEqual(json.loads((Path(d) / "Deck.manabase.json").read_text(encoding="utf-8")),

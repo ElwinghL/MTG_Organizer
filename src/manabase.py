@@ -90,7 +90,6 @@ from pathlib import Path
 from scryfall_bulk import LINE_RE
 import manabase_optim as mo
 import regles_speciales as rs
-import vues.texte as vt
 from synergie import (CREATURE_TYPES, TRIBAL, cited_creature_types, creature_words,  # noqa: F401
                       profile, relevance, strip_reminder as _strip_reminder)
 
@@ -1883,13 +1882,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
                                          "plus_haut_mieux": higher_better, "type": kind}
                                         for label, key, higher_better, kind in rows]}
 
-    # --- Rapport (écrit par le contrôleur) ---
-    lines = vt.manabase_lignes(rap)
-    print()                              # sépare le rapport des messages de progression
-    for s, colr, ou in lines:
-        if ou != "fichier":
-            print(_c(colr, s) if colr else s, flush=True)
-    report_text = "\n".join(s for s, _, ou in lines if ou != "console") + "\n"
+    # --- Rapport en données (affiché et écrit par le contrôleur, mis en forme par vues/texte.py) ---
     options = {k: v for k, v in vars(args).items() if k != "deck"}
     report_json = {"version": 1, "commandant": cmd["name"] if cmd is not None else None, "options": options,
                    "empreinte": options_hash(options), "rapport": rap}
@@ -1915,7 +1908,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     desc.update({c["name"]: utility_label(c, identity) for c in util_adds})
     for nm_, mn_ in floor.items():
         desc.setdefault(card_of[nm_]["name"], "basique")
-    return {"report_text": report_text, "report_json": report_json, "proposal": proposal, "cmd": cmd,
+    return {"report_json": report_json, "proposal": proposal, "cmd": cmd,
             "cuts": cut_q, "adds": add_q, "lands": n_lands, "desc": desc, "apply": apply, "total": deck_size0, "land_cap": land_cap,
             "imposed": [(n, "imposé par règle (" + ("--biland" if n.lower() in FORCE_BILANDS else "manabase") + ")")
                         for n in imposed],
@@ -2090,6 +2083,7 @@ class LandSession:
         self.res = res = run(self.args, parse_lines("\n".join(self.work)), self.deck_name, self.cards, self.alias,
                              self.store.prefs(), self.keep, self.refuse,
                              trim=max(over, size_over) or (None if lowered else 0), basics=self.exact)
+        self.store.afficher(res)
         self.msg = (f"{total} cartes pour {self.args.taille} : retraits proposés jusqu'à la taille du deck."
                     if size_over else
                     f"{sum(lands.values())} terrains pour un plafond de {cap} : nouvelles propositions de retrait."

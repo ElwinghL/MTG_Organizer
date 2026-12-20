@@ -49,7 +49,6 @@ import re
 import difflib
 from collections import Counter
 from scryfall_bulk import LINE_RE
-import vues.texte as vt
 
 # ---------------------------------------------------------------------------
 # Couleurs terminal (ANSI), désactivées automatiquement si la sortie n'est
@@ -890,8 +889,8 @@ def afficher_config():
 
 def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda name: None):
     """Homogénéise une liste (text : contenu déjà lu, stem : nom du deck pour le rapport ; a : parser()). Rend un
-    dict : lignes (decklist finale, commandant retiré), commandant ((nom, set, numéro) ou None), rapport (données),
-    rapport_json, sets_texte, rapport_texte, illustration (lignes ou None), et les décomptes du message de fin
+    dict : lignes (decklist finale, commandant retiré), commandant ((nom, set, numéro) ou None), rapport (données,
+    mis en forme par vues/texte.py dans le contrôleur), rapport_json, illustration (lignes ou None), et les décomptes du message de fin
     (bilan_final). Rien n'est écrit : controleurs/deck.py écrit rapports/, decklist/ et config/commandants.json.
     La config des sets est appliquée par l'appelant (apply_config). oracle, alias : index partagé ; motif :
     (date, {(set, numéro)}) de --illustration (donnees.art_search) ; fuzzy(nom) : nom Scryfall le plus proche
@@ -1052,7 +1051,6 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
     return {"lignes": updated_lines, "commandant": cmd, "rapport": data,
             "rapport_json": {"version": REPORT_JSON_VERSION, "commandant": commandant, "illustration": illustration,
                              "rapport": data},
-            "sets_texte": vt.sets_choisis_texte(data), "rapport_texte": vt.homogeneisation_texte(data),
             "illustration": illus, "changes": changed, "inchangees": unchanged, "introuvables": not_found,
             "basiques_changes": basics_changed, "basiques_absents": basics_missing}
 
