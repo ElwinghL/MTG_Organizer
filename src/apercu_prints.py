@@ -15,16 +15,16 @@ choix, rouge = évitée, selon les règles de homogeneise_sets.py), avec :
                   homogénéisation.
 
 Le script lance un petit serveur local (127.0.0.1) et ouvre la page ; Ctrl+C pour arrêter. Les images
-viennent du CDN de Scryfall (il faut une connexion).
+viennent du CDN de Scryfall (il faut une connexion). La page est faite de fichiers statiques
+(src/vues/web/apercu/) ; le serveur ne fournit que des données JSON, que la page affiche.
 
 Utilisation :
-    python3 src/apercu_prints.py                 premier deck de decklist/ (un menu permet d'en changer)
-    python3 src/apercu_prints.py Kenrith         nom (ou début de nom) d'un deck, ou chemin
-    python3 src/apercu_prints.py --port 8800 --refresh
+    lanceur.py apercu                 premier deck de decklist/ (un menu permet d'en changer)
+    lanceur.py apercu Kenrith         nom (ou début de nom) d'un deck, ou chemin
+    lanceur.py apercu --port 8800 --refresh
 """
 
 import argparse
-import html
 from collections import Counter
 import json
 import mimetypes
@@ -45,6 +45,10 @@ import sets_config as sc  # noqa: E402
 import vault_obsidian as vo  # noqa: E402
 from vault_obsidian import lookup  # noqa: E402
 
+WEB = Path(__file__).resolve().parent / "vues" / "web" / "apercu"
+# liste fermée : le serveur ne sert aucun autre fichier (pas de chemin construit à partir de l'URL)
+STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/apercu.css": ("apercu.css", "text/css; charset=utf-8"),
+          "/apercu.js": ("apercu.js", "text/javascript; charset=utf-8")}
 ORIGINS = {"choisi": "choisi", "force": "forcé", "prefere": "préféré", "algo": "algo", "aucune": "sans impression"}
 STATE_LABELS = (("favori", "★ Favori"), ("neutre", "Neutre"),
                 ("deconseille", "⚠ Déconseillé"), ("banni", "⛔ Banni"))
@@ -143,29 +147,19 @@ def all_tokens(oracle, find, links, prints):
     return out
 
 
-def build_tokens_html(decks, tokens, prints, cfg, token):
-    """Page du mode Jetons : un jeton par tuile, impression forcée ou choisie par l'algo."""
-    esc = html.escape
+def tokens_page(tokens, prints, cfg):
+    """Mode Jetons, en données : un jeton par tuile, impression forcée (config) ou la plus choisie par l'algo."""
     forced = cfg.get("jetons", {})
-    out = [_head("Jetons (tous les decks)", decks, None),
-           "<div class='grid'><p class='intro'>Jetons créés par les cartes de toutes les decklists. Sans forçage, le vault choisit "
-           "pour chaque deck le set de jetons d'un set du deck. Clic sur un jeton : <b>Forcer</b> une impression "
-           "pour tous les decks, ou <b>Laisser faire l'algo</b>.</p>"]
+    out = []
     for key, tk in sorted(tokens.items(), key=lambda kv: kv[1]["name"]):
         picks = Counter(tk["decks"].values())
         if key in forced:
-            (s, n), o, note = forced[key][:2], "choisi", ""
+            (s, n), o, variantes = forced[key][:2], "choisi", 0
         else:
-            (s, n), o = picks.most_common(1)[0][0], "algo"
-            note = f" · {len(picks)} impressions selon le deck" if len(picks) > 1 else ""
-        img = prints[key].get("img", {}).get((s, n), "")
-        out.append(f"<div class='tile' data-key='{esc(key)}' data-name='{esc(tk['name'], quote=True)}' "
-                   f"data-set='{esc(s)}' data-num='{esc(n)}' title='{esc(', '.join(sorted(tk['decks'])))}'>"
-                   f"<img class='img' loading='lazy' src='{esc(img)}'><div>{esc(tk['name'])}</div>"
-                   f"<div class='cap'>{esc(s.upper())} {esc(n)}</div><span class='o o-{o}'>{ORIGINS[o]}</span>"
-                   f"<div class='lbl'>{len(tk['decks'])} deck(s){esc(note)}</div></div>")
-    out.append(_foot("", token))
-    return "\n".join(out)
+            (s, n), o, variantes = picks.most_common(1)[0][0], "algo", len(picks)
+        out.append({"key": key, "name": tk["name"], "set": s, "num": n, "img": prints[key].get("img", {}).get((s, n), ""),
+                    "origine": o, "decks": sorted(tk["decks"]), "variantes": variantes if variantes > 1 else 0})
+    return out
 
 
 def token_prints(key, prints):
@@ -177,152 +171,11 @@ def token_prints(key, prints):
     return sorted(sets.values(), key=lambda x: x["code"])
 
 
-CSS = """
-body{font-family:system-ui,sans-serif;margin:0;background:#1d1f23;color:#e6e6e6;height:100vh;display:flex;flex-direction:column}
-main{flex:1;display:flex;min-height:0}
-header{background:#111;padding:8px 16px;z-index:5;border-bottom:1px solid #333;
-    display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
-h1{margin:0;font-size:18px} #msg{color:#8ab4f8;font-size:13px}
-.legend{font-size:12px;color:#aaa} .legend b{padding:0 6px;border-radius:4px;color:#000}
-.grid{flex:1;overflow:auto;display:flex;flex-wrap:wrap;align-content:flex-start;gap:10px;padding:16px} .sec{flex-basis:100%;margin:8px 0 0;font-size:15px;color:#aaa}
-.tile{width:146px;font-size:11px;text-align:center;cursor:pointer}
-.tile img,.ph{width:146px;height:204px;border-radius:7px;border:3px solid #555;background:#333;display:block}
-.intro{flex-basis:100%;margin:0;color:#aaa;font-size:13px}
-.ph{display:flex;align-items:center;justify-content:center;color:#999;box-sizing:border-box;padding:6px}
-.tile.sel img{outline:3px solid #8ab4f8}
-.o{display:inline-block;margin-top:2px;padding:0 6px;border-radius:4px;color:#000;font-weight:600}
-.o-choisi{background:#8ab4f8} .o-force{background:#c297ff} .o-prefere{background:#ffd700}
-.o-algo{background:#ccc} .o-aucune{background:#f85149}
-#panel{flex:0 0 50%;overflow:auto;background:#26292e;border-left:2px solid #444;
-    padding:12px 16px;box-sizing:border-box;display:none}
-#panel h2{margin:0 0 8px;font-size:18px;display:flex;gap:10px}
-#panel .close{margin-left:auto;cursor:pointer;background:#333;color:#ddd;border:1px solid #555;border-radius:5px}
-.set{margin:8px 0;padding:8px;background:#1d1f23;border-radius:8px}
-.set h3{margin:0 0 6px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.set h3 small{color:#999;font-weight:400}
-.st{margin-left:auto;display:flex;gap:4px}
-button{background:#333;color:#ddd;border:1px solid #555;border-radius:5px;padding:2px 8px;font-size:12px;cursor:pointer}
-button:hover{background:#444}
-.st button.act{color:#000;font-weight:700}
-.st button[data-s=favori].act{background:#ffd700} .st button[data-s=neutre].act{background:#ccc}
-.st button[data-s=deconseille].act{background:#e3a008} .st button[data-s=banni].act{background:#f85149}
-.row{display:flex;flex-wrap:wrap;gap:8px}
-.pr{width:122px;font-size:11px;text-align:center}
-.pr img{width:122px;height:170px;border-radius:6px;border:3px solid #555;display:block}
-.pr.ok img{border-color:#3fb950} .pr.mid img{border-color:#e3a008} .pr.bad img{border-color:#f85149;opacity:.8}
-.pr.cur img{outline:3px solid #8ab4f8} .pr .lbl{color:#aaa}
-"""
-
-JS = """
-const TOKEN = "__TOKEN__", DECK = __DECK__;
-const msg = t => document.getElementById('msg').textContent = t;
-async function api(path, body){
-  const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json','X-Token':TOKEN},
-    body:JSON.stringify(body)} : {headers:{'X-Token':TOKEN}});
-  if(!r.ok) throw new Error(await r.text());
-  return r.json();
-}
-const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let current = null;
-async function showPrints(tile){
-  document.querySelectorAll('.tile.sel').forEach(t => t.classList.remove('sel'));
-  tile.classList.add('sel'); current = tile;
-  const panel = document.getElementById('panel');
-  panel.style.display = 'block'; panel.innerHTML = 'Chargement...';
-  try{
-    const sets = await api(tile.dataset.key ? '/api/token_prints?key='+encodeURIComponent(tile.dataset.key)
-      : '/api/prints?deck='+encodeURIComponent(DECK)+'&card='+encodeURIComponent(tile.dataset.name));
-    const curSet = tile.dataset.set, curNum = tile.dataset.num;
-    panel.innerHTML = '<h2>'+esc(tile.dataset.name)+(tile.dataset.key ? ' <button class="free">Laisser faire l’algo</button>' : '')+
-      ' <button class="close">Fermer</button></h2>' + sets.map(s =>
-      '<div class="set" data-set="'+s.code+'"><h3>'+esc(s.name)+' <small>('+s.code.toUpperCase()+
-      (s.rel ? ' · '+s.rel.slice(0,4) : '')+')</small>'+(s.state ? '<span class="st">'+
-      __STATES__.map(([k,l]) => '<button data-s="'+k+'"'+(k===s.state?' class="act"':'')+'>'+l+'</button>').join('')+
-      '</span>' : '')+'</h3><div class="row">'+ s.prints.map(p =>
-        '<div class="pr '+p.cls+(s.code===curSet && p.num===curNum ? ' cur' : '')+'">'+
-        '<a href="'+esc(p.img.replace('/small/','/normal/'))+'" target="_blank"><img loading="lazy" src="'+esc(p.img)+'"></a>'+
-        '<div>'+s.code.toUpperCase()+' '+esc(p.num)+'</div><div class="lbl">'+esc(p.lbl)+'</div>'+
-        '<button class="pick" data-num="'+esc(p.num)+'">'+(tile.dataset.key ? 'Forcer' : 'Choisir')+'</button></div>').join('')+'</div></div>').join('');
-  }catch(e){ panel.textContent = 'Erreur : '+e.message; }
-}
-document.addEventListener('click', async e => {
-  const tile = e.target.closest('.tile:not(.off)'); if(tile){ showPrints(tile); return; }
-  if(e.target.closest('.close')){ document.getElementById('panel').style.display='none'; return; }
-  const st = e.target.closest('.st button');
-  if(st){
-    const code = st.closest('.set').dataset.set, state = st.dataset.s;
-    try{ await api('/api/set', {set:code, state:state});
-      document.querySelectorAll('.set[data-set="'+code+'"] .st button').forEach(b => b.classList.toggle('act', b.dataset.s===state));
-      msg(code.toUpperCase()+' → '+state+' (enregistré ; effet à la prochaine homogénéisation)');
-    }catch(err){ msg('Erreur : '+err.message); }
-    return;
-  }
-  if(e.target.closest('.free') && current){
-    try{ await api('/api/token', {key:current.dataset.key}); location.reload(); }
-    catch(err){ msg('Erreur : '+err.message); }
-    return;
-  }
-  const pick = e.target.closest('.pick');
-  if(pick && current && current.dataset.key){
-    const code = pick.closest('.set').dataset.set, num = pick.dataset.num;
-    try{
-      const r = await api('/api/token', {key:current.dataset.key, set:code, num:num});
-      current.dataset.set = code; current.dataset.num = num;
-      current.querySelector('.img').src = r.img;
-      current.querySelector('.cap').textContent = code.toUpperCase()+' '+num;
-      const o = current.querySelector('.o'); o.className = 'o o-choisi'; o.textContent = 'choisi';
-      msg(current.dataset.name+' → '+code.toUpperCase()+' '+num+' (forcé pour tous les decks)');
-      showPrints(current);
-    }catch(err){ msg('Erreur : '+err.message); }
-    return;
-  }
-  if(pick && current){
-    const code = pick.closest('.set').dataset.set, num = pick.dataset.num;
-    try{
-      const r = await api('/api/print', {deck:DECK, card:current.dataset.name, set:code, num:num});
-      current.dataset.set = code; current.dataset.num = num;
-      current.querySelector('.img').outerHTML = '<img class="img" loading="lazy" src="'+esc(r.img)+'">';
-      current.querySelector('.cap').textContent = code.toUpperCase()+' '+num;
-      const o = current.querySelector('.o'); o.className = 'o o-choisi'; o.textContent = 'choisi';
-      msg(current.dataset.name+' → '+code.toUpperCase()+' '+num+' (tous les decks ; '+r.lines+' ligne(s) réécrite(s) dans ce deck'+(r.commandant ? ' ; commandant : config/commandants.json' : '')+')');
-      showPrints(current);
-    }catch(err){ msg('Erreur : '+err.message); }
-  }
-});
-document.getElementById('deck').addEventListener('change', e => location = e.target.value === '__jetons__'
-  ? '/?mode=jetons' : '/?deck='+encodeURIComponent(e.target.value));
-"""
-
-
-TOKENS_OPTION = "__jetons__"
-
-
-def _head(title, decks, deck):
-    esc = html.escape
-    return ("<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'>"
-            f"<title>Impressions : {esc(title)}</title><style>{CSS}</style></head><body><header>"
-            "<h1>Impressions</h1><select id='deck'>"
-            + "".join(f"<option{' selected' if d == deck else ''}>{esc(d.stem)}</option>" for d in decks)
-            + f"<option value='{TOKENS_OPTION}'{' selected' if deck is None else ''}>Jetons (tous les decks)</option>"
-            "</select><span class='legend'>Origine : <b class='o-choisi'>choisi</b> <b class='o-force'>forcé</b> "
-            "<b class='o-prefere'>préféré</b> <b class='o-algo'>algo</b> · clic : les autres impressions</span>"
-            "<span id='msg'></span></header><main>")
-
-
-def _foot(deck_stem, token):
-    return ("</div><div id='panel'></div></main><script>"
-            + JS.replace("__TOKEN__", token).replace("__DECK__", json.dumps(deck_stem)).replace("__STATES__", json.dumps(STATE_LABELS))
-            + "</script></body></html>")
-
-
-def build_html(deck, decks, cards, pindex, cfg, token, commander=None, side=frozenset(), tokens=(), tprints=None,
-               commander_img=None):
-    """Page d'un deck : commandant, deck par type (vo.SORT_ORDER), sideboard (side : noms en minuscules des
-    cartes hors du deck), puis les jetons du deck [(clé, nom, set, num)], cliquables comme en mode Jetons.
+def deck_page(deck, cards, pindex, cfg, commander=None, side=frozenset(), tokens=(), tprints=None,
+              commander_img=None):
+    """Page d'un deck, en données : sections commandant, types (vo.SORT_ORDER), sideboard (side : noms en minuscules
+    des cartes hors du deck), puis les jetons du deck [(clé, nom, set, num)].
     commander_img : URL de l'image du commandant (config/commandants.json), prioritaire sur Scryfall."""
-    esc = html.escape
-    out = [_head(deck.stem, decks, deck), "<div class='grid'>"]
-
     def section(e):
         name = e[1].lower()
         if commander and name == commander.lower():
@@ -332,40 +185,24 @@ def build_html(deck, decks, cards, pindex, cfg, token, commander=None, side=froz
         r = vo.type_rank(e[4])
         return 1, r, (vo.SORT_ORDER[r][1] if r < len(vo.SORT_ORDER) else "Autres")
 
-    last = None
+    sections = []
     for e in sorted(cards, key=lambda e: section(e)[:2]):
         q, name, set_code, num, card = e
-        if section(e) != last:
-            last = section(e)
-            out.append(f"<h2 class='sec'>{last[2]}</h2>")
+        sec = section(e)
+        if not sections or sections[-1]["titre"] != sec[2]:
+            sections.append({"titre": sec[2], "cartes": []})
         key = card["name"].lower() if card else name.lower()
-        o = origin(key, set_code, num, cfg)
         img = pindex.get(((set_code or "").lower(), num or ""), ("", "", ""))[2]
-        if commander_img and last[0] == 0:
+        if commander_img and sec[0] == 0:
             img = commander_img
-        pic = (f"<img class='img' loading='lazy' src='{esc(img)}'>" if img
-               else f"<div class='img ph'>{esc(name)}</div>")
-        attrs = (f"data-name='{esc(name, quote=True)}' data-set='{esc((set_code or '').lower())}' "
-                 f"data-num='{esc(num or '')}'")
-        if card is None or card.get("custom"):
-            out.append(f"<div class='tile off' style='cursor:default' {attrs}>{pic}<div>{esc(name)}</div>"
-                       f"<div class='lbl'>{'carte personnalisée' if card else 'introuvable'}</div></div>")
-            continue
-        out.append(f"<div class='tile' {attrs}>{pic}<div>{q} {esc(name)}</div>"
-                   f"<div class='cap'>{esc((set_code or '').upper())} {esc(num or '')}</div>"
-                   f"<span class='o o-{o}'>{ORIGINS[o]}</span></div>")
-    if tokens:
-        out.append("<h2 class='sec'>Jetons</h2>")
+        # carte maison ou absente de l'index : affichée, sans autres impressions à proposer
+        hors = None if card is not None and not card.get("custom") else ("carte personnalisée" if card else "introuvable")
+        sections[-1]["cartes"].append({"qty": q, "name": name, "set": (set_code or "").lower(), "num": num or "",
+                                       "img": img, "origine": origin(key, set_code, num, cfg), "hors": hors})
     forced = cfg.get("jetons", {})
-    for key, name, s, n in tokens:
-        o = "choisi" if key in forced else "algo"
-        img = tprints[key].get("img", {}).get((s, n), "")
-        out.append(f"<div class='tile' data-key='{esc(key)}' data-name='{esc(name, quote=True)}' "
-                   f"data-set='{esc(s)}' data-num='{esc(n)}'><img class='img' loading='lazy' src='{esc(img)}'>"
-                   f"<div>{esc(name)}</div><div class='cap'>{esc(s.upper())} {esc(n)}</div>"
-                   f"<span class='o o-{o}'>{ORIGINS[o]}</span></div>")
-    out.append(_foot(deck.stem, token))
-    return "\n".join(out)
+    jetons = [{"key": key, "name": name, "set": s, "num": n, "img": tprints[key].get("img", {}).get((s, n), ""),
+               "origine": "choisi" if key in forced else "algo"} for key, name, s, n in tokens]
+    return {"deck": deck.stem, "sections": sections, "jetons": jetons}
 
 
 def main(argv=None):
@@ -415,17 +252,28 @@ def serve(first, find, pindex, port, tok):
             self.end_headers()
             self.wfile.write(data)
 
+        def _json(self, data):
+            return self._send(200, json.dumps(data), "application/json")
+
         def do_GET(self):
             u = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             oracle, links, tprints = tok
-            if u.path == "/" and q.get("mode") == "jetons":
-                return self._send(200, build_tokens_html(sb.deck_files(), all_tokens(oracle, find, links, tprints),
-                                                         tprints, sc.load_config(), token))
-            if u.path == "/api/token_prints" and self.headers.get("X-Token") == token:
+            if u.path in STATIC:
+                fichier, ctype = STATIC[u.path]
+                return self._send(200, (WEB / fichier).read_bytes(), ctype)
+            if u.path == "/api/session":
+                # le jeton n'est lisible que par la page elle-même : une autre origine ne peut pas lire la réponse
+                return self._json({"token": token, "premier": first.stem, "decks": [d.stem for d in sb.deck_files()],
+                                   "etats": STATE_LABELS, "origines": ORIGINS})
+            if u.path.startswith("/api/") and self.headers.get("X-Token") != token:
+                return self._send(403, "refusé", "text/plain")
+            if u.path == "/api/jetons":
+                return self._json(tokens_page(all_tokens(oracle, find, links, tprints), tprints, sc.load_config()))
+            if u.path == "/api/token_prints":
                 if q.get("key") not in tprints:
                     return self._send(404, "jeton inconnu", "text/plain")
-                return self._send(200, json.dumps(token_prints(q["key"], tprints)), "application/json")
+                return self._json(token_prints(q["key"], tprints))
             deck = deck_named(q["deck"]) if "deck" in q else first
             if deck is None:
                 return self._send(404, "deck introuvable", "text/plain")
@@ -434,8 +282,7 @@ def serve(first, find, pindex, port, tok):
                 if p is None or not p.is_file():
                     return self._send(404, f"image du commandant introuvable : {p}", "text/plain")
                 return self._send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream")
-            if u.path == "/":
-                cfg = sc.load_config()
+            if u.path == "/api/deck":
                 commander = deck_commander(deck)
                 cards = deck_cards(deck, find)
                 if commander and not any(e[1].lower() == commander.lower() for e in cards):
@@ -443,18 +290,25 @@ def serve(first, find, pindex, port, tok):
                     cards.insert(0, (1, n, st, num, find(n)))
                 main, side = vo.parse_deck(deck), vo.parse_deck(deck, side=True)
                 side_only = {e[1].lower() for e in side} - {e[1].lower() for e in main}
-                tokens = vo.deck_token_prints(main + side + [(1, commander, None, None)] * bool(commander), find,
-                                              links, tprints, forced=cfg.get("jetons"))
-                return self._send(200, build_html(deck, sb.deck_files(), cards, pindex, cfg,
-                                                  token, commander, side_only, tokens, tprints,
-                                                  f"/img_commandant?deck={quote(deck.stem)}"
-                                                  if sc.commander_image(deck.stem) else None))
-            if u.path == "/api/prints" and self.headers.get("X-Token") == token:
+                img = f"/img_commandant?deck={quote(deck.stem)}" if sc.commander_image(deck.stem) else None
+                # config relue à chaque requête (set ou impression changés depuis la page ou le menu) ; sous le
+                # verrou : apply_config vide puis remplit hs.FORCED_PRINTS, qu'une requête parallèle lirait vide
+                with lock:
+                    cfg = sc.load_config()
+                    hs.apply_config(cfg)
+                    tokens = vo.deck_token_prints(main + side + [(1, commander, None, None)] * bool(commander), find,
+                                                  links, tprints, forced=cfg.get("jetons"))
+                    page = deck_page(deck, cards, pindex, cfg, commander, side_only, tokens, tprints, img)
+                return self._json(page)
+            if u.path == "/api/prints":
                 card = find(q.get("card", ""))
                 if card is None or not card.get("prints"):
                     return self._send(404, "carte introuvable", "text/plain")
-                return self._send(200, json.dumps(card_prints(card, pindex, sc.load_config())),
-                                  "application/json")
+                with lock:                      # même raison que /api/deck : classify lit les réglages de hs
+                    cfg = sc.load_config()
+                    hs.apply_config(cfg)
+                    sets = card_prints(card, pindex, cfg)
+                return self._json(sets)
             self._send(404, "introuvable", "text/plain")
 
         def do_POST(self):

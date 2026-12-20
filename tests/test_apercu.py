@@ -1,5 +1,6 @@
 """Page d'aperçu des impressions (apercu_prints.py) et choix du deck (scryfall_bulk.find_deck).
 Tout se passe dans des dossiers temporaires : ni decklist/ ni config/ ne sont touchés."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -116,17 +117,40 @@ class PageDuDeckTriee(unittest.TestCase):
                   (1, "Krav", None, None, {"name": "Krav", "type": "Creature"}),
                   (1, "Sol Ring", None, None, find("Sol Ring")),
                   (1, "Kenrith", None, None, {"name": "Kenrith", "type": "Legendary Creature"})]
-        page = ap.build_html(Path("d.txt"), [], cartes, {}, {}, "t", commander="kenrith", side={"krav"},
-                             tokens=[("k", "Treasure", "tcmm", "9")], tprints={"k": {"img": {}}}).split("<div class='grid'>")[1]
-        ordre = [x for x in ("Commandant", "Kenrith", "Artefacts", "Sol Ring", "Éphémères", "Fire / Ice",
-                             "Terrains", "Island", "Sideboard", "Krav", "Jetons", "Treasure")]
-        pos = [page.index(">" + x if x in ("Kenrith", "Krav", "Treasure") else x) for x in ordre]
-        self.assertEqual(pos, sorted(pos))
-        self.assertIn("data-key='k'", page)
+        page = ap.deck_page(Path("d.txt"), cartes, {}, {}, commander="kenrith", side={"krav"},
+                            tokens=[("k", "Treasure", "tcmm", "9")], tprints={"k": {"img": {}}})
+        self.assertEqual([(s["titre"], [c["name"] for c in s["cartes"]]) for s in page["sections"]],
+                         [("Commandant", ["Kenrith"]), ("Artefacts", ["Sol Ring"]), ("Éphémères", ["Fire / Ice"]),
+                          ("Terrains", ["Island"]), ("Sideboard", ["Krav"])])
+        self.assertEqual([(j["key"], j["name"], j["origine"]) for j in page["jetons"]], [("k", "Treasure", "algo")])
+        json.dumps(page)                                   # servi tel quel par /api/deck
 
     def test_image_du_commandant_maison(self):
         cartes = [(1, "Chat", None, None, {"name": "Chat", "type": "Legendary Creature", "custom": True}),
                   (1, "Island", None, None, find("Island"))]
-        page = ap.build_html(Path("d.txt"), [], cartes, {}, {}, "t", commander="chat",
-                             commander_img="/img_commandant?deck=d")
-        self.assertEqual(page.count("src='/img_commandant?deck=d'"), 1)
+        page = ap.deck_page(Path("d.txt"), cartes, {}, {}, commander="chat", commander_img="/img_commandant?deck=d")
+        chat = page["sections"][0]["cartes"][0]
+        self.assertEqual((chat["img"], chat["hors"]), ("/img_commandant?deck=d", "carte personnalisée"))
+        self.assertEqual(page["sections"][1]["cartes"][0]["hors"], None)
+
+
+class ModeJetons(unittest.TestCase):
+    def test_force_ou_le_plus_choisi(self):
+        tokens = {"a": {"name": "Treasure", "decks": {"X": ("tcmm", "9"), "Y": ("tcmm", "9"), "Z": ("tafr", "1")}},
+                  "b": {"name": "Bear", "decks": {"X": ("tm19", "2")}}}
+        prints = {"a": {"img": {("tcmm", "9"): "u9", ("tsnc", "3"): "u3"}}, "b": {"img": {}}}
+        out = ap.tokens_page(tokens, prints, {"jetons": {"b": ["tsnc", "3", "Bear"]}})
+        bear, tres = out                                   # triés par nom
+        self.assertEqual((bear["origine"], bear["set"], bear["variantes"]), ("choisi", "tsnc", 0))
+        self.assertEqual((tres["origine"], tres["set"], tres["img"], tres["variantes"], tres["decks"]),
+                         ("algo", "tcmm", "u9", 2, ["X", "Y", "Z"]))
+
+
+class FichiersStatiques(unittest.TestCase):
+    def test_servis_et_sans_html_dans_le_code(self):
+        for fichier, _ctype in ap.STATIC.values():
+            self.assertTrue((ap.WEB / fichier).is_file(), fichier)
+        self.assertNotIn("innerHTML", (ap.WEB / "apercu.js").read_text(encoding="utf-8"))
+        source = Path(ap.__file__).read_text(encoding="utf-8")
+        for balise in ("<div", "<html", "<style", "<script"):
+            self.assertNotIn(balise, source)
