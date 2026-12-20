@@ -138,6 +138,14 @@ class Reprise(unittest.TestCase):
         self.assertEqual(chaine.last_manabase(hist, Path("decklist/Deck.txt")), ["--landfall"])
         self.assertEqual(chaine.last_manabase(hist[:1], Path("decklist/Deck.txt")), ["--gate"])
 
+    def test_opts_de_la_relance_remplace_la_valeur_de_l_historique(self):
+        self.assertEqual(chaine.merge_options(["--taille", "100", "--landfall"], ["--taille", "99"]),
+                         ["--landfall", "--taille", "99"])
+        self.assertEqual(chaine.merge_options(["--biland", "A", "B", "--gate"], ["--sans-degats", "--gate"]),
+                         ["--biland", "A", "B", "--sans-degats", "--gate"])
+        self.assertEqual(chaine.merge_options(["--taille=100"], ["--taille", "99"]), ["--taille", "99"])
+        self.assertEqual(chaine.merge_options([], []), [])
+
     def test_historique_ancien_et_nouveau_format(self):
         # lanceur avant la refonte : chemin du script ; depuis : nom de l'entrée
         hist = [{"cmd": ["py", "/x/chaine.py", "decklist/Deck.txt", "--gate"]},

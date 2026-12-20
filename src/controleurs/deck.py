@@ -424,6 +424,23 @@ def last_manabase(hist, deck):
     return None
 
 
+def merge_options(hist, extra):
+    """Options de l'historique complétées par --opts de la relance : chaque option est prise avec ses valeurs (mots
+    suivants sans --), et une option donnée dans --opts remplace celle de l'historique (sinon « --taille 100 » et
+    « --taille 99 » donnaient « --taille 100 99 »)."""
+    def groups(words):
+        out = []
+        for w in words:
+            if w.startswith("--") or not out:
+                out.append([w])
+            else:
+                out[-1].append(w)
+        return out
+    extra_g = groups(extra)
+    given = {g[0].split("=", 1)[0] for g in extra_g}
+    return [w for g in groups(hist) if g[0].split("=", 1)[0] not in given for w in g] + [w for g in extra_g for w in g]
+
+
 def log(cmd):
     """Historise un lancement dans vault/.historique.jsonl (lu par le vault et par la relance)."""
     import datetime
@@ -474,7 +491,7 @@ def relance(argv):
     plan = []
     for d in decks:
         opts = last_manabase(hist, d)
-        plan.append((d, opts, (opts or []) + [x for x in extra if x not in (opts or [])]))
+        plan.append((d, opts, merge_options(opts or [], extra)))
     print(f"{len(plan)} deck(s) à relancer (chaîne complète) :\n")
     for d, opts, full in plan:
         tag = "" if opts is not None else "   [aucun historique : options par défaut]"
