@@ -8,9 +8,8 @@ Deux niveaux :
 import itertools
 import unittest
 
-from aide import carte
+from aide import carte, index_reel
 import manabase as mb
-from controleurs import donnees
 
 IDENTITES = ["".join(c) for n in range(6) for c in itertools.combinations("WUBRG", n)]
 SYN = {"fam": {}, "landfall": None, "lifeloss": None, "lifegain": None}
@@ -111,11 +110,10 @@ class CartesFabriquees(AvecIdentite):
                 self.assertEqual({c["name"] for c in utils}, {f"Rock {c}" for c in cid})
 
 
-@unittest.skipUnless(donnees.CACHE_FILE.exists(), "index Scryfall absent (scryfall_data/)")
 class IndexReel(AvecIdentite):
     @classmethod
     def setUpClass(cls):
-        cls.cards, _ = donnees.get_shared_index()
+        cls.cards, _ = index_reel()
 
     def test_trente_deux_identites(self):
         for ident in IDENTITES:

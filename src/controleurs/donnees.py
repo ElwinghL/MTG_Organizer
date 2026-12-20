@@ -413,14 +413,20 @@ def load_custom_cards(folder=None):
     return cards, errors
 
 
-def get_shared_index(force=False):
+def get_shared_index(force=False, lecture_seule=False):
     """Renvoie (oracle, alias) + complément MTGJSON + cartes personnalisées. Reconstruit seulement si le bulk a
-    changé (ou si force=True). Télécharge le bulk s'il est absent."""
+    changé (ou si force=True). Télécharge le bulk s'il est absent.
+    lecture_seule : None plutôt que télécharger ou reconstruire (les tests sur l'index réel ne doivent jamais
+    écrire dans scryfall_data/)."""
     if not CACHE_FILE.exists():
+        if lecture_seule:
+            return None
         print(_c("33", "Fichier Scryfall absent : téléchargement automatique."), flush=True)
         download_bulk_file()
     sig = sb.make_signature(sb.build_shared, sb._front_type, sb.SKIP_LAYOUTS)
     data = None if force else load_index("shared", sig)
+    if data is None and lecture_seule:
+        return None
     if data is not None:
         print(_c("32", "Index Scryfall rechargé depuis le cache partagé "
                        "(bulk inchangé) : indexation sautée.\n"), flush=True)

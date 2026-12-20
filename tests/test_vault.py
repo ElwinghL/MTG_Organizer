@@ -2,7 +2,7 @@
 et de chaque mot-clé calculée sur TOUTES les decklists (fixtures/vault_deck_a.txt, vault_deck_b.txt)."""
 import unittest
 
-from aide import FIXTURES
+from aide import FIXTURES, index_reel
 import scryfall_bulk as sb
 from controleurs import donnees
 import vault_obsidian as vo
@@ -532,11 +532,9 @@ class LiensCodeCartes(unittest.TestCase):
                 vo.resolve_card_refs({n: [("m", 1, "")]}, find)
 
 
-@unittest.skipUnless((vo.ROOT / "scryfall_data" / "scryfall_default_cards.jsonl.gz").exists(),
-                     "index Scryfall absent (scryfall_data/)")
 class LiensDuCodeValides(unittest.TestCase):
     def test_chaque_lien_du_code_mene_a_une_carte(self):
-        oracle, _alias = donnees.get_shared_index()
+        oracle, _alias = index_reel()
         by = vo.refs_by_card(vo.card_refs(vo.code_files()))
         self.assertTrue(by)
         vo.resolve_card_refs(by, lambda n: oracle.get(n.lower()))

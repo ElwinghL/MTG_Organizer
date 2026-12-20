@@ -21,3 +21,15 @@ def carte(name, type_line, text, produced="", identity=None, legal=True, gc=Fals
     return {"name": name, "type": type_line, "cost": "", "cmc": 0, "text": text,
             "produced": set(produced), "identity": set(identity if identity is not None else produced),
             "legal": legal, "gc": gc, "mdfc_land": False, "edhrec": edhrec}
+
+
+def index_reel():
+    """(oracle, alias) de scryfall_data/ en lecture seule : les tests n'y écrivent ni ne téléchargent jamais ; le test
+    est ignoré si l'index est absent ou périmé (le premier lancement de la chaîne le reconstruit)."""
+    import unittest
+    from controleurs import donnees
+    idx = donnees.get_shared_index(lecture_seule=True)
+    if idx is None:
+        raise unittest.SkipTest(f"index Scryfall absent ou périmé ({donnees.CACHE_FILE.parent}) : "
+                                "lancer la chaîne une fois pour le reconstruire")
+    return idx
