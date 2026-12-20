@@ -30,29 +30,7 @@ ceux de Scryfall (sos, sta, plst...), insensibles à la casse ; un code inconnu 
 cache Scryfall est signalé (mais accepté).
 """
 
-import json
 import sys
-from pathlib import Path
-
-_HERE = Path(__file__).resolve().parent
-ROOT = _HERE.parent if _HERE.name.lower() == "src" else _HERE
-CONFIG_DIRNAME = "config"
-CONFIG_FILE = ROOT / CONFIG_DIRNAME / "sets_config.json"
-COMMANDERS_FILE = ROOT / CONFIG_DIRNAME / "commandants.json"
-_OLD_CONFIG_FILE = ROOT / "sets_config.json"      # ancien emplacement (racine)
-
-
-def _migrate_old_config():
-    """Déplace l'ancien sets_config.json de la racine vers config/."""
-    try:
-        if _OLD_CONFIG_FILE.exists() and not CONFIG_FILE.exists():
-            CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-            _OLD_CONFIG_FILE.replace(CONFIG_FILE)
-    except OSError:
-        pass
-
-
-_migrate_old_config()
 
 DEFAULTS = {
     "favoris": ["sta", "sos", "soa"],
@@ -64,30 +42,22 @@ STATES = ("favori", "neutre", "deconseille", "banni")
 _STATE_KEY = {"favori": "favoris", "deconseille": "interdits", "banni": "bannis"}
 
 
-def load_config():
-    """Renvoie {"favoris": [...], "interdits": [...], "terrains": str} (défauts si
-    le fichier est absent ou illisible)."""
-    from choix_cartes import migrate
-    migrate()                      # choix de cartes d'avant (terrains_bannis...) : partis avant toute sauvegarde
+def normalise(data):
+    """{"favoris", "interdits", "bannis", "terrains"[, "impressions", "jetons"]} depuis le JSON lu (défauts pour
+    les clés absentes ; entrées de mauvais type ignorées)."""
     cfg = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
-    try:
-        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-        for k in ("favoris", "interdits", "bannis"):
-            if isinstance(data.get(k), list):
-                cfg[k] = [str(x).lower() for x in data[k]]
-        if isinstance(data.get("terrains"), str):
-            cfg["terrains"] = data["terrains"].lower()
-        if isinstance(data.get("impressions"), dict):         # {carte : [set, numéro]} (apercu_prints.py)
-            cfg["impressions"] = {str(k).lower(): [str(v[0]).lower(), str(v[1])]
-                                  for k, v in data["impressions"].items()
-                                  if isinstance(v, list) and len(v) == 2}
-        if isinstance(data.get("jetons"), dict):              # {oracle_id du jeton : [set, numéro, nom]}
-            cfg["jetons"] = {str(k): [str(v[0]).lower(), str(v[1]), str(v[2])]
-                             for k, v in data["jetons"].items() if isinstance(v, list) and len(v) == 3}
-    except OSError:
-        pass                       # fichier absent : valeurs par défaut
-    except ValueError as e:        # ne jamais repartir des défauts : un save les écraserait
-        sys.exit(f"{CONFIG_FILE} invalide ({e}) : corrige le fichier puis relance.")
+    for k in ("favoris", "interdits", "bannis"):
+        if isinstance(data.get(k), list):
+            cfg[k] = [str(x).lower() for x in data[k]]
+    if isinstance(data.get("terrains"), str):
+        cfg["terrains"] = data["terrains"].lower()
+    if isinstance(data.get("impressions"), dict):         # {carte : [set, numéro]} (apercu_prints.py)
+        cfg["impressions"] = {str(k).lower(): [str(v[0]).lower(), str(v[1])]
+                              for k, v in data["impressions"].items()
+                              if isinstance(v, list) and len(v) == 2}
+    if isinstance(data.get("jetons"), dict):              # {oracle_id du jeton : [set, numéro, nom]}
+        cfg["jetons"] = {str(k): [str(v[0]).lower(), str(v[1]), str(v[2])]
+                         for k, v in data["jetons"].items() if isinstance(v, list) and len(v) == 3}
     return cfg
 
 
@@ -130,51 +100,11 @@ def set_token(cfg, key, set_code=None, num=None, name=""):
     return cfg
 
 
-def _raw_commanders():
-    try:
-        return json.loads(COMMANDERS_FILE.read_text(encoding="utf-8"))
-    except OSError:
-        return {}
-    except ValueError as e:        # comme sets_config.json : ne jamais écraser un fichier mal édité
-        sys.exit(f"{COMMANDERS_FILE} invalide ({e}) : corrige le fichier puis relance.")
-
-
-def load_commanders():
-    """{deck : [carte, set, numéro]} : impression du commandant, gardée hors de decklist/ (bulk edit Moxfield).
-    Écrit par homogeneise_sets.py (chaîne avec --commander) et par la page d'aperçu (apercu_prints.py).
-    Un 4e élément (image, voir commander_image) est ignoré ici."""
-    return {str(k): [str(x) for x in v[:3]] for k, v in _raw_commanders().items()
-            if isinstance(v, list) and len(v) >= 3}
-
-
-def commander_image(stem):
-    """Chemin de l'image du commandant (4e élément, relatif à la racine du projet), ou None.
-    Sert aux commandants maison, qui n'ont pas d'image Scryfall."""
-    v = _raw_commanders().get(stem)
-    return ROOT / v[3] if isinstance(v, list) and len(v) >= 4 and v[3] else None
-
-
-def set_commander(stem, name, set_code, num):
-    """Remplace carte, set et numéro ; garde l'image (4e élément) notée à la main."""
-    data = _raw_commanders()
-    old = data.get(stem)
-    data[stem] = [name, (set_code or "").upper(), num or ""] + (old[3:] if isinstance(old, list) else [])
-    COMMANDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    COMMANDERS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-def save_config(cfg):
-    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n",
-                           encoding="utf-8")
-
-
 def known_set_codes():
     """Codes de set présents dans le cache Scryfall (vide si pas de cache)."""
     try:
         import contextlib
         import io
-        sys.path.insert(0, str(_HERE))
         from controleurs.donnees import CACHE_FILE, get_shared_index
         if not CACHE_FILE.exists():
             return set()
@@ -186,6 +116,7 @@ def known_set_codes():
 
 
 def show(cfg):
+    from controleurs.config import CONFIG_FILE     # éditeur des sets : sans main() à l'étape c7
     print(f"Fichier : {CONFIG_FILE}{'' if CONFIG_FILE.exists() else '  (pas encore créé : valeurs par défaut)'}")
     print("Favoris (priorité décroissante) : " + (", ".join(s.upper() for s in cfg["favoris"]) or "—"))
     print("Interdits (dernier recours)     : " + (", ".join(s.upper() for s in cfg["interdits"]) or "—"))
@@ -207,6 +138,7 @@ def main(argv=None):
     if not a or a[0] in ("-h", "--help", "aide"):
         print(__doc__)
         return 0
+    from controleurs.config import load_config, save_config     # éditeur des sets : sans main() à l'étape c7
     cfg = load_config()
     cmd = a[0].lower()
 

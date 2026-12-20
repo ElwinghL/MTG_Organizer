@@ -13,8 +13,7 @@ import aide  # noqa: F401
 import vues.terminal as vterm
 from controleurs import ecrans
 import manabase as mb
-import choix_cartes as cc
-import sets_config as sc
+from controleurs import config as cf
 
 try:
     import prompt_toolkit  # noqa: F401  (venv du lanceur seulement)
@@ -209,18 +208,18 @@ class Boucle(unittest.TestCase):
     def setUp(self):
         self._dossier = tempfile.TemporaryDirectory()
         self.tmp = Path(self._dossier.name)
-        self._vrai = sc.CONFIG_FILE
-        sc.CONFIG_FILE = self.tmp / "sets_config.json"
+        self._vrai = cf.CONFIG_FILE
+        cf.CONFIG_FILE = self.tmp / "sets_config.json"
         self._run, self._choose = mb.run, vterm.choose
         self.relances = []
 
     def tearDown(self):
         mb.run, vterm.choose = self._run, self._choose
-        sc.CONFIG_FILE = self._vrai
+        cf.CONFIG_FILE = self._vrai
         self._dossier.cleanup()
 
     def store(self, args=None):
-        """Écritures de l'écran : celles du contrôleur, dans la config de test (sc.CONFIG_FILE) ; le rapport des
+        """Écritures de l'écran : celles du contrôleur, dans la config de test (cf.CONFIG_FILE) ; le rapport des
         relances n'est pas affiché (les faux résultats de run n'en ont pas)."""
         from controleurs import deck
         st = deck.LandStore("Deck", None, args or argparse.Namespace())
@@ -299,7 +298,7 @@ class Boucle(unittest.TestCase):
             return [], []
         self.lancer(premier, [retirer], [second])
         self.assertEqual(self.relances[0][0], "3 Island\n")
-        self.assertEqual(cc.load_choix()["terrains_retires"], {"Deck": ["Watery Grave"]})
+        self.assertEqual(cf.load_choix()["terrains_retires"], {"Deck": ["Watery Grave"]})
 
     def test_trop_de_terrains_case_decochee_on_retire_jusqu_au_plafond(self):
         # 5 terrains pour un plafond de 3 : case décochée, la relance retire 2 terrains ; le deck finit à
@@ -417,7 +416,7 @@ class Boucle(unittest.TestCase):
         finally:
             mb.LandSession = mb_session
         self.assertEqual(self.relances[0][0], "3 Island\n1 Evendo\n")
-        self.assertEqual(cc.load_choix()["terrains_deverrouilles"], {"Deck": ["Evendo"]})
+        self.assertEqual(cf.load_choix()["terrains_deverrouilles"], {"Deck": ["Evendo"]})
         self.assertEqual(texte(r), "3 Island\n1 Watery Grave\n")
 
     def test_terrain_utilitaire_coche_deck_trop_long_retraits(self):
@@ -438,7 +437,7 @@ class Boucle(unittest.TestCase):
         s = mb.LandSession(argparse.Namespace(taille=3), "Deck.txt", CARDS, {}, store=self.store(),
                            res=self.res({"Forest": 3}, {}, {}))
         s.floor("Forest", 2)
-        self.assertEqual(cc.load_choix()["planchers"], {"Deck": {"Forest": 2}})
+        self.assertEqual(cf.load_choix()["planchers"], {"Deck": {"Forest": 2}})
 
     def test_echap_garde_la_liste_d_entree(self):
         r = self.lancer(self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}), [None], [])

@@ -43,6 +43,7 @@ from controleurs import donnees as sb  # noqa: E402
 from scryfall_bulk import LINE_RE  # noqa: E402
 import homogeneise_sets as hs  # noqa: E402
 import sets_config as sc  # noqa: E402
+from controleurs import config  # noqa: E402
 import vault_obsidian as vo  # noqa: E402
 from vault_obsidian import lookup  # noqa: E402
 
@@ -221,6 +222,7 @@ def main(argv=None):
         sys.exit(str(e))
     if first is None:
         sys.exit("Aucun deck dans decklist/.")
+    hs.apply_config(config.load_config())        # sets et impressions choisis : homogeneise_sets ne la lit plus
     oracle, alias = sb.get_shared_index()
     pindex = sb.get_print_index()
     links, tprints = sb.get_token_index()
@@ -270,7 +272,7 @@ def serve(first, find, pindex, port, tok):
             if u.path.startswith("/api/") and self.headers.get("X-Token") != token:
                 return self._send(403, "refusé", "text/plain")
             if u.path == "/api/jetons":
-                return self._json(tokens_page(all_tokens(oracle, find, links, tprints), tprints, sc.load_config()))
+                return self._json(tokens_page(all_tokens(oracle, find, links, tprints), tprints, config.load_config()))
             if u.path == "/api/token_prints":
                 if q.get("key") not in tprints:
                     return self._send(404, "jeton inconnu", "text/plain")
@@ -279,7 +281,7 @@ def serve(first, find, pindex, port, tok):
             if deck is None:
                 return self._send(404, "deck introuvable", "text/plain")
             if u.path == "/img_commandant":     # image locale d'un commandant maison (config/commandants.json)
-                p = sc.commander_image(deck.stem)
+                p = config.commander_image(deck.stem)
                 if p is None or not p.is_file():
                     return self._send(404, f"image du commandant introuvable : {p}", "text/plain")
                 return self._send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream")
@@ -291,11 +293,11 @@ def serve(first, find, pindex, port, tok):
                     cards.insert(0, (1, n, st, num, find(n)))
                 main, side = vo.parse_deck(deck), vo.parse_deck(deck, side=True)
                 side_only = {e[1].lower() for e in side} - {e[1].lower() for e in main}
-                img = f"/img_commandant?deck={quote(deck.stem)}" if sc.commander_image(deck.stem) else None
+                img = f"/img_commandant?deck={quote(deck.stem)}" if config.commander_image(deck.stem) else None
                 # config relue à chaque requête (set ou impression changés depuis la page ou le menu) ; sous le
                 # verrou : apply_config vide puis remplit hs.FORCED_PRINTS, qu'une requête parallèle lirait vide
                 with lock:
-                    cfg = sc.load_config()
+                    cfg = config.load_config()
                     hs.apply_config(cfg)
                     tokens = vo.deck_token_prints(main + side + [(1, commander, None, None)] * bool(commander), find,
                                                   links, tprints, forced=cfg.get("jetons"))
@@ -306,7 +308,7 @@ def serve(first, find, pindex, port, tok):
                 if card is None or not card.get("prints"):
                     return self._send(404, "carte introuvable", "text/plain")
                 with lock:                      # même raison que /api/deck : classify lit les réglages de hs
-                    cfg = sc.load_config()
+                    cfg = config.load_config()
                     hs.apply_config(cfg)
                     sets = card_prints(card, pindex, cfg)
                 return self._json(sets)
@@ -323,9 +325,9 @@ def serve(first, find, pindex, port, tok):
                     if not code.isalnum() or state not in sc.STATES:
                         raise ValueError("requête invalide")
                     with lock:
-                        cfg = sc.load_config()
+                        cfg = config.load_config()
                         sc.set_state(cfg, code, state)
-                        sc.save_config(cfg)
+                        config.save_config(cfg)
                     return self._send(200, "{}", "application/json")
                 if self.path == "/api/token":
                     key, tprints = str(data["key"]), tok[2]
@@ -335,9 +337,9 @@ def serve(first, find, pindex, port, tok):
                     if code and (code, num) not in tprints[key]["prints"]:
                         raise ValueError(f"{code.upper()} {num} n'est pas une impression de {tprints[key]['name']}")
                     with lock:
-                        cfg = sc.load_config()
+                        cfg = config.load_config()
                         sc.set_token(cfg, key, code, num, tprints[key]["name"])
-                        sc.save_config(cfg)
+                        config.save_config(cfg)
                     img = tprints[key]["img"].get((code, num), "") if code else ""
                     return self._send(200, json.dumps({"img": img}), "application/json")
                 if self.path == "/api/print":
@@ -348,14 +350,14 @@ def serve(first, find, pindex, port, tok):
                     if not any(p["set"] == code and p["num"] == num for p in card["prints"]):
                         raise ValueError(f"{code.upper()} {num} n'est pas une impression de {card['name']}")
                     with lock:
-                        cfg = sc.load_config()
+                        cfg = config.load_config()
                         sc.set_print(cfg, card["name"], code, num)
-                        sc.save_config(cfg)
+                        config.save_config(cfg)
                         lines = rewrite_line(deck, card["name"].lower(), code, num, find)
                         cmdr = deck_commander(deck)
                         is_cmd = bool(cmdr) and (find(cmdr) or {}).get("name") == card["name"]
                         if is_cmd:
-                            sc.set_commander(deck.stem, card["name"].replace(" // ", " / "), code, num)
+                            config.set_commander(deck.stem, card["name"].replace(" // ", " / "), code, num)
                     img = pindex.get((code, num), ("", "", ""))[2]
                     return self._send(200, json.dumps({"lines": lines, "img": img, "commandant": is_cmd}),
                                       "application/json")
@@ -373,7 +375,7 @@ def serve(first, find, pindex, port, tok):
     if server is None:
         sys.exit("Aucun port libre trouvé (essaie --port).")
     url = f"http://127.0.0.1:{server.server_address[1]}/?deck={first.stem}"
-    print(f"\nPage interactive : {url}\nLes choix sont enregistrés dans {sc.CONFIG_FILE} "
+    print(f"\nPage interactive : {url}\nLes choix sont enregistrés dans {config.CONFIG_FILE} "
           f"et dans decklist/.\nCtrl+C pour arrêter.", flush=True)
     webbrowser.open(url)
     try:

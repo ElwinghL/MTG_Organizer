@@ -201,15 +201,15 @@ class IdentiteDuDeck(unittest.TestCase):
     def test_commandant_note_dans_commandants_json(self):
         import json, tempfile
         from pathlib import Path
-        import sets_config as sc
-        vrai = sc.COMMANDERS_FILE
+        from controleurs import config as cf
+        vrai = cf.COMMANDERS_FILE
         with tempfile.TemporaryDirectory() as d:
-            sc.COMMANDERS_FILE = Path(d) / "commandants.json"
-            sc.COMMANDERS_FILE.write_text(json.dumps({"Deck_Sans_Rapport": ["Krav, the Unredeemed", "", ""]}))
+            cf.COMMANDERS_FILE = Path(d) / "commandants.json"
+            cf.COMMANDERS_FILE.write_text(json.dumps({"Deck_Sans_Rapport": ["Krav, the Unredeemed", "", ""]}))
             try:
                 nom, carte = vo.deck_commander("Deck_Sans_Rapport", None, None, CARTES, find)
             finally:
-                sc.COMMANDERS_FILE = vrai
+                cf.COMMANDERS_FILE = vrai
         self.assertEqual((nom, carte), ("Krav, the Unredeemed", CARTES["krav, the unredeemed"]))
 
 

@@ -45,7 +45,7 @@ sys.path.insert(0, str(HERE))
 
 from scryfall_bulk import LINE_RE, creature_subtypes, lien  # noqa: E402  (lecteur de ligne commun)
 from roles import ROLE_PATTERNS, card_roles  # noqa: E402
-from sets_config import load_commanders, load_config  # noqa: E402
+from controleurs.config import load_commanders, load_config  # noqa: E402
 import regles_speciales as rs  # noqa: E402
 import vues.texte as vt  # noqa: E402
 TYPE_ORDER = ["Commandant", "Creature", "Planeswalker", "Instant", "Sorcery", "Artifact",

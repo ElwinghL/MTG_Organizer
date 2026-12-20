@@ -30,7 +30,7 @@ class DossiersDesDecks(unittest.TestCase):
 
 
     def test_aucun_modele_n_importe_les_vues(self):
-        # décision d'Elwingh (2026-12-20) : un modèle ne fabrique jamais de texte de vue, le contrôleur appelle vues/
+        # décision du 2026-12-20 : un modèle ne fabrique jamais de texte de vue, le contrôleur appelle vues/
         import re
         # vault_obsidian : refondu à l'étape c6 (contrôleur du vault), il importe encore vues.texte d'ici là
         exceptions = {"vault_obsidian.py"}

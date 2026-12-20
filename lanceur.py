@@ -514,7 +514,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
             cands = [("ajouter", ""), ("retirer", "")]
         elif done[0] in ("favori", "interdit", "banni"):
             if done[1] == "retirer":
-                from sets_config import load_config
+                from controleurs.config import load_config
                 key = {"favori": "favoris", "interdit": "interdits", "banni": "bannis"}[done[0]]
                 try:
                     cur = load_config()[key]

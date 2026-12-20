@@ -122,15 +122,14 @@ class ConfigRelueAChaqueHomogeneisation(unittest.TestCase):
     (entrée « sets », page d'aperçu, fichier modifié à la main) vaut pour la suivante."""
 
     def setUp(self):
-        import sets_config
-        from controleurs import deck as ctrl
-        self.sc, self.ctrl, self._vrai = sets_config, ctrl, sets_config.load_config
-        self.addCleanup(lambda: (setattr(sets_config, "load_config", self._vrai), hs.apply_config(self._vrai())))
+        from controleurs import config, deck as ctrl
+        self.config, self.ctrl, self._vrai = config, ctrl, config.load_config
+        self.addCleanup(lambda: (setattr(config, "load_config", self._vrai), hs.apply_config(self._vrai())))
 
     def test_config_changee_entre_deux_homogeneisations(self):
         cfg = {"favoris": ["sos"], "interdits": ["tmc"], "bannis": ["sld"], "terrains": "sos",
                "impressions": {"sol ring": ["cmm", "400"]}}
-        self.sc.load_config = lambda: cfg
+        self.config.load_config = lambda: cfg
         with self.assertRaises(SystemExit):            # liste absente : arrêt après la relecture de la config
             self.ctrl.homogeneisation(["absente.txt"])
         self.assertEqual((hs.PREFERRED_SETS, hs.BANNED_SETS, hs.HARD_BANNED_SETS, hs.LAND_FORCED_SET),
@@ -183,8 +182,7 @@ class SortieDeLHomogeneisation(unittest.TestCase):
     def setUp(self):
         import tempfile
         from pathlib import Path
-        from controleurs import deck as ctrl, donnees
-        import sets_config
+        from controleurs import config, deck as ctrl, donnees
         self.ctrl = ctrl
         self._dossier = tempfile.TemporaryDirectory()
         self.addCleanup(self._dossier.cleanup)
@@ -201,7 +199,7 @@ class SortieDeLHomogeneisation(unittest.TestCase):
                               (donnees, "reports_dir", lambda: self.tmp / "rapports"),
                               (ctrl.vt, "sets_choisis_texte", lambda d: "sets\n"),
                               (ctrl.vt, "homogeneisation_texte", lambda d: "rapport\n"),
-                              (sets_config, "set_commander", lambda *a: self.commandants.append(a))]:
+                              (config, "set_commander", lambda *a: self.commandants.append(a))]:
             self.addCleanup(setattr, mod, nom, getattr(mod, nom))
             setattr(mod, nom, val)
         self.entree = self.tmp / "Deck.txt"

@@ -7,45 +7,46 @@ from pathlib import Path
 
 import aide  # noqa: F401
 import sets_config as sc
+from controleurs import config as cf
 
 
 class AvecFichierTemporaire(unittest.TestCase):
     def setUp(self):
         self._dossier = tempfile.TemporaryDirectory()
-        self._vrai = sc.CONFIG_FILE
-        sc.CONFIG_FILE = Path(self._dossier.name) / "sets_config.json"
+        self._vrai = cf.CONFIG_FILE
+        cf.CONFIG_FILE = Path(self._dossier.name) / "sets_config.json"
 
     def tearDown(self):
-        sc.CONFIG_FILE = self._vrai
+        cf.CONFIG_FILE = self._vrai
         self._dossier.cleanup()
 
     def ecrire(self, texte):
-        sc.CONFIG_FILE.write_text(texte, encoding="utf-8")
+        cf.CONFIG_FILE.write_text(texte, encoding="utf-8")
 
 
 class Lecture(AvecFichierTemporaire):
     def test_fichier_absent_valeurs_par_defaut(self):
-        cfg = sc.load_config()
+        cfg = cf.load_config()
         self.assertEqual(cfg["favoris"], sc.DEFAULTS["favoris"])
 
     def test_json_invalide_arrete_sans_toucher_au_fichier(self):
         self.ecrire('{"favoris": ["sta",],}')
         with self.assertRaises(SystemExit):
-            sc.load_config()
-        self.assertEqual(sc.CONFIG_FILE.read_text(encoding="utf-8"), '{"favoris": ["sta",],}')
+            cf.load_config()
+        self.assertEqual(cf.CONFIG_FILE.read_text(encoding="utf-8"), '{"favoris": ["sta",],}')
 
     def test_codes_mis_en_minuscules(self):
         self.ecrire('{"bannis": ["SLD", "Msh"], "terrains": "SOS"}')
-        cfg = sc.load_config()
+        cfg = cf.load_config()
         self.assertEqual((cfg["bannis"], cfg["terrains"]), (["sld", "msh"], "sos"))
 
     def test_mauvais_types_ignores(self):
         self.ecrire('{"favoris": "sta", "terrains": 3}')
-        cfg = sc.load_config()
+        cfg = cf.load_config()
         self.assertEqual((cfg["favoris"], cfg["terrains"]), (sc.DEFAULTS["favoris"], sc.DEFAULTS["terrains"]))
 
     def test_defauts_non_modifies_par_les_appelants(self):
-        sc.load_config()["favoris"].append("zzz")
+        cf.load_config()["favoris"].append("zzz")
         self.assertNotIn("zzz", sc.DEFAULTS["favoris"])
 
 
@@ -78,25 +79,25 @@ class Etats(unittest.TestCase):
 
 class ImpressionsEtJetonsChoisis(AvecFichierTemporaire):
     def test_impression_choisie_enregistree_et_relue(self):
-        sc.save_config(sc.set_print(sc.load_config(), "Sol Ring", "TRC", 499))
-        self.assertEqual(sc.load_config()["impressions"], {"sol ring": ["trc", "499"]})
+        cf.save_config(sc.set_print(cf.load_config(), "Sol Ring", "TRC", 499))
+        self.assertEqual(cf.load_config()["impressions"], {"sol ring": ["trc", "499"]})
 
     def test_jeton_force_puis_libere(self):
-        cfg = sc.set_token(sc.load_config(), "oid-1", "TPIP", "19", "Treasure")
-        sc.save_config(cfg)
-        self.assertEqual(sc.load_config()["jetons"], {"oid-1": ["tpip", "19", "Treasure"]})
-        sc.save_config(sc.set_token(sc.load_config(), "oid-1"))
-        self.assertEqual(sc.load_config()["jetons"], {})
+        cfg = sc.set_token(cf.load_config(), "oid-1", "TPIP", "19", "Treasure")
+        cf.save_config(cfg)
+        self.assertEqual(cf.load_config()["jetons"], {"oid-1": ["tpip", "19", "Treasure"]})
+        cf.save_config(sc.set_token(cf.load_config(), "oid-1"))
+        self.assertEqual(cf.load_config()["jetons"], {})
 
     def test_entrees_mal_formees_ignorees(self):
         self.ecrire('{"impressions": {"a": ["x"], "b": ["sld", 1]}, "jetons": {"k": ["t", "1"]}}')
-        cfg = sc.load_config()
+        cfg = cf.load_config()
         self.assertEqual((cfg["impressions"], cfg["jetons"]), ({"b": ["sld", "1"]}, {}))
 
     def test_reinitialiser_garde_les_choix(self):
-        sc.save_config(sc.set_token(sc.set_print(sc.load_config(), "Sol Ring", "trc", "499"), "k", "t", "1", "T"))
+        cf.save_config(sc.set_token(sc.set_print(cf.load_config(), "Sol Ring", "trc", "499"), "k", "t", "1", "T"))
         sc.main(["reinitialiser"])
-        cfg = sc.load_config()
+        cfg = cf.load_config()
         self.assertEqual((cfg["impressions"], cfg["jetons"]), ({"sol ring": ["trc", "499"]}, {"k": ["t", "1", "T"]}))
 
 
@@ -109,31 +110,31 @@ class Commandants(AvecFichierTemporaire):
 
     def setUp(self):
         super().setUp()
-        self._vrai_cmd = sc.COMMANDERS_FILE
-        sc.COMMANDERS_FILE = Path(self._dossier.name) / "commandants.json"
+        self._vrai_cmd = cf.COMMANDERS_FILE
+        cf.COMMANDERS_FILE = Path(self._dossier.name) / "commandants.json"
 
     def tearDown(self):
-        sc.COMMANDERS_FILE = self._vrai_cmd
+        cf.COMMANDERS_FILE = self._vrai_cmd
         super().tearDown()
 
     def test_ecrit_puis_relu_sans_toucher_aux_autres_decks(self):
-        sc.set_commander("A", "Arzakon", "mbc", "33")
-        sc.set_commander("K", "Karador, Ghost Chieftain", None, None)
-        sc.set_commander("A", "Arzakon", "pmbc", "1")
-        self.assertEqual(sc.load_commanders(), {"A": ["Arzakon", "PMBC", "1"],
+        cf.set_commander("A", "Arzakon", "mbc", "33")
+        cf.set_commander("K", "Karador, Ghost Chieftain", None, None)
+        cf.set_commander("A", "Arzakon", "pmbc", "1")
+        self.assertEqual(cf.load_commanders(), {"A": ["Arzakon", "PMBC", "1"],
                                                 "K": ["Karador, Ghost Chieftain", "", ""]})
 
     def test_image_ignoree_a_la_lecture_et_gardee_a_l_ecriture(self):
-        sc.COMMANDERS_FILE.write_text(json.dumps({"C": ["Chat", "", "", "custom/Chat.png"]}), encoding="utf-8")
-        self.assertEqual(sc.load_commanders(), {"C": ["Chat", "", ""]})
-        sc.set_commander("C", "Chat", "mbc", "1")
-        self.assertEqual(json.loads(sc.COMMANDERS_FILE.read_text(encoding="utf-8"))["C"],
+        cf.COMMANDERS_FILE.write_text(json.dumps({"C": ["Chat", "", "", "custom/Chat.png"]}), encoding="utf-8")
+        self.assertEqual(cf.load_commanders(), {"C": ["Chat", "", ""]})
+        cf.set_commander("C", "Chat", "mbc", "1")
+        self.assertEqual(json.loads(cf.COMMANDERS_FILE.read_text(encoding="utf-8"))["C"],
                          ["Chat", "MBC", "1", "custom/Chat.png"])
-        self.assertEqual(sc.commander_image("C"), sc.ROOT / "custom/Chat.png")
-        self.assertIsNone(sc.commander_image("absent"))
+        self.assertEqual(cf.commander_image("C"), cf.ROOT / "custom/Chat.png")
+        self.assertIsNone(cf.commander_image("absent"))
 
     def test_json_invalide_arrete_sans_ecraser(self):
-        sc.COMMANDERS_FILE.write_text("{oups", encoding="utf-8")
+        cf.COMMANDERS_FILE.write_text("{oups", encoding="utf-8")
         with self.assertRaises(SystemExit):
-            sc.set_commander("A", "Arzakon", "mbc", "33")
-        self.assertEqual(sc.COMMANDERS_FILE.read_text(encoding="utf-8"), "{oups")
+            cf.set_commander("A", "Arzakon", "mbc", "33")
+        self.assertEqual(cf.COMMANDERS_FILE.read_text(encoding="utf-8"), "{oups")

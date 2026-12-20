@@ -97,7 +97,7 @@ def muted(msg, **kw):
 # Sets bannis "en dernier recours seulement", favoris (PREFERRED_SETS) et set des
 # terrains de base : lus dans sets_config.json (modifiable avec sets_config.py).
 # ---------------------------------------------------------------------------
-from sets_config import load_config, CONFIG_FILE   # gérés par sets_config.py
+import sets_config
 # remplis par apply_config (à l'import, puis à chaque homogénéisation)
 BANNED_SETS = set()       # déconseillés : dernier recours
 HARD_BANNED_SETS = set()  # dernier recours absolu
@@ -326,7 +326,8 @@ def apply_config(cfg):
     LAIR_FORCED_SET = cfg.get("lairs", "dmr")
 
 
-apply_config(load_config())
+# réglages par défaut : la config de l'utilisateur est appliquée par les contrôleurs (deck.homogeneisation, aperçu)
+apply_config(sets_config.DEFAULTS)
 
 # Cailloux à mana (artefacts non-créature qui produisent du mana, ex : Sol Ring) :
 # on privilégie leurs impressions The List (plst) quand elles existent. Les
@@ -880,7 +881,7 @@ def parser():
 
 def afficher_config():
     """Réglages des sets en tête de l'homogénéisation (appelé par controleurs/deck.py, config appliquée)."""
-    muted(f"Configuration des sets ({CONFIG_FILE.name}) : favoris "
+    muted("Configuration des sets (sets_config.json) : favoris "
           f"{', '.join(s.upper() for s in PREFERRED_SETS) or '—'} ; déconseillés "
           f"{', '.join(sorted(s.upper() for s in BANNED_SETS)) or '—'} ; bannis "
           f"{', '.join(sorted(s.upper() for s in HARD_BANNED_SETS)) or '—'} ; "

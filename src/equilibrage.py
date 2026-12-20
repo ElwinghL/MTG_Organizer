@@ -326,7 +326,7 @@ def starved_searchers(deck):
 
 def analyse(entries, cmd, oracle, alias, opts, target, prefs, stem=None):
     """Tout le calcul, sans écran ni fichier : (bilan, ajouts, retraits, notes, entrées, total).
-    entries : lignes de la liste lues (manabase.parse_lines) ; prefs : choix de cartes (choix_cartes.load_choix)."""
+    entries : lignes de la liste lues (manabase.parse_lines) ; prefs : choix de cartes (controleurs/config.load_choix)."""
     lo, hi = opts.cout_min, opts.cout_max
     if lo is not None and hi is not None and lo > hi:
         sys.exit(f"--cout-min {lo} plus grand que --cout-max {hi} : aucun ajout possible.")

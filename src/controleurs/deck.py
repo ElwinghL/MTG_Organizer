@@ -29,12 +29,10 @@ import json
 import sys
 from pathlib import Path
 
-import choix_cartes
-from controleurs import donnees, ecrans, presse_papier
+from controleurs import config, donnees, ecrans, presse_papier
 import equilibrage as eq
 import homogeneise_sets as hs
 import manabase as mb
-import sets_config
 import synergie as syn
 from scryfall_bulk import lien
 import vault_obsidian
@@ -136,17 +134,17 @@ def afficher_manabase(res):
 class LandStore:
     """Écritures de l'écran des terrains (touches b, e, d, r, planchers, journal) et choix relus avant une relance :
     LandSession n'écrit rien elle-même."""
-    ban_land = staticmethod(choix_cartes.ban_land)
-    exclude_land = staticmethod(choix_cartes.exclude_land)
-    unlock_land = staticmethod(choix_cartes.unlock_land)
-    set_floor = staticmethod(choix_cartes.set_floor)
-    retire_land = staticmethod(choix_cartes.retire_land)
-    prefs = staticmethod(choix_cartes.load_choix)
+    ban_land = staticmethod(config.ban_land)
+    exclude_land = staticmethod(config.exclude_land)
+    unlock_land = staticmethod(config.unlock_land)
+    set_floor = staticmethod(config.set_floor)
+    retire_land = staticmethod(config.retire_land)
+    prefs = staticmethod(config.load_choix)
     afficher = staticmethod(afficher_manabase)
 
     def __init__(self, stem, cmd, args):
         from journal_choix import Journal
-        self._journal = Journal("terrains", stem, cmd, args)
+        self._journal = Journal("terrains", stem, cmd, args, config.ecrire_journal)
 
     def journal(self, lignes):
         self._journal.choix("terrains", lignes)
@@ -169,15 +167,15 @@ def write_manabase(stem, res):
 class EqStore:
     """Écritures des écrans d'équilibrage (touches b, e, c, journal) et choix relus à chaque bilan :
     EquilibrageSession n'écrit rien elle-même."""
-    ban_suggestion_all = staticmethod(choix_cartes.ban_suggestion_all)
-    ban_suggestion = staticmethod(choix_cartes.ban_suggestion)
-    mark_core = staticmethod(choix_cartes.mark_core)
-    unmark_core = staticmethod(choix_cartes.unmark_core)
-    prefs = staticmethod(choix_cartes.load_choix)
+    ban_suggestion_all = staticmethod(config.ban_suggestion_all)
+    ban_suggestion = staticmethod(config.ban_suggestion)
+    mark_core = staticmethod(config.mark_core)
+    unmark_core = staticmethod(config.unmark_core)
+    prefs = staticmethod(config.load_choix)
 
     def __init__(self, stem, cmd, opts):
         from journal_choix import Journal
-        self._journal = Journal("equilibrage", stem, cmd, opts)
+        self._journal = Journal("equilibrage", stem, cmd, opts, config.ecrire_journal)
 
     def journal(self, ecran, lignes):
         self._journal.choix(ecran, lignes)
@@ -219,7 +217,7 @@ def manabase(argv):
     oracle, alias = donnees.get_shared_index()
     cards = _cards(oracle)
     syn.load_creature_types(cards, mb.BASIC_TYPE_COLOR)
-    res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, choix_cartes.load_choix())
+    res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, config.load_choix())
     afficher_manabase(res)
     stem = Path(deck_name).stem
     if args.interactif:
@@ -270,7 +268,7 @@ def homogeneisation(argv):
     (config/commandants.json), presse-papier, puis le vault (sauf --no-vault)."""
     a = hs.parser().parse_args(argv)
     # relue à chaque fois : le lanceur enchaîne les entrées dans un processus, la config a pu changer entre deux
-    hs.apply_config(sets_config.load_config())
+    hs.apply_config(config.load_config())
     in_path = Path(a.deck)
     if not in_path.exists():
         hs.error(f"Fichier introuvable : {in_path}")
@@ -298,7 +296,7 @@ def homogeneisation(argv):
         if res["illustration"] is not None:
             illus_path.write_text("\n".join(res["illustration"]) + "\n", encoding="utf-8")
     if res["commandant"]:                # config/commandants.json, éditable aussi depuis la page d'aperçu
-        sets_config.set_commander(path.stem, *res["commandant"])
+        config.set_commander(path.stem, *res["commandant"])
     text = "\n".join(res["lignes"]) + "\n"
     path.write_text(text, encoding="utf-8")
     hs.bilan_final(res)

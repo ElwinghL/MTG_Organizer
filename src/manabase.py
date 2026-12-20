@@ -1329,7 +1329,7 @@ def deck_land_rules(args, prefs):
 
 def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozenset(), trim=None, basics=None):
     """Analyse + optimisation de la manabase d'une liste (entries : parse_lines) ; rend le rapport (texte et
-    JSON) et la liste proposée, que le contrôleur écrit. prefs : choix de cartes (choix_cartes.load_choix).
+    JSON) et la liste proposée, que le contrôleur écrit. prefs : choix de cartes (controleurs/config.load_choix).
     Relançable dans le même processus (KEYWORDS repart de zéro) : l'écran des terrains
     (LandSession) relance avec keep ({nom minuscule : quantité minimale} gardée), refuse (noms
     minuscules jamais ajoutés pendant cette session) et trim (nombre de terrains à retirer, au-dessus du
