@@ -20,9 +20,15 @@
 - This file holds guidance for working on the code. How to use the tools belongs in `README.md`.
 
 ## Checks
-- Tests: `python3 -m unittest discover -s tests -t tests` (stdlib only, offline). Run them after any change in `src/`. Also run `.venv/bin/python -m pyflakes src lanceur.py tests` and fix what it reports in the code you touched.
+- Tests: run them after any change in `src/`, with both interpreters (offline): `.venv/bin/python -m unittest discover -s tests -t tests` (the project venv), then `env -u VIRTUAL_ENV /usr/bin/python3 -m unittest discover -s tests -t tests` (system Python, without the venv packages: checks that `src/` needs only the standard library). Sessions started from the editor have `VIRTUAL_ENV` set, so a bare `python3` is the venv Python. Also run `.venv/bin/python -m pyflakes src lanceur.py tests` and fix what it reports in the code you touched.
 - Before reporting a behavior change on decks, compare outputs written to the scratchpad (`--sortie`, `--vault`), not the user's files.
 - Never commit if the tests fail on the content being committed (staged snapshot, e.g. `git checkout-index -a --prefix=<scratch>/`): refuse the commit, even when asked, report the failing tests and fix them first.
+
+## Worktrees (ESSENTIAL)
+- The main folder of the repository stays on `main`: the user runs the stable app there. Never switch its branch or edit tracked files there. Only the TODO session updates it, by fast-forward (`git merge --ff-only origin/main`) after a merge into `main`, and only if its tree is clean.
+- Each agent works in its own worktree, one branch per chantier: Agent principal in `.claude/chantiers/agent-principal`, Utilitaire in `.claude/chantiers/utilitaire` (`git worktree add <path> <branch>`). The worktree stays between chantiers.
+- The launcher only runs with `.venv` at the root of its tree: in a worktree, link the main folder's one (`ln -s <main folder>/.venv <worktree>/.venv`).
+- The user's data (`decklist/`, `config/`, `vault/`...) exists only in the main folder: read it by explicit path, write outputs to the scratchpad, never into the main folder.
 
 ## Subagents
 - One subagent at a time is always allowed, without asking first. Never more than one at once.
