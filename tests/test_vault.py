@@ -538,6 +538,30 @@ class LiensCodeCartes(unittest.TestCase):
                 vo.resolve_card_refs({n: [("m", 1, "")]}, find)
 
 
+class LiensDesSousDossiers(unittest.TestCase):
+    def test_lien_dans_un_controleur_relie_a_la_carte(self):
+        # avant : code_files ne lisait que src/*.py, un lien écrit dans un contrôleur n'était relié à rien
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        tmp = Path(d.name)
+        (tmp / "src" / "controleurs").mkdir(parents=True)
+        (tmp / "src" / "controleurs" / "__init__.py").write_text("")
+        (tmp / "src" / "controleurs" / "vault.py").write_text('"""C."""\n# [[Cartes/Bojuka Bog]] : imposé\n')
+        (tmp / "src" / "vault.py").write_text('"""M."""\nfrom controleurs import vault\n')
+        (tmp / "lanceur.py").write_text('"""L."""\n')
+        with mock.patch.object(cv, "ROOT", tmp):
+            fichiers = cv.code_files()
+            self.assertEqual(vo.refs_by_card(cv.card_refs(fichiers)),
+                             {"Bojuka Bog": [("controleurs.vault", 2, "imposé")]})
+            notes = cv.code_notes(fichiers)
+        self.assertEqual(sorted(notes), ["Index du code", "controleurs.vault", "lanceur", "vault"])
+        self.assertIn("### Bojuka Bog", notes["controleurs.vault"])
+        self.assertIn("[[Code/controleurs.vault|controleurs.vault]]", notes["vault"])
+
+
 class LiensDuCodeValides(unittest.TestCase):
     def test_chaque_lien_du_code_mene_a_une_carte(self):
         oracle, _alias = index_reel()

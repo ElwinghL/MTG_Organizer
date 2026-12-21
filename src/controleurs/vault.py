@@ -246,10 +246,18 @@ def fetch_rulings(card, cache):
 
 
 def code_files():
-    """Modules documentés dans Code/ (et lus pour les liens vers les cartes)."""
-    # vues/ en plus : le rendu des notes (vues/notes.py) porte des liens [[Cartes/...]]
-    return (sorted((ROOT / "src").glob("*.py")) + sorted(p for p in (ROOT / "src" / "vues").glob("*.py")
-                                                         if p.name != "__init__.py") + [ROOT / "lanceur.py"])
+    """Modules documentés dans Code/ (et lus pour les liens vers les cartes) : tout src/, sous-dossiers compris
+    (contrôleurs, vues), et lanceur.py."""
+    return sorted(p for p in (ROOT / "src").rglob("*.py") if p.name != "__init__.py") + [ROOT / "lanceur.py"]
+
+
+def module_name(p):
+    """Nom de la note Code/ d'un fichier : chemin relatif à src/ avec des points (controleurs.vault), pour que
+    controleurs/vault.py et vault_obsidian.py ne se chevauchent pas ; les modules de src/ gardent leur nom."""
+    p = Path(p)
+    if p.is_relative_to(ROOT / "src"):
+        return ".".join(p.relative_to(ROOT / "src").with_suffix("").parts)
+    return p.stem
 
 
 def card_refs(paths):
@@ -263,7 +271,7 @@ def card_refs(paths):
                 if tok.type == tokenize.COMMENT and vo.CARD_REF.search(tok.string):
                     why = vo.CARD_REF.sub("", tok.string).lstrip("#").strip(" :;,")
                     for n in vo.CARD_REF.findall(tok.string):
-                        out.setdefault(Path(p).stem, []).append((tok.start[0], n.strip(), why))
+                        out.setdefault(module_name(p), []).append((tok.start[0], n.strip(), why))
     return out
 
 
@@ -273,16 +281,16 @@ def code_notes(paths, tests=()):
     fonctions et classes de premier niveau, fichiers de tests qui importent le module."""
     import ast
     import re
-    trees = {p.stem: (p, ast.parse(p.read_text(encoding="utf-8"))) for p in paths}
+    trees = {module_name(p): (p, ast.parse(p.read_text(encoding="utf-8"))) for p in paths}
     refs = card_refs(paths)
 
     def imported(tree):
         out = set()
         for n in ast.walk(tree):
             if isinstance(n, ast.Import):
-                out |= {a.name.split(".")[0] for a in n.names}
-            elif isinstance(n, ast.ImportFrom) and n.module:
-                out.add(n.module.split(".")[0])
+                out |= {a.name for a in n.names}
+            elif isinstance(n, ast.ImportFrom) and n.module:     # « from controleurs import vault » : controleurs.vault
+                out |= {n.module} | {f"{n.module}.{a.name}" for a in n.names}
         return out
 
     tested = {}
