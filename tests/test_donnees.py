@@ -103,6 +103,19 @@ class EcritureSure(unittest.TestCase):
         self.assertEqual(self.f.read_text(encoding="utf-8"), "ancien\n")
         self.assertEqual([x.name for x in self.f.parent.iterdir()], ["choix.json"])
 
+    def test_disque_plein_garde_l_ancien_fichier(self):
+        donnees.ecrire_texte(self.f, "ancien\n")
+        vrai = donnees.os.fsync
+        self.addCleanup(setattr, donnees.os, "fsync", vrai)
+
+        def plein(fd):
+            raise OSError(28, "No space left on device")
+        donnees.os.fsync = plein                       # l'écriture n'atteint pas le disque
+        with self.assertRaises(OSError):
+            donnees.ecrire_texte(self.f, "nouveau, coupé")
+        self.assertEqual(self.f.read_text(encoding="utf-8"), "ancien\n")
+        self.assertEqual([x.name for x in self.f.parent.iterdir()], ["choix.json"])
+
 
 if __name__ == "__main__":
     unittest.main()

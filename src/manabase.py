@@ -150,7 +150,9 @@ FETCH_BASIC_FACTOR = 0.6
 FETCH_SLOW_FACTOR = 0.7
 BASIC_RAMP_STEP = 0.02
 BASIC_RAMP_CAP = 0.25
-LAND_EXTRA = 3             # terrains ajoutés au plus : conseillés + 3 (sauf landfall)
+# terrains ajoutés au plus : conseillés + 3 (sauf landfall). Jamais réduit sous 3 pour un petit deck : à 40 cartes,
+# sc(3) donnait +1 et bridait les terrains d'un deck complété (décision de l'utilisateur)
+LAND_EXTRA = 3
 MIN_SNOW_CARDS = 3
 MAX_COLORS_HURTING = 2     # terrain qui fait mal : malus plus fort à 3 couleurs ou plus
 MIN_ENERGY_GENERATORS = 1
@@ -426,7 +428,7 @@ def apply_deck_scale(size):
         return max(1, round(n * f))
     MIN_BASICS_PER_COLOR = sc(3)
     FAMILY_COLORLESS_MAX = sc(3)
-    LAND_EXTRA = sc(3)
+    LAND_EXTRA = max(3, sc(3))           # jamais sous +3 (petits decks) ; grandit avec un deck de 400
     AUTO_REFS = sc(3)
     AUTO_LANDS = sc(4)
     MIN_LANDFALL = sc(4)
@@ -453,7 +455,8 @@ def tapped_status(c):
 
 
 def make_basic_card(col):
-    return {"name": BASIC_FOR_COLOR[col], "type": "Basic Land", "cost": "", "cmc": 0,
+    # sous-type comme la vraie carte : une fetch typée (Flooded Strand) cherche le type Plains, pas le nom
+    return {"name": BASIC_FOR_COLOR[col], "type": f"Basic Land — {BASIC_FOR_COLOR[col]}", "cost": "", "cmc": 0,
             "text": "", "produced": {col}, "identity": {col}, "legal": True,
             "gc": False, "mdfc_land": False}
 
@@ -503,7 +506,8 @@ def is_cheap_ramp_or_draw(c):
 
 def fetch_spec(c):
     """Terrain qui se sacrifie pour chercher un terrain : renvoie
-    {"colors", "typed", "basic", "tapped", "slow"} ou None ("basic" : ne cherche que des basiques). Les couleurs = types de base cités
+    {"colors", "typed", "types", "basic", "tapped", "slow"} ou None ("basic" : ne cherche que des basiques ; "types" :
+    types de base cités, la cible doit en avoir un si "typed"). Les couleurs = types de base cités
     (ou toute l'identité pour « basic land card » / « land card »)."""
     if not is_land(c) or is_basic(c):
         return None
@@ -517,12 +521,12 @@ def fetch_spec(c):
         if not re.search(r"land card|Plains|Island|Swamp|Mountain|Forest", head):
             continue
         types = set(re.findall(r"\b(Plains|Island|Swamp|Mountain|Forest)\b", head))
-        if types and "basic land" not in head and "land card" not in head:
-            cols = {BASIC_TYPE_COLOR[t] for t in types}
-        else:
-            cols = set(IDENTITY) if not types else {BASIC_TYPE_COLOR[t] for t in types}
+        # \b : « Island card » contient « land card » ; sans lui, Flooded Strand passait pour non typée
+        typed = bool(types) and not re.search(r"\bbasic land\b|\bland card", head)
+        cols = {BASIC_TYPE_COLOR[t] for t in types} if types else set(IDENTITY)
         return {"colors": frozenset(cols & IDENTITY),
-                "typed": bool(types) and "basic land" not in head and "land card" not in head,
+                "typed": typed,
+                "types": frozenset(types),
                 "basic": "basic" in head.lower(),
                 "tapped": "tapped" in effect.split("onto the battlefield", 1)[-1],
                 "slow": bool(re.search(r"\{\d+\}", cost))}
@@ -798,7 +802,8 @@ def build_library(lands_dict, rocks, identity, size):
             fs = fetch_spec(c)
             lib.append(("L", frozenset(land_colors(c, identity)),
                         "untapped" if is_basic(c) else land_status(c), source_amount(c),
-                        "basic" if is_basic(c) else "fetch" if fs else "other", bool(fs and fs["basic"])))
+                        "basic" if is_basic(c) else "fetch" if fs else "other", bool(fs and fs["basic"]),
+                        frozenset(land_basic_types(c)), fs["types"] if fs and fs["typed"] else None))
     for c, q in rocks:
         for _ in range(q):
             lib.append(("R", frozenset(produced_colors(c, identity)),
@@ -1082,6 +1087,59 @@ def land_basic_types(c):
     if "—" not in c["type"]:
         return set()
     return set(re.findall(_TYPE_ALT, c["type"].split("—", 1)[1]))
+
+
+_SEARCH_COUNT = {"two": 2, "three": 3}
+
+
+# shortcut: les sorts « basic land or Gate » (Circuitous Route...) sont comptés comme cherchant des basiques,
+# majorant ; à affiner si un deck à Gates perd des fetchs de basiques à cause d'eux
+def basics_searched(c):
+    """Basiques qu'un sort de ramp va chercher dans la bibliothèque (Cultivate : 2, Rampant Growth : 1)."""
+    if not basic_specific_searcher(c):
+        return 0
+    m = re.search(r"search your library for (?:up to )?(two|three)\b", c["text"], re.I)
+    return _SEARCH_COUNT[m.group(1).lower()] if m else 1
+
+
+def basic_fetch_limits(opts, card_of, locked, spells, weight_of):
+    """Contrainte de l'optimiseur : une fetch qui ne cherche que des basiques ne donne rien quand ils manquent, donc
+    pas plus de fetchs de basiques que de basiques. Verrouillés (basiques neige, fetchs gardées) comptés de chaque côté ;
+    les sorts qui cherchent des basiques (Cultivate...) en consomment aussi. [] sans fetch de basiques en option."""
+    names = {o["name"] for o in opts if o["fetch"] and fetch_spec(card_of[o["name"]])["basic"]}
+    if not names:
+        return []
+    fixed = (sum(q for c, q in locked.values() if is_basic(c))
+             - sum(q for c, q in locked.values() if (fs := fetch_spec(c)) and fs["basic"])
+             - sum(q * basics_searched(c) for c, q in spells))
+    return [{"names": names, "ratio": 1.0, "base": {o["name"] for o in opts if o["basic"]},
+             "fixed_base": fixed, "weight": weight_of(names)}]
+
+
+def typed_fetch_limits(opts, card_of, locked, weight_of):
+    """Contraintes de l'optimiseur sur les fetchs typées (Flooded Strand : Plains ou Island) : une fetch ne prend
+    qu'un terrain de ses types, et chaque cible ne sert qu'une fois. Condition de Hall : pour tout ensemble U de types
+    de base, les fetchs qui ne cherchent que dans U ne dépassent pas les terrains ayant un type de U (options et
+    terrains verrouillés). Sans elle, onze fetchs typées se partageaient quelques Plains (Karador) : le score les
+    comptait comme sources, la simulation les trouvait sans cible."""
+    typed = {}
+    for o in opts:
+        fs = fetch_spec(card_of[o["name"]]) if o["fetch"] else None
+        if fs and fs["typed"]:
+            typed[o["name"]] = fs["types"]
+    types = sorted(set().union(*typed.values())) if typed else []
+    out = []
+    for mask in range(1, 2 ** len(types)):
+        u = {t for i, t in enumerate(types) if mask >> i & 1}
+        names = {n for n, ts in typed.items() if ts <= u}
+        if not names:
+            continue
+        base = {o["name"] for o in opts if o["name"] not in typed and land_basic_types(card_of[o["name"]]) & u}
+        # verrouillés : leurs cibles s'ajoutent, leurs fetchs typées de U en consomment déjà
+        fixed = sum(q for c, q in locked.values() if land_basic_types(c) & u) - sum(
+            q for c, q in locked.values() if (fs := fetch_spec(c)) and fs["typed"] and fs["types"] <= u)
+        out.append({"names": names, "ratio": 1.0, "base": base, "fixed_base": fixed, "weight": weight_of(names)})
+    return out
 
 
 def land_bonus(c, syn):
@@ -1576,8 +1634,10 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     if fam_counts:
         muted("  Candidats de familles actives : " +
               ", ".join(f"{k.capitalize()} {n}" for k, n in fam_counts.items()))
-    n_fetch = sum(1 for c in candidates if fetch_spec(c))
-    muted(f"  {len(candidates)} terrains candidats au total (dont {n_fetch} fetchlands).")
+    # le texte (et la raison d'un 0) est dans vues/texte.py ; extras : section « Terrains utilitaires » de l'écran
+    rap["candidats"] = {"n": len(candidates), "fetchs": sum(1 for c in candidates if fetch_spec(c)),
+                        "couleurs": len(identity), "utilitaires": len(extras), "interactif": bool(args.interactif),
+                        "ecartes": [[r, n] for r, n in excl.most_common(3)]}
 
     # --- Taille / basiques ---
     had_basic = {basic_color(c) for c, q in lands.values()
@@ -1806,13 +1866,11 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     floor_ratio = min(BASIC_RAMP_CAP, BASIC_RAMP_STEP * ramp_basic)
     min_basics = math.ceil(n_lands_total * floor_ratio - 1e-9)
     limits = [{"names": {o["name"] for o in opts if o["basic"]}, "min": min_basics}]
-    # une fetch qui ne cherche que des basiques ne donne rien quand ils manquent : pas plus de fetchs que de basiques
-    basic_fetchs = {o["name"] for o in opts if o["fetch"] and fetch_spec(card_of[o["name"]])["basic"]}
-    if basic_fetchs:
-        # poids : une fetch en trop coûte plus que son bonus de synergie + tout le score (au plus 1)
-        weight = (1.0 + max(o["bonus"] for o in opts if o["name"] in basic_fetchs)) / mo.LIB_FORCED_PENALTY
-        limits.append({"names": basic_fetchs, "ratio": 1.0, "base": {o["name"] for o in opts if o["basic"]},
-                       "weight": weight})
+    # poids : une fetch en trop coûte plus que son bonus de synergie + tout le score (au plus 1)
+    def weight_of(names):
+        return (1.0 + max(o["bonus"] for o in opts if o["name"] in names)) / mo.LIB_FORCED_PENALTY
+    limits += basic_fetch_limits(opts, card_of, locked, spells, weight_of)
+    limits += typed_fetch_limits(opts, card_of, locked, weight_of)
     colorless_fam = {o["name"] for o in opts if not o["colors"] and not o["basic"]
                      and (family_of(card_of[o["name"]]) or keyword_hit(card_of[o["name"]]))}
     if colorless_fam:
