@@ -239,5 +239,60 @@ class FetchsDansLaSimulation(unittest.TestCase):
         self.assertFalse(mb.fetch_spec(wilds)["typed"])
 
 
+class FetchsTypeesDansLOptimiseur(unittest.TestCase):
+    """Karador : onze fetchs typées pour quelques Plains ; le score les comptait comme sources, sans cible."""
+
+    STRAND = carte("Flooded Strand", "Land", "{T}, Pay 1 life, Sacrifice Flooded Strand: Search your library for a "
+                   "Plains or Island card, put it onto the battlefield, then shuffle.")
+    HEATH = carte("Windswept Heath", "Land", "{T}, Pay 1 life, Sacrifice Windswept Heath: Search your library for a "
+                  "Forest or Plains card, put it onto the battlefield, then shuffle.")
+
+    def limites(self, locked=()):
+        cards = {"strand": self.STRAND, "heath": self.HEATH, "plains": mb.make_basic_card("W"),
+                 "forest": mb.make_basic_card("G")}
+        opts = [{"name": n, "fetch": n in ("strand", "heath")} for n in cards]
+        return mb.typed_fetch_limits(opts, cards, dict(locked), weight_of=lambda names: 1.0)
+
+    def test_condition_de_hall_par_ensemble_de_types(self):
+        par_u = {frozenset(L["names"]): (L["base"], L["fixed_base"]) for L in self.limites()}
+        # Strand seule (Island, Plains) : cibles = Plains ; Heath seule (Forest, Plains) : Plains et Forest
+        self.assertEqual(par_u[frozenset({"strand"})], ({"plains"}, 0))
+        self.assertEqual(par_u[frozenset({"heath"})], ({"plains", "forest"}, 0))
+        self.assertEqual(par_u[frozenset({"strand", "heath"})], ({"plains", "forest"}, 0))
+
+    def test_terrain_verrouille_type_compte_comme_cible(self):
+        savane = carte("Savannah", "Land — Forest Plains", "({T}: Add {G} or {W}.)", "GW")
+        fixes = {frozenset(L["names"]): L["fixed_base"] for L in self.limites({"savannah": (savane, 2)})}
+        self.assertEqual(fixes[frozenset({"strand"})], 2)
+
+    def test_fetchs_typees_verrouillees_consomment_des_cibles(self):
+        # 3 Strand verrouillées pour 3 Plains possibles : aucune Strand de plus en option
+        fixes = {frozenset(L["names"]): L["fixed_base"] for L in self.limites({"strand_v": (self.STRAND, 3)})}
+        self.assertEqual(fixes[frozenset({"strand"})], -3)
+        cards = {"strand": self.STRAND, "plains": mb.make_basic_card("W")}
+        opts = [{"name": "strand", "colors": frozenset("W"), "status": "untapped", "max_qty": None,
+                 "allowed_in": True, "basic": False, "mult": 0.9, "fetch": True, "bonus": 0.0},
+                {"name": "plains", "colors": frozenset("W"), "status": "untapped", "max_qty": None,
+                 "allowed_in": True, "basic": True, "mult": 1.0, "fetch": False, "bonus": 0.0}]
+        groups = mo.build_groups([{"pips": ["W"], "cmc": 2, "weight": 1.0}])
+        limits = mb.typed_fetch_limits(opts, cards, {"strand_v": (self.STRAND, 3)},
+                                       weight_of=lambda names: 1.0 / mo.LIB_FORCED_PENALTY)
+        final = mo.optimize(opts, {"W": 2.7}, groups, 99, {"strand": 3}, {}, {"strand": 3}, iters=2000,
+                            limits=limits)[0]
+        self.assertLessEqual(3 + final.get("strand", 0), final.get("plains", 0))
+
+    def test_l_optimiseur_ne_garde_pas_plus_de_fetchs_que_de_cibles(self):
+        # 3 emplacements : 3 Strand bleues et blanches n'ont qu'un Plains à chercher (pas d'Island dans le deck)
+        cards = {"strand": self.STRAND, "plains": mb.make_basic_card("W")}
+        opts = [{"name": "strand", "colors": frozenset("W"), "status": "untapped", "max_qty": None,
+                 "allowed_in": True, "basic": False, "mult": 0.9, "fetch": True, "bonus": 0.0},
+                {"name": "plains", "colors": frozenset("W"), "status": "untapped", "max_qty": None,
+                 "allowed_in": True, "basic": True, "mult": 1.0, "fetch": False, "bonus": 0.0}]
+        groups = mo.build_groups([{"pips": ["W"], "cmc": 2, "weight": 1.0}])
+        limits = mb.typed_fetch_limits(opts, cards, {}, weight_of=lambda names: 1.0 / mo.LIB_FORCED_PENALTY)
+        final = mo.optimize(opts, {}, groups, 99, {"strand": 3}, {}, {"strand": 3}, iters=2000, limits=limits)[0]
+        self.assertLessEqual(final.get("strand", 0), final.get("plains", 0))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -406,7 +406,8 @@ def tapped_status(c):
 
 
 def make_basic_card(col):
-    return {"name": BASIC_FOR_COLOR[col], "type": "Basic Land", "cost": "", "cmc": 0,
+    # sous-type comme la vraie carte : une fetch typée (Flooded Strand) cherche le type Plains, pas le nom
+    return {"name": BASIC_FOR_COLOR[col], "type": f"Basic Land — {BASIC_FOR_COLOR[col]}", "cost": "", "cmc": 0,
             "text": "", "produced": {col}, "identity": {col}, "legal": True,
             "gc": False, "mdfc_land": False}
 
@@ -1037,6 +1038,32 @@ def land_basic_types(c):
     if "—" not in c["type"]:
         return set()
     return set(re.findall(_TYPE_ALT, c["type"].split("—", 1)[1]))
+
+
+def typed_fetch_limits(opts, card_of, locked, weight_of):
+    """Contraintes de l'optimiseur sur les fetchs typées (Flooded Strand : Plains ou Island) : une fetch ne prend
+    qu'un terrain de ses types, et chaque cible ne sert qu'une fois. Condition de Hall : pour tout ensemble U de types
+    de base, les fetchs qui ne cherchent que dans U ne dépassent pas les terrains ayant un type de U (options et
+    terrains verrouillés). Sans elle, onze fetchs typées se partageaient quelques Plains (Karador) : le score les
+    comptait comme sources, la simulation les trouvait sans cible."""
+    typed = {}
+    for o in opts:
+        fs = fetch_spec(card_of[o["name"]]) if o["fetch"] else None
+        if fs and fs["typed"]:
+            typed[o["name"]] = fs["types"]
+    types = sorted(set().union(*typed.values())) if typed else []
+    out = []
+    for mask in range(1, 2 ** len(types)):
+        u = {t for i, t in enumerate(types) if mask >> i & 1}
+        names = {n for n, ts in typed.items() if ts <= u}
+        if not names:
+            continue
+        base = {o["name"] for o in opts if o["name"] not in typed and land_basic_types(card_of[o["name"]]) & u}
+        # verrouillés : leurs cibles s'ajoutent, leurs fetchs typées de U en consomment déjà
+        fixed = sum(q for c, q in locked.values() if land_basic_types(c) & u) - sum(
+            q for c, q in locked.values() if (fs := fetch_spec(c)) and fs["typed"] and fs["types"] <= u)
+        out.append({"names": names, "ratio": 1.0, "base": base, "fixed_base": fixed, "weight": weight_of(names)})
+    return out
 
 
 def land_bonus(c, syn):
@@ -1764,8 +1791,13 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     if basic_fetchs:
         # poids : une fetch en trop coûte plus que son bonus de synergie + tout le score (au plus 1)
         weight = (1.0 + max(o["bonus"] for o in opts if o["name"] in basic_fetchs)) / mo.LIB_FORCED_PENALTY
+        # verrouillés (basiques neige, fetchs gardées) : comptés de chaque côté, comme pour les fetchs typées
+        fixed = sum(q for c, q in locked.values() if is_basic(c)) - sum(
+            q for c, q in locked.values() if (fs := fetch_spec(c)) and fs["basic"])
         limits.append({"names": basic_fetchs, "ratio": 1.0, "base": {o["name"] for o in opts if o["basic"]},
-                       "weight": weight})
+                       "fixed_base": fixed, "weight": weight})
+    limits += typed_fetch_limits(opts, card_of, locked, weight_of=lambda names: (
+        1.0 + max(o["bonus"] for o in opts if o["name"] in names)) / mo.LIB_FORCED_PENALTY)
     colorless_fam = {o["name"] for o in opts if not o["colors"] and not o["basic"]
                      and (family_of(card_of[o["name"]]) or keyword_hit(card_of[o["name"]]))}
     if colorless_fam:
