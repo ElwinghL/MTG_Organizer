@@ -505,14 +505,15 @@ def main(argv=None):
         still = unknown_cards()
         print(f"  {len(miss) - len(still)} carte(s) retrouvée(s) ; {len(still)} toujours introuvable(s).")
 
+    # lu avant le reset : un cache illisible arrête le vault avant toute suppression
+    rcache_p = ROOT / "scryfall_data" / "rulings_cache.json"
+    rcache = json.loads(rcache_p.read_text(encoding="utf-8")) if rcache_p.exists() else {}
     # le reset attend jusqu'ici : un --scan sans deck, un index illisible ou un téléchargement en échec laissaient le vault vide
     for p in present:
         shutil.rmtree(p) if p.is_dir() else p.unlink()
     vault = Path(args.vault)
     (vault / "Decks").mkdir(parents=True, exist_ok=True)
     all_kw = sorted({k for c in oracle.values() for k in c.get("kw", [])}, key=lambda k: -len(k))
-    rcache_p = ROOT / "scryfall_data" / "rulings_cache.json"
-    rcache = json.loads(rcache_p.read_text(encoding="utf-8")) if rcache_p.exists() else {}
     used = {}                                   # nom de carte -> [decks]
     commanders = {}                             # nom Scryfall du commandant -> decks (hors decklist)
     commander_prints = config.load_commanders()

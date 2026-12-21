@@ -52,6 +52,15 @@ class ResetDuVault(unittest.TestCase):
             self.lancer(index={"side_effect": OSError("index illisible")})
         self.assertEqual(self.restants(), avant)
 
+    def test_cache_des_rulings_illisible_rien_supprime(self):
+        racine = self.vault.parent / "racine"
+        (racine / "scryfall_data").mkdir(parents=True)
+        (racine / "scryfall_data" / "rulings_cache.json").write_text("{coupé", encoding="utf-8")
+        avant = self.restants()
+        with mock.patch.object(cv, "ROOT", racine), self.assertRaises(ValueError):
+            self.lancer()
+        self.assertEqual(self.restants(), avant)
+
     def reset_coupe(self, *opts):
         # coupe-circuit : load_commanders est le premier appel après les rmtree ; si vault.py change cet ordre,
         # Coupure n'est plus levée (ou l'est avant la suppression) et le test échoue au lieu de passer à vide
