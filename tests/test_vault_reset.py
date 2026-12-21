@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import aide  # noqa: F401
+
 from controleurs import config, donnees
 from controleurs import vault as cv
 from vues import notes as vn

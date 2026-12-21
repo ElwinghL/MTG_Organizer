@@ -44,9 +44,9 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements.txt
-      - name: ruff check (non bloquant, le badge donne le nombre d'avertissements)
+      - name: ruff check (bloquant, un avertissement fait échouer la CI)
         run: |
-          ruff check --exit-zero --output-format github src lanceur.py tests
+          ruff check --output-format github src lanceur.py tests
           n=$(ruff check --exit-zero --output-format json src lanceur.py tests | jq length)
           mkdir badges
           jq -n --argjson n "$n" '{schemaVersion: 1, label: "ruff",
