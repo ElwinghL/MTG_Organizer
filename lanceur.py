@@ -241,12 +241,18 @@ def deck_arg(name):
 
 
 def load_state():
-    for p in (STATE_FILE, _OLD_STATE_FILE):
-        try:
-            return migrate_memo(json.loads(p.read_text(encoding="utf-8")))
-        except Exception:
-            continue
-    return {}
+    p = STATE_FILE if STATE_FILE.exists() else _OLD_STATE_FILE
+    try:
+        state = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            raise ValueError("objet JSON attendu")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:  # options mémorisées perdues, mais le menu reste utilisable : avertir
+        print(f"Avertissement : état du lanceur illisible, options mémorisées ignorées ({p} : {e}).",
+              file=sys.stderr, flush=True)
+        return {}
+    return migrate_memo(state)
 
 
 # Options de chaîne que la manabase n'accepte plus depuis la chaîne (valeur : nombre d'arguments)

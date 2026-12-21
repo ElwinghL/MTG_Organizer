@@ -1,7 +1,9 @@
 import contextlib
 import importlib.util
 import io
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from aide import RACINE
@@ -104,18 +106,43 @@ class DossiersDesDecks(unittest.TestCase):
         self.assertIn("Traceback", err.getvalue())
 
 class EtatDuLanceur(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+        self.la = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.la)
+
     def test_echec_d_ecriture_averti_sans_arret(self):
         # avant : except Exception: pass, les options mémorisées se perdaient sans un mot
         from controleurs import donnees
-        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
-        la = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(la)
         err = io.StringIO()
         with mock.patch.object(donnees, "ecrire_texte", side_effect=OSError("disque plein")), \
                 contextlib.redirect_stderr(err):
-            la.save_state({"deck": "X", "_cache": 1})
+            self.la.save_state({"deck": "X", "_cache": 1})
         self.assertIn("non enregistré", err.getvalue())
         self.assertIn("disque plein", err.getvalue())
+
+    def charger(self, etat, ancien):
+        with tempfile.TemporaryDirectory() as d:
+            nouveau_p, ancien_p = Path(d) / "lanceur.json", Path(d) / "ancien.json"
+            for p, texte in ((nouveau_p, etat), (ancien_p, ancien)):
+                if texte is not None:
+                    p.write_text(texte, encoding="utf-8")
+            err = io.StringIO()
+            with mock.patch.object(self.la, "STATE_FILE", nouveau_p), \
+                    mock.patch.object(self.la, "_OLD_STATE_FILE", ancien_p), contextlib.redirect_stderr(err):
+                return self.la.load_state(), err.getvalue()
+
+    def test_etat_illisible_averti_sans_lire_l_ancien(self):
+        # avant : un lanceur.json cassé faisait relire l'ancien ~/.mtg_lanceur.json, sans un mot
+        for texte in ("{coupé", "[]"):
+            with self.subTest(texte):
+                etat, err = self.charger(texte, '{"deck": "Ancien"}')
+                self.assertEqual(etat, {})
+                self.assertIn("illisible", err)
+
+    def test_ancien_emplacement_lu_si_l_etat_manque(self):
+        self.assertEqual(self.charger(None, '{"deck": "Ancien"}'), ({"deck": "Ancien"}, ""))
+        self.assertEqual(self.charger(None, None), ({}, ""))
 
 
 if __name__ == "__main__":
