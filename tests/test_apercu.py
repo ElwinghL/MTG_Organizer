@@ -122,7 +122,7 @@ class PageDuDeckTriee(unittest.TestCase):
                   (1, "Krav", None, None, {"name": "Krav", "type": "Creature"}),
                   (1, "Sol Ring", None, None, find("Sol Ring")),
                   (1, "Kenrith", None, None, {"name": "Kenrith", "type": "Legendary Creature"})]
-        page = ap.deck_page(Path("d.txt"), cartes, {}, {}, commander="kenrith", side={"krav"},
+        page = ap.deck_page(Path("d.txt"), cartes, {}, {}, commanders=["kenrith"], side={"krav"},
                             tokens=[("k", "Treasure", "tcmm", "9")], tprints={"k": {"img": {}}})
         self.assertEqual([(s["titre"], [c["name"] for c in s["cartes"]]) for s in page["sections"]],
                          [("Commandant", ["Kenrith"]), ("Artefacts", ["Sol Ring"]), ("Éphémères", ["Fire / Ice"]),
@@ -133,7 +133,8 @@ class PageDuDeckTriee(unittest.TestCase):
     def test_image_du_commandant_maison(self):
         cartes = [(1, "Chat", None, None, {"name": "Chat", "type": "Legendary Creature", "custom": True}),
                   (1, "Island", None, None, find("Island"))]
-        page = ap.deck_page(Path("d.txt"), cartes, {}, {}, commander="chat", commander_img="/img_commandant?deck=d")
+        page = ap.deck_page(Path("d.txt"), cartes, {}, {}, commanders=["chat"],
+                            commander_imgs={"chat": "/img_commandant?deck=d"})
         chat = page["sections"][0]["cartes"][0]
         self.assertEqual((chat["img"], chat["hors"]), ("/img_commandant?deck=d", "carte personnalisée"))
         self.assertEqual(page["sections"][1]["cartes"][0]["hors"], None)
@@ -174,7 +175,7 @@ class Serveur(unittest.TestCase):
         self.deck.write_text("1 Sol Ring (CMM) 1 *F*\n", encoding="utf-8")
         for p in (mock.patch.object(config, "CONFIG_FILE", self.cfg),
                   mock.patch.object(donnees, "deck_files", lambda: [self.deck]),
-                  mock.patch.object(cv, "deck_commander", lambda *a: (None, None))):
+                  mock.patch.object(cv, "deck_commander", lambda *a: ([], []))):
             p.start()
             self.addCleanup(p.stop)
         find = {"sol ring": self.SOL}.get
@@ -244,6 +245,16 @@ class Serveur(unittest.TestCase):
         self.assertEqual(self.deck.read_text(encoding="utf-8"), "1 Sol Ring (SLD) 1494 *F*\n")
         self.assertEqual(json.loads(self.cfg.read_text(encoding="utf-8"))["impressions"]["sol ring"],
                          ["sld", "1494"])
+
+    def test_impression_d_un_partenaire_garde_l_autre(self):
+        cmd = Path(self._d.name) / "commandants.json"
+        cmd.write_text(json.dumps({"Deck": [["Sol Ring", "CMM", "1"], ["Krav", "BBD", "4"]]}), encoding="utf-8")
+        with mock.patch.object(config, "COMMANDERS_FILE", cmd), \
+                mock.patch.object(cv, "deck_commander", lambda *a: (["Sol Ring", "Krav"], [self.SOL])):
+            statut, corps = self.post("/api/print", {"deck": "Deck", "card": "Sol Ring", "set": "SLD", "num": "1494"})
+        self.assertEqual((statut, json.loads(corps)["commandant"]), (200, True))
+        self.assertEqual(json.loads(cmd.read_text(encoding="utf-8"))["Deck"],
+                         [["Sol Ring", "SLD", "1494"], ["Krav", "BBD", "4"]])
 
     def test_deck_non_ecrit_preference_non_enregistree(self):
         with mock.patch.object(donnees, "ecrire_texte", side_effect=OSError("disque plein")):

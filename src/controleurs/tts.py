@@ -44,15 +44,15 @@ def steps(deck_file, explicit_commander=None):
         links, prints = donnees.get_token_index()
     find = lambda n: vo.lookup(oracle, alias, n)
     stem = deck_file.stem
-    commander, ccard = cv.deck_commander(stem, explicit_commander, cv.last_manabase_cmd(deck_file),
-                                         oracle, find)
+    names, ccards = cv.deck_commander(stem, explicit_commander, cv.last_manabase_cmd(deck_file),
+                                      oracle, find)
     cards, side = cv.parse_deck(deck_file), cv.parse_deck(deck_file, side=True)
-    tokens = vo.deck_tokens(cards + side + [(1, commander, None, None)] * bool(commander), find, links, prints,
+    tokens = vo.deck_tokens(cards + side + [(1, n, None, None) for n in names], find, links, prints,
                             forced=config.load_config().get("jetons"))
-    lines, custom = vo.tts_list(commander, cards, find, side, tokens, stem, config.load_commanders())
-    identity = ("".join(c for c in "WUBRG" if c in ccard["identity"]) or "C") if ccard else None
+    lines, custom = vo.tts_list(names, cards, find, side, tokens, stem, config.load_commanders())
+    identity = vo.deck_identity(ccards, []) if ccards else None
     urls = cv.tts_urls(identity, stem, ROOT / "config")
-    label = f"Liste de {stem} ({'commandant : ' + commander if commander else 'commandant inconnu'})"
+    label = f"Liste de {stem} ({'commandant : ' + ' ; '.join(names) if names else 'commandant inconnu'})"
     if custom:
         label += f" ; cartes maison à ajouter à la main : {', '.join(custom)}"
     out = [("Dos de carte", urls["dos"]) if urls.get("dos")

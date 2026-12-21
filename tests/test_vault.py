@@ -170,7 +170,7 @@ class Presentation(unittest.TestCase):
 
     def bloc(self, *cartes):
         groups = {"Sorcery": [(1, c["name"], c, None, None) for c in cartes]}
-        return "\n".join(vn.presentation_block("test", None, groups, {}, cv.read_presentation("test", self._cfg.name)))
+        return "\n".join(vn.presentation_block("test", [], groups, {}, cv.read_presentation("test", self._cfg.name)))
 
     def test_carte_d_origine_non_modifiee(self):
         self.bloc(LOAM)
@@ -188,7 +188,7 @@ class OrdreDesArchetypes(unittest.TestCase):
         # Sans le nom en clé secondaire, l'ordre suivait le hachage de l'ensemble et changeait à chaque lancement.
         noms = ["Zeta", "Alpha", "Mu", "Beta", "Omega", "Kappa", "Delta"]
         allc = [(1, n, {"name": n, "cmc": 2, "type": "Creature", "text": "lifelink"}) for n in noms]
-        arch = {k: ns for k, _n, ns in vo.detect_archetypes(allc, None, {})}
+        arch = {k: ns for k, _n, ns in vo.detect_archetypes(allc, [], {})}
         self.assertEqual(arch["gain de vie"], sorted(noms))
 
 
@@ -198,13 +198,13 @@ class IdentiteDuDeck(unittest.TestCase):
     SORT = {"type": "Instant", "identity": "UG"}
 
     def test_celle_du_commandant(self):
-        self.assertEqual(vo.deck_identity({"type": "Creature", "identity": "WB"}, [self.SORT]), "WB")
+        self.assertEqual(vo.deck_identity([{"type": "Creature", "identity": "WB"}], [self.SORT]), "WB")
 
     def test_commandant_inconnu_deduite_des_non_terrains(self):
-        self.assertEqual(vo.deck_identity(None, [self.TERRAIN, None, self.SORT]), "UG")
+        self.assertEqual(vo.deck_identity([], [self.TERRAIN, None, self.SORT]), "UG")
 
     def test_incolore(self):
-        self.assertEqual(vo.deck_identity({"type": "Artifact", "identity": ""}, []), "C")
+        self.assertEqual(vo.deck_identity([{"type": "Artifact", "identity": ""}], []), "C")
 
     def test_commandant_note_dans_commandants_json(self):
         import json, tempfile
@@ -218,7 +218,24 @@ class IdentiteDuDeck(unittest.TestCase):
                 nom, carte = cv.deck_commander("Deck_Sans_Rapport", None, None, CARTES, find)
             finally:
                 cf.COMMANDERS_FILE = vrai
-        self.assertEqual((nom, carte), ("Krav, the Unredeemed", CARTES["krav, the unredeemed"]))
+        self.assertEqual((nom, carte), (["Krav, the Unredeemed"], [CARTES["krav, the unredeemed"]]))
+
+
+    def test_partenaires_notes_dans_commandants_json(self):
+        import json, tempfile
+        from pathlib import Path
+        from controleurs import config as cf
+        vrai = cf.COMMANDERS_FILE
+        with tempfile.TemporaryDirectory() as d:
+            cf.COMMANDERS_FILE = Path(d) / "commandants.json"
+            cf.COMMANDERS_FILE.write_text(json.dumps({"P": [["Krav, the Unredeemed", "", ""], ["Inconnu", "", ""]]}))
+            try:
+                noms, cartes = cv.deck_commander("P", None, None, CARTES, find)
+            finally:
+                cf.COMMANDERS_FILE = vrai
+        self.assertEqual((noms, cartes), (["Krav, the Unredeemed", "Inconnu"], [CARTES["krav, the unredeemed"]]))
+        self.assertEqual(cv.deck_commander("P", "krav, the unredeemed ; regna's sanction", None, CARTES, find)[0],
+                         ["krav, the unredeemed", "regna's sanction"])
 
 
 class RapportManabaseJson(unittest.TestCase):
@@ -261,7 +278,7 @@ class RapportManabaseJson(unittest.TestCase):
                 nom, carte = cv.deck_commander("Deck_Json_Seul", None, None, CARTES, find)
             finally:
                 os.chdir(avant)
-        self.assertEqual((nom, carte), ("Krav, the Unredeemed", CARTES["krav, the unredeemed"]))
+        self.assertEqual((nom, carte), (["Krav, the Unredeemed"], [CARTES["krav, the unredeemed"]]))
 
 
 class ListeDuDeck(unittest.TestCase):
@@ -288,7 +305,7 @@ class ImporteurTTS(unittest.TestCase):
     def liste(self, cartes, commandant=None, side=()):
         import tempfile
         with tempfile.TemporaryDirectory() as cfg:
-            L = vn.tts_block("G", commandant, cartes, find, cv.tts_urls("G", None, cfg), side=side)
+            L = vn.tts_block("G", [commandant] if commandant else [], cartes, find, cv.tts_urls("G", None, cfg), side=side)
         i = L.index("```")
         return L[i + 1:L.index("```", i + 1)]
 
@@ -315,8 +332,19 @@ class ImporteurTTS(unittest.TestCase):
                          ["Commander", "1 Kenrith, the Returned King", "", "Deck", "1 Sol Ring", "",
                           "Sideboard", "1 Krav, the Unredeemed (BBD) 4"])
 
+    def test_deux_partenaires_hors_de_la_liste(self):
+        table = {"G": [["Krav, the Unredeemed", "BBD", "4"], ["Regna, the Redeemer", "BBD", "3"]]}
+        import tempfile
+        with tempfile.TemporaryDirectory() as cfg:
+            L = vn.tts_block("G", ["Krav, the Unredeemed", "Regna, the Redeemer"], [(1, "Sol Ring", None, None)], find,
+                             cv.tts_urls("G", None, cfg), stem="G", table=table)
+        i = L.index("```")
+        self.assertEqual(L[i + 1:L.index("```", i + 1)],
+                         ["Commander", "1 Krav, the Unredeemed (BBD) 4", "1 Regna, the Redeemer (BBD) 3", "",
+                          "Deck", "1 Sol Ring"])
+
     def test_impression_du_commandant_choisie_par_la_chaine(self):
-        table = {"K": ["Kenrith, the Returned King", "ELD", "303"]}
+        table = {"K": [["Kenrith, the Returned King", "ELD", "303"]]}
         self.assertEqual(vo.commander_entry("K", "kenrith, the returned king", table),
                          (1, "Kenrith, the Returned King", "ELD", "303"))
         self.assertEqual(vo.commander_entry("K", "Karador", table), (1, "Karador", None, None))   # autre commandant
@@ -327,7 +355,7 @@ class ImporteurTTS(unittest.TestCase):
                  "e": "Legendary Planeswalker — Ajani", "f": "Enchantment", "g": "Artifact"}
         cartes = {n: {"name": n, "type": t} for n, t in types.items()}
         with __import__("tempfile").TemporaryDirectory() as cfg:
-            L = vn.tts_block("G", None, [(1, n, None, None) for n in "abcdefg"], cartes.get, cv.tts_urls("G", None, cfg))
+            L = vn.tts_block("G", [], [(1, n, None, None) for n in "abcdefg"], cartes.get, cv.tts_urls("G", None, cfg))
         i = L.index("```")
         self.assertEqual(L[i + 1:L.index("```", i + 1)], [f"1 {n}" for n in "ecgfdba"])
 
@@ -367,7 +395,7 @@ class JetonsDuDeck(unittest.TestCase):
     def test_jetons_dans_le_bloc_sideboard_apres_un_commentaire(self):
         import tempfile
         with tempfile.TemporaryDirectory() as cfg:
-            L = vn.tts_block("G", None, [(1, "Sol Ring", None, None)], find, cv.tts_urls("G", None, cfg), tokens=["1 Bear (TM19) 8"])
+            L = vn.tts_block("G", [], [(1, "Sol Ring", None, None)], find, cv.tts_urls("G", None, cfg), tokens=["1 Bear (TM19) 8"])
         self.assertEqual(L[L.index("```") + 1:L.index("```", L.index("```") + 1)],
                          ["1 Sol Ring", "", "Sideboard", "// Jetons", "1 Bear (TM19) 8"])
 

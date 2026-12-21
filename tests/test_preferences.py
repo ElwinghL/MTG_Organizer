@@ -209,17 +209,18 @@ class Commandants(AvecFichierTemporaire):
         cf.set_commander("A", [("Arzakon", "mbc", "33")])
         cf.set_commander("K", [("Karador, Ghost Chieftain", None, None)])
         cf.set_commander("A", [("Arzakon", "pmbc", "1")])
-        self.assertEqual(cf.load_commanders(), {"A": ["Arzakon", "PMBC", "1"],
-                                                "K": ["Karador, Ghost Chieftain", "", ""]})
+        self.assertEqual(cf.load_commanders(), {"A": [["Arzakon", "PMBC", "1"]],
+                                                "K": [["Karador, Ghost Chieftain", "", ""]]})
 
     def test_image_ignoree_a_la_lecture_et_gardee_a_l_ecriture(self):
         cf.COMMANDERS_FILE.write_text(json.dumps({"C": ["Chat", "", "", "custom/Chat.png"]}), encoding="utf-8")
-        self.assertEqual(cf.load_commanders(), {"C": ["Chat", "", ""]})
+        self.assertEqual(cf.load_commanders(), {"C": [["Chat", "", ""]]})
         cf.set_commander("C", [("Chat", "mbc", "1")])
         self.assertEqual(json.loads(cf.COMMANDERS_FILE.read_text(encoding="utf-8"))["C"],
                          ["Chat", "MBC", "1", "custom/Chat.png"])
-        self.assertEqual(cf.commander_image("C"), cf.ROOT / "custom/Chat.png")
-        self.assertIsNone(cf.commander_image("absent"))
+        self.assertEqual(cf.commander_image("C", "chat"), cf.ROOT / "custom/Chat.png")
+        self.assertIsNone(cf.commander_image("C", "Autre"))
+        self.assertIsNone(cf.commander_image("absent", "Chat"))
 
     def lire(self):
         return json.loads(cf.COMMANDERS_FILE.read_text(encoding="utf-8"))
@@ -233,13 +234,14 @@ class Commandants(AvecFichierTemporaire):
         cf.set_commander("T", [("Thrasios", "cmr", "9")])                               # double -> plat
         self.assertEqual(self.lire()["T"], ["Thrasios", "CMR", "9", "img/t.png"])
 
-    def test_fichier_mixte_forme_double_mise_de_cote(self):
-        # vault, tts et la page d'aperçu ne lisent pas encore la forme double
+    def test_fichier_mixte_forme_plate_et_double(self):
         cf.COMMANDERS_FILE.write_text(json.dumps({"A": ["Arzakon", "MBC", "33"],
                                                   "T": [["Thrasios", "C16", "1", "i.png"], ["Tymna", "C16", "2"]]}),
                                       encoding="utf-8")
-        self.assertEqual(cf.load_commanders(), {"A": ["Arzakon", "MBC", "33"]})
-        self.assertIsNone(cf.commander_image("T"))
+        self.assertEqual(cf.load_commanders(), {"A": [["Arzakon", "MBC", "33"]],
+                                                "T": [["Thrasios", "C16", "1"], ["Tymna", "C16", "2"]]})
+        self.assertEqual(cf.commander_image("T", "Thrasios"), cf.ROOT / "i.png")       # une image par partenaire
+        self.assertIsNone(cf.commander_image("T", "Tymna"))
 
     def test_json_invalide_arrete_sans_ecraser(self):
         cf.COMMANDERS_FILE.write_text("{oups", encoding="utf-8")

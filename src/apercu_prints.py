@@ -86,14 +86,18 @@ def token_prints(key, prints):
     return sorted(sets.values(), key=lambda x: x["code"])
 
 
-def deck_page(deck, cards, pindex, cfg, commander=None, side=frozenset(), tokens=(), tprints=None,
-              commander_img=None):
+def deck_page(deck, cards, pindex, cfg, commanders=(), side=frozenset(), tokens=(), tprints=None,
+              commander_imgs=None):
     """Page d'un deck, en données : sections commandant, types (vo.SORT_ORDER), sideboard (side : noms en minuscules
     des cartes hors du deck), puis les jetons du deck [(clé, nom, set, num)].
-    commander_img : URL de l'image du commandant (config/commandants.json), prioritaire sur Scryfall."""
+    commanders : noms (un, ou deux partenaires) ; commander_imgs : {nom en minuscules : URL de son image
+    (config/commandants.json)}, prioritaire sur Scryfall."""
+    lows = {n.lower() for n in commanders}
+    imgs = commander_imgs or {}
+
     def section(e):
         name = e[1].lower()
-        if commander and name == commander.lower():
+        if name in lows:
             return 0, 0, "Commandant"
         if name in side:
             return 2, 0, "Sideboard"
@@ -108,8 +112,8 @@ def deck_page(deck, cards, pindex, cfg, commander=None, side=frozenset(), tokens
             sections.append({"titre": sec[2], "cartes": []})
         key = card["name"].lower() if card else name.lower()
         img = pindex.get(((set_code or "").lower(), num or ""), ("", "", ""))[2]
-        if commander_img and sec[0] == 0:
-            img = commander_img
+        if sec[0] == 0:
+            img = imgs.get(name.lower(), img)
         # carte maison ou absente de l'index : affichée, sans autres impressions à proposer
         hors = None if card is not None and not card.get("custom") else ("carte personnalisée" if card else "introuvable")
         sections[-1]["cartes"].append({"qty": q, "name": name, "set": (set_code or "").lower(), "num": num or "",

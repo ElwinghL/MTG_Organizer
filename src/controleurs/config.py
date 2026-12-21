@@ -73,23 +73,25 @@ def _double(v):
     return isinstance(v, list) and len(v) == 2 and all(isinstance(e, list) for e in v)
 
 
+def _entries(v):
+    """Les entrées [carte, set, numéro, image?] d'un deck, forme plate ou double."""
+    return [e for e in (v if _double(v) else [v]) if isinstance(e, list) and len(e) >= 3]
+
+
 def load_commanders():
-    """{deck : [carte, set, numéro]} : impression du commandant, gardée hors de decklist/ (bulk edit Moxfield).
-    Écrit par l'homogénéisation (chaîne avec --commander) et par la page d'aperçu (apercu_prints.py).
+    """{deck : [[carte, set, numéro]]} : impression de chaque commandant (un, ou deux partenaires), gardée hors de
+    decklist/ (bulk edit Moxfield). Écrit par l'homogénéisation (chaîne avec --commander) et par la page d'aperçu.
     Un 4e élément (image, voir commander_image) est ignoré ici."""
-    # shortcut: forme double (partenaires) mise de côté : vault, tts et apercu_prints (commander_entry) ne la lisent
-    # pas encore ; à rendre quand ils la gèrent (défaut 2, après c6-vues et c7)
-    return {str(k): [str(x) for x in v[:3]] for k, v in _raw_commanders().items()
-            if not _double(v) and isinstance(v, list) and len(v) >= 3}
+    return {str(k): [[str(x) for x in e[:3]] for e in _entries(v)]
+            for k, v in _raw_commanders().items() if _entries(v)}
 
 
-def commander_image(stem):
-    """Chemin de l'image du commandant (4e élément, relatif à la racine du projet), ou None.
+def commander_image(stem, name):
+    """Chemin de l'image du commandant name du deck (4e élément, relatif à la racine du projet), ou None.
     Sert aux commandants maison, qui n'ont pas d'image Scryfall."""
-    v = _raw_commanders().get(stem)
-    if _double(v):      # shortcut: une image par partenaire, pas encore lue par la page d'aperçu (défaut 2, après c7)
-        return None
-    return ROOT / v[3] if isinstance(v, list) and len(v) >= 4 and v[3] else None
+    norm = lambda n: str(n).strip().lower().replace(" // ", " / ")
+    e = next((e for e in _entries(_raw_commanders().get(stem)) if norm(e[0]) == norm(name)), None)
+    return ROOT / e[3] if e and len(e) >= 4 and e[3] else None
 
 
 def set_commander(stem, prints):

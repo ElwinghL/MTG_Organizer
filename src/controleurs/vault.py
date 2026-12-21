@@ -36,9 +36,9 @@ def moxfield_links(config_dir, set_stem=None, set_url=None):
 
 
 def deck_commander(stem, explicit, cmd_mana, oracle, find):
-    """(nom, carte) du commandant : donné, sinon --commander du dernier lancement de manabase
-    (historique), sinon rapports/<deck>.manabase.json,
-    sinon config/commandants.json. Un nom partiel est complété (« Arzakon »)."""
+    """([noms], [cartes]) des commandants (un, ou deux partenaires « A ; B ») : donnés, sinon --commander du dernier
+    lancement de manabase (historique), sinon rapports/<deck>.manabase.json, sinon config/commandants.json.
+    Un nom partiel est complété (« Arzakon ») ; [cartes] ne garde que les commandants trouvés."""
     commander = explicit
     if not commander and cmd_mana:
         _, o = vo.split_cmd(cmd_mana["cmd"])
@@ -48,17 +48,21 @@ def deck_commander(stem, explicit, cmd_mana, oracle, find):
                                Path("rapports") / f"{stem}.manabase.json") if p.exists()), None)
         if rp:
             commander = load_manabase_json(rp)["commandant"]
-    if not commander:   # deck jamais passé par manabase avec --commander : nom noté dans config/commandants.json
-        commander = config.load_commanders().get(stem, [None])[0]
-    ccard = find(commander) if commander else None
-    if commander and ccard is None:          # nom partiel (« Arzakon » -> « Arzakon, Primal Genius »)
-        cl = commander.lower()
-        cand = sorted((k for k in oracle if k.startswith(cl + ",") or k.startswith(cl + " //")
-                       or k.startswith(cl + " ")), key=len)
-        ccard = oracle[cand[0]] if cand else None
-        if ccard:
-            commander = ccard["name"]
-    return commander, ccard
+    if not commander:   # deck jamais passé par manabase avec --commander : noms notés dans config/commandants.json
+        commander = " ; ".join(e[0] for e in config.load_commanders().get(stem, []))
+    names, ccards = [], []
+    for name in (n.strip() for n in (commander or "").split(";") if n.strip()):
+        ccard = find(name)
+        if ccard is None:          # nom partiel (« Arzakon » -> « Arzakon, Primal Genius »)
+            cl = name.lower()
+            cand = sorted((k for k in oracle if k.startswith(cl + ",") or k.startswith(cl + " //")
+                           or k.startswith(cl + " ")), key=len)
+            ccard = oracle[cand[0]] if cand else None
+            if ccard:
+                name = ccard["name"]
+        names.append(name)
+        ccards += [ccard] if ccard else []
+    return names, ccards
 
 
 def last_manabase_cmd(deck_file, vault_dir=ROOT / "vault"):
@@ -518,15 +522,15 @@ def main(argv=None):
         cards = parse_deck(deck_file)
         hist = load_history(deck_file, args.vault)
         cmd_mana = last_manabase_cmd(deck_file, args.vault)
-        commander, ccard = deck_commander(stem, args.commander, cmd_mana, oracle, find)
-        if ccard:   # le commandant n'est plus dans decklist/ : sans ça, pas de note de carte pour lui
+        names, ccards = deck_commander(stem, args.commander, cmd_mana, oracle, find)
+        for ccard in ccards:   # le commandant n'est plus dans decklist/ : sans ça, pas de note de carte pour lui
             used.setdefault(ccard["name"], []).append(stem)
             commanders.setdefault(ccard["name"], set()).add(stem)
         side = parse_deck(deck_file, side=True)
-        groups, total, missing = vo.group_cards(cards, find, commander)
+        groups, total, missing = vo.group_cards(cards, find, names)
         for _q, name, _s, _n in cards:
             used.setdefault(name, []).append(stem)
-        identity = vo.deck_identity(ccard, [c for g in groups.values() for _, _, c, _, _ in g])
+        identity = vo.deck_identity(ccards, [c for g in groups.values() for _, _, c, _, _ in g])
         deck_kw = vo.deck_keywords(groups, all_kw)
 
         def find_rep(*suffixes):
@@ -552,13 +556,13 @@ def main(argv=None):
             for old in (vault / "Decks" / f"{rn}.md", vault / "Decks" / f"{stem} - rapport manabase.md"):
                 old.unlink(missing_ok=True)              # anciens emplacements (avant le sous-dossier)
 
-        tts = vn.tts_block(identity if ccard else None, commander, cards, find,
-                           tts_urls(identity if ccard else None, stem, ROOT / "config"),
+        tts = vn.tts_block(identity if ccards else None, names, cards, find,
+                           tts_urls(identity if ccards else None, stem, ROOT / "config"),
                            moxfield.get(stem), stem, side,
-                           vo.deck_tokens(cards + side + [(1, commander, None, None)] * bool(commander), find, *tokens,
+                           vo.deck_tokens(cards + side + [(1, n, None, None) for n in names], find, *tokens,
                                           forced=config.load_config().get("jetons")),
                            commander_prints)
-        L = vn.deck_note(stem, commander, ccard, identity, groups, total, missing, side, find, deck_kw, hist,
+        L = vn.deck_note(stem, names, ccards, identity, groups, total, missing, side, find, deck_kw, hist,
                          moxfield.get(stem), read_presentation(stem, ROOT / "config"), rn, tts)
         for _q, name, _s, _n in sorted(side, key=lambda x: x[1].lower()):
             used.setdefault(name, []).append(stem)

@@ -178,6 +178,14 @@ def pair_problem(a, b):
     return f"{a['name']} et {b['name']} ne peuvent pas commander ensemble (ni Partner, ni Background, ni Doctor)"
 
 
+def allows_second(c):
+    """Le commandant c peut-il en avoir un second (mêmes mots-clés que pair_problem) ? Sert à l'autocomplétion
+    du lanceur, qui ne propose « ; » qu'après un tel commandant (décision de l'utilisateur)."""
+    return bool(PARTNER_RE.search(c["text"]) or PARTNER_WITH_RE.search(c["text"])
+                or re.search(r"^(?:Friends forever|Choose a Background|Doctor's companion)\b", c["text"], re.M)
+                or _sub(c, "Doctor"))
+
+
 def allowed_off_identity(rule, c):
     """Carte hors identité qu'on peut PROPOSER (équilibrage, utilitaires de mana) : le prédicat la reconnaît."""
     return bool(rule and rule["autorise"] and rule["autorise"](c))

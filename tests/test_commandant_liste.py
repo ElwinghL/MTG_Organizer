@@ -86,5 +86,27 @@ class Partenaires(unittest.TestCase):
                 ctrl.commanders(CARDS, {}, texte)
 
 
+class AutocompletionDuLanceur(unittest.TestCase):
+    """« ; » proposé seulement après un commandant qui permet un second, puis les seuls seconds permis."""
+
+    def setUp(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("lanceur", Path(__file__).resolve().parent.parent / "lanceur.py")
+        self.la = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.la)
+        self.cards = {c["name"]: c for c in (WINOTA, THRASIOS, TYMNA, SURVIVANT, CHEF, PASSE)}
+
+    def test_second_commandant(self):
+        self.assertTrue(all(map(rs.allows_second, (THRASIOS, SURVIVANT, CHEF))))
+        self.assertFalse(rs.allows_second(WINOTA))
+        cc = lambda t: self.la.commander_completions(t, self.cards)
+        self.assertEqual(cc("Win"), [('"Winota, Joiner of Forces"', "Winota, Joiner of Forces")])
+        self.assertEqual(cc("Thra"), [('"Thrasios"', "Thrasios"), ('"Thrasios ; ', "Thrasios ; (second commandant)")])
+        self.assertEqual(cc("Pas"), [])                                   # un Background n'est pas premier
+        self.assertEqual([s for _, s in cc("Thrasios ; ")], ["Tymna"])
+        self.assertEqual([s for _, s in cc("Chef ; ")], ["Passé"])
+        self.assertEqual(cc("Winota, Joiner of Forces ; "), [])
+
+
 if __name__ == "__main__":
     unittest.main()

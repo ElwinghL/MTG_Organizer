@@ -85,8 +85,8 @@ def all_tokens(oracle, find, links, prints):
     (deck, sideboard et commandant), sans tenir compte des jetons forcés."""
     out = {}
     for f in donnees.deck_files():
-        commander, _ = cv.deck_commander(f.stem, None, cv.last_manabase_cmd(f), oracle, find)
-        entries = cv.parse_deck(f) + cv.parse_deck(f, side=True) + [(1, commander, None, None)] * bool(commander)
+        names, _ = cv.deck_commander(f.stem, None, cv.last_manabase_cmd(f), oracle, find)
+        entries = cv.parse_deck(f) + cv.parse_deck(f, side=True) + [(1, n, None, None) for n in names]
         for key, name, s, n in vo.deck_token_prints(entries, find, links, prints):
             out.setdefault(key, {"name": name, "decks": {}})["decks"][f.stem] = (s, n)
     return out
@@ -127,7 +127,7 @@ def make_server(first, find, pindex, port, tok):
 
     oracle = tok[0]
 
-    def deck_commander(deck):
+    def deck_commanders(deck):
         return cv.deck_commander(deck.stem, None, cv.last_manabase_cmd(deck), oracle, find)[0]
 
     def deck_named(stem):
@@ -193,27 +193,30 @@ def make_server(first, find, pindex, port, tok):
             if deck is None:
                 return self._send(404, "deck introuvable", "text/plain")
             if u.path == "/img_commandant":     # image locale d'un commandant maison (config/commandants.json)
-                p = config.commander_image(deck.stem)
+                p = config.commander_image(deck.stem, q.get("carte", ""))
                 if p is None or not p.is_file():
                     return self._send(404, f"image du commandant introuvable : {p}", "text/plain")
                 return self._send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream")
             if u.path == "/api/deck":
-                commander = deck_commander(deck)
+                names = deck_commanders(deck)
                 cards = deck_cards(deck, find)
-                if commander and not any(e[1].lower() == commander.lower() for e in cards):
-                    _q, n, st, num = vo.commander_entry(deck.stem, commander, config.load_commanders())   # hors de decklist/
-                    cards.insert(0, (1, n, st, num, find(n)))
+                table = config.load_commanders()
+                for c in reversed(names):
+                    if not any(e[1].lower() == c.lower() for e in cards):
+                        _q, n, st, num = vo.commander_entry(deck.stem, c, table)   # hors de decklist/
+                        cards.insert(0, (1, n, st, num, find(n)))
                 main, side = cv.parse_deck(deck), cv.parse_deck(deck, side=True)
                 side_only = {e[1].lower() for e in side} - {e[1].lower() for e in main}
-                img = f"/img_commandant?deck={quote(deck.stem)}" if config.commander_image(deck.stem) else None
+                imgs = {n.lower(): f"/img_commandant?deck={quote(deck.stem)}&carte={quote(n)}"
+                        for n in names if config.commander_image(deck.stem, n)}
                 # config relue à chaque requête (set ou impression changés depuis la page ou le menu) ; sous le
                 # verrou : apply_config vide puis remplit hs.FORCED_PRINTS, qu'une requête parallèle lirait vide
                 with lock:
                     cfg = config.load_config()
                     hs.apply_config(cfg)
-                    tokens = vo.deck_token_prints(main + side + [(1, commander, None, None)] * bool(commander), find,
+                    tokens = vo.deck_token_prints(main + side + [(1, n, None, None) for n in names], find,
                                                   links, tprints, forced=cfg.get("jetons"))
-                    page = ap.deck_page(deck, cards, pindex, cfg, commander, side_only, tokens, tprints, img)
+                    page = ap.deck_page(deck, cards, pindex, cfg, names, side_only, tokens, tprints, imgs)
                 return self._json(page)
             if u.path == "/api/prints":
                 card = find(q.get("card", ""))
@@ -267,10 +270,14 @@ def make_server(first, find, pindex, port, tok):
                         lines = rewrite_line(deck, card["name"].lower(), code, num, find)
                         sc.set_print(cfg, card["name"], code, num)
                         config.save_config(cfg)
-                        cmdr = deck_commander(deck)
-                        is_cmd = bool(cmdr) and (find(cmdr) or {}).get("name") == card["name"]
-                        if is_cmd:
-                            config.set_commander(deck.stem, [(card["name"].replace(" // ", " / "), code, num)])
+                        names = deck_commanders(deck)
+                        is_cmd = any((find(n) or {}).get("name") == card["name"] for n in names)
+                        if is_cmd:      # le partenaire garde son impression notée
+                            table = config.load_commanders()
+                            config.set_commander(deck.stem, [
+                                (card["name"].replace(" // ", " / "), code, num)
+                                if (find(n) or {}).get("name") == card["name"]
+                                else vo.commander_entry(deck.stem, n, table)[1:] for n in names])
                     img = pindex.get((code, num), ("", "", ""))[2]
                     return self._send(200, json.dumps({"lines": lines, "img": img, "commandant": is_cmd}),
                                       "application/json")

@@ -148,29 +148,55 @@ SCRIPTS = [
 # ---------------------------------------------------------------------------
 
 def load_card_data():
-    """Renvoie (noms de commandants, types de créature, codes de set, mots-clés Scryfall).
-    Vides si pas de cache."""
+    """Renvoie ({nom : carte} des commandants possibles et des Backgrounds, types de créature, codes de set,
+    mots-clés Scryfall). Vides si pas de cache."""
     try:
         from controleurs.donnees import CACHE_FILE, get_shared_index
         if not CACHE_FILE.exists():
-            return [], [], [], []
+            return {}, [], [], []
         with contextlib.redirect_stdout(io.StringIO()):
             oracle, _alias = get_shared_index()
     except Exception:
-        return [], [], [], []
-    names, ctypes, sets, kws = set(), set(), set(), set()
+        return {}, [], [], []
+    names, ctypes, sets, kws = {}, set(), set(), set()
     for ci in oracle.values():
         t = ci["type"]
-        if "Legendary" in t and ("Creature" in t or "Planeswalker" in t
-                                 or "can be your commander" in ci["text"]):
-            names.add(ci["name"].split(" // ")[0])
-        elif "can be your commander" in ci["text"]:
-            names.add(ci["name"].split(" // ")[0])
+        if ("Legendary" in t and ("Creature" in t or "Planeswalker" in t or "Background" in t)
+                or "can be your commander" in ci["text"]):
+            names[ci["name"].split(" // ")[0]] = ci
         if "Creature" in t and "—" in t:
             ctypes.update(w for w in t.split("—", 1)[1].split() if w.isalpha())
         sets.update(p["set"] for p in ci["prints"])
         kws.update(k.lower() for k in ci.get("kw", ()))
-    return sorted(names), sorted(ctypes), sorted(sets), sorted(kws)
+    return dict(sorted(names.items())), sorted(ctypes), sorted(sets), sorted(kws)
+
+
+def commander_completions(text, cards):
+    """[(texte inséré, texte affiché)] après --commander « text » ; cards : load_card_data()[0]. Un Background
+    n'est proposé qu'en second ; « A ; » seulement après un A qui permet un second commandant, puis les seuls
+    seconds permis avec A (décision de l'utilisateur)."""
+    import regles_speciales as rs
+    first, sep, rest = text.partition(";")
+    key = rest if sep else text
+    words = key.lower().split()
+    if sep:
+        a = cards.get(first.strip())
+        if a is None or not rs.allows_second(a):
+            return []
+        hits = [n for n, c in cards.items() if n != first.strip() and all(w in n.lower() for w in words)
+                and rs.pair_problem(a, c) is None]
+    else:
+        hits = [n for n, c in cards.items() if "Background" not in c["type"] and all(w in n.lower() for w in words)]
+    hits.sort(key=lambda n: (not n.lower().startswith(key.strip().lower()), n))
+    out = []
+    for n in hits[:60]:
+        if sep:
+            out.append((f'"{first.strip()} ; {n}"', n))
+        else:
+            out.append((f'"{n}"', n))
+            if rs.allows_second(cards[n]):
+                out.append((f'"{n} ; ', f"{n} ; (second commandant)"))
+    return out
 
 
 def option_values(before, lists):
@@ -494,12 +520,8 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
             m = re.search(r"--commander\s+(\"?)([^\"]*)$", before)
             if m and cur()["entree"] in ("chaine", "manabase", "equilibrage"):
                 raw = m.group(0).split(None, 1)[1] if len(m.group(0).split(None, 1)) > 1 else ""
-                words = m.group(2).lower().split()
-                hits = [n for n in names if all(w in n.lower() for w in words)]
-                hits.sort(key=lambda n: (not n.lower().startswith(m.group(2).lower()), n))
-                for n in hits[:60]:
-                    yield Completion(f'"{n}"', start_position=-len(raw),
-                                     display=n)
+                for text, shown in commander_completions(m.group(2), names):
+                    yield Completion(text, start_position=-len(raw), display=shown)
                 return
             vals = (option_values(before, value_lists)
                     if cur()["entree"] in ("chaine", "manabase", "equilibrage") else None)

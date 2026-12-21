@@ -105,24 +105,24 @@ def lookup(oracle, alias, n):
             or oracle.get(alias.get(k.split(" // ")[0], "")))
 
 
-def deck_identity(ccard, cards):
-    """Lettres WUBRG (« C » si incolore) : celles du commandant, sinon, commandant inconnu, celles des
+def deck_identity(ccards, cards):
+    """Lettres WUBRG (« C » si incolore) : celles des commandants (union), sinon, commandant inconnu, celles des
     non-terrains du deck (même déduction que manabase.py). cards peut contenir None (carte introuvable)."""
-    src = [ccard] if ccard else [c for c in cards if c and main_type(c) != "Land"]
+    src = ccards or [c for c in cards if c and main_type(c) != "Land"]
     return "".join(x for x in "WUBRG" if any(x in c["identity"] for c in src)) or "C"
 
 
 def commander_entry(stem, commander, table):
     """(1, nom, set, num) du commandant absent de la decklist : impression notée dans table (config/commandants.json :
     homogénéisation de la chaîne avec --commander, ou choix sur la page d'aperçu), sinon sans impression."""
-    name, st, num = table.get(stem) or ("", "", "")
     norm = lambda n: n.strip().lower().replace(" // ", " / ")
-    if stem and name and norm(name) == norm(commander):
-        return (1, name, st or None, num or None)
+    for name, st, num in table.get(stem, []):       # un commandant, ou deux partenaires
+        if norm(name) == norm(commander):
+            return (1, name, st or None, num or None)
     return (1, commander, None, None)
 
 
-def tts_list(commander, cards, find, side=(), tokens=(), stem=None, table=None):
+def tts_list(commanders, cards, find, side=(), tokens=(), stem=None, table=None):
     """(lignes, cartes maison exclues) de la liste à coller dans l'importeur TTS. Format vérifié à l'import
     (tests/tts/FORMAT.md) : en-têtes Arena Commander / Deck / Sideboard, un bloc chacun ; le commandant
     arrive alors dans une pile à part ; les jetons, rangés par type, vont dans le bloc Sideboard.
@@ -140,10 +140,12 @@ def tts_list(commander, cards, find, side=(), tokens=(), stem=None, table=None):
                 out.append(f"{q} {tts_name}" + (f" ({st}) {num}" if st and num else f" ({st})" if st else ""))
         return out
 
-    is_cmd = lambda e: commander and e[1].lower() == commander.lower()
+    lows = {n.lower() for n in commanders}
+    is_cmd = lambda e: e[1].lower() in lows
     lines = []
-    if commander:
-        cmd = [e for e in cards if is_cmd(e)] or [commander_entry(stem, commander, table or {})]
+    if commanders:
+        cmd = [next((e for e in cards if e[1].lower() == n.lower()), None) or commander_entry(stem, n, table or {})
+               for n in commanders]
         lines += ["Commander"] + tts_lines(cmd) + ["", "Deck"]
     by_type = lambda es: sorted(es, key=lambda e: type_rank(find(e[1])))   # stable : ordre du fichier par type
     lines += tts_lines(by_type([e for e in cards if not is_cmd(e)]))
@@ -244,8 +246,9 @@ def split_cmd(cmd):
 
 
 
-def group_cards(cards, find, commander):
-    """({type : [(q, nom, carte, set, num)]}, total, [introuvables]) des cartes du deck ; le commandant à part."""
+def group_cards(cards, find, commanders):
+    """({type : [(q, nom, carte, set, num)]}, total, [introuvables]) des cartes du deck ; les commandants à part."""
+    lows = {n.lower() for n in commanders}
     groups, total, missing = {}, 0, []
     for q, name, st, num in cards:
         c = find(name)
@@ -254,7 +257,7 @@ def group_cards(cards, find, commander):
             missing.append(name); t = "Autre"
         else:
             t = main_type(c)
-        if commander and name.lower() == commander.lower():
+        if name.lower() in lows:
             t = "Commandant"
         groups.setdefault(t, []).append((q, name, c, st, num))
     return groups, total, missing
@@ -293,7 +296,7 @@ ARCHETYPES = {          # clé: (motif sur le texte des cartes, seuil de cartes 
 }
 
 
-def detect_archetypes(allc, ccard, deck_kw):
+def detect_archetypes(allc, ccards, deck_kw):
     """[(archétype, nb de cartes, [noms])] triés ; le texte du commandant compte triple.
     Les terrains ne comptent que pour gates / landfall (leurs effets de terrain ne définissent pas le plan)."""
     res = []
@@ -301,19 +304,19 @@ def detect_archetypes(allc, ccard, deck_kw):
     for k, (pat, thr) in ARCHETYPES.items():
         pool = allc if k in ("gates", "landfall") else [(q, n, c) for q, n, c in allc if "Land" not in c["type"]]
         names = sorted({n for q, n, c in pool if re.search(pat, c["text"])}, key=lambda n: (cmc_of.get(n, 0), n))
-        bonus = 3 if ccard and re.search(pat, ccard["text"]) else 0
+        bonus = 3 if any(re.search(pat, c["text"]) for c in ccards) else 0
         if k == "landfall" and deck_kw.get("Landfall"):
             names = sorted(set(names) | set(deck_kw["Landfall"]))
         if len(names) + bonus >= thr:
             res.append((k, len(names) + bonus, names))
     # types : Shrines, enchantements
     shr = sorted({n for q, n, c in allc if re.search(r"\bShrine\b", c["type"].split("—")[-1] if "—" in c["type"] else "")})
-    if ccard and "Shrine" in ccard["type"]:
-        shr.append(ccard["name"])
+    shr += [c["name"] for c in ccards if "Shrine" in c["type"]]
     if len(shr) >= 4:
         res.append(("shrines", len(shr) + 3, shr))
     volt = voltron_pieces(allc)
-    cmd_volt = bool(ccard and re.search(r"equipped|enchanted creature|\bAura\b|\bEquipment\b|commander damage|\bequip\b", ccard["text"]))
+    cmd_volt = any(re.search(r"equipped|enchanted creature|\bAura\b|\bEquipment\b|commander damage|\bequip\b", c["text"])
+                   for c in ccards)
     if len(volt) >= 7 or (cmd_volt and len(volt) >= 4):
         res.append(("voltron", len(volt) + (3 if cmd_volt else 0), volt))
     ench = sorted({n for q, n, c in allc if "Enchantment" in c["type"] and "Land" not in c["type"]})
@@ -327,7 +330,7 @@ def detect_archetypes(allc, ccard, deck_kw):
             k, n, _ = r
             if k not in generic or n >= 0.7 * top:
                 return True
-            return bool(ccard and re.search(ARCHETYPES[k][0], ccard["text"]))
+            return any(re.search(ARCHETYPES[k][0], c["text"]) for c in ccards)
         res = [r for r in res if keep(r)]
     return res
 
@@ -356,11 +359,9 @@ KNOWN_FINISHERS = {       # catégorie : cartes qui concluent une partie (ordre 
 FINISHER_TAGS = {}
 
 
-def known_finishers(allc, ccard):
-    """[(catégorie, [noms])] : finisseurs connus présents dans le deck (commandant exclu), dans l'ordre de force."""
-    have = {n.lower() for q, n, c in allc}
-    if ccard:
-        have.discard(ccard["name"].lower())
+def known_finishers(allc, ccards):
+    """[(catégorie, [noms])] : finisseurs connus présents dans le deck (commandants exclus), dans l'ordre de force."""
+    have = {n.lower() for q, n, c in allc} - {c["name"].lower() for c in ccards}
     out, seen = [], set()
     for cat, names in KNOWN_FINISHERS.items():
         ns = [n for n in names if n.lower() in have and n not in seen]
@@ -386,13 +387,12 @@ WIN_GROUPS = [
 ]
 
 
-def win_groups(allc, ccard, exclude=()):
+def win_groups(allc, ccards, exclude=()):
     """[(libellé, [noms])] : chaque carte du deck (hors commandant) classée dans la première famille qui la reconnaît.
     Seule la famille « vous gagnez la partie » inclut les terrains."""
-    seen, out = set(exclude), []
-    cname = ccard["name"] if ccard else None
+    seen, out = set(exclude) | {c["name"] for c in ccards}, []
     for label, pat, with_lands in WIN_GROUPS:
-        ns = sorted({n for q, n, c in allc if n != cname and n not in seen and (with_lands or "Land" not in c["type"])
+        ns = sorted({n for q, n, c in allc if n not in seen and (with_lands or "Land" not in c["type"])
                      and re.search(pat, c["text"], re.I)})
         seen |= set(ns)
         if ns:

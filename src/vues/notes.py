@@ -28,7 +28,7 @@ TYPE_TAG = {"Creature": "creature", "Planeswalker": "planeswalker", "Instant": "
             "Autre": "other"}   # tag ASCII des notes de carte et de type (couleur dans le graphe)
 
 
-def tts_block(identity, commander, cards, find, urls, moxfield=None, stem=None, side=(), tokens=(), table=None):
+def tts_block(identity, commanders, cards, find, urls, moxfield=None, stem=None, side=(), tokens=(), table=None):
     """Section « Tabletop Simulator » de la note du deck : dos, playmat (urls, lues dans config/tts.json) et liste
     pour l'importeur."""
     L = ["## Tabletop Simulator", ""]
@@ -41,7 +41,7 @@ def tts_block(identity, commander, cards, find, urls, moxfield=None, stem=None, 
         L += [f"**{label}** : {url}", "", f"![{label}]({url})", ""]
         if key == "playmat":
             L += ["Commande à coller dans le chat TTS :", "", "```", f"playmat {url}", "```", ""]
-    lines, custom = tts_list(commander, cards, find, side, tokens, stem, table)
+    lines, custom = tts_list(commanders, cards, find, side, tokens, stem, table)
     if moxfield:
         L += [f"Lien à coller dans l'importeur : {moxfield}", "", "Ou, sans Moxfield, la liste :", ""]
     else:
@@ -200,34 +200,35 @@ def report_note(stem, manabase=None, sets=None, old_manabase=False, old_sets=Fal
     return "\n".join(body)
 
 
-def deck_note(stem, commander, ccard, identity, groups, total, missing, side, find, deck_kw, hist,
+def deck_note(stem, commanders, ccards, identity, groups, total, missing, side, find, deck_kw, hist,
               moxfield=None, presentation=None, report=None, tts=()):
     """Lignes de la note Decks/<deck>.md. hist : lancements du deck (historique) ; presentation : texte de
     config/presentations/<deck>.md ou None ; report : nom de la note de rapport, ou None ; tts : section TTS."""
     missing = list(missing)
     L = ["---",
          f"deck: \"{stem}\"",
-         f"commandant: \"{commander or ''}\"",
+         f"commandant: \"{' ; '.join(commanders)}\"",
          f"identite: \"{identity}\"",
          f"cartes: {total}",
          f"maj: {dt.date.today().isoformat()}",
          "tags: [deck]", "---", "", f"# {stem}", ""]
-    if commander:
-        L.append(f"**Commandant** : {card_link(commander)}")
+    if commanders:
+        L.append(f"**Commandant{'s' if len(commanders) > 1 else ''}** : " + " ; ".join(card_link(n) for n in commanders))
     if identity:
-        L.append(f"**Identité** : {identity}" + ("" if ccard else " (déduite des cartes du deck)"))
+        L.append(f"**Identité** : {identity}" + ("" if ccards else " (déduite des cartes du deck)"))
     if moxfield:
         L.append(f"**Moxfield** : {moxfield}")
     L += [f"**Cartes** : {total}", ""]
-    rule_line = next((ln for ln in (ccard or {}).get("text", "").splitlines()
-                      if rs.rule_of(ccard) and re.search(r"Rulebreaker|deck can include", ln)), None)
-    if rule_line:                       # texte officiel Scryfall de la règle
-        L += ["> [!info] Règle du commandant", f"> {rule_line}", ""]
-    warn = rs.warnings([ccard] if ccard else [], [(q, c) for g in groups.values() for q, _n, c, _s, _nm in g if c])
+    for c in ccards:
+        rule_line = next((ln for ln in c["text"].splitlines()
+                          if rs.rule_of(c) and re.search(r"Rulebreaker|deck can include", ln)), None)
+        if rule_line:                       # texte officiel Scryfall de la règle
+            L += ["> [!info] Règle du commandant", f"> {rule_line}", ""]
+    warn = rs.warnings(ccards, [(q, c) for g in groups.values() for q, _n, c, _s, _nm in g if c])
     if warn:
         L += ["> [!warning] Hors règles (avertissement seulement : le deck reste tel quel)"]
         L += [f"> - {card_link(n)} : {why}" for n, why in warn] + [""]
-    L += presentation_block(stem, ccard, groups, deck_kw, presentation)
+    L += presentation_block(stem, ccards, groups, deck_kw, presentation)
     fk = FINISHER_TAGS.get(stem, [])
     if fk:
         tg = [re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFD", c.lower()).encode("ascii", "ignore").decode()).strip("-") for c, _ in fk]
@@ -360,9 +361,9 @@ def _names(ns, n=8):
     return ", ".join(ns)
 
 
-def generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw, total_gc):
+def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, wins, deck_kw, total_gc):
     """Texte de présentation généré : archétype, plan de jeu, wincon, type de jeu, points d'attention."""
-    arch = detect_archetypes(allc, ccard, deck_kw)
+    arch = detect_archetypes(allc, ccards, deck_kw)
     keys = [a[0] for a in arch]
     L = []
     if not arch:
@@ -382,7 +383,7 @@ def generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw,
             main = arch[:2]
             plan = "Deck orienté " + " et ".join(f"**{k}** ({n} cartes)" for k, n, _ in main) + " : " + \
                    "; ".join(ARCH_DESC[k] for k, _, _ in main) + "."
-        csup = [k for k, n, _ in arch if ccard and re.search(ARCHETYPES.get(k, ("(?!)", 0))[0], ccard["text"])]
+        csup = [k for k, n, _ in arch if any(re.search(ARCHETYPES.get(k, ("(?!)", 0))[0], c["text"]) for c in ccards)]
         if csup:
             plan += f" Le commandant soutient directement : {', '.join(csup)}."
         L += [f"**Archétype{'s' if len(arch) > 1 else ''}** : " + " · ".join(f"{k} ({n})" for k, n, _ in arch[:4]), "",
@@ -395,7 +396,7 @@ def generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw,
             L.append("")
     # condition de victoire
     win = []
-    ct = ccard["text"] if ccard else ""
+    ct = "\n".join(c["text"] for c in ccards)
     mw = re.search(r"if you control (\w+) (Gates?)[^.]*devotion to each of the five colors is (\w+) or greater[^.]*you win the game", ct, re.S)
     if mw and mw.group(1).lower() in NUM_WORDS:
         win.append(f"**Principale** : contrôler **{NUM_WORDS[mw.group(1).lower()]} Gates** et avoir une **dévotion ≥ "
@@ -407,7 +408,7 @@ def generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw,
         win.append("**Principale** : une créature qui grossit à chaque mutation et des déclencheurs répétés "
                    "(dégâts de combat + valeur), en gardant les créatures en vie.")
     total_cards = sum(q for q, n, c in allc)
-    kf = known_finishers(allc, ccard)
+    kf = known_finishers(allc, ccards)
     FINISHER_TAGS[stem] = [(cat, ns) for cat, ns in kf if not (cat == "voltron" and "voltron" not in keys)]
     kf = FINISHER_TAGS[stem]
     if kf:
@@ -416,16 +417,16 @@ def generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw,
             win.append(f"  - *{cat}* ({len(ns)}) : " + _names(ns, 12))
     known_seen = {n for _, ns in kf for n in ns}
     # [[Cartes/Whtz, the Bibliophile]] : Rulebreaker, taille de deck libre
-    if ccard and "no maximum deck size" in ct:
+    if "no maximum deck size" in ct:
         win.append(f"**Deck « rulebreaker »** : {total_cards} cartes (le commandant autorise n'importe quelle taille de deck) ; "
                    "la taille du deck est ici une arme, pas une contrainte.")
     if "mill" in keys:
         fin = sorted({n for q, n, c in allc if re.search(r"mills? (?:ten|eleven|twelve|\w+teen|twenty|half|x)\b|half (?:their|your) library", c["text"], re.I)})
-        mm = [ns for label, ns in win_groups(allc, ccard) if label.startswith("Mill")]
+        mm = [ns for label, ns in win_groups(allc, ccards) if label.startswith("Mill")]
         if mm:
             win.append("**Principale — mill** : vider la bibliothèque adverse"
                        + (f" ; finisseurs (≥ 10 cartes d'un coup) : {_names(fin, 10)}" if fin else "") + ".")
-    for label, ns in win_groups(allc, ccard, known_seen):
+    for label, ns in win_groups(allc, ccards, known_seen):
         win.append(f"**{label}** ({len(ns)}) : " + _names(ns, 40 if label.startswith("Victoire") else 12))
     for q, n, c in allc:
         mm_ = re.search(r"you have (\d+) or more cards in your library, you win", c["text"])
@@ -473,7 +474,7 @@ def generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw,
     return L
 
 
-def presentation_block(stem, ccard, groups, deck_kw, raw=None):
+def presentation_block(stem, ccards, groups, deck_kw, raw=None):
     """Présentation du deck GÉNÉRÉE automatiquement (archétype, plan de jeu, wincon, type de jeu,
     points d'attention) ; raw : texte de config/presentations/<deck>.md (notes personnelles ajoutées), ou None."""
     L = ["## Présentation", ""]
@@ -492,11 +493,11 @@ def presentation_block(stem, ccard, groups, deck_kw, raw=None):
     if manual and replace:                        # texte rédigé : remplace le texte généré
         L += [manual, ""]
     else:
-        L += generate_plan(stem, ccard, allc, spells, nspell, comp, roles, wins, deck_kw, total_gc)
+        L += generate_plan(stem, ccards, allc, spells, nspell, comp, roles, wins, deck_kw, total_gc)
         if manual:
             L += ["### Notes personnelles", "", manual, ""]
 
-    if ccard:
+    for ccard in ccards:
         ctype = ccard["type"]
         if len(ctype) > 90:                      # changeling : liste de tous les types, inutile ici
             ctype = ctype.split("—")[0].strip() + "— tous les types de créature"
