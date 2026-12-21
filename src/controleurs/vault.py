@@ -11,10 +11,10 @@ import urllib.request
 from pathlib import Path
 
 import vault_obsidian as vo
-from vues import notes as vn
 from controleurs import config, donnees
 from controleurs.donnees import ROOT
 from scryfall_bulk import lien
+from vues import notes as vn
 
 
 def parse_deck(path, side=False):
@@ -533,7 +533,7 @@ def main(argv=None):
         identity = vo.deck_identity(ccards, [c for g in groups.values() for _, _, c, _, _ in g])
         deck_kw = vo.deck_keywords(groups, all_kw)
 
-        def find_rep(*suffixes):
+        def find_rep(*suffixes, stem=stem):
             for d in (ROOT / "rapports", Path("rapports")):
                 for sf in suffixes:
                     p = d / f"{stem}.{sf}"

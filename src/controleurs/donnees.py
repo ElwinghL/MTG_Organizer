@@ -619,7 +619,7 @@ def diagnostic():
     if check("Liste des fichiers bulk (api.scryfall.com/bulk-data)", bulk_list):
         for t in ("default_cards", "rulings"):
             uri = bulk[t].get("jsonl_download_uri") or bulk[t].get("download_uri")
-            check(f"Fichier bulk « {t} » (sans le télécharger)", lambda: head(uri))
+            check(f"Fichier bulk « {t} » (sans le télécharger)", lambda u=uri: head(u))
         local = _read_meta().get("updated_at")
         if not CACHE_FILE.exists():
             print(_c("33", "  INFO  ") + "pas de cache local : lance « Données Scryfall »")
@@ -636,9 +636,12 @@ def diagnostic():
             raise RuntimeError("champs disparus : " + ", ".join(miss))
         return f"{len(sb.REQUIRED_FIELDS)} champs attendus présents"
 
+    def card_rulings():
+        url = f"https://api.scryfall.com/cards/{card['set']}/{card['collector_number']}/rulings"
+        return f"{len(get_json(url)['data'])} ruling(s)"
+
     if check("Recherche par nom et format des cartes (cards/named)", card_format):
-        check("Rulings d'une carte (repli API)", lambda: "%d ruling(s)" % len(get_json(
-            f"https://api.scryfall.com/cards/{card['set']}/{card['collector_number']}/rulings")["data"]))
+        check("Rulings d'une carte (repli API)", card_rulings)
     print(_c("32" if ok else "31", "Scryfall disponible." if ok else
              "Scryfall indisponible ou modifié : voir les échecs ci-dessus."), flush=True)
     return ok
@@ -683,7 +686,7 @@ def main(argv):
             # (manabase, homogénéisation, aperçu, lanceur) démarrent
             # ensuite instantanément, sans indexation au premier lancement.
             t0 = time.time()
-            oracle, alias = get_shared_index()
+            oracle, _alias = get_shared_index()
             n = sum(len(v["prints"]) for v in oracle.values())
             print(_c("32", f"Index prêt : {len(oracle)} cartes, {n} impressions "
                            f"({time.time() - t0:.0f} s). Les autres scripts sont prêts."))

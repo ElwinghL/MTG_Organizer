@@ -161,7 +161,7 @@ def load_card_data():
     names, ctypes, sets, kws = {}, set(), set(), set()
     for ci in oracle.values():
         t = ci["type"]
-        if ("Legendary" in t and ("Creature" in t or "Planeswalker" in t or "Background" in t)
+        if (("Legendary" in t and ("Creature" in t or "Planeswalker" in t or "Background" in t))
                 or "can be your commander" in ci["text"]):
             names[ci["name"].split(" // ")[0]] = ci
         if "Creature" in t and "—" in t:
@@ -443,13 +443,21 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
     Met à jour `state` (script, deck, args)."""
     from prompt_toolkit import Application
     from prompt_toolkit.completion import Completer, Completion
+    from prompt_toolkit.data_structures import Point
     from prompt_toolkit.filters import Condition, has_focus
     from prompt_toolkit.formatted_text import FormattedText
     from prompt_toolkit.key_binding import KeyBindings
-    from prompt_toolkit.layout import (ConditionalContainer, Dimension, FloatContainer, Float, HSplit,
-                                       Layout, VSplit, Window)
+    from prompt_toolkit.layout import (
+        ConditionalContainer,
+        Dimension,
+        Float,
+        FloatContainer,
+        HSplit,
+        Layout,
+        VSplit,
+        Window,
+    )
     from prompt_toolkit.layout.controls import FormattedTextControl
-    from prompt_toolkit.data_structures import Point
     from prompt_toolkit.layout.menus import CompletionsMenu
     from prompt_toolkit.mouse_events import MouseEventType
     from prompt_toolkit.styles import Style
@@ -624,7 +632,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         frags = [("class:h1", f" {s['label']} — {s['entree']}\n"),
                  ("", f" {s['desc']}\n\n"),
                  ("class:h2", " Options\n")]
-        for opt, arg, desc, rep in options(s):
+        for opt, arg, desc, _rep in options(s):
             on = opt in used
             frags.append(("class:on" if on else "", f" {'✔' if on else ' '} "))
             frags.append(("class:opt", f"{opt}{(' ' + arg) if arg else ''}\n"))
@@ -728,8 +736,6 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         content=HSplit([body, footer]),
         floats=[Float(xcursor=True, ycursor=True,
                       content=CompletionsMenu(max_height=10, scroll_offset=1))])
-
-    focus_order = [script_list, deck_box, args_box]
 
     def focus_next(app, step):
         cur_ctrl = app.layout.current_window

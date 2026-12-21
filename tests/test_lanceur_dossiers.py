@@ -89,6 +89,7 @@ class DossiersDesDecks(unittest.TestCase):
         # un bug dans une entrée : diagnostic et trace, code 1, le menu reprend (pas de sortie du lanceur)
         import contextlib
         import io
+
         from controleurs.entrees import ENTREES
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)

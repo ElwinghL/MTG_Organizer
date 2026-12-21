@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 import aide  # noqa: F401  (src/ dans le chemin)
+
 import scryfall_bulk as sb
 from controleurs import donnees
 
