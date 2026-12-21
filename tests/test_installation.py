@@ -1,29 +1,60 @@
 """Scripts d'installation (installer.sh, installer.ps1) et requirements.txt."""
-import ast
-import re
+import contextlib
+import importlib.util
+import io
 import shutil
 import subprocess
+import tempfile
 import unittest
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
+from unittest import mock
 
 RACINE = Path(__file__).resolve().parent.parent
 
 
-def noms_requis():
-    lignes = (RACINE / "requirements.txt").read_text(encoding="utf-8").splitlines()
-    return {re.split(r"[<>=!~ ;\[]", l.strip(), maxsplit=1)[0].lower()
-            for l in lignes if l.strip() and not l.lstrip().startswith("#")}
+def lanceur():
+    spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+    la = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(la)
+    return la
 
 
-class Requirements(unittest.TestCase):
-    def test_contient_les_paquets_du_lanceur(self):
-        # Tant que le lanceur a sa propre liste, les deux doivent installer les mêmes paquets.
-        arbre = ast.parse((RACINE / "lanceur.py").read_text(encoding="utf-8"))
-        listes = [ast.literal_eval(n.value) for n in arbre.body if isinstance(n, ast.Assign)
-                  and any(getattr(c, "id", None) == "VENV_PACKAGES" for c in n.targets)]
-        if not listes:
-            self.skipTest("lanceur.py n'a plus VENV_PACKAGES")
-        self.assertLessEqual({p.lower() for p in listes[0]}, noms_requis())
+class VerificationDuLanceur(unittest.TestCase):
+    def test_paquets_manquants(self):
+        # version() remplacée : le test ne dépend pas des paquets installés dans le Python qui le lance ;
+        # stricte, pour qu'une ligne d'option (-r) prise pour un paquet apparaisse dans les manquants
+        def version(nom):
+            if nom != "prompt_toolkit":
+                raise PackageNotFoundError(nom)
+            return "1.0"
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "requirements.txt"
+            f.write_text("# commentaire\n\n-r autre.txt\nprompt_toolkit>=1.0  # présent\npaquet-absent-mtg==1.2\n",
+                         encoding="utf-8")
+            with mock.patch("importlib.metadata.version", side_effect=version):
+                self.assertEqual(lanceur().paquets_manquants(f), ["paquet-absent-mtg"])
+
+    def test_hors_du_venv_sans_venv_refuse(self):
+        # le projet ne se lance jamais avec un autre Python que celui de .venv
+        la = lanceur()
+        err = io.StringIO()
+        with mock.patch.object(la, "in_venv", return_value=False), \
+                mock.patch.object(la, "venv_python", return_value=RACINE / "absent" / "python"), \
+                mock.patch.object(la, "_reexec") as reexec, contextlib.redirect_stderr(err):
+            self.assertFalse(la.verifier_installation())
+        reexec.assert_not_called()
+        self.assertIn("installer", err.getvalue())
+
+    def test_dans_le_venv_paquet_manquant_refuse(self):
+        la = lanceur()
+        with mock.patch.object(la, "in_venv", return_value=True), \
+                mock.patch.object(la, "paquets_manquants", return_value=["ruff"]), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(la.verifier_installation())
+        with mock.patch.object(la, "in_venv", return_value=True), \
+                mock.patch.object(la, "paquets_manquants", return_value=[]):
+            self.assertTrue(la.verifier_installation())
 
 
 class Scripts(unittest.TestCase):

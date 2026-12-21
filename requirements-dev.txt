@@ -1,5 +1,0 @@
-# Outils de développement (CI, couverture, vérification du code), en plus du venv du lanceur.
-# ruff est épinglé : son formatage change d'une version à l'autre.
--r requirements.txt
-coverage>=7.18.0
-ruff==0.17.8
