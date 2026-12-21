@@ -172,6 +172,21 @@ class Bonus(EtatGlobal):
         self.assertLess(mb.land_bonus(CITY, SYN), mb.land_bonus(sans_malus, SYN))
 
 
+class PlafondDesPetitsDecks(unittest.TestCase):
+    """The Unluckiest Planeswalker complété à 40 cartes : la marge de +3 réduite à +1 coupait 20 terrains à 16."""
+
+    def tearDown(self):
+        mb.apply_deck_scale(99)             # état global du module : les autres tests attendent 99 cartes
+
+    def test_marge_jamais_reduite_sous_trois(self):
+        for taille, marge in ((40, 3), (60, 3), (99, 3), (400, 12)):     # 400 : la marge grandit toujours
+            with self.subTest(taille=taille):
+                mb.apply_deck_scale(taille)
+                self.assertEqual(mb.LAND_EXTRA, marge)
+        mb.apply_deck_scale(40)
+        self.assertEqual(mb.MIN_BASICS_PER_COLOR, 1)  # les autres repères restent à l'échelle
+
+
 class BesoinsDeLaCourbe(unittest.TestCase):
     """Relance de la manabase après l'équilibrage (chaîne) : seulement si ce qu'elle lit de la courbe change."""
 

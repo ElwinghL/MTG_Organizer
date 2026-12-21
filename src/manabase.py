@@ -150,7 +150,9 @@ FETCH_BASIC_FACTOR = 0.6
 FETCH_SLOW_FACTOR = 0.7
 BASIC_RAMP_STEP = 0.02
 BASIC_RAMP_CAP = 0.25
-LAND_EXTRA = 3             # terrains ajoutés au plus : conseillés + 3 (sauf landfall)
+# terrains ajoutés au plus : conseillés + 3 (sauf landfall). Jamais réduit sous 3 pour un petit deck : à 40 cartes,
+# sc(3) donnait +1 et bridait les terrains d'un deck complété (décision de l'utilisateur)
+LAND_EXTRA = 3
 MIN_SNOW_CARDS = 3
 MAX_COLORS_HURTING = 2     # terrain qui fait mal : malus plus fort à 3 couleurs ou plus
 MIN_ENERGY_GENERATORS = 1
@@ -379,7 +381,7 @@ def apply_deck_scale(size):
         return max(1, round(n * f))
     MIN_BASICS_PER_COLOR = sc(3)
     FAMILY_COLORLESS_MAX = sc(3)
-    LAND_EXTRA = sc(3)
+    LAND_EXTRA = max(3, sc(3))           # jamais sous +3 (petits decks) ; grandit avec un deck de 400
     AUTO_REFS = sc(3)
     AUTO_LANDS = sc(4)
     MIN_LANDFALL = sc(4)
