@@ -2110,7 +2110,7 @@ class LandSession:
 
 def parser():
     """Options de la manabase (lues par controleurs/deck.py ; leur aide est aussi celle du menu du lanceur)."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="lanceur.py manabase", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck")
     ap.add_argument("--commander", metavar="NOM", help="Commandant : fixe l'identité couleur")
     ap.add_argument("--taille", type=int, default=None, metavar="N",

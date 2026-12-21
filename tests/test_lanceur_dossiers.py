@@ -37,6 +37,9 @@ class DossiersDesDecks(unittest.TestCase):
         la = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(la)
         self.assertEqual(sorted(PARSEURS), sorted(s["entree"] for s in la.SCRIPTS))
+        # --help sans menu doit nommer l'entrée, sinon l'usage affiché (« lanceur.py [-h] ») ne se lance pas
+        self.assertEqual({e: f().prog for e, f in PARSEURS.items() if f},
+                         {e: f"lanceur.py {e}" for e, f in PARSEURS.items() if f})
         par = {s["entree"]: la.options(s) for s in la.SCRIPTS}
         for entree, opts in par.items():
             self.assertEqual([o for o, _a, aide, _r in opts if not aide.strip()], [], entree)   # aucune aide vide

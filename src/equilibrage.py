@@ -586,7 +586,7 @@ class EquilibrageSession:
 
 def parser():
     """Options de l'équilibrage lancé seul (lues par controleurs/deck.py)."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="lanceur.py equilibrage", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck", help="decklist (chemin, ou nom d'un deck de decklist/)")
     ap.add_argument("--commander", metavar="NOM",
                     help="Commandant : identité de couleur, pioche du commandant (sinon déduite des cartes)")

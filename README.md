@@ -7,7 +7,7 @@ Ce que fait le projet, à partir d'une decklist :
 1. **optimise la base de mana** : choisit les terrains qui maximisent la probabilité de jouer ses sorts dans les temps (simulation), puis **équilibre** le deck (ramp, pioche, removal...) ;
 2. **harmonise les impressions** : choisit un set cohérent pour chaque carte, selon tes préférences ;
 3. **génère un vault Obsidian** : une note par deck (présentation, rapport), par carte, par mot-clé, par type de carte, avec les rulings ;
-4. **prépare l'import dans Tabletop Simulator** : chaque note de deck donne le dos de carte et le playmat associés à son identité de couleur ou au deck lui-même (`config/tts.json`), la commande `playmat` prête à coller dans le chat de TTS, et le lien Moxfield ou la liste à donner à l'importeur (commandant, deck, sideboard et jetons, dans le format vérifié par des imports réels : `tests/tts/FORMAT.md`). `tts.py` copie ces éléments un par un.
+4. **prépare l'import dans Tabletop Simulator** : chaque note de deck donne le dos de carte et le playmat associés à son identité de couleur ou au deck lui-même (`config/tts.json`), la commande `playmat` prête à coller dans le chat de TTS, et le lien Moxfield ou la liste à donner à l'importeur (commandant, deck, sideboard et jetons, dans le format vérifié par des imports réels : `tests/tts/FORMAT.md`). L'entrée `tts` copie ces éléments un par un.
 
 Tout se pilote depuis le **lanceur** ; chaque script reste utilisable seul en ligne de commande.
 
@@ -17,8 +17,8 @@ Tout se pilote depuis le **lanceur** ; chaque script reste utilisable seul en li
 2. Entrée **Données Scryfall** : télécharge le fichier de cartes et prépare l'index (quelques minutes la première fois, ~8 s ensuite). Sans lui, rien d'autre ne fonctionne (autocomplétion des noms comprise).
 3. Mets une decklist dans `originaux/` (seul dossier proposé par le lanceur).
 
-Les scripts de `src/` n'utilisent que la bibliothèque standard et se lancent aussi directement :
-`python3 src/chaine.py originaux/MonDeck.txt --commander "Nom du commandant"` (chaîne complète) ou `python3 src/manabase.py ...` (terrains seulement)
+Les scripts de `src/` n'utilisent que la bibliothèque standard. Chaque entrée du menu se lance aussi sans lui, par `lanceur.py <entrée> [options]` (`lanceur.py <entrée> --help` liste ses options) :
+`python3 lanceur.py chaine originaux/MonDeck.txt --commander "Nom du commandant"` (chaîne complète) ou `python3 lanceur.py manabase ...` (terrains seulement)
 
 ## Organisation des dossiers
 
@@ -47,7 +47,7 @@ Dans un terminal, les chemins affichés par les scripts (rapports, listes, notes
 
 ## La chaîne principale
 
-Entrée « Chaîne complète » du lanceur, ou `src/chaine.py` : `manabase.py` → `equilibrage.py` → (`manabase.py` à nouveau) → `homogeneise_sets.py` → `vault_obsidian.py`.
+Entrée « Chaîne complète » du lanceur, ou `lanceur.py chaine` : `manabase.py` → `equilibrage.py` → (`manabase.py` à nouveau) → `homogeneise_sets.py` → vault (`controleurs/vault.py`).
 L'entrée « Mana base » (`manabase.py` seul) ne fait que l'étape 1 : rapport et liste proposée dans `rapports/`. Lancés seuls avec `--interactif` (depuis le lanceur), `manabase.py` et `equilibrage.py` demandent à la fin « Valider ce deck ? o/N » : oui lance l'homogénéisation sur la liste choisie (impressions, `decklist/`, vault), comme la chaîne ; non (défaut) laisse `decklist/` intact.
 
 1. **Mana base** : optimise les terrains (recuit simulé + simulation Monte Carlo), ajoute des utilitaires de mana si le deck a de la place, écrit `rapports/<deck>.manabase.txt`, les mêmes données en JSON (`rapports/<deck>.manabase.json`, avec les options du lancement et leur empreinte) et une liste proposée. Depuis le lanceur, les changements passent par l'[écran des terrains](#écran-des-terrains).
@@ -85,7 +85,7 @@ Options de `chaine.py` : `--no-homogeneise` coupe après l'étape 2, `--sans-equ
 
 Exemple :
 ```bash
-python3 src/chaine.py originaux/MonDeck.txt --commander "Chat Plot de Paille" \
+python3 lanceur.py chaine originaux/MonDeck.txt --commander "Chat Plot de Paille" \
     --gate --landfall --libre --mot-cle devotion --tribal Shapeshifter
 ```
 
@@ -148,7 +148,7 @@ Les fonctions sont repérées sur le texte des cartes. Une carte peut en avoir p
 - **Courbe de mana**, en tête de l'écran des terrains (fixe : les terrains n'y comptent pas) et des deux écrans d'équilibrage : histogramme des sorts (hors terrains et commandant) par valeur de mana, 0 à 7+, compte sous chaque colonne. Elle suit les cases cochées (écran des suggestions) ou les cartes marquées (deck complet) : écart par colonne en vert (+) ou rouge (-), MV moyenne avant → après. Le titre (avec le nom du deck, sur les trois écrans : utile avec `relance_tous.py`), le bilan et la courbe restent en haut quand la liste défile, les touches en bas.
 - **La boucle** : suggestions → deck complet → suggestions… jusqu'à un écran « deck complet » validé sans retrait. Un écran de suggestions validé avec un compte faux revient avec de quoi combler ; s'il est validé une deuxième fois avec encore trop de cartes, c'est l'écran « deck complet » qui s'ouvre, pour trier dans tout le deck (son en-tête donne le compte : « deck 101 / 99 »). Échap, à n'importe quel écran, sort de la boucle en gardant ce qui a été validé par Entrée (le deck peut alors rester sous sa taille). Les changements sont écrits dans `rapports/<deck>.equilibrage_propose.txt` ; dans la chaîne, la manabase est ensuite relancée une seule fois sur cette liste, sans nouvel équilibrage, **seulement si la courbe a changé ce qu'elle en lit** : nombre de terrains conseillés différent, ou sources visées d'une couleur qui bougent d'au moins 1 (la raison est affichée). Elle est aussi relancée quand la liste a plus de cartes que la taille visée, même après Échap sans rien valider : seul l'écran des terrains propose des retraits de terrains (une liste trop courte, elle, reste à combler). Sinon la chaîne affiche « Courbe presque inchangée » et la liste équilibrée devient la liste de référence telle quelle. Lancé seul, rien n'est relancé : la question « Valider ce deck ? » de la fin écrit la liste dans `decklist/` si tu réponds oui.
 
-Le deck peut venir de `decklist/` ou de `originaux/` (le lanceur propose les deux). Seul : `python3 src/equilibrage.py decklist/MonDeck.txt --commander "Nom" [--landfall] [--tribal Merfolk]` écrit le rapport et ne modifie rien. Avec `--interactif` (entrée « Équilibrage du deck » du lanceur, ou le Python du venv), l'écran à cocher s'ouvre et la liste modifiée est écrite dans `rapports/<deck>.equilibrage_propose.txt`, sans toucher à `decklist/` ni rien relancer. En fin de script, la liste finale (la modifiée, sinon celle analysée) est copiée dans le presse-papier, sauf avec `--no-clipboard`.
+Le deck peut venir de `decklist/` ou de `originaux/` (le lanceur propose les deux). Seul : `python3 lanceur.py equilibrage decklist/MonDeck.txt --commander "Nom" [--landfall] [--tribal Merfolk]` écrit le rapport et ne modifie rien. Avec `--interactif` (entrée « Équilibrage du deck » du lanceur, ou le Python du venv), l'écran à cocher s'ouvre et la liste modifiée est écrite dans `rapports/<deck>.equilibrage_propose.txt`, sans toucher à `decklist/` ni rien relancer. En fin de script, la liste finale (la modifiée, sinon celle analysée) est copiée dans le presse-papier, sauf avec `--no-clipboard`.
 
 ## Cartes qui brisent les règles
 
@@ -160,8 +160,8 @@ Les decks servent entre amis : une carte hors règles n'est jamais refusée ni r
 
 ## Relancer tous les decks d'un coup
 
-Entrée « Relancer tous les decks » du lanceur, ou `python3 src/relance_tous.py`.
-Pour chaque `decklist/*.txt`, rejoue la chaîne complète (`chaine.py`) avec les options de son dernier lancement de `chaine.py`, ou de `manabase.py` avant `chaine.py` (lues dans `vault/.historique.jsonl`). Un deck sans historique est relancé sans option (signalé). Le presse-papier n'est pas touché ; un récapitulatif (✔/✘, durée) clôt le run.
+Entrée « Relancer tous les decks » du lanceur, ou `python3 lanceur.py relance`.
+Pour chaque `decklist/*.txt`, rejoue la chaîne complète avec les options de son dernier lancement de la chaîne, ou de la manabase avant la chaîne (lues dans `vault/.historique.jsonl`). Un deck sans historique est relancé sans option (signalé). Le presse-papier n'est pas touché ; un récapitulatif (✔/✘, durée) clôt le run.
 
 | Option | Effet |
 |---|---|
@@ -181,7 +181,7 @@ Ouvre le dossier `vault/` comme vault dans Obsidian, ou lance `./obsidian.sh` : 
 
 - `Decks/<deck>.md` : commandant, identité, **options utilisées** (dernière commande rejouable de chaque script, avec sa date), **présentation générée automatiquement** (archétype, plan de jeu, condition de victoire, type de jeu, points d'attention ; tes notes dans `config/presentations/<deck>.md` y sont ajoutées), liste par type avec liens **Scryfall** (rulings en bas de page) et **EDHREC**. Sans `--commander`, le commandant est lu dans l'historique, le rapport de manabase ou `config/commandants.json`.
 - `Decks/Rapports/<deck> - rapport.md` : **synthèse** des rapports (manabase, lue dans `rapports/<deck>.manabase.json` : couleurs avant / après, synergies, échanges, terrains exclus, simulation ; sets : lus dans `rapports/<deck>.manabase_proposee.homogeneisation.json`, sets retenus, cartes en set banni). Un deck dont la manabase ou l'homogénéisation n'a pas été relancée depuis l'arrivée du JSON affiche « à régénérer » dans la section concernée : relance la chaîne sur ce deck. Les fichiers de `rapports/` ne sont jamais traités comme des decks.
-- Section **Tabletop Simulator** de chaque note de deck : le dos de carte et le playmat du deck, la commande `playmat <url>` à coller dans le chat de TTS, puis le lien Moxfield ou la liste à coller dans l'importeur (commandant en premier, cartes triées par type, cartes maison exclues et signalées). `python3 src/tts.py` copie ces éléments un par un. Les URL se règlent dans `config/tts.json` :
+- Section **Tabletop Simulator** de chaque note de deck : le dos de carte et le playmat du deck, la commande `playmat <url>` à coller dans le chat de TTS, puis le lien Moxfield ou la liste à coller dans l'importeur (commandant en premier, cartes triées par type, cartes maison exclues et signalées). `python3 lanceur.py tts` copie ces éléments un par un. Les URL se règlent dans `config/tts.json` :
   - une entrée par identité, lettres dans l'ordre WUBRG (`"WBG"` pour Abzan, `"C"` pour incolore) : `"WBG": {"dos": "https://…/dos.png", "playmat": "https://…/playmat.png"}` ;
   - une entrée au nom d'un deck (`"Karador_Landfall": {"playmat": "https://…"}`) remplace celle de son identité, pour un playmat ou un dos propre à ce deck ;
   - une URL vide est ignorée. L'URL doit être l'adresse directe de l'image (clic droit sur l'image, « Copier l'adresse de l'image »), publique pour que les autres joueurs la voient : une image que tu crées doit donc être hébergée en ligne.
@@ -192,7 +192,7 @@ Ouvre le dossier `vault/` comme vault dans Obsidian, ou lance `./obsidian.sh` : 
 - `Code/` : une note par module du projet, générée depuis le source (point d'entrée : « Index du code ») ; section « Cartes particulières » : un titre par carte traitée à part dans le module, avec les lignes concernées.
 - **Graphe** : chaque note porte un tag (`deck`, `card`, `keyword`, `type`, `report`, `code`, et un par type de carte : `creature`, `land`, `artifact`…), chacun avec sa couleur. Le code forme un îlot à part. Génère le vault avec Obsidian fermé : en se fermant, Obsidian réécrit `.obsidian/graph.json` et `workspace.json`.
 
-Options de `vault_obsidian.py` :
+Options de l'entrée `vault` :
 - `--rulings` (avec `--cartes`) : recopie les rulings officiels. Un seul fichier bulk est téléchargé (`scryfall_data/scryfall_rulings.json`, mis à jour seulement si Scryfall a une nouvelle version) ; repli sur l'API carte par carte (5 requêtes en parallèle) si le bulk est indisponible.
 - `--scan [DOSSIER]` : documente d'un coup tous les `.txt` de `decklist/` (jamais ceux de `originaux/`), ou du dossier indiqué. Les options sont retrouvées dans l'historique du lanceur, sinon dans la mémoire F2 du lanceur, sinon seul le commandant est lu dans le rapport de manabase.
 - `--reset` : efface tout ce que le script a généré (`Decks/`, `Cartes/`, `Mots-cles/`, `Types/`, `Types-creatures/`, `Code/`) puis reconstruit tout de zéro depuis `decklist/` (confirmation demandée, `--oui` pour la sauter). Tes autres notes (ex. `Notes/`), `.obsidian/` et l'historique des options ne sont pas touchés ; `--reset-historique` efface aussi l'historique.
@@ -212,19 +212,19 @@ ln -s "$PWD/outils/vscode-liens-vault" ~/.vscode-oss/extensions/local.liens-vaul
 
 Le dossier est lu en place : une modification de l'extension s'applique au rechargement suivant. Pour VS Code, le dossier est `~/.vscode/extensions/`.
 
-## Autres scripts
+## Autres entrées
 
-| Script | Rôle |
+| Entrée | Rôle |
 |---|---|
-| `apercu_prints.py` | Page locale des impressions d'un deck, en deux colonnes (deck à gauche, choix à droite) : origine de chaque impression (choisie, forcée, préférée, algo), choix d'une autre impression pour tous les decks (celle du commandant va dans `config/commandants.json`), ★ favori / neutre / ⚠ déconseillé / ⛔ banni par set. Mode « Jetons » : forcer l'impression d'un jeton sur tous les decks, ou laisser le choix automatique |
-| `chaine.py` | Enchaîne manabase, équilibrage, impressions et vault (voir [La chaîne principale](#la-chaîne-principale)) |
-| `equilibrage.py` | Comptes par fonction et retraits / ajouts proposés (voir [Équilibrage du deck](#équilibrage-du-deck)) |
-| `tts.py` | Copie le dos de carte d'un deck, puis, à chaque Entrée, sa liste pour l'importeur de Tabletop Simulator et la commande `playmat` |
-| `sets_config.py` | Sets favoris / déconseillés / bannis, set des basiques (`liste`, `favori ajouter CODE`, `interdit ajouter CODE`, `banni ajouter CODE`, `terrains CODE`, `reinitialiser`) |
-| `scryfall_bulk.py` | Télécharge / met à jour les données (`--info`, `--refresh`, `--force`, `--diagnostic`) |
-| `cartes_custom.py` | Liste et vérifie `custom/` |
-| `manabase_optim.py` | Moteur d'optimisation de la manabase |
-| `maj_claude_md.py` | Régénère `CLAUDE.md` (voir plus bas) |
+| `apercu` | Page locale des impressions d'un deck, en deux colonnes (deck à gauche, choix à droite) : origine de chaque impression (choisie, forcée, préférée, algo), choix d'une autre impression pour tous les decks (celle du commandant va dans `config/commandants.json`), ★ favori / neutre / ⚠ déconseillé / ⛔ banni par set. Mode « Jetons » : forcer l'impression d'un jeton sur tous les decks, ou laisser le choix automatique |
+| `chaine` | Enchaîne manabase, équilibrage, impressions et vault (voir [La chaîne principale](#la-chaîne-principale)) |
+| `equilibrage` | Comptes par fonction et retraits / ajouts proposés (voir [Équilibrage du deck](#équilibrage-du-deck)) |
+| `tts` | Copie le dos de carte d'un deck, puis, à chaque Entrée, sa liste pour l'importeur de Tabletop Simulator et la commande `playmat` |
+| `sets` | Sets favoris / déconseillés / bannis, set des basiques (`liste`, `favori ajouter CODE`, `interdit ajouter CODE`, `banni ajouter CODE`, `terrains CODE`, `reinitialiser`) |
+| `scryfall` | Télécharge / met à jour les données (`--info`, `--refresh`, `--force`, `--diagnostic`) |
+| `cartes-custom` | Liste et vérifie `custom/` |
+
+Modules sans entrée : `src/manabase_optim.py` (moteur d'optimisation de la manabase), `.claude/maj_claude_md.py` (régénère `CLAUDE.md`, voir plus bas).
 
 ## Dépendance à Scryfall
 
@@ -241,7 +241,7 @@ En complément, [MTGJSON](https://mtgjson.com) (licence MIT) donne ce que Scryfa
 Une fois le bulk téléchargé, les scripts fonctionnent hors ligne avec ce cache. Si Scryfall change d'URL ou de format, l'index peut se construire avec des champs vides sans erreur visible. Pour vérifier :
 
 ```bash
-python3 src/scryfall_bulk.py --diagnostic
+python3 lanceur.py scryfall --diagnostic
 ```
 
 Il teste chaque accès sans rien télécharger, vérifie que les champs de carte lus par le projet existent toujours, signale un cache local périmé, et renvoie le code 1 en cas d'échec (utilisable dans un script ou une tâche planifiée).
@@ -267,14 +267,14 @@ Bibliothèque standard uniquement, sans réseau ; ta configuration n'est jamais 
 `CLAUDE.md` est généré à partir de deux sources, à modifier à la main : les règles génériques dans `.claude/regles_generiques.md` et les règles propres au projet dans `.claude/regles_projet.md`. Pour le mettre à jour :
 
 ```bash
-python3 src/maj_claude_md.py         # montre le diff, écrit après confirmation
+python3 .claude/maj_claude_md.py         # montre le diff, écrit après confirmation
 ```
 
 Le diff est toujours affiché avant l'écriture : toute modification devient une consigne pour Claude, elle doit être relue.
 
 ## Données personnelles et git
 
-Decks, préférences, vault, rapports, données Scryfall et cartes maison (sauf le modèle) sont exclus par `.gitignore` : seul le code est versionné. Du vault, seul le dossier vide `vault/` est publié ; ses sous-dossiers sont recréés par `vault_obsidian.py`.
+Decks, préférences, vault, rapports, données Scryfall et cartes maison (sauf le modèle) sont exclus par `.gitignore` : seul le code est versionné. Du vault, seul le dossier vide `vault/` est publié ; ses sous-dossiers sont recréés par l'entrée `vault`.
 
 ## Crédits
 

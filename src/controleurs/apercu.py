@@ -92,7 +92,7 @@ def all_tokens(oracle, find, links, prints):
 
 def parser():
     """Options de l'entrée « apercu » (leur aide est aussi celle du menu du lanceur)."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="lanceur.py apercu", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck", nargs="?", help="nom (ou début de nom) d'un deck de decklist/, ou chemin")
     ap.add_argument("--port", type=int, default=8765, metavar="N", help="Port du serveur local (défaut 8765)")
     ap.add_argument("--refresh", action="store_true", help="Retélécharge les données Scryfall et MTGJSON")

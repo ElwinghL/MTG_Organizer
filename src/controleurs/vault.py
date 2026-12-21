@@ -385,7 +385,7 @@ def write_graph_startup(vault):
 
 def parser():
     """Options de l'entrée « vault » (leur aide est aussi celle du menu du lanceur)."""
-    ap = argparse.ArgumentParser(description=vo.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="lanceur.py vault", description=vo.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("decks", nargs="*", help="decklists, dossiers ou motifs (decklist/*.txt)")
     ap.add_argument("--reset", action="store_true",
                     help="Efface tout le vault généré (Decks, Cartes, Mots-cles, Types, Types-creatures, Code) et le "

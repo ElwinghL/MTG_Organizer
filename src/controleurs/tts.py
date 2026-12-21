@@ -66,7 +66,7 @@ def steps(deck_file, explicit_commander=None):
 
 def parser():
     """Options de l'entrée « tts » (leur aide est aussi celle du menu du lanceur)."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="lanceur.py tts", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck", nargs="?", help="nom (ou début de nom) d'un deck de decklist/, ou chemin")
     ap.add_argument("--commander", metavar="NOM", help="Commandant (sinon déduit de l'historique ou du rapport de manabase)")
     ap.add_argument("--no-clipboard", action="store_true", help="Affiche chaque étape au lieu de la copier")
