@@ -1527,8 +1527,10 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     if fam_counts:
         muted("  Candidats de familles actives : " +
               ", ".join(f"{k.capitalize()} {n}" for k, n in fam_counts.items()))
-    n_fetch = sum(1 for c in candidates if fetch_spec(c))
-    muted(f"  {len(candidates)} terrains candidats au total (dont {n_fetch} fetchlands).")
+    # le texte (et la raison d'un 0) est dans vues/texte.py ; extras : section « Terrains utilitaires » de l'écran
+    rap["candidats"] = {"n": len(candidates), "fetchs": sum(1 for c in candidates if fetch_spec(c)),
+                        "couleurs": len(identity), "utilitaires": len(extras), "interactif": bool(args.interactif),
+                        "ecartes": [[r, n] for r, n in excl.most_common(3)]}
 
     # --- Taille / basiques ---
     had_basic = {basic_color(c) for c, q in lands.values()
