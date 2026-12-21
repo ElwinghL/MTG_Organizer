@@ -202,6 +202,16 @@ class FetchsDansLaSimulation(unittest.TestCase):
         avec_basique = [fetch] * 15 + [("L", frozenset("R"), "untapped", 1, "basic", False)] + [("X",)] * 24
         self.assertGreater(mo.simulate(avec_basique, groups, cmd, ["R"], sims=300)["commander_on_curve"], 0.0)
 
+    def test_fetch_melange_la_bibliotheque(self):
+        # la fetch prend la cible la plus proche du dessus : sans mélange, elle retirait le prochain terrain pioché,
+        # et un deck dont les fetchs ont plus de cibles avait moins de terrains au tour 4 (47.7 % contre 52.9 %)
+        fetch = ("L", frozenset("R"), "untapped", 1, "fetch", False)
+        rouge, blanc = ("L", frozenset("R"), "untapped", 1, "basic", False), ("L", frozenset("W"), "untapped", 1, "basic", False)
+        groups = mo.build_groups([{"pips": ["R"], "cmc": 1, "weight": 1.0}])
+        vingt = mo.simulate([fetch] * 10 + [rouge] * 20 + [("X",)] * 69, groups, None, ["R"], sims=5000)
+        dix = mo.simulate([fetch] * 10 + [rouge] * 10 + [blanc] * 10 + [("X",)] * 69, groups, None, ["R"], sims=5000)
+        self.assertAlmostEqual(vingt["four_lands_t4"], dix["four_lands_t4"], delta=0.02)
+
 
 if __name__ == "__main__":
     unittest.main()
