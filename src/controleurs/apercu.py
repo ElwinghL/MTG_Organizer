@@ -62,8 +62,8 @@ def deck_cards(path, find):
 
 
 def rewrite_line(path, key, set_code, num, find):
-    """Réécrit dans la decklist chaque ligne de la carte (même nom Scryfall) avec (SET) num.
-    Renvoie le nombre de lignes changées."""
+    """Réécrit dans la decklist chaque ligne de la carte (même nom Scryfall) avec (SET) num, en gardant les
+    marques de fin de ligne (*F*, *E*). Renvoie le nombre de lignes changées."""
     p = Path(path)
     text = p.read_text(encoding="utf-8")
     lines, n = text.splitlines(), 0
@@ -71,7 +71,9 @@ def rewrite_line(path, key, set_code, num, find):
         m = LINE_RE.match(line)
         c = find(m["name"]) if m else None
         if c and c["name"].lower() == key:
-            lines[i] = f"{m['qty']} {m['name'].strip()} ({set_code.upper()}) {num}"
+            # sans cela une ligne foil devenait non foil sans le dire ; +1 : la parenthèse fermante du set
+            fin = m.end("num") if m["num"] else m.end("set") + 1 if m["set"] else m.end("name")
+            lines[i] = f"{m['qty']} {m['name'].strip()} ({set_code.upper()}) {num}{line[fin:].rstrip()}"
             n += 1
     if n:
         donnees.ecrire_texte(p, "\n".join(lines) + ("\n" if text.endswith("\n") else ""))
@@ -117,8 +119,9 @@ def main(argv=None):
     serve(first, lambda n: lookup(oracle, alias, n), pindex, args.port, (oracle, links, tprints))
 
 
-def serve(first, find, pindex, port, tok):
-    """Serveur local (127.0.0.1) : page du deck, impressions d'une carte, et enregistrement des choix."""
+def make_server(first, find, pindex, port, tok):
+    """Serveur local (127.0.0.1) : page du deck, impressions d'une carte, et enregistrement des choix.
+    Essaie port, port+1... ; renvoie le serveur, pas encore lancé."""
     token = secrets.token_hex(16)
     lock = threading.Lock()
 
@@ -145,7 +148,29 @@ def serve(first, find, pindex, port, tok):
         def _json(self, data):
             return self._send(200, json.dumps(data), "application/json")
 
+        def _hote_ok(self):
+            # DNS rebinding : un site dont le nom pointe soudain vers 127.0.0.1 passe pour la même origine et
+            # lirait le jeton ; son nom reste dans Host. Comparaison exacte, Host absent refusé.
+            p = self.server.server_address[1]
+            return self.headers.get("Host") in (f"127.0.0.1:{p}", f"localhost:{p}")
+
         def do_GET(self):
+            if not self._hote_ok():
+                return self._send(403, "hôte refusé", "text/plain")
+            try:
+                return self._get()
+            except (OSError, SystemExit) as e:   # SystemExit : config invalide (message : fichier et cause)
+                return self._send(500, str(e), "text/plain")
+
+        def do_POST(self):
+            if not self._hote_ok():
+                return self._send(403, "hôte refusé", "text/plain")
+            try:
+                return self._post()
+            except (OSError, SystemExit) as e:
+                return self._send(500, str(e), "text/plain")
+
+        def _get(self):
             u = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             oracle, links, tprints = tok
@@ -201,7 +226,7 @@ def serve(first, find, pindex, port, tok):
                 return self._json(sets)
             self._send(404, "introuvable", "text/plain")
 
-        def do_POST(self):
+        def _post(self):
             if self.headers.get("X-Token") != token:
                 return self._send(403, "refusé", "text/plain")
             try:
@@ -237,10 +262,11 @@ def serve(first, find, pindex, port, tok):
                     if not any(p["set"] == code and p["num"] == num for p in card["prints"]):
                         raise ValueError(f"{code.upper()} {num} n'est pas une impression de {card['name']}")
                     with lock:
+                        # deck d'abord : s'il ne peut pas être écrit, la préférence n'est pas enregistrée non plus
                         cfg = config.load_config()
+                        lines = rewrite_line(deck, card["name"].lower(), code, num, find)
                         sc.set_print(cfg, card["name"], code, num)
                         config.save_config(cfg)
-                        lines = rewrite_line(deck, card["name"].lower(), code, num, find)
                         cmdr = deck_commander(deck)
                         is_cmd = bool(cmdr) and (find(cmdr) or {}).get("name") == card["name"]
                         if is_cmd:
@@ -252,15 +278,17 @@ def serve(first, find, pindex, port, tok):
                 return self._send(400, str(e), "text/plain")
             self._send(404, "introuvable", "text/plain")
 
-    server = None
     for p in range(port, port + 20):
         try:
-            server = ThreadingHTTPServer(("127.0.0.1", p), Handler)
-            break
+            return ThreadingHTTPServer(("127.0.0.1", p), Handler)
         except OSError:
             continue
-    if server is None:
-        sys.exit("Aucun port libre trouvé (essaie --port).")
+    sys.exit("Aucun port libre trouvé (essaie --port).")
+
+
+def serve(first, find, pindex, port, tok):
+    """Lance le serveur de make_server, ouvre la page et tourne jusqu'à Ctrl+C."""
+    server = make_server(first, find, pindex, port, tok)
     url = f"http://127.0.0.1:{server.server_address[1]}/?deck={first.stem}"
     print(f"\nPage interactive : {url}\nLes choix sont enregistrés dans {config.CONFIG_FILE} "
           f"et dans decklist/.\nCtrl+C pour arrêter.", flush=True)
