@@ -184,10 +184,22 @@ class IndexAbsentPourLesSets(AvecFichierTemporaire):
         from contextlib import redirect_stdout
         from unittest import mock
         sortie = io.StringIO()
-        with mock.patch.object(outils.donnees, "get_shared_index", return_value=None), redirect_stdout(sortie):
+        with mock.patch.object(outils.donnees, "load_index", return_value=None), redirect_stdout(sortie):
             outils.sets(["favori", "ajouter", "zzz"])
         self.assertEqual(sortie.getvalue().count("Codes non vérifiés : index Scryfall absent ou périmé"), 1)
         self.assertIn("zzz", cf.load_config()["favoris"])
+
+    def test_index_present_lu_sans_message_ni_cartes_maison(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        index = ({"sol ring": {"name": "Sol Ring", "prints": [{"set": "sld"}, {"set": "cmm"}]}}, {})
+        sortie = io.StringIO()
+        with mock.patch.object(outils.donnees, "load_index", return_value=index), \
+                mock.patch.object(outils.donnees, "load_custom_cards", side_effect=AssertionError("cartes maison lues")), \
+                redirect_stdout(sortie):
+            self.assertEqual(outils.known_set_codes(), {"sld", "cmm"})
+        self.assertEqual(sortie.getvalue(), "")
 
 
 def mock_stderr():

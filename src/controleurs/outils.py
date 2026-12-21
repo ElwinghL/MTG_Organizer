@@ -27,8 +27,9 @@ def cartes_custom(argv=()):
 
 def known_set_codes():
     """Codes de set de l'index Scryfall partagé, sans le construire (une édition de sets ne doit pas lancer
-    l'indexation). Index absent ou périmé : None, après une ligne qui dit que les codes ne sont pas vérifiés."""
-    index = donnees.get_shared_index(lecture_seule=True)
+    l'indexation). Index absent ou périmé : None, après une ligne qui dit que les codes ne sont pas vérifiés.
+    Index Scryfall seul, lu sans message : les cartes maison et le complément n'ont pas de set."""
+    index = donnees.load_index("shared", donnees.shared_signature(), lecture_seule=True)
     if index is None:
         print("Codes non vérifiés : index Scryfall absent ou périmé (lanceur.py scryfall).")
         return None
