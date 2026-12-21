@@ -92,27 +92,7 @@ def find_deck(arg, files=None):
     return found[0]
 
 
-def _default_cache_path():
-    """<racine>/scryfall_data/scryfall_default_cards.jsonl.gz. Un ancien cache
-    (à côté des scripts, à la racine ou dans le dossier courant) est déplacé là,
-    avec ses fichiers annexes (.meta.json, index)."""
-    data = ROOT / DATA_DIRNAME
-    target = data / CACHE_NAME
-    if not target.exists():
-        for old_dir in (ROOT / "src", ROOT, ROOT / "src" / DATA_DIRNAME, Path.cwd()):
-            old = old_dir / CACHE_NAME
-            if old.exists() and old_dir != data:
-                data.mkdir(parents=True, exist_ok=True)
-                for f in old_dir.glob(CACHE_NAME + "*"):
-                    try:
-                        f.replace(data / f.name)
-                    except OSError:
-                        pass
-                break
-    return target
-
-
-CACHE_FILE = _default_cache_path()
+CACHE_FILE = ROOT / DATA_DIRNAME / CACHE_NAME
 META_FILE = CACHE_FILE.with_name(CACHE_FILE.name + ".meta.json")
 
 

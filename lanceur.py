@@ -43,7 +43,6 @@ ROOT = Path(__file__).resolve().parent
 HERE = ROOT / "src" if (ROOT / "src").is_dir() else ROOT
 sys.path.insert(0, str(HERE))      # scryfall_bulk, equilibrage... importés par le menu
 STATE_FILE = ROOT / "config" / "lanceur.json"          # options mémorisées du lanceur
-_OLD_STATE_FILE = Path.home() / ".mtg_lanceur.json"    # ancien emplacement (migré au 1er lancement)
 
 # ---------------------------------------------------------------------------
 # Entrées du menu ; leurs options et leurs aides sont lues dans le parseur argparse de chaque entrée
@@ -241,15 +240,14 @@ def deck_arg(name):
 
 
 def load_state():
-    p = STATE_FILE if STATE_FILE.exists() else _OLD_STATE_FILE
     try:
-        state = json.loads(p.read_text(encoding="utf-8"))
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
         if not isinstance(state, dict):
             raise ValueError("objet JSON attendu")
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as e:  # options mémorisées perdues, mais le menu reste utilisable : avertir
-        print(f"Avertissement : état du lanceur illisible, options mémorisées ignorées ({p} : {e}).",
+        print(f"Avertissement : état du lanceur illisible, options mémorisées ignorées ({STATE_FILE} : {e}).",
               file=sys.stderr, flush=True)
         return {}
     return migrate_memo(state)

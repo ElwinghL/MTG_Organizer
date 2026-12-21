@@ -121,28 +121,26 @@ class EtatDuLanceur(unittest.TestCase):
         self.assertIn("non enregistré", err.getvalue())
         self.assertIn("disque plein", err.getvalue())
 
-    def charger(self, etat, ancien):
+    def charger(self, etat):
         with tempfile.TemporaryDirectory() as d:
-            nouveau_p, ancien_p = Path(d) / "lanceur.json", Path(d) / "ancien.json"
-            for p, texte in ((nouveau_p, etat), (ancien_p, ancien)):
-                if texte is not None:
-                    p.write_text(texte, encoding="utf-8")
+            p = Path(d) / "lanceur.json"
+            if etat is not None:
+                p.write_text(etat, encoding="utf-8")
             err = io.StringIO()
-            with mock.patch.object(self.la, "STATE_FILE", nouveau_p), \
-                    mock.patch.object(self.la, "_OLD_STATE_FILE", ancien_p), contextlib.redirect_stderr(err):
+            with mock.patch.object(self.la, "STATE_FILE", p), contextlib.redirect_stderr(err):
                 return self.la.load_state(), err.getvalue()
 
-    def test_etat_illisible_averti_sans_lire_l_ancien(self):
-        # avant : un lanceur.json cassé faisait relire l'ancien ~/.mtg_lanceur.json, sans un mot
+    def test_etat_illisible_averti(self):
+        # avant : un lanceur.json cassé était ignoré sans un mot
         for texte in ("{coupé", "[]"):
             with self.subTest(texte):
-                etat, err = self.charger(texte, '{"deck": "Ancien"}')
+                etat, err = self.charger(texte)
                 self.assertEqual(etat, {})
                 self.assertIn("illisible", err)
 
-    def test_ancien_emplacement_lu_si_l_etat_manque(self):
-        self.assertEqual(self.charger(None, '{"deck": "Ancien"}'), ({"deck": "Ancien"}, ""))
-        self.assertEqual(self.charger(None, None), ({}, ""))
+    def test_etat_absent_ou_lu(self):
+        self.assertEqual(self.charger(None), ({}, ""))
+        self.assertEqual(self.charger('{"deck": "D"}'), ({"deck": "D"}, ""))
 
 
 if __name__ == "__main__":

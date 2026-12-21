@@ -12,21 +12,7 @@ from controleurs.donnees import ROOT, ecrire_texte
 
 CONFIG_FILE = ROOT / "config" / "sets_config.json"
 COMMANDERS_FILE = ROOT / "config" / "commandants.json"
-_OLD_CONFIG_FILE = ROOT / "sets_config.json"      # ancien emplacement (racine)
 JOURNAL_FILE = "journal_choix.jsonl"              # dans config/, à côté de sets_config.json
-
-
-def _migrate_old_config():
-    """Déplace l'ancien sets_config.json de la racine vers config/."""
-    try:
-        if _OLD_CONFIG_FILE.exists() and not CONFIG_FILE.exists():
-            CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-            _OLD_CONFIG_FILE.replace(CONFIG_FILE)
-    except OSError:
-        pass
-
-
-_migrate_old_config()
 
 
 def _read(path):

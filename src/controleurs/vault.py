@@ -93,8 +93,7 @@ def load_history(deck_file, vault_dir=ROOT / "vault"):
                 if any(Path(a).name == Path(deck_file).name for a in e.get("cmd", []))]
     uniq = {(e["date"], tuple(e["cmd"])): e for e in out}
     if not uniq:                              # decks antérieurs au journal : mémoire du lanceur
-        for sp in (ROOT / "config" / "lanceur.json", Path("config") / "lanceur.json",
-                   Path.home() / ".mtg_lanceur.json"):
+        for sp in (ROOT / "config" / "lanceur.json", Path("config") / "lanceur.json"):
             if sp.exists():            # absent : premier lancement, rien à reprendre ; présent mais cassé : arrêt
                 try:
                     st = json.loads(sp.read_text(encoding="utf-8"))
