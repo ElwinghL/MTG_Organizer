@@ -3,7 +3,6 @@ Aucun fichier de src/ ne se lance seul ; chaque entrée prend la liste des optio
 (None vaut 0)."""
 import apercu_prints
 from controleurs import deck, donnees, outils, tts, vault
-import sets_config
 
 ENTREES = {
     "chaine": deck.chaine,
@@ -13,7 +12,7 @@ ENTREES = {
     "relance": deck.relance,
     "vault": vault.main,
     "tts": tts.main,
-    "sets": sets_config.main,
+    "sets": outils.sets,
     "cartes-custom": outils.cartes_custom,
     "apercu": apercu_prints.main,
     "scryfall": donnees.main,

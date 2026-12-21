@@ -7,7 +7,7 @@ from pathlib import Path
 
 import aide  # noqa: F401
 import sets_config as sc
-from controleurs import config as cf
+from controleurs import config as cf, outils
 
 
 class AvecFichierTemporaire(unittest.TestCase):
@@ -112,10 +112,81 @@ class ImpressionsEtJetonsChoisis(AvecFichierTemporaire):
     def test_reinitialiser_garde_les_choix(self):
         cf.save_config(sc.set_token(sc.set_print(cf.load_config(), "Sol Ring", "trc", "499"), "k", "t", "1", "T"))
         cf.save_config({**cf.load_config(), "note": "à la main", "favoris": ["zzz"]})
-        sc.main(["reinitialiser"])
+        outils.sets(["reinitialiser"])
         cfg = cf.load_config()
         self.assertEqual((cfg["impressions"], cfg["jetons"]), ({"sol ring": ["trc", "499"]}, {"k": ["t", "1", "T"]}))
         self.assertEqual((cfg["note"], cfg["favoris"]), ("à la main", sc.DEFAULTS["favoris"]))
+
+
+class ListesDeSets(unittest.TestCase):
+    """Opérations pures de l'éditeur des sets (sets_config), sur un dict."""
+    CFG = {"favoris": ["sta", "sos"], "interdits": ["tmc"], "bannis": [], "terrains": "sos", "note": "gardée"}
+
+    def test_ajout_deplace_et_retire_des_autres_listes(self):
+        cfg, retraits = sc.ajouter_sets(self.CFG, "favoris", ["tmc", "sta"], position=1)
+        self.assertEqual((cfg["favoris"], cfg["interdits"], cfg["note"]), (["tmc", "sta", "sos"], [], "gardée"))
+        self.assertEqual(retraits, {"tmc": ["interdits"], "sta": []})
+        self.assertEqual(self.CFG["favoris"], ["sta", "sos"])            # l'original n'est pas modifié
+
+    def test_ajout_en_fin_et_retrait(self):
+        cfg, _ = sc.ajouter_sets(self.CFG, "bannis", ["sld"])
+        cfg, retires = sc.retirer_sets(cfg, "bannis", ["sld", "abc"])
+        self.assertEqual((cfg["bannis"], retires), ([], ["sld"]))
+
+    def test_codes_normalises(self):
+        self.assertEqual(sc.normalise_codes([" STA", "sta", "", "Sos"]), ["sta", "sos"])
+
+
+class EditeurDesSets(AvecFichierTemporaire):
+    """Entrée « sets » : sous-commandes argparse ; les anciens mots restent acceptés."""
+    def setUp(self):
+        super().setUp()
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        for p in (mock.patch.object(outils, "known_set_codes", return_value={"sta", "sos", "sld"}),
+                  redirect_stdout(io.StringIO())):
+            p.__enter__()
+            self.addCleanup(p.__exit__, None, None, None)
+
+    def test_anciens_mots_acceptes(self):
+        self.assertEqual(outils.sets(["aide"]), 0)
+        self.assertEqual(outils.sets(["list"]), 0)
+        outils.sets(["favori", "add", "SLD", "--position", "1"])
+        self.assertEqual(cf.load_config()["favoris"][0], "sld")
+        outils.sets(["Favoris", "remove", "sld"])
+        self.assertNotIn("sld", cf.load_config()["favoris"])
+        outils.sets(["banni", "ajouter", "sta"])
+        cfg = cf.load_config()
+        self.assertEqual((cfg["bannis"], "sta" in cfg["favoris"]), (["sta"], False))
+        outils.sets(["reset"])
+        self.assertEqual(cf.load_config()["favoris"], sc.DEFAULTS["favoris"])
+        outils.sets(["terrain", "STA"])
+        self.assertEqual(cf.load_config()["terrains"], "sta")
+
+    def test_commande_inconnue_arrete(self):
+        for argv in (["inconnue"], ["favori", "deplacer", "sta"], ["terrains"]):
+            with self.subTest(argv=argv), mock_stderr(), self.assertRaises(SystemExit):
+                outils.sets(argv)
+
+
+class IndexAbsentPourLesSets(AvecFichierTemporaire):
+    """Index absent ou périmé : la vérification des codes est sautée, et c'est dit."""
+    def test_index_absent_codes_non_verifies(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        sortie = io.StringIO()
+        with mock.patch.object(outils.donnees, "get_shared_index", return_value=None), redirect_stdout(sortie):
+            outils.sets(["favori", "ajouter", "zzz"])
+        self.assertEqual(sortie.getvalue().count("Codes non vérifiés : index Scryfall absent ou périmé"), 1)
+        self.assertIn("zzz", cf.load_config()["favoris"])
+
+
+def mock_stderr():
+    import io
+    from contextlib import redirect_stderr
+    return redirect_stderr(io.StringIO())
 
 
 if __name__ == "__main__":
