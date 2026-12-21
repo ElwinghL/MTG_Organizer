@@ -517,6 +517,12 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
                         src = (lib[idx[j]][1], lib[idx[j]][3])
                         idx[j], idx[end - 1] = idx[end - 1], idx[j]
                         end -= 1
+                    # « search ... then shuffle », cible trouvée ou non : la cible est le terrain le plus proche du
+                    # dessus ; sans mélange, la fetch retirait le prochain terrain pioché (moins de terrains au
+                    # tour 4, d'autant plus que la fetch avait de cibles)
+                    rest = idx[pos:end]
+                    rng.shuffle(rest)
+                    idx[pos:end] = rest
                 if src is None:
                     pass
                 elif st == "untapped":
