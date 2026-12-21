@@ -40,6 +40,19 @@ class VueTexte(unittest.TestCase):
         self.assertEqual(ligne, ("Blanc           0      0       0     12.0  99.00  aucun symbole, sources inutiles ?",
                                  "33", "tout"))
 
+    def test_candidats_raison_du_zero(self):
+        c = {"n": 0, "fetchs": 0, "couleurs": 1, "utilitaires": 137, "interactif": False, "ecartes": [["interdit", 2]]}
+        self.assertEqual(vt.candidats_ligne(c), "Terrains candidats à l'ajout : 0 (une seule couleur : aucun "
+                         "non-basique n'apporte plus de couleurs qu'un basique ; 137 terrains utilitaires à cocher "
+                         "dans l'écran (--interactif))")
+        c.update(couleurs=2, interactif=True)               # plusieurs couleurs : les vraies raisons, pas « mono »
+        self.assertEqual(vt.candidats_ligne(c), "Terrains candidats à l'ajout : 0 (aucun terrain d'au moins deux "
+                         "couleurs de l'identité n'est libre ; écartés surtout : interdit (2) ; 137 terrains "
+                         "utilitaires à cocher dans l'écran)")
+        c.update(n=12, fetchs=3)
+        self.assertEqual(vt.candidats_ligne(c), "Terrains candidats à l'ajout : 12 (dont 3 fetchlands)")
+        self.assertNotIn("Terrains candidats", " ".join(self.fichier))      # rapport JSON d'avant : rien
+
     def test_places_restees_libres(self):
         self.assertIn("  1 place(s) restent libres : aucun autre utilitaire pertinent.", self.fichier)
 
