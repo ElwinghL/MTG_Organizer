@@ -10,6 +10,24 @@ EFFECT_LABELS = {"landfall": "Landfall -> fetchlands et karoos favorisés",
 MUTED = "90"
 
 
+def candidats_ligne(c):
+    """Terrains que l'optimiseur peut ajouter ; pour 0, la raison réelle et la section des terrains utilitaires
+    (l'optimiseur ne chiffre que les couleurs : les terrains à effet se cochent dans l'écran)."""
+    if c["n"]:
+        return f"Terrains candidats à l'ajout : {c['n']} (dont {c['fetchs']} fetchlands)"
+    if c["couleurs"] <= 1:
+        why = ("identité incolore : aucun terrain n'apporte de couleur" if not c["couleurs"] else
+               "une seule couleur : aucun non-basique n'apporte plus de couleurs qu'un basique")
+    else:
+        why = "aucun terrain d'au moins deux couleurs de l'identité n'est libre"
+        if c["ecartes"]:
+            why += " ; écartés surtout : " + ", ".join(f"{r} ({n})" for r, n in c["ecartes"])
+    if c["utilitaires"]:
+        why += (f" ; {c['utilitaires']} terrains utilitaires à cocher dans l'écran"
+                + ("" if c["interactif"] else " (--interactif)"))
+    return f"Terrains candidats à l'ajout : 0 ({why})"
+
+
 def manabase_lignes(r):
     L = []
 
@@ -40,6 +58,8 @@ def manabase_lignes(r):
     out(f"Ramp / pioche à bas coût (MV ≤ 3) : {v['ramp']}")
     out(f"Nombre de terrains conseillé : ~{v['terrains_conseilles']} (tu en joues {v['terrains']})",
         "32" if abs(v["terrains"] - v["terrains_conseilles"]) <= 1 else "33")
+    if r.get("candidats"):               # absent des rapports JSON écrits avant
+        out(candidats_ligne(r["candidats"]))
 
     title("Couleurs : besoin vs sources")
     out(f"{'Couleur':<8}{'Symboles':>9}{'Idéal':>7}{'Cible*':>8}{'Sources':>9}{'Ratio':>7}  Verdict")

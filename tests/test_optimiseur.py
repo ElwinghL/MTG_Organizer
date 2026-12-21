@@ -2,7 +2,8 @@
 import math
 import unittest
 
-import aide  # noqa: F401
+from aide import carte
+import manabase as mb
 import manabase_optim as mo
 
 
@@ -201,6 +202,129 @@ class FetchsDansLaSimulation(unittest.TestCase):
         self.assertEqual(seules["commander_on_curve"], 0.0)
         avec_basique = [fetch] * 15 + [("L", frozenset("R"), "untapped", 1, "basic", False)] + [("X",)] * 24
         self.assertGreater(mo.simulate(avec_basique, groups, cmd, ["R"], sims=300)["commander_on_curve"], 0.0)
+
+    def test_fetch_melange_la_bibliotheque(self):
+        # la fetch prend la cible la plus proche du dessus : sans mélange, elle retirait le prochain terrain pioché,
+        # et un deck dont les fetchs ont plus de cibles avait moins de terrains au tour 4 (47.7 % contre 52.9 %)
+        fetch = ("L", frozenset("R"), "untapped", 1, "fetch", False)
+        rouge, blanc = ("L", frozenset("R"), "untapped", 1, "basic", False), ("L", frozenset("W"), "untapped", 1, "basic", False)
+        groups = mo.build_groups([{"pips": ["R"], "cmc": 1, "weight": 1.0}])
+        vingt = mo.simulate([fetch] * 10 + [rouge] * 20 + [("X",)] * 69, groups, None, ["R"], sims=5000)
+        dix = mo.simulate([fetch] * 10 + [rouge] * 10 + [blanc] * 10 + [("X",)] * 69, groups, None, ["R"], sims=5000)
+        self.assertAlmostEqual(vingt["four_lands_t4"], dix["four_lands_t4"], delta=0.02)
+
+    def test_fetch_typee_cherche_par_type_pas_par_couleur(self):
+        # Flooded Strand (Plains ou Island) : une double bleue sans type de base n'est pas une cible
+        fetch = ("L", frozenset("WU"), "untapped", 1, "fetch", False, frozenset(), frozenset({"Plains", "Island"}))
+        cmd = {"pips": ["U"], "cmc": 1}
+        groups = mo.build_groups([{"pips": ["U"], "cmc": 1, "weight": 1.0}])
+        sans_type = ("L", frozenset("UB"), "untapped", 1, "other", False, frozenset())
+        typee = ("L", frozenset("UB"), "untapped", 1, "other", False, frozenset({"Island", "Swamp"}))
+        # sans type, seule la double tirée elle-même sert ; typée, chaque fetch la va chercher
+        taux = {c[6]: mo.simulate([fetch] * 15 + [c] + [("X",)] * 24, groups, cmd, ["U"], sims=300)
+                ["commander_on_curve"] for c in (sans_type, typee)}
+        self.assertLess(taux[frozenset()], 0.3)
+        self.assertGreater(taux[frozenset({"Island", "Swamp"})], 0.6)
+
+    def test_bibliotheque_porte_les_types(self):
+        strand = carte("Flooded Strand", "Land", "{T}, Pay 1 life, Sacrifice Flooded Strand: Search your library "
+                       "for a Plains or Island card, put it onto the battlefield, then shuffle.")
+        fountain = carte("Hallowed Fountain", "Land — Plains Island", "({T}: Add {W} or {U}.)", "WU")
+        lib = mb.build_library({"a": (strand, 1), "b": (fountain, 1)}, [], set("WU"), 2)
+        self.assertEqual(lib[0][6:], (frozenset(), frozenset({"Plains", "Island"})))
+        self.assertEqual(lib[1][6:], (frozenset({"Plains", "Island"}), None))
+        self.assertTrue(mb.fetch_spec(strand)["typed"])            # « Island card » n'est pas « land card »
+        wilds = carte("Evolving Wilds", "Land", "{T}, Sacrifice Evolving Wilds: Search your library for a basic "
+                      "land card, put it onto the battlefield tapped, then shuffle.")
+        self.assertFalse(mb.fetch_spec(wilds)["typed"])
+
+
+class FetchsDeBasiquesDansLOptimiseur(unittest.TestCase):
+    WILDS = carte("Evolving Wilds", "Land", "{T}, Sacrifice Evolving Wilds: Search your library for a basic land "
+                  "card, put it onto the battlefield tapped, then shuffle.")
+    CULTIVATE = carte("Cultivate", "Sorcery", "Search your library for up to two basic land cards, reveal those "
+                      "cards, put one onto the battlefield tapped and the other into your hand, then shuffle.", "G")
+    GROWTH = carte("Rampant Growth", "Sorcery", "Search your library for a basic land card, put that card onto the "
+                   "battlefield tapped, then shuffle.", "G")
+
+    def limite(self, locked=(), spells=()):
+        cards = {"wilds": self.WILDS, "forest": mb.make_basic_card("G")}
+        opts = [{"name": "wilds", "fetch": True, "basic": False}, {"name": "forest", "fetch": False, "basic": True}]
+        return mb.basic_fetch_limits(opts, cards, dict(locked), list(spells), weight_of=lambda names: 1.0)
+
+    def test_options_seules(self):
+        self.assertEqual(self.limite(), [{"names": {"wilds"}, "ratio": 1.0, "base": {"forest"}, "fixed_base": 0,
+                                          "weight": 1.0}])
+
+    def test_verrouilles_de_chaque_cote(self):
+        neige = carte("Snow-Covered Forest", "Basic Snow Land — Forest", "", "G")
+        L = self.limite({"neige": (neige, 4), "wilds_v": (self.WILDS, 1)})[0]
+        self.assertEqual(L["fixed_base"], 4 - 1)
+
+    def test_sorts_qui_cherchent_des_basiques(self):
+        self.assertEqual((mb.basics_searched(self.CULTIVATE), mb.basics_searched(self.GROWTH)), (2, 1))
+        L = self.limite(spells=[(self.CULTIVATE, 1), (self.GROWTH, 2)])[0]
+        self.assertEqual(L["fixed_base"], -(2 + 2))
+
+    def test_sans_fetch_de_basiques_pas_de_contrainte(self):
+        opts = [{"name": "forest", "fetch": False, "basic": True}]
+        self.assertEqual(mb.basic_fetch_limits(opts, {"forest": mb.make_basic_card("G")}, {}, [(self.CULTIVATE, 1)],
+                                               weight_of=lambda names: 1.0), [])
+
+
+class FetchsTypeesDansLOptimiseur(unittest.TestCase):
+    """Karador : onze fetchs typées pour quelques Plains ; le score les comptait comme sources, sans cible."""
+
+    STRAND = carte("Flooded Strand", "Land", "{T}, Pay 1 life, Sacrifice Flooded Strand: Search your library for a "
+                   "Plains or Island card, put it onto the battlefield, then shuffle.")
+    HEATH = carte("Windswept Heath", "Land", "{T}, Pay 1 life, Sacrifice Windswept Heath: Search your library for a "
+                  "Forest or Plains card, put it onto the battlefield, then shuffle.")
+
+    def limites(self, locked=()):
+        cards = {"strand": self.STRAND, "heath": self.HEATH, "plains": mb.make_basic_card("W"),
+                 "forest": mb.make_basic_card("G")}
+        opts = [{"name": n, "fetch": n in ("strand", "heath")} for n in cards]
+        return mb.typed_fetch_limits(opts, cards, dict(locked), weight_of=lambda names: 1.0)
+
+    def test_condition_de_hall_par_ensemble_de_types(self):
+        par_u = {frozenset(L["names"]): (L["base"], L["fixed_base"]) for L in self.limites()}
+        # Strand seule (Island, Plains) : cibles = Plains ; Heath seule (Forest, Plains) : Plains et Forest
+        self.assertEqual(par_u[frozenset({"strand"})], ({"plains"}, 0))
+        self.assertEqual(par_u[frozenset({"heath"})], ({"plains", "forest"}, 0))
+        self.assertEqual(par_u[frozenset({"strand", "heath"})], ({"plains", "forest"}, 0))
+
+    def test_terrain_verrouille_type_compte_comme_cible(self):
+        savane = carte("Savannah", "Land — Forest Plains", "({T}: Add {G} or {W}.)", "GW")
+        fixes = {frozenset(L["names"]): L["fixed_base"] for L in self.limites({"savannah": (savane, 2)})}
+        self.assertEqual(fixes[frozenset({"strand"})], 2)
+
+    def test_fetchs_typees_verrouillees_consomment_des_cibles(self):
+        # 3 Strand verrouillées pour 3 Plains possibles : aucune Strand de plus en option
+        fixes = {frozenset(L["names"]): L["fixed_base"] for L in self.limites({"strand_v": (self.STRAND, 3)})}
+        self.assertEqual(fixes[frozenset({"strand"})], -3)
+        cards = {"strand": self.STRAND, "plains": mb.make_basic_card("W")}
+        opts = [{"name": "strand", "colors": frozenset("W"), "status": "untapped", "max_qty": None,
+                 "allowed_in": True, "basic": False, "mult": 0.9, "fetch": True, "bonus": 0.0},
+                {"name": "plains", "colors": frozenset("W"), "status": "untapped", "max_qty": None,
+                 "allowed_in": True, "basic": True, "mult": 1.0, "fetch": False, "bonus": 0.0}]
+        groups = mo.build_groups([{"pips": ["W"], "cmc": 2, "weight": 1.0}])
+        limits = mb.typed_fetch_limits(opts, cards, {"strand_v": (self.STRAND, 3)},
+                                       weight_of=lambda names: 1.0 / mo.LIB_FORCED_PENALTY)
+        final = mo.optimize(opts, {"W": 2.7}, groups, 99, {"strand": 3}, {}, {"strand": 3}, iters=2000,
+                            limits=limits)[0]
+        self.assertLessEqual(3 + final.get("strand", 0), final.get("plains", 0))
+
+    def test_l_optimiseur_ne_garde_pas_plus_de_fetchs_que_de_cibles(self):
+        # 3 emplacements : 3 Strand bleues et blanches n'ont qu'un Plains à chercher (pas d'Island dans le deck)
+        cards = {"strand": self.STRAND, "plains": mb.make_basic_card("W")}
+        opts = [{"name": "strand", "colors": frozenset("W"), "status": "untapped", "max_qty": None,
+                 "allowed_in": True, "basic": False, "mult": 0.9, "fetch": True, "bonus": 0.0},
+                {"name": "plains", "colors": frozenset("W"), "status": "untapped", "max_qty": None,
+                 "allowed_in": True, "basic": True, "mult": 1.0, "fetch": False, "bonus": 0.0}]
+        groups = mo.build_groups([{"pips": ["W"], "cmc": 2, "weight": 1.0}])
+        limits = mb.typed_fetch_limits(opts, cards, {}, weight_of=lambda names: 1.0 / mo.LIB_FORCED_PENALTY)
+        final = mo.optimize(opts, {}, groups, 99, {"strand": 3}, {}, {"strand": 3}, iters=2000, limits=limits)[0]
+        self.assertLessEqual(final.get("strand", 0), final.get("plains", 0))
 
 
 if __name__ == "__main__":
