@@ -2,8 +2,7 @@
 Aucun fichier de src/ ne se lance seul ; chaque entrée prend la liste des options (argv) et rend un code de sortie
 (None vaut 0)."""
 import apercu_prints
-import cartes_custom
-from controleurs import deck, donnees, tts, vault
+from controleurs import deck, donnees, outils, tts, vault
 import sets_config
 
 ENTREES = {
@@ -15,7 +14,7 @@ ENTREES = {
     "vault": vault.main,
     "tts": tts.main,
     "sets": sets_config.main,
-    "cartes-custom": cartes_custom.main,
+    "cartes-custom": outils.cartes_custom,
     "apercu": apercu_prints.main,
     "scryfall": donnees.main,
 }
