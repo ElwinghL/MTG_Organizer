@@ -397,28 +397,9 @@ _DECK_ENTRIES = ("chaine", "manabase", "chaine.py", "manabase.py")
 
 
 def load_history():
-    """Lancements historisés (vault/.historique.jsonl). Fichier absent : historique vide. Ligne illisible : arrêt,
-    sinon la relance reprendrait sans bruit des options plus anciennes pour ce deck."""
-    if not HISTORY_FILE.exists():
-        return []
-    try:
-        lignes = HISTORY_FILE.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError) as e:
-        sys.exit(f"Historique illisible : {HISTORY_FILE} ({e}).")
-    out = []
-    for n, ln in enumerate(lignes, 1):
-        if not ln.strip():
-            continue
-        try:
-            e = json.loads(ln)
-        except ValueError as err:
-            e, why = None, err
-        else:
-            why = "objet attendu"
-        if not isinstance(e, dict):
-            sys.exit(f"{HISTORY_FILE}, ligne {n} illisible ({why}) : corrige ou supprime cette ligne, puis relance.")
-        out.append(e)
-    return out
+    """Lancements historisés (vault/.historique.jsonl) : donnees.lire_historique (absent : vide ; ligne illisible :
+    arrêt, sinon la relance reprendrait sans bruit des options plus anciennes pour ce deck)."""
+    return donnees.lire_historique(HISTORY_FILE)
 
 
 def last_manabase(hist, deck):

@@ -331,6 +331,33 @@ def download_rulings(force=False):
 # Cache d'index (mutualisé : chaque outil y range l'index qu'il construit)
 # ---------------------------------------------------------------------------
 
+def lire_historique(path):
+    """Lancements historisés d'un fichier .historique.jsonl (un objet JSON par ligne), lus par la chaîne et le vault.
+    Fichier absent : historique vide. Ligne illisible : arrêt avec fichier et numéro, sinon on reprendrait sans
+    bruit des options plus anciennes."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    try:
+        lignes = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as e:
+        sys.exit(f"Historique illisible : {path} ({e}).")
+    out = []
+    for n, ln in enumerate(lignes, 1):
+        if not ln.strip():
+            continue
+        try:
+            e = json.loads(ln)
+        except ValueError as err:
+            e, why = None, err
+        else:
+            why = "objet attendu"
+        if not isinstance(e, dict):
+            sys.exit(f"{path}, ligne {n} illisible ({why}) : corrige ou supprime cette ligne, puis relance.")
+        out.append(e)
+    return out
+
+
 def ecrire_texte(path, text):
     """Écrit text (UTF-8) dans path sans jamais laisser un fichier vide ou coupé (Ctrl+C, plantage, disque plein) :
     fichier temporaire dans le même dossier, écrit jusqu'au disque, puis os.replace, qui remplace d'un coup."""

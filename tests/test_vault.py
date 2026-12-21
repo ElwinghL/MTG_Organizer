@@ -708,3 +708,54 @@ class EcrituresSuresDuVault(unittest.TestCase):
         self.assertEqual(sorted(x.name for x in Path(d.name).iterdir()), ["moxfield.json"])
         self.assertEqual(cv.moxfield_links(d.name, "B", "https://moxfield.com/decks/b/"),
                          {"A": "https://moxfield.com/decks/a", "B": "https://moxfield.com/decks/b"})
+
+
+class HistoriqueDuVault(unittest.TestCase):
+    """Historiques et mémoire du lanceur : absents, on fait sans ; présents mais cassés, arrêt avec le chemin.
+    Avant : les lignes illisibles étaient sautées et un lanceur.json cassé ignoré, sans le dire."""
+    def setUp(self):
+        import os, tempfile
+        from pathlib import Path
+        from unittest import mock
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = Path(d.name)
+        for patch in (mock.patch.object(cv, "ROOT", self.tmp),          # config/ cherché aussi dans le dossier courant
+                      mock.patch("pathlib.Path.home", return_value=self.tmp)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+        self.deck = self.tmp / "decklist" / "D.txt"
+
+    def ecrire(self, rel, texte):
+        p = self.tmp / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(texte, encoding="utf-8")
+        return p
+
+    def test_tout_absent_historique_vide(self):
+        self.assertEqual(cv.load_history(self.deck), [])
+
+    def test_historique_lu(self):
+        self.ecrire("vault/.historique.jsonl", '{"date": "1", "cmd": ["chaine", "D.txt"]}\n'
+                                               '{"date": "2", "cmd": ["chaine", "Autre.txt"]}\n')
+        self.assertEqual(cv.load_history(self.deck), [{"date": "1", "cmd": ["chaine", "D.txt"]}])
+
+    def test_historique_casse_arrete(self):
+        p = self.ecrire("vault/.historique.jsonl", '{"date": "1", "cmd": ["chaine", "D.txt"]}\n{coupé\n')
+        with self.assertRaises(SystemExit) as e:
+            cv.load_history(self.deck)
+        self.assertIn(f"{p}, ligne 2 illisible", str(e.exception.code))
+
+    def test_memoire_du_lanceur_lue(self):
+        self.ecrire("config/lanceur.json", '{"memo_decks": {"D.txt": {"manabase.py": "--landfall"}}}')
+        self.assertEqual([e["cmd"] for e in cv.load_history(self.deck)], [["python", "manabase.py", "D.txt", "--landfall"]])
+
+    def test_memoire_du_lanceur_cassee_arrete(self):
+        for texte in ("{coupé", '{"memo_decks": []}'):
+            with self.subTest(texte=texte):
+                p = self.ecrire("config/lanceur.json", texte)
+                with self.assertRaises(SystemExit) as e:
+                    cv.load_history(self.deck)
+                self.assertIn(f"Mémoire du lanceur illisible : {p}", str(e.exception.code))

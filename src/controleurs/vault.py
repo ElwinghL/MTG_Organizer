@@ -85,30 +85,25 @@ def load_history(deck_file, vault_dir=ROOT / "vault"):
     out = []
     hist = ROOT / "vault" / ".historique.jsonl"
     for p in {hist, Path(vault_dir) / ".historique.jsonl"}:
-        if not p.exists():
-            continue
-        for ln in p.read_text(encoding="utf-8").splitlines():
-            try:
-                e = json.loads(ln)
-            except ValueError:
-                continue
-            if any(Path(a).name == Path(deck_file).name for a in e.get("cmd", [])):
-                out.append(e)
+        out += [e for e in donnees.lire_historique(p)
+                if any(Path(a).name == Path(deck_file).name for a in e.get("cmd", []))]
     uniq = {(e["date"], tuple(e["cmd"])): e for e in out}
     if not uniq:                              # decks antérieurs au journal : mémoire du lanceur
-        try:
-            st = {}
-            for sp in (ROOT / "config" / "lanceur.json", Path("config") / "lanceur.json",
-                       Path.home() / ".mtg_lanceur.json"):
-                if sp.exists():
+        for sp in (ROOT / "config" / "lanceur.json", Path("config") / "lanceur.json",
+                   Path.home() / ".mtg_lanceur.json"):
+            if sp.exists():            # absent : premier lancement, rien à reprendre ; présent mais cassé : arrêt
+                try:
                     st = json.loads(sp.read_text(encoding="utf-8"))
-                    break
-            for script, argline in st.get("memo_decks", {}).get(Path(deck_file).name, {}).items():
-                if script.endswith(".py"):
-                    uniq[("0", script)] = {"date": "mémoire du lanceur",
-                                           "cmd": ["python", script, Path(deck_file).name] + shlex.split(argline or "")}
-        except (OSError, ValueError):
-            pass
+                    memo = st.get("memo_decks", {}).get(Path(deck_file).name, {})
+                    lignes = {script: shlex.split(argline or "") for script, argline in memo.items()}
+                except (OSError, UnicodeDecodeError, ValueError, AttributeError) as e:
+                    sys.exit(f"Mémoire du lanceur illisible : {sp} ({e}). Corrige ou supprime ce fichier, puis relance.")
+                break
+        else:
+            lignes = {}
+        for script, args in lignes.items():
+            if script.endswith(".py"):
+                uniq[("0", script)] = {"date": "mémoire du lanceur", "cmd": ["python", script, Path(deck_file).name] + args}
     return sorted(uniq.values(), key=lambda e: e["date"])
 
 
