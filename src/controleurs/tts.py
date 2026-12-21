@@ -6,7 +6,7 @@ tts.py — prépare l'import d'un deck dans Tabletop Simulator, une étape à la
   2. Entrée : la liste du deck (commandant, deck, sideboard, jetons) est copiée : colle-la dans l'importeur ;
   3. Entrée : s'il y en a un, la commande « playmat URL » est copiée : colle-la dans le chat TTS.
 
-La liste est la même que dans la section « Tabletop Simulator » de la note du deck (vault_obsidian.py) ;
+La liste est la même que dans la section « Tabletop Simulator » de la note du deck (vues/notes.py) ;
 le dos et le playmat viennent de config/tts.json (entrée du deck, sinon de son identité de couleur).
 
 Utilisation :
@@ -19,14 +19,11 @@ import argparse
 import contextlib
 import io
 import sys
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+import vault_obsidian as vo
+from controleurs import config, donnees, presse_papier, vault as cv
+from controleurs.donnees import ROOT
 
-import vault_obsidian as vo  # noqa: E402
-from controleurs import config, vault as cv  # noqa: E402
-from controleurs.donnees import ROOT  # noqa: E402
 
 def choose_deck(files):
     if not files:
@@ -42,10 +39,9 @@ def choose_deck(files):
 
 def steps(deck_file, explicit_commander=None):
     """[(libellé, texte à copier)] : dos, liste, puis playmat s'il existe."""
-    from controleurs import donnees as sb
     with contextlib.redirect_stdout(io.StringIO()):          # messages d'index : inutiles ici
-        oracle, alias = sb.get_shared_index()
-        links, prints = sb.get_token_index()
+        oracle, alias = donnees.get_shared_index()
+        links, prints = donnees.get_token_index()
     find = lambda n: vo.lookup(oracle, alias, n)
     stem = deck_file.stem
     commander, ccard = cv.deck_commander(stem, explicit_commander, cv.last_manabase_cmd(deck_file),
@@ -74,13 +70,11 @@ def main(argv=None):
     ap.add_argument("--commander", help="commandant (sinon déduit de l'historique ou du rapport de manabase)")
     ap.add_argument("--no-clipboard", action="store_true", help="affiche chaque étape au lieu de la copier")
     a = ap.parse_args(argv)
-    from controleurs import donnees as sb
     try:
-        deck_file = sb.find_deck(a.deck) if a.deck else choose_deck(sb.deck_files())
+        deck_file = donnees.find_deck(a.deck) if a.deck else choose_deck(donnees.deck_files())
     except ValueError as e:
         sys.exit(str(e))
 
-    from controleurs.presse_papier import copier as copy_to_clipboard
     todo = steps(deck_file, a.commander)
     for i, (label, text) in enumerate(todo):
         if i:
@@ -94,7 +88,7 @@ def main(argv=None):
         elif a.no_clipboard:
             print(f"{label} :\n{text}")
         else:
-            how = copy_to_clipboard(text)
+            how = presse_papier.copier(text)
             print(f"{label} : copié dans le presse-papier ({how})." if how
                   else f"{label} : copie impossible (aucun outil de presse-papier), le voici :\n{text}")
     return 0

@@ -3,9 +3,8 @@ Aucun fichier de src/ ne se lance seul ; chaque entrée prend la liste des optio
 (None vaut 0)."""
 import apercu_prints
 import cartes_custom
-from controleurs import deck, donnees, vault
+from controleurs import deck, donnees, tts, vault
 import sets_config
-import tts
 
 ENTREES = {
     "chaine": deck.chaine,
