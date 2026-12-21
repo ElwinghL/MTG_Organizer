@@ -2,7 +2,8 @@
 import math
 import unittest
 
-import aide  # noqa: F401
+from aide import carte
+import manabase as mb
 import manabase_optim as mo
 
 
@@ -211,6 +212,31 @@ class FetchsDansLaSimulation(unittest.TestCase):
         vingt = mo.simulate([fetch] * 10 + [rouge] * 20 + [("X",)] * 69, groups, None, ["R"], sims=5000)
         dix = mo.simulate([fetch] * 10 + [rouge] * 10 + [blanc] * 10 + [("X",)] * 69, groups, None, ["R"], sims=5000)
         self.assertAlmostEqual(vingt["four_lands_t4"], dix["four_lands_t4"], delta=0.02)
+
+    def test_fetch_typee_cherche_par_type_pas_par_couleur(self):
+        # Flooded Strand (Plains ou Island) : une double bleue sans type de base n'est pas une cible
+        fetch = ("L", frozenset("WU"), "untapped", 1, "fetch", False, frozenset(), frozenset({"Plains", "Island"}))
+        cmd = {"pips": ["U"], "cmc": 1}
+        groups = mo.build_groups([{"pips": ["U"], "cmc": 1, "weight": 1.0}])
+        sans_type = ("L", frozenset("UB"), "untapped", 1, "other", False, frozenset())
+        typee = ("L", frozenset("UB"), "untapped", 1, "other", False, frozenset({"Island", "Swamp"}))
+        # sans type, seule la double tirée elle-même sert ; typée, chaque fetch la va chercher
+        taux = {c[6]: mo.simulate([fetch] * 15 + [c] + [("X",)] * 24, groups, cmd, ["U"], sims=300)
+                ["commander_on_curve"] for c in (sans_type, typee)}
+        self.assertLess(taux[frozenset()], 0.3)
+        self.assertGreater(taux[frozenset({"Island", "Swamp"})], 0.6)
+
+    def test_bibliotheque_porte_les_types(self):
+        strand = carte("Flooded Strand", "Land", "{T}, Pay 1 life, Sacrifice Flooded Strand: Search your library "
+                       "for a Plains or Island card, put it onto the battlefield, then shuffle.")
+        fountain = carte("Hallowed Fountain", "Land — Plains Island", "({T}: Add {W} or {U}.)", "WU")
+        lib = mb.build_library({"a": (strand, 1), "b": (fountain, 1)}, [], set("WU"), 2)
+        self.assertEqual(lib[0][6:], (frozenset(), frozenset({"Plains", "Island"})))
+        self.assertEqual(lib[1][6:], (frozenset({"Plains", "Island"}), None))
+        self.assertTrue(mb.fetch_spec(strand)["typed"])            # « Island card » n'est pas « land card »
+        wilds = carte("Evolving Wilds", "Land", "{T}, Sacrifice Evolving Wilds: Search your library for a basic "
+                      "land card, put it onto the battlefield tapped, then shuffle.")
+        self.assertFalse(mb.fetch_spec(wilds)["typed"])
 
 
 if __name__ == "__main__":

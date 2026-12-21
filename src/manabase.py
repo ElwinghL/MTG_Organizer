@@ -456,7 +456,8 @@ def is_cheap_ramp_or_draw(c):
 
 def fetch_spec(c):
     """Terrain qui se sacrifie pour chercher un terrain : renvoie
-    {"colors", "typed", "basic", "tapped", "slow"} ou None ("basic" : ne cherche que des basiques). Les couleurs = types de base cités
+    {"colors", "typed", "types", "basic", "tapped", "slow"} ou None ("basic" : ne cherche que des basiques ; "types" :
+    types de base cités, la cible doit en avoir un si "typed"). Les couleurs = types de base cités
     (ou toute l'identité pour « basic land card » / « land card »)."""
     if not is_land(c) or is_basic(c):
         return None
@@ -470,12 +471,12 @@ def fetch_spec(c):
         if not re.search(r"land card|Plains|Island|Swamp|Mountain|Forest", head):
             continue
         types = set(re.findall(r"\b(Plains|Island|Swamp|Mountain|Forest)\b", head))
-        if types and "basic land" not in head and "land card" not in head:
-            cols = {BASIC_TYPE_COLOR[t] for t in types}
-        else:
-            cols = set(IDENTITY) if not types else {BASIC_TYPE_COLOR[t] for t in types}
+        # \b : « Island card » contient « land card » ; sans lui, Flooded Strand passait pour non typée
+        typed = bool(types) and not re.search(r"\bbasic land\b|\bland card", head)
+        cols = {BASIC_TYPE_COLOR[t] for t in types} if types else set(IDENTITY)
         return {"colors": frozenset(cols & IDENTITY),
-                "typed": bool(types) and "basic land" not in head and "land card" not in head,
+                "typed": typed,
+                "types": frozenset(types),
                 "basic": "basic" in head.lower(),
                 "tapped": "tapped" in effect.split("onto the battlefield", 1)[-1],
                 "slow": bool(re.search(r"\{\d+\}", cost))}
@@ -751,7 +752,8 @@ def build_library(lands_dict, rocks, identity, size):
             fs = fetch_spec(c)
             lib.append(("L", frozenset(land_colors(c, identity)),
                         "untapped" if is_basic(c) else land_status(c), source_amount(c),
-                        "basic" if is_basic(c) else "fetch" if fs else "other", bool(fs and fs["basic"])))
+                        "basic" if is_basic(c) else "fetch" if fs else "other", bool(fs and fs["basic"]),
+                        frozenset(land_basic_types(c)), fs["types"] if fs and fs["typed"] else None))
     for c, q in rocks:
         for _ in range(q):
             lib.append(("R", frozenset(produced_colors(c, identity)),
