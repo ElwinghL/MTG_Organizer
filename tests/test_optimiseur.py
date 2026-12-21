@@ -239,6 +239,39 @@ class FetchsDansLaSimulation(unittest.TestCase):
         self.assertFalse(mb.fetch_spec(wilds)["typed"])
 
 
+class FetchsDeBasiquesDansLOptimiseur(unittest.TestCase):
+    WILDS = carte("Evolving Wilds", "Land", "{T}, Sacrifice Evolving Wilds: Search your library for a basic land "
+                  "card, put it onto the battlefield tapped, then shuffle.")
+    CULTIVATE = carte("Cultivate", "Sorcery", "Search your library for up to two basic land cards, reveal those "
+                      "cards, put one onto the battlefield tapped and the other into your hand, then shuffle.", "G")
+    GROWTH = carte("Rampant Growth", "Sorcery", "Search your library for a basic land card, put that card onto the "
+                   "battlefield tapped, then shuffle.", "G")
+
+    def limite(self, locked=(), spells=()):
+        cards = {"wilds": self.WILDS, "forest": mb.make_basic_card("G")}
+        opts = [{"name": "wilds", "fetch": True, "basic": False}, {"name": "forest", "fetch": False, "basic": True}]
+        return mb.basic_fetch_limits(opts, cards, dict(locked), list(spells), weight_of=lambda names: 1.0)
+
+    def test_options_seules(self):
+        self.assertEqual(self.limite(), [{"names": {"wilds"}, "ratio": 1.0, "base": {"forest"}, "fixed_base": 0,
+                                          "weight": 1.0}])
+
+    def test_verrouilles_de_chaque_cote(self):
+        neige = carte("Snow-Covered Forest", "Basic Snow Land — Forest", "", "G")
+        L = self.limite({"neige": (neige, 4), "wilds_v": (self.WILDS, 1)})[0]
+        self.assertEqual(L["fixed_base"], 4 - 1)
+
+    def test_sorts_qui_cherchent_des_basiques(self):
+        self.assertEqual((mb.basics_searched(self.CULTIVATE), mb.basics_searched(self.GROWTH)), (2, 1))
+        L = self.limite(spells=[(self.CULTIVATE, 1), (self.GROWTH, 2)])[0]
+        self.assertEqual(L["fixed_base"], -(2 + 2))
+
+    def test_sans_fetch_de_basiques_pas_de_contrainte(self):
+        opts = [{"name": "forest", "fetch": False, "basic": True}]
+        self.assertEqual(mb.basic_fetch_limits(opts, {"forest": mb.make_basic_card("G")}, {}, [(self.CULTIVATE, 1)],
+                                               weight_of=lambda names: 1.0), [])
+
+
 class FetchsTypeesDansLOptimiseur(unittest.TestCase):
     """Karador : onze fetchs typées pour quelques Plains ; le score les comptait comme sources, sans cible."""
 

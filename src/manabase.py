@@ -1040,6 +1040,33 @@ def land_basic_types(c):
     return set(re.findall(_TYPE_ALT, c["type"].split("—", 1)[1]))
 
 
+_SEARCH_COUNT = {"two": 2, "three": 3}
+
+
+# shortcut: les sorts « basic land or Gate » (Circuitous Route...) sont comptés comme cherchant des basiques,
+# majorant ; à affiner si un deck à Gates perd des fetchs de basiques à cause d'eux
+def basics_searched(c):
+    """Basiques qu'un sort de ramp va chercher dans la bibliothèque (Cultivate : 2, Rampant Growth : 1)."""
+    if not basic_specific_searcher(c):
+        return 0
+    m = re.search(r"search your library for (?:up to )?(two|three)\b", c["text"], re.I)
+    return _SEARCH_COUNT[m.group(1).lower()] if m else 1
+
+
+def basic_fetch_limits(opts, card_of, locked, spells, weight_of):
+    """Contrainte de l'optimiseur : une fetch qui ne cherche que des basiques ne donne rien quand ils manquent, donc
+    pas plus de fetchs de basiques que de basiques. Verrouillés (basiques neige, fetchs gardées) comptés de chaque côté ;
+    les sorts qui cherchent des basiques (Cultivate...) en consomment aussi. [] sans fetch de basiques en option."""
+    names = {o["name"] for o in opts if o["fetch"] and fetch_spec(card_of[o["name"]])["basic"]}
+    if not names:
+        return []
+    fixed = (sum(q for c, q in locked.values() if is_basic(c))
+             - sum(q for c, q in locked.values() if (fs := fetch_spec(c)) and fs["basic"])
+             - sum(q * basics_searched(c) for c, q in spells))
+    return [{"names": names, "ratio": 1.0, "base": {o["name"] for o in opts if o["basic"]},
+             "fixed_base": fixed, "weight": weight_of(names)}]
+
+
 def typed_fetch_limits(opts, card_of, locked, weight_of):
     """Contraintes de l'optimiseur sur les fetchs typées (Flooded Strand : Plains ou Island) : une fetch ne prend
     qu'un terrain de ses types, et chaque cible ne sert qu'une fois. Condition de Hall : pour tout ensemble U de types
@@ -1787,18 +1814,11 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     floor_ratio = min(BASIC_RAMP_CAP, BASIC_RAMP_STEP * ramp_basic)
     min_basics = math.ceil(n_lands_total * floor_ratio - 1e-9)
     limits = [{"names": {o["name"] for o in opts if o["basic"]}, "min": min_basics}]
-    # une fetch qui ne cherche que des basiques ne donne rien quand ils manquent : pas plus de fetchs que de basiques
-    basic_fetchs = {o["name"] for o in opts if o["fetch"] and fetch_spec(card_of[o["name"]])["basic"]}
-    if basic_fetchs:
-        # poids : une fetch en trop coûte plus que son bonus de synergie + tout le score (au plus 1)
-        weight = (1.0 + max(o["bonus"] for o in opts if o["name"] in basic_fetchs)) / mo.LIB_FORCED_PENALTY
-        # verrouillés (basiques neige, fetchs gardées) : comptés de chaque côté, comme pour les fetchs typées
-        fixed = sum(q for c, q in locked.values() if is_basic(c)) - sum(
-            q for c, q in locked.values() if (fs := fetch_spec(c)) and fs["basic"])
-        limits.append({"names": basic_fetchs, "ratio": 1.0, "base": {o["name"] for o in opts if o["basic"]},
-                       "fixed_base": fixed, "weight": weight})
-    limits += typed_fetch_limits(opts, card_of, locked, weight_of=lambda names: (
-        1.0 + max(o["bonus"] for o in opts if o["name"] in names)) / mo.LIB_FORCED_PENALTY)
+    # poids : une fetch en trop coûte plus que son bonus de synergie + tout le score (au plus 1)
+    def weight_of(names):
+        return (1.0 + max(o["bonus"] for o in opts if o["name"] in names)) / mo.LIB_FORCED_PENALTY
+    limits += basic_fetch_limits(opts, card_of, locked, spells, weight_of)
+    limits += typed_fetch_limits(opts, card_of, locked, weight_of)
     colorless_fam = {o["name"] for o in opts if not o["colors"] and not o["basic"]
                      and (family_of(card_of[o["name"]]) or keyword_hit(card_of[o["name"]]))}
     if colorless_fam:
