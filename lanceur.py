@@ -259,12 +259,12 @@ def migrate_memo(state):
 
 
 def save_state(state):
+    data = {k: v for k, v in state.items() if not k.startswith("_")}
+    from controleurs.donnees import ecrire_texte
     try:
-        data = {k: v for k, v in state.items() if not k.startswith("_")}
-        from controleurs.donnees import ecrire_texte
         ecrire_texte(STATE_FILE, json.dumps(data, ensure_ascii=False))
-    except Exception:
-        pass
+    except OSError as e:     # options mémorisées perdues, mais le menu reste utilisable : avertir sans arrêter
+        print(f"Avertissement : état du lanceur non enregistré ({STATE_FILE} : {e}).", file=sys.stderr, flush=True)
 
 
 def _arg(a):

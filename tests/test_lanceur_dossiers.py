@@ -1,5 +1,8 @@
+import contextlib
 import importlib.util
+import io
 import unittest
+from unittest import mock
 
 from aide import RACINE
 
@@ -99,6 +102,21 @@ class DossiersDesDecks(unittest.TestCase):
             self.assertEqual(la.run_entry(["tts", "Deck"]), 1)
         self.assertIn("Entrée « tts » : erreur inattendue, KeyError : 'prints'", err.getvalue())
         self.assertIn("Traceback", err.getvalue())
+
+class EtatDuLanceur(unittest.TestCase):
+    def test_echec_d_ecriture_averti_sans_arret(self):
+        # avant : except Exception: pass, les options mémorisées se perdaient sans un mot
+        from controleurs import donnees
+        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+        la = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(la)
+        err = io.StringIO()
+        with mock.patch.object(donnees, "ecrire_texte", side_effect=OSError("disque plein")), \
+                contextlib.redirect_stderr(err):
+            la.save_state({"deck": "X", "_cache": 1})
+        self.assertIn("non enregistré", err.getvalue())
+        self.assertIn("disque plein", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
