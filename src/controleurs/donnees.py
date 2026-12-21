@@ -457,6 +457,8 @@ def shared_signature():
 
 
 # index déjà chargé dans ce processus : une chaîne le demandait 5 fois (0,4 s chaque), une relance 5 fois par deck
+# shortcut: copie superficielle, une entrée de carte modifiée en place toucherait le cache ; passer à une copie
+# profonde si un appelant le fait un jour
 _INDEX = {}
 
 
