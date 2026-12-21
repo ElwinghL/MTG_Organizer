@@ -5,7 +5,6 @@ originaux/*
 !originaux/.gitkeep
 /*.txt
 !/requirements.txt
-!/requirements-dev.txt
 
 # Cartes maison (amis) : seul le modèle est versionné
 custom/*

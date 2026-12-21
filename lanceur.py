@@ -21,8 +21,9 @@ Entrée = champ suivant (dans les options : lancer) · Maj+Tab = champ
 précédent · Tab = autocomplétion · F5 = lancer tout de suite · Échap / Ctrl+C = quitter.
 Au retour d'un script, on revient au menu avec les mêmes saisies.
 
-Dépend de prompt_toolkit : s'il manque, le lanceur crée un venv local (.venv à la
-racine), l'y installe et se relance dedans (plus de pip système nécessaire). Les noms de commandants viennent du cache Scryfall :
+Ne tourne que dans le venv du projet (.venv, créé par installer.sh / installer.ps1) : lancé avec un autre
+Python, le lanceur se relance dans .venv ; sans .venv, ou s'il y manque un paquet, il renvoie vers le script
+d'installation. Les noms de commandants viennent du cache Scryfall :
 lance d'abord l'entrée « Données Scryfall » (lanceur.py scryfall) si besoin.
 """
 
@@ -378,14 +379,6 @@ def venv_python():
     return VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def _has_pt(python):
-    try:
-        return subprocess.run([str(python), "-c", "import prompt_toolkit"],
-                              capture_output=True).returncode == 0
-    except OSError:
-        return False
-
-
 def _reexec(python):
     """Relance le lanceur avec l'interpréteur du venv."""
     args = [str(python), str(Path(__file__).resolve())] + sys.argv[1:]
@@ -401,51 +394,44 @@ def in_venv():
         return False
 
 
-# pyflakes : vérification du code (noms non définis, imports inutiles), pour le développement
-VENV_PACKAGES = ["prompt_toolkit", "pyflakes"]
+REQUIREMENTS = ROOT / "requirements.txt"
 
 
-def ensure_prompt_toolkit():
-    """S'assure que prompt_toolkit est utilisable ; sinon crée un venv local
-    (<racine>/.venv), y installe prompt_toolkit et relance le lanceur dedans."""
-    vpy = venv_python()
-    # Un venv déjà prêt est toujours préféré.
-    if not in_venv() and vpy.exists() and _has_pt(vpy):
-        _reexec(vpy)
-    if not os.environ.get("LANCEUR_FORCE_VENV"):
+def paquets_manquants(fichier=REQUIREMENTS):
+    """Paquets de requirements.txt absents de l'interpréteur courant (nom de distribution, pas de module)."""
+    from importlib.metadata import PackageNotFoundError, version
+    out = []
+    for ligne in Path(fichier).read_text(encoding="utf-8").splitlines():
+        nom = re.split(r"[<>=!~ ;\[]", ligne.split("#")[0].strip(), maxsplit=1)[0]
+        if not nom or nom.startswith("-"):       # vide, commentaire, ou option (-r fichier, -e .)
+            continue
         try:
-            import prompt_toolkit  # noqa: F401
-            return True
-        except ImportError:
-            pass
-    print("Le lanceur a besoin de prompt_toolkit.")
-    print(f"Il sera installé dans un environnement virtuel local : {VENV}")
-    try:
-        if input("Créer ce venv maintenant ? [O/n] ").strip().lower() not in (
-                "", "o", "oui", "y", "yes"):
-            return False
-    except (EOFError, KeyboardInterrupt):
+            version(nom)
+        except PackageNotFoundError:
+            out.append(nom)
+    return out
+
+
+def verifier_installation():
+    """Le projet ne tourne que dans son venv (.venv, créé par installer.sh / installer.ps1) : hors du venv, s'y
+    relance ; venv absent, ou paquet de requirements.txt manquant : renvoie vers le script d'installation.
+    Renvoie True si tout est là."""
+    if os.name == "nt":
+        installer, python = "powershell -ExecutionPolicy Bypass -File installer.ps1", r".venv\Scripts\python.exe"
+    else:
+        installer, python = "sh installer.sh", ".venv/bin/python"
+    if not in_venv():
+        if venv_python().exists():
+            _reexec(venv_python())
+        print(f"Le projet se lance dans son environnement virtuel (.venv), absent.\n"
+              f"Crée-le depuis la racine du dépôt : {installer}\npuis lance : {python} lanceur.py", file=sys.stderr)
         return False
-    if not vpy.exists():
-        res = subprocess.run([sys.executable, "-m", "venv", str(VENV)])
-        if res.returncode != 0 or not vpy.exists():
-            print("\nCréation du venv impossible (le module venv manque probablement).")
-            print("Sur Debian / Ubuntu :  sudo apt install python3-venv")
-            print("Alternative sans venv :  sudo apt install python3-prompt-toolkit")
-            return False
-    for cmd in ([str(vpy), "-m", "pip", "install", *VENV_PACKAGES],
-                [str(vpy), "-m", "ensurepip", "--upgrade"]):
-        res = subprocess.run(cmd)
-        if cmd[2] == "pip" and res.returncode == 0:
-            break
-        if cmd[2] == "ensurepip" and res.returncode == 0:
-            res = subprocess.run([str(vpy), "-m", "pip", "install", *VENV_PACKAGES])
-    if not _has_pt(vpy):
-        print("Installation de prompt_toolkit impossible dans le venv.")
-        return False
-    print("\nvenv prêt, relance du lanceur...\n")
-    _reexec(vpy)
-    return True
+    manque = paquets_manquants()
+    if not manque:
+        return True
+    print(f"Paquets manquants : {', '.join(manque)}.\nInstalle-les depuis la racine du dépôt : {installer}\n"
+          f"puis lance : {python} lanceur.py", file=sys.stderr)
+    return False
 
 
 def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, keywords=()):
@@ -886,17 +872,15 @@ def run_entry(cmd):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if not verifier_installation():          # menu ou entrée seule : toujours dans le venv du projet
+        sys.exit(1)
     if argv and not argv[0].startswith("-"):
-        # sans menu : lanceur.py <entrée> [options] (prompt_toolkit seulement pour les écrans --interactif)
+        # sans menu : lanceur.py <entrée> [options]
         from controleurs.entrees import ENTREES
         if argv[0] not in ENTREES:
             sys.exit(f"Entrée inconnue : {argv[0]} (entrées : {', '.join(ENTREES)})")
-        if "--interactif" in argv and not ensure_prompt_toolkit():
-            sys.exit(1)
         # pas d'historique ici (comme un script lancé seul avant) : la relance historise elle-même chaque deck
         sys.exit(run_entry(argv))
-    if not ensure_prompt_toolkit():
-        sys.exit(1)
     state = load_state()
     state.pop("deck", None)      # champs toujours vides au démarrage
     state.pop("args", None)
