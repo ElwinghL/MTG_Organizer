@@ -1,10 +1,11 @@
-"""Manabase et équilibrage sur de vrais decks optimisés (bracket 5), avec un index Scryfall figé, hors ligne.
+"""Manabase et équilibrage sur de vrais decks Commander (99 cartes + commandants, singleton), avec un index
+Scryfall figé, hors ligne. Décision de l'utilisateur : les decks de test sont des decks Commander valides.
 
 Les decks (tests/decks_reference/) sont figés à la date de relevé ; l'index aussi (oracle.json.gz, régénéré
 volontairement par generer_oracle.py). Vérifié : aucune suggestion absurde (hors identité, Game Changer, terrain
 proposé par l'équilibrage) et un nombre de terrains proche du deck. Le nombre de retraits proposés est affiché
-comme signal à examiner, sans faire échouer : ces decks sont plus optimisés que ceux pour lesquels les
-algorithmes sont réglés.
+comme signal à examiner, sans faire échouer : les decks de tournoi (bracket 5) sont plus optimisés que ceux
+pour lesquels les algorithmes sont réglés.
 """
 import argparse
 import contextlib
@@ -24,12 +25,17 @@ from controleurs import deck as ctrl
 
 DOSSIER = Path(__file__).resolve().parent / "decks_reference"
 
-# (fichier, commandant passé en --commander) ; source : listes de l'utilisateur, bracket 5 éprouvées en tournoi.
+# (fichier, commandant passé en --commander) ; source : listes fournies par l'utilisateur.
+# Winota et Kraum + Tymna : bracket 5, éprouvées en tournoi.
 # Kraum + Tymna : partenaires, passés ensemble (« A ; B », décision de l'utilisateur).
 DECKS = (
     ("winota-snowball-stax-20261130.txt", "Winota, Joiner of Forces"),   # commandant après SIDEBOARD:, ignoré
     ("kraum-tymna.txt", "Kraum, Ludevic's Opus ; Tymna the Weaver"),     # en-tête sans quantité, BOM, CRLF
     ("kraum-tymna-bluefarm-20250614.txt", "Kraum, Ludevic's Opus ; Tymna the Weaver"),
+    # precons Commander (commandant dans le dernier bloc) : Grixis, Mardu, Simic
+    ("sauron-hosts-of-mordor-20241031.txt", "Sauron, Lord of the Rings"),
+    ("worf-klingon-fury-20261129.txt", "Worf, Defiant Commander"),
+    ("zimone-quandrix-unlimited-20261129.txt", "Zimone, Infinite Analyst"),
 )
 # écart toléré entre le nombre de terrains proposé par la manabase et celui du deck
 ECART_TERRAINS = 3
