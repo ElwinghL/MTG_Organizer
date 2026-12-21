@@ -44,6 +44,7 @@ ECART_TERRAINS = 3
 REGLAGES = ["--sims", "1000", "--iterations", "2000", "--restarts", "2", "--seed", "1"]
 
 _INDEX = []
+_MANABASE = {}
 
 
 def index():
@@ -58,6 +59,18 @@ def index():
         syn.load_creature_types(cards, mb.BASIC_TYPE_COLOR)       # comme deck.manabase avant mb.run
         _INDEX.extend((oracle, data["alias"], cards))
     return _INDEX
+
+
+def manabase(fichier, commandant):
+    """(entrées du deck, résultat de mb.run) : calculé une fois par deck pour tout le module."""
+    if fichier not in _MANABASE:
+        _, alias, cards = index()
+        path = DOSSIER / fichier
+        entries = ctrl.read_entries(path)
+        args = mb.parser().parse_args([str(path), "--commander", commandant, *REGLAGES])
+        with contextlib.redirect_stdout(io.StringIO()):          # rapport complet de la manabase : inutile ici
+            _MANABASE[fichier] = entries, mb.run(args, entries, fichier, cards, alias, prefs_vides())
+    return _MANABASE[fichier]
 
 
 def prefs_vides():
@@ -80,12 +93,9 @@ class DecksDeReference(unittest.TestCase):
               file=sys.stderr)
 
     def verifier(self, fichier, commandant):
-        oracle, alias, cards = index()
+        _, alias, cards = index()
         path = DOSSIER / fichier
-        entries = ctrl.read_entries(path)
-        args = mb.parser().parse_args([str(path)] + (["--commander", commandant] if commandant else []) + REGLAGES)
-        with contextlib.redirect_stdout(io.StringIO()):          # rapport complet de la manabase : inutile ici
-            res = mb.run(args, entries, fichier, cards, alias, prefs_vides())
+        entries, res = manabase(fichier, commandant)
         cmds = res["cmds"]
         deck = [(e["qty"], eq.find_card(cards, alias, e["name"])) for e in entries if e["name"]]
         self.assertTrue(all(c for _, c in deck), "carte du deck absente de l'index figé")
@@ -118,6 +128,21 @@ class DecksDeReference(unittest.TestCase):
         for fichier, commandant in DECKS:
             with self.subTest(deck=fichier):
                 self.verifier(fichier, commandant)
+
+    # défaut 1 du TODO (« Decks de référence : défauts relevés ») : retirer l'attente d'échec une fois corrigé
+    @unittest.expectedFailure
+    def test_decks_bracket_5_gardent_fetchs_et_doubles_non_engages(self):
+        # decks de tournoi : leurs fetchlands et doubles terrains non engagés sont les meilleurs terrains possibles ;
+        # mesuré : la manabase les remplace par des basiques et des terrains lents (Arcane Sanctum, Grand Coliseum)
+        _, alias, cards = index()
+        for fichier, commandant in DECKS[:3]:
+            with self.subTest(deck=fichier):
+                _, res = manabase(fichier, commandant)
+                retires = [eq.find_card(cards, alias, n) for n in res["cuts"]]
+                rapides = [c["name"] for c in retires
+                           if ((fs := mb.fetch_spec(c)) and not fs["slow"])
+                           or (len(c["produced"] & set("WUBRG")) >= 2 and mb.tapped_status(c) == "untapped")]
+                self.assertEqual(rapides, [], "manabase : fetchlands ou doubles terrains non engagés retirés")
 
 
 if __name__ == "__main__":
