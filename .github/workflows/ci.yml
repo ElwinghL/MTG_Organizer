@@ -25,7 +25,7 @@ jobs:
         run: |
           coverage report
           coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
-          coverage json -q -o coverage.json
+          coverage json -q
           mkdir badges
           jq '{schemaVersion: 1, label: "couverture", message: "\(.totals.percent_covered_display) %",
                color: (if .totals.percent_covered >= 80 then "brightgreen"
