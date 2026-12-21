@@ -1,6 +1,35 @@
-# ruff check : mêmes règles que pyflakes (F), mais les « # noqa » sont respectés.
-# ruff format : reformatage du dépôt prévu après l'étape c de la refonte, d'ici là non bloquant en CI.
+# ruff check : règles choisies ci-dessous ; les « # noqa » sont respectés.
+# ruff format : reformatage du dépôt après la fusion de decks-defauts dans main, d'ici là non bloquant en CI.
+# Exclusions : celles par défaut de ruff, et .gitignore (.venv, données utilisateur) : rien à ajouter.
 line-length = 120
+# version de la CI (décision de l'utilisateur) ; aucune version minimale n'est déclarée ailleurs
+target-version = "py313"
 
 [lint]
-select = ["F"]
+select = [
+    "F",     # pyflakes
+    "E", "W",  # pycodestyle
+    "I",     # imports triés (corrigé par --fix)
+    "B",     # bugbear : bugs probables (variable de boucle capturée, zip sans strict...)
+    "UP",    # syntaxe dépassée pour target-version
+    "SIM",   # simplifications
+    "C4",    # compréhensions inutiles
+    "PERF",  # boucles lentes
+    "RUF",   # règles propres à ruff
+]
+ignore = [
+    "E501",    # ligne longue : ruff format coupe le code ; restent des chaînes longues (messages, regex), voulues
+    "E731",    # norm = lambda ... : idiome local du projet, plus lisible qu'un def de deux lignes
+    "RUF001", "RUF002", "RUF003",  # typographie française voulue (« », ’, –) dans chaînes, docstrings, commentaires
+    "RUF005",  # [a] + b : style du projet (listes de lignes L += [...] + [...])
+]
+
+[lint.per-file-ignores]
+"tests/*" = [
+    "RUF012",  # attributs de classe de test (données de test partagées, jamais modifiés)
+    "RUF059",  # tuples déballés pour la lisibilité des assertions
+    "E402",    # import aide (chemin de src/) avant les modules testés
+]
+
+[format]
+quote-style = "double"
