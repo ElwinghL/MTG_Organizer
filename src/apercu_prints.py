@@ -356,7 +356,7 @@ def serve(first, find, pindex, port, tok):
                         cmdr = deck_commander(deck)
                         is_cmd = bool(cmdr) and (find(cmdr) or {}).get("name") == card["name"]
                         if is_cmd:
-                            config.set_commander(deck.stem, card["name"].replace(" // ", " / "), code, num)
+                            config.set_commander(deck.stem, [(card["name"].replace(" // ", " / "), code, num)])
                     img = pindex.get((code, num), ("", "", ""))[2]
                     return self._send(200, json.dumps({"lines": lines, "img": img, "commandant": is_cmd}),
                                       "application/json")

@@ -85,15 +85,6 @@ class Partenaires(unittest.TestCase):
             with self.subTest(texte=texte), self.assertRaises(SystemExit):
                 ctrl.commanders(CARDS, {}, texte)
 
-    def test_homogeneisation_et_chaine_arretent_sur_deux_noms(self):
-        with self.assertRaisesRegex(SystemExit, "deux commandants"):
-            ctrl.homogeneisation(["deck.txt", "--commandant", "Thrasios ; Tymna"])
-        with tempfile.TemporaryDirectory() as d:
-            f = Path(d) / "deck.txt"
-            f.write_text("1 Ours\n", encoding="utf-8")
-            with self.assertRaisesRegex(SystemExit, "--no-homogeneise"):
-                ctrl.chaine([str(f), "--commander", "Thrasios ; Tymna"])
-
 
 if __name__ == "__main__":
     unittest.main()

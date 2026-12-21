@@ -153,7 +153,8 @@ def impression(set_code, num, **k):
 class HomogeneisationSurUnIndexFactice(unittest.TestCase):
     """hs.homogenise rend tout ce que lisent bilan_final et controleurs/deck.py (une clé renommée les casserait)."""
     ORACLE = {"ours": {"name": "Ours", "type": "Creature — Bear", "prints": [impression("m21", "1")]},
-              "chef": {"name": "Chef", "type": "Legendary Creature — Human", "prints": [impression("m21", "2")]}}
+              "chef": {"name": "Chef", "type": "Legendary Creature — Human", "prints": [impression("m21", "2")]},
+              "tymna": {"name": "Tymna", "type": "Legendary Creature — Human", "prints": [impression("m21", "3")]}}
 
     def tearDown(self):
         hs.build_index({}, {})          # vide les tables globales remplies par l'index factice
@@ -168,11 +169,20 @@ class HomogeneisationSurUnIndexFactice(unittest.TestCase):
                                 fuzzy=lambda n: cherches.append(n))
             hs.bilan_final(res)
         self.assertEqual(res["lignes"], ["1 Ours (M21) 1", "1 Inconnue"])          # commandant sorti de la liste
-        self.assertEqual(res["commandant"], ("Chef", "M21", "2"))
+        self.assertEqual(res["commandants"], [("Chef", "M21", "2")])
         self.assertEqual(cherches, ["Inconnue"])                                 # recherche Scryfall des introuvables
         self.assertEqual((res["changes"], res["inchangees"], res["introuvables"]), (1, 1, 1))
         self.assertEqual(res["rapport_json"]["rapport"], res["rapport"])
         self.assertIsNone(res["illustration"])
+
+    def test_deux_partenaires_sortis_de_la_liste(self):
+        import contextlib
+        import io
+        a = hs.parser().parse_args(["Deck.txt", "--commandant", "Chef ; Tymna"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = hs.homogenise(a, "1 Chef (M21) 2\n1 Ours (ELD) 9\n1 Tymna\n", "Deck", self.ORACLE, {})
+        self.assertEqual(res["lignes"], ["1 Ours (M21) 1"])
+        self.assertEqual(res["commandants"], [("Chef", "M21", "2"), ("Tymna", "M21", "3")])
 
 
 class SortieDeLHomogeneisation(unittest.TestCase):
@@ -189,7 +199,7 @@ class SortieDeLHomogeneisation(unittest.TestCase):
         self.tmp = Path(self._dossier.name)
         (self.tmp / "rapports").mkdir()
         self.commandants = []
-        res = {"lignes": ["1 Ours (M21) 1"], "commandant": ("Chef", "M21", "2"), "rapport": {},
+        self.res = res = {"lignes": ["1 Ours (M21) 1"], "commandants": [("Chef", "M21", "2")], "rapport": {},
                "rapport_json": {"rapport": {}}, "illustration": None, "changes": 1, "inchangees": 0,
                "introuvables": 0, "basiques_changes": 0, "basiques_absents": set()}
         for mod, nom, val in [(hs, "homogenise", lambda *a, **k: res), (hs, "bilan_final", lambda r: None),
@@ -219,7 +229,7 @@ class SortieDeLHomogeneisation(unittest.TestCase):
         self.assertEqual((self.tmp / "rapports" / "Deck.homogene.txt").read_text(encoding="utf-8"),
                          "1 Ours (M21) 1\n")
         self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["Deck.txt", "rapports"])
-        self.assertEqual(self.commandants, [("Deck", "Chef", "M21", "2")])
+        self.assertEqual(self.commandants, [("Deck", [("Chef", "M21", "2")])])
 
     def test_copie_sans_mise_a_jour_du_vault(self):
         vus = []
@@ -245,7 +255,12 @@ class SortieDeLHomogeneisation(unittest.TestCase):
 
     def test_commandant_enregistre_sous_le_nom_du_fichier_ecrit(self):
         self.lancer("--nom", "Final.txt")
-        self.assertEqual(self.commandants, [("Final", "Chef", "M21", "2")])
+        self.assertEqual(self.commandants, [("Final", [("Chef", "M21", "2")])])
+
+    def test_deux_partenaires_acceptes_et_notes(self):
+        self.res["commandants"] = [("Chef", "M21", "2"), ("Tymna", "M21", "3")]
+        self.lancer("--nom", "Final.txt", "--commandant", "Chef ; Tymna")
+        self.assertEqual(self.commandants, [("Final", [("Chef", "M21", "2"), ("Tymna", "M21", "3")])])
 
 
 if __name__ == "__main__":

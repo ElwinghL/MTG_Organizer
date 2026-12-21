@@ -68,26 +68,40 @@ def _raw_commanders():
     return _read(COMMANDERS_FILE)
 
 
+def _double(v):
+    """Forme des partenaires : [[carte, set, numéro, image?], [carte, set, numéro, image?]]."""
+    return isinstance(v, list) and len(v) == 2 and all(isinstance(e, list) for e in v)
+
+
 def load_commanders():
     """{deck : [carte, set, numéro]} : impression du commandant, gardée hors de decklist/ (bulk edit Moxfield).
     Écrit par l'homogénéisation (chaîne avec --commander) et par la page d'aperçu (apercu_prints.py).
     Un 4e élément (image, voir commander_image) est ignoré ici."""
+    # shortcut: forme double (partenaires) mise de côté : vault, tts et apercu_prints (commander_entry) ne la lisent
+    # pas encore ; à rendre quand ils la gèrent (défaut 2, après c6-vues et c7)
     return {str(k): [str(x) for x in v[:3]] for k, v in _raw_commanders().items()
-            if isinstance(v, list) and len(v) >= 3}
+            if not _double(v) and isinstance(v, list) and len(v) >= 3}
 
 
 def commander_image(stem):
     """Chemin de l'image du commandant (4e élément, relatif à la racine du projet), ou None.
     Sert aux commandants maison, qui n'ont pas d'image Scryfall."""
     v = _raw_commanders().get(stem)
+    if _double(v):      # shortcut: une image par partenaire, pas encore lue par la page d'aperçu (défaut 2, après c7)
+        return None
     return ROOT / v[3] if isinstance(v, list) and len(v) >= 4 and v[3] else None
 
 
-def set_commander(stem, name, set_code, num):
-    """Remplace carte, set et numéro ; garde l'image (4e élément) notée à la main."""
+def set_commander(stem, prints):
+    """prints : [(carte, set, numéro)], un commandant (forme plate) ou deux partenaires (forme double). L'image
+    (4e élément, notée à la main) reste sur sa carte, même quand on passe d'une forme à l'autre."""
     data = _raw_commanders()
     old = data.get(stem)
-    data[stem] = [name, (set_code or "").upper(), num or ""] + (old[3:] if isinstance(old, list) else [])
+    olds = old if _double(old) else [old] if isinstance(old, list) else []
+    norm = lambda n: str(n).strip().lower().replace(" // ", " / ")
+    images = {norm(o[0]): o[3:] for o in olds if isinstance(o, list) and len(o) >= 4}
+    new = [[n, (s or "").upper(), num or ""] + images.get(norm(n), []) for n, s, num in prints]
+    data[stem] = new[0] if len(new) == 1 else new
     _write(COMMANDERS_FILE, data)
 
 

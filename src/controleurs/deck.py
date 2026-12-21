@@ -287,10 +287,6 @@ def homogeneisation(argv):
     """Impressions harmonisées (homogeneise_sets) : rapports/, decklist/, impression du commandant
     (config/commandants.json), presse-papier, puis le vault (sauf --no-vault)."""
     a = hs.parser().parse_args(argv)
-    if a.commandant and ";" in a.commandant:
-        # shortcut: partenaires pas encore suivis par l'impression du commandant (commandants.json), partie 2
-        sys.exit(f"Homogénéisation : deux commandants ({a.commandant}) pas encore pris en charge ; "
-                 "utilise --no-homogeneise pour la chaîne.")
     # relue à chaque fois : le lanceur enchaîne les entrées dans un processus, la config a pu changer entre deux
     hs.apply_config(config.load_config())
     in_path = Path(a.deck)
@@ -321,8 +317,8 @@ def homogeneisation(argv):
             json.dumps(res["rapport_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         if res["illustration"] is not None:
             illus_path.write_text("\n".join(res["illustration"]) + "\n", encoding="utf-8")
-    if res["commandant"]:                # config/commandants.json, éditable aussi depuis la page d'aperçu
-        config.set_commander(deck, *res["commandant"])
+    if res["commandants"]:               # config/commandants.json, éditable aussi depuis la page d'aperçu
+        config.set_commander(deck, res["commandants"])
     text = "\n".join(res["lignes"]) + "\n"
     donnees.ecrire_texte(path, text)              # decklist/ : jamais laissée vide ou coupée
     hs.bilan_final(res)
@@ -362,9 +358,6 @@ def chaine(argv):
     if not a.commander:                  # avant manabase_args : la manabase et l'homogénéisation le reçoivent
         oracle, alias = donnees.get_shared_index()
         a.commander = commander_from_list(deck, _cards(oracle), alias)
-    if a.commander and ";" in a.commander and not a.no_homogeneise:     # avant tout calcul : rien de perdu
-        sys.exit(f"Chaîne : deux commandants ({a.commander}), que l'homogénéisation ne prend pas encore en charge ; "
-                 "relance avec --no-homogeneise.")
     fwd = manabase_args(a, rest)
     manabase(["--chaine", str(deck), *fwd])
     prop = donnees.reports_dir() / f"{deck.stem}.manabase_proposee.txt"

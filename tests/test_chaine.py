@@ -82,6 +82,17 @@ class Etapes(unittest.TestCase):
         self.assertEqual(self.etapes[1][:3], ["manabase", "--chaine", str(prop)])
         self.assertEqual(self.etapes[1][-2:], ["--nom", "Deck.txt"])
 
+    def test_deux_partenaires_jusqu_a_l_homogeneisation(self):
+        from aide import carte
+        partner = "Partner (You can have two commanders.)"
+        oracle = {c["name"].lower(): c for c in (carte("Thrasios", "Legendary Creature — Merfolk", partner, "GU"),
+                                                 carte("Tymna", "Legendary Creature — Human", partner, "WB"))}
+        donnees.get_shared_index = lambda: (oracle, {})
+        self.lancer("--commander", "Thrasios ; Tymna", "--no-clipboard", courbe=())
+        self.assertEqual([e[0] for e in self.etapes], ["manabase", "homogeneisation"])
+        self.assertEqual(self.etapes[0][3:5], ["--commander", "Thrasios ; Tymna"])
+        self.assertEqual(self.etapes[1][-3:-1], ["--commandant", "Thrasios ; Tymna"])
+
     def test_sans_equilibrage_ni_homogeneisation(self):
         self.lancer("--sans-equilibrage", "--no-homogeneise")
         self.assertEqual((self.equilibrages, [e[0] for e in self.etapes]), ([], ["manabase"]))

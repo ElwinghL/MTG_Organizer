@@ -873,8 +873,8 @@ def parser():
     ap.add_argument("--ecraser", action="store_true", help="autorise la sortie à remplacer l'entrée")
     ap.add_argument("--sortie", metavar="DOSSIER", help="dossier de la decklist écrite (défaut decklist/)")
     ap.add_argument("--nom", metavar="FICHIER", help="nom de la decklist écrite (défaut : celui de l'entrée)")
-    ap.add_argument("--commandant", metavar="NOM", help="commandant : sa ligne sort de la liste, son impression "
-                    "va dans config/commandants.json")
+    ap.add_argument("--commandant", metavar="NOM", help="commandant (« A ; B » pour deux partenaires) : sa ligne "
+                    "sort de la liste, son impression va dans config/commandants.json")
     ap.add_argument("--illustration", metavar="MOT", help="impressions dont l'illustration montre ce motif")
     return ap
 
@@ -890,7 +890,7 @@ def afficher_config():
 
 def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda name: None):
     """Homogénéise une liste (text : contenu déjà lu, stem : nom du deck pour le rapport ; a : parser()). Rend un
-    dict : lignes (decklist finale, commandant retiré), commandant ((nom, set, numéro) ou None), rapport (données,
+    dict : lignes (decklist finale, commandants retirés), commandants ([(nom, set, numéro)], 0 à 2), rapport (données,
     mis en forme par vues/texte.py dans le contrôleur), rapport_json, illustration (lignes ou None), et les décomptes du message de fin
     (bilan_final). Rien n'est écrit : controleurs/deck.py écrit rapports/, decklist/ et config/commandants.json.
     La config des sets est appliquée par l'appelant (apply_config). oracle, alias : index partagé ; motif :
@@ -1043,13 +1043,13 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
     illus = (illustration_report(illustration, motif_date, restricted, res, without_motif, card_allowed,
                                  card_allowed_full, card_banned, MOTIF_OK, MOTIF_REJECTED) if illustration else None)
     updated_lines = merge_duplicate_lines(updated_lines)   # ex. 18 + 5 Island devenues (SOS) 268
-    cmd = None
-    if commandant:                       # son impression sert à la liste Tabletop Simulator du vault
-        cmd_line, updated_lines = pop_commander(updated_lines, commandant)
+    cmds = []                            # leur impression sert à la liste Tabletop Simulator du vault
+    for name in (n.strip() for n in (commandant or "").split(";") if n.strip()):
+        cmd_line, updated_lines = pop_commander(updated_lines, name)
         m = LINE_RE.match(cmd_line or "")
         if m:
-            cmd = (m.group("name").strip(), m.group("set"), m.group("num"))
-    return {"lignes": updated_lines, "commandant": cmd, "rapport": data,
+            cmds.append((m.group("name").strip(), m.group("set"), m.group("num")))
+    return {"lignes": updated_lines, "commandants": cmds, "rapport": data,
             "rapport_json": {"version": REPORT_JSON_VERSION, "commandant": commandant, "illustration": illustration,
                              "rapport": data},
             "illustration": illus, "changes": changed, "inchangees": unchanged, "introuvables": not_found,

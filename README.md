@@ -28,7 +28,7 @@ Les scripts de `src/` n'utilisent que la bibliothèque standard et se lancent au
 | `decklist/` | decks modifiés par les outils : la version de référence, lue par le vault |
 | `rapports/` | rapports générés (base de mana, sets choisis, aperçu des impressions) |
 | `scryfall_data/` | données Scryfall : cartes, rulings, index et caches |
-| `config/` | préférences : sets favoris / interdits / bannis et impressions choisies (`sets_config.json`), choix de cartes : terrains et suggestions bannis, cœur, exclus, planchers (`choix_cartes.json`, déplacés automatiquement depuis `sets_config.json` au premier lancement), mémoire du lanceur (`lanceur.json`), notes de présentation des decks (`presentations/`), commandant et son impression par deck (`commandants.json` ; un 4e élément optionnel, ex. `"custom/Chat_Plot_de_Paille.png"`, donne l'image d'un commandant maison dans la page d'aperçu), dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`) |
+| `config/` | préférences : sets favoris / interdits / bannis et impressions choisies (`sets_config.json`), choix de cartes : terrains et suggestions bannis, cœur, exclus, planchers (`choix_cartes.json`, déplacés automatiquement depuis `sets_config.json` au premier lancement), mémoire du lanceur (`lanceur.json`), notes de présentation des decks (`presentations/`), commandant et son impression par deck (`commandants.json` ; un 4e élément optionnel, ex. `"custom/Chat_Plot_de_Paille.png"`, donne l'image d'un commandant maison dans la page d'aperçu ; deux partenaires, `--commander "A ; B"`, s'y notent en deux entrées `[[carte, set, numéro], [carte, set, numéro]]`, pas encore lues par le vault, l'export TTS ni la page d'aperçu), dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`) |
 | `custom/` | cartes maison (une par `.txt`, modèle : `custom/_modele.txt`) |
 | `vault/` | vault Obsidian généré (`./obsidian.sh` l'ouvre) |
 | `src/` | les scripts ; `lanceur.py` est à la racine |
@@ -63,7 +63,7 @@ Options de `chaine.py` : `--no-homogeneise` coupe après l'étape 2, `--sans-equ
 
 | Option | Effet |
 |---|---|
-| `--commander NOM` | Fixe l'identité couleur (cartes personnalisées comprises) |
+| `--commander NOM` | Fixe l'identité couleur (cartes personnalisées comprises) ; deux partenaires : `"A ; B"` (Partner, Partner with, Friends forever, Background, Doctor), identité réunie, couple non permis refusé |
 | `--taille N` | Taille du deck sans commandant (défaut 99 ; la taille de la liste à partir de 150 cartes, grand format) |
 | `--gate` `--cave` `--lair` `--desert` `--planet` `--town` | Maximise une famille de terrains. Avec `--gate` : Maze's End et Gond Gate sont imposés à partir de 10 Gates, et tous les terrains de type Gate sont acceptés |
 | `--landfall` `--perte-vie` `--gain-vie` | Force une synergie (sinon détectée automatiquement) |
