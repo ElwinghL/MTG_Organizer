@@ -2,6 +2,7 @@
 import contextlib
 import gzip
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -163,6 +164,48 @@ class TelechargementTronque(unittest.TestCase):
         self.telecharger(manquants=0)
         self.assertEqual(donnees.CACHE_FILE.read_bytes(), b"abcde")
         self.assertIn("aujourd'hui", donnees.META_FILE.read_text(encoding="utf-8"))
+
+
+class Rulings(unittest.TestCase):
+    """Bulk des rulings : jamais de fichier coupé, et un fichier illisible le dit au lieu de se taire."""
+    ANCIEN = '[{"oracle_id": "a", "published_at": "2020-01-01", "comment": "ancien"}]'
+
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dossier.cleanup)
+        self.dir = Path(self._dossier.name)
+        for n in ("RULINGS_FILE", "RULINGS_META", "urlopen"):
+            self.addCleanup(setattr, donnees, n, getattr(donnees, n))
+        donnees.RULINGS_FILE = self.dir / "rulings.json"
+        donnees.RULINGS_META = self.dir / "rulings.json.meta.json"
+        donnees.RULINGS_FILE.write_text(self.ANCIEN, encoding="utf-8")
+        donnees.RULINGS_META.write_text('{"updated_at": "hier"}', encoding="utf-8")
+
+    def lire(self, version):
+        index = json.dumps({"data": [{"type": "rulings", "updated_at": version, "download_uri": "https://x"}]})
+        reponses = [index.encode(), b'[{"oracle_id": "b", "published_at": "2021-01-01", "comment": "neuf"}]']
+        donnees.urlopen = lambda *a, **k: contextlib.nullcontext(io.BytesIO(reponses.pop(0)))
+        sortie = io.StringIO()
+        with contextlib.redirect_stdout(sortie):
+            return donnees.download_rulings(), sortie.getvalue()
+
+    def test_fichier_illisible_signale(self):
+        donnees.RULINGS_FILE.write_text("[coupé", encoding="utf-8")
+        res, sortie = self.lire("hier")                   # à jour : relu sans téléchargement
+        self.assertIsNone(res)
+        self.assertIn("Rulings illisibles", sortie)
+
+    def test_ecriture_interrompue_garde_l_ancien_fichier(self):
+        vrai = donnees.os.fsync
+        self.addCleanup(setattr, donnees.os, "fsync", vrai)
+
+        def plein(fd):
+            raise OSError(28, "No space left on device")
+        donnees.os.fsync = plein
+        res, _ = self.lire("aujourd'hui")                 # nouvelle version : téléchargée, écriture en échec
+        self.assertEqual(res, {"a": [{"date": "2020-01-01", "text": "ancien"}]})
+        self.assertEqual(sorted(x.name for x in self.dir.iterdir()), ["rulings.json", "rulings.json.meta.json"])
+        self.assertIn("hier", donnees.RULINGS_META.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

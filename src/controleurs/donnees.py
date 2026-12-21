@@ -309,9 +309,8 @@ def download_rulings(force=False):
                 raw = resp.read()
             if raw[:2] == b"\x1f\x8b":
                 raw = gzip.decompress(raw)
-            RULINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-            RULINGS_FILE.write_bytes(raw)
-            RULINGS_META.write_text(json.dumps({"updated_at": meta.get("updated_at")}), encoding="utf-8")
+            ecrire_texte(RULINGS_FILE, raw.decode("utf-8"))      # .part puis os.replace : jamais de fichier coupé
+            ecrire_texte(RULINGS_META, json.dumps({"updated_at": meta.get("updated_at")}))
     except Exception as e:
         if not RULINGS_FILE.exists():
             print(_c("33", f"⚠ Bulk des rulings indisponible ({e.__class__.__name__}: {e}) : "
@@ -330,7 +329,9 @@ def download_rulings(force=False):
         for v in out.values():
             v.sort(key=lambda x: x["date"])
         return out
-    except Exception:
+    except Exception as e:
+        print(_c("33", f"⚠ Rulings illisibles dans {RULINGS_FILE} ({e.__class__.__name__}: {e}) : "
+                       f"repli sur l'API carte par carte (lent) ; supprime ce fichier pour le retélécharger."), flush=True)
         return None
 
 
