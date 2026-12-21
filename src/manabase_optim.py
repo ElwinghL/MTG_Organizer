@@ -420,10 +420,11 @@ def commander_turn(pips, cmc, tmax=8):
 def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
     """
     lib       : liste de cartes de la bibliothèque (99) :
-                ("L", frozenset couleurs, statut, quantité de mana[, sorte, basiques seuls])   terrain ;
-                sorte "basic" / "fetch" / "other" (absente : terrain ordinaire). Une fetch posée va chercher
-                dans la bibliothèque un terrain de ses couleurs (un basique si « basiques seuls ») et le retire ;
-                sans cible, elle ne donne rien.
+                ("L", frozenset couleurs, statut, quantité de mana[, sorte, basiques seuls[, types, types cherchés]])
+                terrain ; sorte "basic" / "fetch" / "other" (absente : terrain ordinaire) ; types : types de base
+                du terrain (Island...). Une fetch posée va chercher dans la bibliothèque un terrain de ses couleurs
+                (un basique si « basiques seuls » ; un terrain d'un des « types cherchés » s'ils sont donnés : fetch
+                typée, Flooded Strand) et le retire ; sans cible, elle ne donne rien.
                 ("R", frozenset couleurs, quantité de mana, cmc)      caillou
                 ("X",)                                                 autre
     groups    : build_groups(...) (tous les sorts, y compris sans couleur)
@@ -453,10 +454,11 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
     def fetch_target(fetch, have, pos, end):
         """Indice (dans idx) du terrain que la fetch va chercher : une couleur qui manque d'abord."""
         found = None
+        want = fetch[7] if len(fetch) > 7 else None
         for j in range(pos, end):
             e = lib[idx[j]]
             if (e[0] != "L" or len(e) < 5 or e[4] == "fetch" or (fetch[5] and e[4] != "basic")
-                    or not e[1] & fetch[1]):
+                    or not e[1] & fetch[1] or (want and not (e[6] if len(e) > 6 else frozenset()) & want)):
                 continue
             if e[1] - have:
                 return j
