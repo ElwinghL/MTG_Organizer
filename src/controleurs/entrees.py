@@ -1,8 +1,7 @@
 """Entrées du programme : seule porte vers les outils (menu de lanceur.py, ou `lanceur.py <entrée> [options]`).
 Aucun fichier de src/ ne se lance seul ; chaque entrée prend la liste des options (argv) et rend un code de sortie
 (None vaut 0)."""
-import apercu_prints
-from controleurs import deck, donnees, outils, tts, vault
+from controleurs import apercu, deck, donnees, outils, tts, vault
 
 ENTREES = {
     "chaine": deck.chaine,
@@ -14,6 +13,6 @@ ENTREES = {
     "tts": tts.main,
     "sets": outils.sets,
     "cartes-custom": outils.cartes_custom,
-    "apercu": apercu_prints.main,
+    "apercu": apercu.main,
     "scryfall": donnees.main,
 }

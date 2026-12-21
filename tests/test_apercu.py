@@ -7,6 +7,7 @@ from pathlib import Path
 
 import aide  # noqa: F401
 import apercu_prints as ap
+from controleurs import apercu as ca
 import homogeneise_sets as hs
 from controleurs import donnees
 
@@ -52,18 +53,18 @@ class ReecritureDeLaDecklist(unittest.TestCase):
     def test_toutes_les_lignes_de_la_carte_changent_le_reste_non(self):
         self.deck.write_text("1 Sol Ring (CMM) 1\n1 Fire / Ice (MH2) 1 *F*\n\nSIDEBOARD:\n2 Fire / Ice\n",
                              encoding="utf-8")
-        self.assertEqual(ap.rewrite_line(self.deck, "fire // ice", "mh2", "290", find), 2)
+        self.assertEqual(ca.rewrite_line(self.deck, "fire // ice", "mh2", "290", find), 2)
         self.assertEqual(self.deck.read_text(encoding="utf-8"),
                          "1 Sol Ring (CMM) 1\n1 Fire / Ice (MH2) 290\n\nSIDEBOARD:\n2 Fire / Ice (MH2) 290\n")
 
     def test_sans_saut_de_ligne_final_conserve(self):
         self.deck.write_text("1 Sol Ring (CMM) 1", encoding="utf-8")
-        ap.rewrite_line(self.deck, "sol ring", "sld", "1494", find)
+        ca.rewrite_line(self.deck, "sol ring", "sld", "1494", find)
         self.assertEqual(self.deck.read_text(encoding="utf-8"), "1 Sol Ring (SLD) 1494")
 
     def test_carte_absente_fichier_intact(self):
         self.deck.write_text("1 Sol Ring (CMM) 1\n", encoding="utf-8")
-        self.assertEqual(ap.rewrite_line(self.deck, "island", "sos", "1", find), 0)
+        self.assertEqual(ca.rewrite_line(self.deck, "island", "sos", "1", find), 0)
         self.assertEqual(self.deck.read_text(encoding="utf-8"), "1 Sol Ring (CMM) 1\n")
 
 
@@ -72,7 +73,7 @@ class CartesDuDeck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "deck.txt"
             p.write_text("1 Sol Ring (CMM) 1\n\nSIDEBOARD:\n1 Sol Ring (TDC) 106\n1 Fire / Ice\n", encoding="utf-8")
-            self.assertEqual([(q, n, s) for q, n, s, _nm, _c in ap.deck_cards(p, find)],
+            self.assertEqual([(q, n, s) for q, n, s, _nm, _c in ca.deck_cards(p, find)],
                              [(1, "Sol Ring", "CMM"), (1, "Fire / Ice", None)])
 
 
@@ -148,9 +149,10 @@ class ModeJetons(unittest.TestCase):
 
 class FichiersStatiques(unittest.TestCase):
     def test_servis_et_sans_html_dans_le_code(self):
-        for fichier, _ctype in ap.STATIC.values():
-            self.assertTrue((ap.WEB / fichier).is_file(), fichier)
-        self.assertNotIn("innerHTML", (ap.WEB / "apercu.js").read_text(encoding="utf-8"))
-        source = Path(ap.__file__).read_text(encoding="utf-8")
-        for balise in ("<div", "<html", "<style", "<script"):
-            self.assertNotIn(balise, source)
+        for fichier, _ctype in ca.STATIC.values():
+            self.assertTrue((ca.WEB / fichier).is_file(), fichier)
+        self.assertNotIn("innerHTML", (ca.WEB / "apercu.js").read_text(encoding="utf-8"))
+        for module in (ap, ca):
+            source = Path(module.__file__).read_text(encoding="utf-8")
+            for balise in ("<div", "<html", "<style", "<script"):
+                self.assertNotIn(balise, source)
