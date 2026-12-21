@@ -3,6 +3,7 @@ import contextlib
 import gzip
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -207,6 +208,66 @@ class Rulings(unittest.TestCase):
         self.assertEqual(res, {"a": [{"date": "2020-01-01", "text": "ancien"}]})
         self.assertEqual(sorted(x.name for x in self.dir.iterdir()), ["rulings.json", "rulings.json.meta.json"])
         self.assertIn("hier", donnees.RULINGS_META.read_text(encoding="utf-8"))
+
+
+class IndexEnMemoire(unittest.TestCase):
+    """Index gardé dans le processus : relu seulement si force=True ou si une de ses sources change."""
+
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dossier.cleanup)
+        self.dir = Path(self._dossier.name)
+        for n in ("ROOT", "CACHE_FILE", "COMPLEMENT_FILE", "load_index", "_shared_raw", "save_index", "_INDEX"):
+            self.addCleanup(setattr, donnees, n, getattr(donnees, n))
+        donnees.ROOT = self.dir
+        donnees.CACHE_FILE = self.dir / "bulk.jsonl.gz"
+        donnees.CACHE_FILE.write_bytes(b"bulk")
+        donnees.COMPLEMENT_FILE = self.dir / "absent.json"
+        donnees._INDEX = {}
+        self.lectures = 0
+
+        def lire(*_):                       # index sur disque : relu en entier à chaque lecture
+            self.lectures += 1
+            return {"sol ring": {"name": "Sol Ring", "text": "", "type": "Artifact"}}, {"anneau": "sol ring"}
+        donnees.load_index = lire
+        donnees._shared_raw = lire                   # force=True : reconstruit depuis le bulk
+        donnees.save_index = lambda *a: None
+
+    def charger(self, **opts):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return donnees.get_shared_index(**opts)
+
+    def test_lu_une_fois_et_copie_pour_chaque_appelant(self):
+        oracle, alias = self.charger()
+        oracle["ajout"] = {"name": "Ajout"}                 # comme deck._cards : clés ajoutées par l'appelant
+        del alias["anneau"]
+        oracle2, alias2 = self.charger()
+        self.assertEqual(self.lectures, 1)
+        self.assertNotIn("ajout", oracle2)
+        self.assertEqual(alias2, {"anneau": "sol ring"})
+
+    def test_force_relit(self):
+        self.charger()
+        self.charger(force=True)
+        self.assertEqual(self.lectures, 2)
+
+    def test_carte_maison_ajoutee_ou_modifiee_relit(self):
+        self.charger()
+        (self.dir / "custom").mkdir()
+        carte = self.dir / "custom" / "Chat.txt"
+        carte.write_text("Nom: Chat\nType: Creature", encoding="utf-8")
+        self.assertIn("chat", self.charger()[0])
+        carte.write_text("Nom: Chat\nType: Legendary Creature", encoding="utf-8")
+        st = carte.stat()
+        os.utime(carte, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))   # même seconde : mtime forcé
+        self.assertEqual(self.charger()[0]["chat"]["type"], "Legendary Creature")
+        self.assertEqual(self.lectures, 3)
+
+    def test_bulk_remplace_relit(self):
+        self.charger()
+        donnees.CACHE_FILE.write_bytes(b"bulk plus recent")
+        self.charger()
+        self.assertEqual(self.lectures, 2)
 
 
 if __name__ == "__main__":

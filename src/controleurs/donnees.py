@@ -451,17 +451,40 @@ def load_custom_cards(folder=None):
     return cards, errors
 
 
+def shared_signature():
+    """Signature de l'index partagé : le code qui le construit (un changement de ce code le rend périmé)."""
+    return sb.make_signature(sb.build_shared, sb._front_type, sb.SKIP_LAYOUTS)
+
+
+# index déjà chargé dans ce processus : une chaîne le demandait 5 fois (0,4 s chaque), une relance 5 fois par deck
+_INDEX = {}
+
+
+def _index_key(sig):
+    """Tout ce dont dépend l'index rendu : bulk, code, complément MTGJSON et fichiers de custom/."""
+    custom = ROOT / CUSTOM_DIRNAME
+    return (str(CACHE_FILE), _bulk_fingerprint(), sig,
+            COMPLEMENT_FILE.stat().st_mtime_ns if COMPLEMENT_FILE.exists() else None,
+            tuple((p.name, p.stat().st_mtime_ns) for p in sorted(custom.glob("*.txt"))) if custom.is_dir() else ())
+
+
 def get_shared_index(force=False, lecture_seule=False):
     """Renvoie (oracle, alias) + complément MTGJSON + cartes personnalisées. Reconstruit seulement si le bulk a
     changé (ou si force=True). Télécharge le bulk s'il est absent.
     lecture_seule : None plutôt que télécharger ou reconstruire (les tests sur l'index réel ne doivent jamais
-    écrire dans scryfall_data/)."""
+    écrire dans scryfall_data/).
+    Gardé en mémoire pour les appels suivants du processus ; chacun reçoit des copies des deux dicts, qu'il peut
+    modifier sans toucher à celui des autres."""
     if not CACHE_FILE.exists():
         if lecture_seule:
             return None
         print(_c("33", "Fichier Scryfall absent : téléchargement automatique."), flush=True)
         download_bulk_file()
-    sig = sb.make_signature(sb.build_shared, sb._front_type, sb.SKIP_LAYOUTS)
+    sig = shared_signature()
+    key = _index_key(sig)
+    if key in _INDEX and not force:
+        oracle, alias = _INDEX[key]
+        return dict(oracle), dict(alias)
     data = None if force else load_index("shared", sig, lecture_seule)
     if data is None and lecture_seule:
         return None
@@ -484,7 +507,10 @@ def get_shared_index(force=False, lecture_seule=False):
         print(_c("36", f"  {len(cards)} carte(s) personnalisée(s) chargée(s) depuis "
                        f"{CUSTOM_DIRNAME}/ : {', '.join(i['name'] for i in cards.values())}\n"),
               flush=True)
-    return sb.add_custom_cards(data, cards)
+    oracle, alias = sb.add_custom_cards(data, cards)
+    _INDEX.clear()
+    _INDEX[key] = (oracle, alias)
+    return dict(oracle), dict(alias)
 
 
 def get_token_index():
