@@ -29,6 +29,20 @@ class DossiersDesDecks(unittest.TestCase):
         self.assertEqual(sorted(s["entree"] for s in la.SCRIPTS if s["entree"] not in ENTREES), [])
 
 
+    def test_cles_lues_par_le_menu_presentes(self):
+        # « file » retiré des entrées par la refonte, mais encore lu par le menu : KeyError dès l'affichage
+        import ast
+        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+        la = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(la)
+        arbre = ast.parse((RACINE / "lanceur.py").read_text(encoding="utf-8"))
+        lues = {n.slice.value for n in ast.walk(arbre)
+                if isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str)
+                and ((isinstance(n.value, ast.Name) and n.value.id in ("s", "script"))
+                     or (isinstance(n.value, ast.Call) and getattr(n.value.func, "id", "") == "cur"))}
+        self.assertTrue(lues)
+        self.assertEqual({(s["entree"], k) for s in la.SCRIPTS for k in lues if k not in s}, set())
+
     def test_aucun_modele_n_importe_les_vues(self):
         # décision du 2026-12-20 : un modèle ne fabrique jamais de texte de vue, le contrôleur appelle vues/
         import re

@@ -648,9 +648,9 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         frags = []
         for i, s in enumerate(SCRIPTS):
             if i == sel["i"]:
-                frags.append(("class:sel", f" ▶ {s['label']:<24}{s['file']:<22}\n"))
+                frags.append(("class:sel", f" ▶ {s['label']:<24}{s['entree']:<22}\n"))
             else:
-                frags.append(("", f"   {s['label']:<24}{s['file']:<22}\n"))
+                frags.append(("", f"   {s['label']:<24}{s['entree']:<22}\n"))
         return FormattedText(frags)
 
     script_list = Window(FormattedTextControl(script_list_text, focusable=True,
@@ -660,7 +660,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
     def help_text():
         s = cur()
         used = {t for t in split_args(args_box.text) if t.startswith("--")}
-        frags = [("class:h1", f" {s['label']} — {s['file']}\n"),
+        frags = [("class:h1", f" {s['label']} — {s['entree']}\n"),
                  ("", f" {s['desc']}\n\n"),
                  ("class:h2", " Options\n")]
         for opt, arg, desc, rep in s["options"]:
