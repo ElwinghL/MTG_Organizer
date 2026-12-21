@@ -10,6 +10,7 @@ import urllib.request
 from pathlib import Path
 
 import vault_obsidian as vo
+from vues import notes as vn
 from controleurs import config, donnees
 from controleurs.donnees import ROOT
 from scryfall_bulk import lien
@@ -246,7 +247,9 @@ def fetch_rulings(card, cache):
 
 def code_files():
     """Modules documentés dans Code/ (et lus pour les liens vers les cartes)."""
-    return sorted((ROOT / "src").glob("*.py")) + [ROOT / "lanceur.py"]
+    # vues/ en plus : le rendu des notes (vues/notes.py) porte des liens [[Cartes/...]]
+    return (sorted((ROOT / "src").glob("*.py")) + sorted(p for p in (ROOT / "src" / "vues").glob("*.py")
+                                                         if p.name != "__init__.py") + [ROOT / "lanceur.py"])
 
 
 def card_refs(paths):
@@ -340,19 +343,19 @@ def _write_notes(d, notes):
 
 
 def write_keyword_notes(vault, kw_cards, kw_decks, with_cards, cr=None):
-    notes = vo.keyword_notes(kw_cards, kw_decks, with_cards, cr)
+    notes = vn.keyword_notes(kw_cards, kw_decks, with_cards, cr)
     _write_notes(vault / "Mots-cles", notes)
     print(f"{len(notes)} note(s) de mot-clé dans {lien(vault / 'Mots-cles')}")
 
 
 def write_type_notes(vault, card_decks, find, with_cards):
-    notes = vo.type_notes(card_decks, find, with_cards)
+    notes = vn.type_notes(card_decks, find, with_cards)
     _write_notes(vault / "Types", notes)
     print(f"{len(notes)} note(s) de type dans {lien(vault / 'Types')}")
 
 
 def write_creature_type_notes(vault, card_decks, find, with_cards):
-    notes = vo.creature_type_notes(card_decks, find, with_cards)
+    notes = vn.creature_type_notes(card_decks, find, with_cards)
     _write_notes(vault / "Types-creatures", notes)
     print(f"{len(notes)} note(s) de type de créature dans {lien(vault / 'Types-creatures')}")
 
@@ -471,7 +474,7 @@ def main(argv=None):
 
     def find(n):
         return vo.lookup(oracle, alias, n)
-    vo.FIND = find if args.cartes else None       # liens vers les notes de carte : seulement si elles existent
+    vn.FIND = find if args.cartes else None       # liens vers les notes de carte : seulement si elles existent
 
     # Cartes introuvables : on cherche d'abord une version plus récente du bulk Scryfall
     # (nouveau set), on ré-indexe si besoin, puis on relance la détection.
@@ -530,7 +533,7 @@ def main(argv=None):
         rn = None
         if rap or old_txt or hom or sets_p:
             rn = f"{stem} - rapport"
-            body = vo.report_note(stem, load_manabase_json(rap) if rap else None,
+            body = vn.report_note(stem, load_manabase_json(rap) if rap else None,
                                   load_report_json(hom, vo.HOMOGENEISATION_JSON_VERSION, "relancer l'homogénéisation")
                                   if hom else None, bool(old_txt), bool(sets_p))
             (vault / "Decks" / "Rapports").mkdir(exist_ok=True)
@@ -538,13 +541,13 @@ def main(argv=None):
             for old in (vault / "Decks" / f"{rn}.md", vault / "Decks" / f"{stem} - rapport manabase.md"):
                 old.unlink(missing_ok=True)              # anciens emplacements (avant le sous-dossier)
 
-        tts = vo.tts_block(identity if ccard else None, commander, cards, find,
+        tts = vn.tts_block(identity if ccard else None, commander, cards, find,
                            tts_urls(identity if ccard else None, stem, ROOT / "config"),
                            moxfield.get(stem), stem, side,
                            vo.deck_tokens(cards + side + [(1, commander, None, None)] * bool(commander), find, *tokens,
                                           forced=config.load_config().get("jetons")),
                            commander_prints)
-        L = vo.deck_note(stem, commander, ccard, identity, groups, total, missing, side, find, deck_kw, hist,
+        L = vn.deck_note(stem, commander, ccard, identity, groups, total, missing, side, find, deck_kw, hist,
                          moxfield.get(stem), read_presentation(stem, ROOT / "config"), rn, tts)
         for _q, name, _s, _n in sorted(side, key=lambda x: x[1].lower()):
             used.setdefault(name, []).append(stem)
@@ -594,7 +597,7 @@ def main(argv=None):
                 continue
             written.add(c["name"])
             rulings = fetch_rulings(c, rcache) if args.rulings and not c.get("custom") else None
-            txt = vo.card_note(c, card_decks.get(c["name"], set()), card_side.get(c["name"], ()), all_kw,
+            txt = vn.card_note(c, card_decks.get(c["name"], set()), card_side.get(c["name"], ()), all_kw,
                                prints_of.get(c["name"], {}), pindex, rulings, in_code.get(vo.safe(c["name"])))
             (vault / "Cartes" / f"{vo.safe(c['name'])}.md").write_text(txt, encoding="utf-8")
         if args.rulings:

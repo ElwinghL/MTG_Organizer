@@ -6,6 +6,7 @@ from aide import FIXTURES, index_reel
 import scryfall_bulk as sb
 from controleurs import donnees
 import vault_obsidian as vo
+from vues import notes as vn
 from controleurs import vault as cv
 
 A, B = FIXTURES / "vault_deck_a.txt", FIXTURES / "vault_deck_b.txt"
@@ -168,7 +169,7 @@ class Presentation(unittest.TestCase):
 
     def bloc(self, *cartes):
         groups = {"Sorcery": [(1, c["name"], c, None, None) for c in cartes]}
-        return "\n".join(vo.presentation_block("test", None, groups, {}, cv.read_presentation("test", self._cfg.name)))
+        return "\n".join(vn.presentation_block("test", None, groups, {}, cv.read_presentation("test", self._cfg.name)))
 
     def test_carte_d_origine_non_modifiee(self):
         self.bloc(LOAM)
@@ -228,7 +229,7 @@ class RapportManabaseJson(unittest.TestCase):
                 "rapport": rapport(**k)}
 
     def test_note_depuis_les_donnees(self):
-        note = vo.synth_manabase(self.data(echanges={
+        note = vn.synth_manabase(self.data(echanges={
             "score_avant": 0.8, "score_apres": 0.85, "multicolores": [0, 1], "familles": [], "fetch_pv": None,
             "retraits": [{"nom": "Plains", "qte": 1}], "ajouts": [{"nom": "Mistveil Plains", "qte": 1, "desc": "dual"}]}))
         for attendu in ("commandant : Krav, the Unredeemed", "80.0% → 85.0%", "- **−1** Plains",
@@ -266,17 +267,17 @@ class ListeDuDeck(unittest.TestCase):
     def test_lien_vers_la_note_au_nom_scryfall(self):
         # « Fangorn Forest » (nom de la decklist) : la note est celle de Yavimaya ; un lien vers une note
         # absente créait une note vide au clic (Cheerful Osteomancer / Raise Dead contre // Raise Dead)
-        ancien = vo.FIND
-        vo.FIND = find                                 # posé par le contrôleur avec --cartes
+        ancien = vn.FIND
+        vn.FIND = find                                 # posé par le contrôleur avec --cartes
         try:
-            self.assertEqual(vo.card_link("Fangorn Forest"), "[[Cartes/Yavimaya, Cradle of Growth|Fangorn Forest]]")
-            self.assertEqual(vo.card_link("Carte Inconnue"), "Carte Inconnue")
+            self.assertEqual(vn.card_link("Fangorn Forest"), "[[Cartes/Yavimaya, Cradle of Growth|Fangorn Forest]]")
+            self.assertEqual(vn.card_link("Carte Inconnue"), "Carte Inconnue")
         finally:
-            vo.FIND = ancien
+            vn.FIND = ancien
 
     def test_sections_de_la_note_de_deck_sont_des_types_connus(self):
         # un TYPE_ORDER redéfini en paires (nom, libellé) vidait la liste des notes de deck
-        self.assertTrue(all(t in vo.TYPE_FR and (t == "Commandant" or t in vo.TYPE_TAG) for t in vo.TYPE_ORDER))
+        self.assertTrue(all(t in vn.TYPE_FR and (t == "Commandant" or t in vn.TYPE_TAG) for t in vn.TYPE_ORDER))
 
 
 class ImporteurTTS(unittest.TestCase):
@@ -286,7 +287,7 @@ class ImporteurTTS(unittest.TestCase):
     def liste(self, cartes, commandant=None, side=()):
         import tempfile
         with tempfile.TemporaryDirectory() as cfg:
-            L = vo.tts_block("G", commandant, cartes, find, cv.tts_urls("G", None, cfg), side=side)
+            L = vn.tts_block("G", commandant, cartes, find, cv.tts_urls("G", None, cfg), side=side)
         i = L.index("```")
         return L[i + 1:L.index("```", i + 1)]
 
@@ -325,7 +326,7 @@ class ImporteurTTS(unittest.TestCase):
                  "e": "Legendary Planeswalker — Ajani", "f": "Enchantment", "g": "Artifact"}
         cartes = {n: {"name": n, "type": t} for n, t in types.items()}
         with __import__("tempfile").TemporaryDirectory() as cfg:
-            L = vo.tts_block("G", None, [(1, n, None, None) for n in "abcdefg"], cartes.get, cv.tts_urls("G", None, cfg))
+            L = vn.tts_block("G", None, [(1, n, None, None) for n in "abcdefg"], cartes.get, cv.tts_urls("G", None, cfg))
         i = L.index("```")
         self.assertEqual(L[i + 1:L.index("```", i + 1)], [f"1 {n}" for n in "ecgfdba"])
 
@@ -365,7 +366,7 @@ class JetonsDuDeck(unittest.TestCase):
     def test_jetons_dans_le_bloc_sideboard_apres_un_commentaire(self):
         import tempfile
         with tempfile.TemporaryDirectory() as cfg:
-            L = vo.tts_block("G", None, [(1, "Sol Ring", None, None)], find, cv.tts_urls("G", None, cfg), tokens=["1 Bear (TM19) 8"])
+            L = vn.tts_block("G", None, [(1, "Sol Ring", None, None)], find, cv.tts_urls("G", None, cfg), tokens=["1 Bear (TM19) 8"])
         self.assertEqual(L[L.index("```") + 1:L.index("```", L.index("```") + 1)],
                          ["1 Sol Ring", "", "Sideboard", "// Jetons", "1 Bear (TM19) 8"])
 
@@ -485,8 +486,8 @@ class ImpressionsJouees(unittest.TestCase):
 
     def test_impression_absente_de_l_index(self):
         self.assertEqual(vo.print_arts({"A": ("zzz", "1")}, self.PINDEX), [])
-        self.assertEqual(vo.print_label(("zzz", "1"), self.PINDEX), "[ZZZ #1](https://scryfall.com/card/zzz/1)")
-        self.assertEqual(vo.print_label(("m21", "1"), self.PINDEX),
+        self.assertEqual(vn.print_label(("zzz", "1"), self.PINDEX), "[ZZZ #1](https://scryfall.com/card/zzz/1)")
+        self.assertEqual(vn.print_label(("m21", "1"), self.PINDEX),
                          "[Core Set 2021 (M21 #1)](https://scryfall.com/card/m21/1)")
 
     def test_index_des_impressions_une_illustration_par_face(self):
@@ -625,7 +626,7 @@ class RapportImpressionsJson(unittest.TestCase):
                         {"etat": "change_meme_set", "carte": "B", "avant": ["THS", "1"], "apres": ["THS", "2"],
                          "banni": True},
                         {"etat": "change", "carte": "C", "avant": ["X", "1"], "apres": ["CMM", "4"], "banni": False}]}
-        self.assertEqual(vo.synth_sets({"version": 1, "rapport": r}), "\n".join([
+        self.assertEqual(vn.synth_sets({"version": 1, "rapport": r}), "\n".join([
             "- 2 changements, 1 déjà optimales, 0 introuvables",
             "- Total : 1 préféré(s) + 2 autre(s) autorisé(s) + 1 banni(s)/repli, 3/3 cartes couvertes.",
             "- Sets préférés : SOS (1 carte(s))",
