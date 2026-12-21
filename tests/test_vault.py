@@ -689,3 +689,22 @@ class ResetPrudent(unittest.TestCase):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             cv.main(["--reset", "--oui", "--vault", str(tmp / "vault"), "--scan", str(tmp / "vide")])
         self.assertTrue((tmp / "vault" / "Decks" / "X.md").exists())
+
+
+class EcrituresSuresDuVault(unittest.TestCase):
+    def test_interruption_laisse_moxfield_intact(self):
+        # avant : write_text tronquait config/moxfield.json si l'écriture était coupée (Ctrl+C, disque plein)
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = Path(d.name) / "moxfield.json"
+        p.write_text('{"A": "https://moxfield.com/decks/a"}\n', encoding="utf-8")
+        with mock.patch("controleurs.donnees.os.replace", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            cv.moxfield_links(d.name, "B", "https://moxfield.com/decks/b")
+        self.assertEqual(p.read_text(encoding="utf-8"), '{"A": "https://moxfield.com/decks/a"}\n')
+        self.assertEqual(sorted(x.name for x in Path(d.name).iterdir()), ["moxfield.json"])
+        self.assertEqual(cv.moxfield_links(d.name, "B", "https://moxfield.com/decks/b/"),
+                         {"A": "https://moxfield.com/decks/a", "B": "https://moxfield.com/decks/b"})

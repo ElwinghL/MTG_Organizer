@@ -23,7 +23,7 @@ def parse_deck(path, side=False):
 
 
 def moxfield_links(config_dir, set_stem=None, set_url=None):
-    """Liens decklist -> Moxfield (config/moxfield.json, {nom du deck: URL}).
+    """Liens decklist -> Moxfield (config/moxfield.json, {nom du deck: URL}, écrit par l'écriture sûre : jamais coupé).
     Avec set_stem/set_url : valide l'URL, l'enregistre et renvoie la table à jour."""
     p = Path(config_dir) / "moxfield.json"
     links = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
@@ -31,8 +31,7 @@ def moxfield_links(config_dir, set_stem=None, set_url=None):
         if not vo.MOXFIELD_RE.fullmatch(set_url):
             raise ValueError(f"lien Moxfield invalide : {set_url} (attendu : https://moxfield.com/decks/<id>)")
         links[set_stem] = set_url.rstrip("/")
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(links, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        donnees.ecrire_texte(p, json.dumps(links, indent=2, ensure_ascii=False) + "\n")
     return links
 
 
@@ -377,8 +376,7 @@ def _update_obsidian_json(path, change, what):
     except ValueError:
         print(f"{path} illisible : {what}.")
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(change(cfg), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    donnees.ecrire_texte(path, json.dumps(change(cfg), indent=2, ensure_ascii=False) + "\n")
 
 
 def write_graph_colors(vault):
@@ -611,8 +609,7 @@ def main(argv=None):
                                prints_of.get(c["name"], {}), pindex, rulings, in_code.get(vo.safe(c["name"])))
             (vault / "Cartes" / f"{vo.safe(c['name'])}.md").write_text(txt, encoding="utf-8")
         if args.rulings:
-            rcache_p.parent.mkdir(exist_ok=True)
-            rcache_p.write_text(json.dumps(rcache, ensure_ascii=False), encoding="utf-8")
+            donnees.ecrire_texte(rcache_p, json.dumps(rcache, ensure_ascii=False))
         print(f"{len(written)} note(s) de carte dans {lien(vault / 'Cartes')}")
     write_code_notes(vault)
     write_graph_colors(vault)
