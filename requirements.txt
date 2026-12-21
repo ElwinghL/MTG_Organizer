@@ -1,0 +1,4 @@
+# Paquets du venv local (.venv), installés par installer.sh / installer.ps1.
+# Planchers = versions testées. pyflakes sert seulement au développement (vérification du code).
+prompt_toolkit>=3.0.53
+pyflakes>=4.1.0
