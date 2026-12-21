@@ -89,7 +89,7 @@ def parse_card(raw):
     produced = {ch for ch in fields.get("produced", "").upper() if ch in COLORS + "C"}
     if not produced and "Land" in ctype:
         for m in re.finditer(r"\{T\}[^:\n]*:\s*Add ([^.\n]*)", text):
-            produced |= set(re.sub(r"[^WUBRGC]", "", m.group(1).upper()))
+            produced |= set(re.findall(r"\{([WUBRGC])\}", m.group(1).upper()))   # symboles seuls : pas le R de « or »
             if re.search(r"any (?:one )?color", m.group(1)):
                 produced |= set(COLORS)
     info = {
