@@ -3,10 +3,9 @@ Aucun fichier de src/ ne se lance seul ; chaque entrée prend la liste des optio
 (None vaut 0)."""
 import apercu_prints
 import cartes_custom
-from controleurs import deck, donnees
+from controleurs import deck, donnees, vault
 import sets_config
 import tts
-import vault_obsidian
 
 ENTREES = {
     "chaine": deck.chaine,
@@ -14,7 +13,7 @@ ENTREES = {
     "equilibrage": deck.equilibrage,
     "homogeneise": deck.homogeneisation,
     "relance": deck.relance,
-    "vault": vault_obsidian.main,
+    "vault": vault.main,
     "tts": tts.main,
     "sets": sets_config.main,
     "cartes-custom": cartes_custom.main,

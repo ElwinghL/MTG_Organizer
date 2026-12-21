@@ -223,8 +223,8 @@ class SortieDeLHomogeneisation(unittest.TestCase):
 
     def test_copie_sans_mise_a_jour_du_vault(self):
         vus = []
-        self.addCleanup(setattr, self.ctrl.vault_obsidian, "main", self.ctrl.vault_obsidian.main)
-        self.ctrl.vault_obsidian.main = vus.append
+        self.addCleanup(setattr, self.ctrl.vault, "main", self.ctrl.vault.main)
+        self.ctrl.vault.main = vus.append
         self.lancer(vault=True)
         self.assertEqual(vus, [])
         self.lancer("--nom", "Final.txt", vault=True)

@@ -8,7 +8,7 @@ import unittest
 from aide import FIXTURES
 from controleurs.deck import read_entries
 import homogeneise_sets as hs
-import vault_obsidian as vo
+from controleurs import vault as cv
 
 DECK = FIXTURES / "deck_cas_limites.txt"
 
@@ -106,12 +106,12 @@ class ExportMoxfieldAvecSideboard(unittest.TestCase):
 
     def test_manabase_et_vault_lisent_les_memes_99_cartes(self):
         mana = [(e["qty"], e["name"]) for e in read_entries(self.EXPORT) if e["name"]]
-        vault = [(q, n) for q, n, _s, _nm in vo.parse_deck(self.EXPORT)]
+        vault = [(q, n) for q, n, _s, _nm in cv.parse_deck(self.EXPORT)]
         self.assertEqual(sum(q for q, _n in mana), 99)
         self.assertEqual(mana, vault)
 
     def test_vault_lit_le_sideboard_a_part(self):
-        self.assertEqual([(q, n) for q, n, _s, _nm in vo.parse_deck(self.EXPORT, side=True)], self.SIDE)
+        self.assertEqual([(q, n) for q, n, _s, _nm in cv.parse_deck(self.EXPORT, side=True)], self.SIDE)
 
     def test_homogeneise_harmonise_aussi_le_sideboard(self):
         lignes = hs.parse_lines(self.EXPORT.read_text(encoding="utf-8"))
@@ -121,14 +121,14 @@ class ExportMoxfieldAvecSideboard(unittest.TestCase):
         self.assertIn({"raw": "SIDEBOARD:", "parsed": False}, lignes)
 
     def test_numero_the_list_et_foil(self):
-        cartes = {n: (s, nm) for _q, n, s, nm in vo.parse_deck(self.EXPORT)}
+        cartes = {n: (s, nm) for _q, n, s, nm in cv.parse_deck(self.EXPORT)}
         self.assertEqual(cartes["Bonder's Ornament"], ("PLST", "C20-67"))
         self.assertEqual(cartes["Breena, the Demagogue"], ("C21", "1"))
-        self.assertEqual(vo.parse_deck(self.EXPORT, side=True)[1][2:], ("BBD", "4"))
+        self.assertEqual(cv.parse_deck(self.EXPORT, side=True)[1][2:], ("BBD", "4"))
 
     def test_derniere_ligne_sans_saut_de_ligne(self):
         self.assertFalse(self.EXPORT.read_bytes().endswith(b"\n"))
-        self.assertEqual(vo.parse_deck(self.EXPORT, side=True)[-1][1], "Sol Ring")
+        self.assertEqual(cv.parse_deck(self.EXPORT, side=True)[-1][1], "Sol Ring")
 
 
 if __name__ == "__main__":

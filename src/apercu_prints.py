@@ -45,6 +45,7 @@ import homogeneise_sets as hs  # noqa: E402
 import sets_config as sc  # noqa: E402
 from controleurs import config  # noqa: E402
 import vault_obsidian as vo  # noqa: E402
+from controleurs import vault as cv  # noqa: E402
 from vault_obsidian import lookup  # noqa: E402
 
 WEB = Path(__file__).resolve().parent / "vues" / "web" / "apercu"
@@ -139,11 +140,10 @@ def card_prints(card, pindex, cfg):
 def all_tokens(oracle, find, links, prints):
     """{jeton: {"name", "decks": {deck: (set, num) choisi par l'algo}}} sur toutes les decklists
     (deck, sideboard et commandant), sans tenir compte des jetons forcés."""
-    vo.ARGS = argparse.Namespace(vault=str(vo.ROOT / "vault"))   # lu par load_history
     out = {}
     for f in sb.deck_files():
-        commander, _ = vo.deck_commander(f.stem, None, vo.last_manabase_cmd(f), oracle, find)
-        entries = vo.parse_deck(f) + vo.parse_deck(f, side=True) + [(1, commander, None, None)] * bool(commander)
+        commander, _ = cv.deck_commander(f.stem, None, cv.last_manabase_cmd(f), oracle, find)
+        entries = cv.parse_deck(f) + cv.parse_deck(f, side=True) + [(1, commander, None, None)] * bool(commander)
         for key, name, s, n in vo.deck_token_prints(entries, find, links, prints):
             out.setdefault(key, {"name": name, "decks": {}})["decks"][f.stem] = (s, n)
     return out
@@ -237,8 +237,7 @@ def serve(first, find, pindex, port, tok):
     oracle = tok[0]
 
     def deck_commander(deck):
-        vo.ARGS = argparse.Namespace(vault=str(vo.ROOT / "vault"))   # lu par load_history
-        return vo.deck_commander(deck.stem, None, vo.last_manabase_cmd(deck), oracle, find)[0]
+        return cv.deck_commander(deck.stem, None, cv.last_manabase_cmd(deck), oracle, find)[0]
 
     def deck_named(stem):
         return next((d for d in sb.deck_files() if d.stem == stem), None)
@@ -289,9 +288,9 @@ def serve(first, find, pindex, port, tok):
                 commander = deck_commander(deck)
                 cards = deck_cards(deck, find)
                 if commander and not any(e[1].lower() == commander.lower() for e in cards):
-                    _q, n, st, num = vo.commander_entry(deck.stem, commander)   # hors de decklist/
+                    _q, n, st, num = vo.commander_entry(deck.stem, commander, config.load_commanders())   # hors de decklist/
                     cards.insert(0, (1, n, st, num, find(n)))
-                main, side = vo.parse_deck(deck), vo.parse_deck(deck, side=True)
+                main, side = cv.parse_deck(deck), cv.parse_deck(deck, side=True)
                 side_only = {e[1].lower() for e in side} - {e[1].lower() for e in main}
                 img = f"/img_commandant?deck={quote(deck.stem)}" if config.commander_image(deck.stem) else None
                 # config relue à chaque requête (set ou impression changés depuis la page ou le menu) ; sous le

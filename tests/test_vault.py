@@ -6,6 +6,7 @@ from aide import FIXTURES, index_reel
 import scryfall_bulk as sb
 from controleurs import donnees
 import vault_obsidian as vo
+from controleurs import vault as cv
 
 A, B = FIXTURES / "vault_deck_a.txt", FIXTURES / "vault_deck_b.txt"
 SB = FIXTURES / "moxfield_sideboard.txt"
@@ -40,17 +41,17 @@ class Lecture(unittest.TestCase):
         self.assertIs(vo.LINE_RE, sb.LINE_RE)
 
     def test_deux_marqueurs(self):
-        noms = [n for _q, n, _s, _nm in vo.parse_deck(A)]
+        noms = [n for _q, n, _s, _nm in cv.parse_deck(A)]
         self.assertIn("Sol Ring", noms)
-        self.assertEqual(vo.parse_deck(A)[0], (1, "Sol Ring", "CMM", "400"))
+        self.assertEqual(cv.parse_deck(A)[0], (1, "Sol Ring", "CMM", "400"))
 
     def test_commentaires_et_entetes_ignores(self):
-        noms = [n for _q, n, _s, _nm in vo.parse_deck(A)]
+        noms = [n for _q, n, _s, _nm in cv.parse_deck(A)]
         self.assertNotIn("COMMANDER:", noms)
         self.assertFalse([n for n in noms if n.startswith("//")])
 
     def test_sans_set(self):
-        self.assertEqual(vo.parse_deck(B)[0], (1, "Sol Ring", None, None))
+        self.assertEqual(cv.parse_deck(B)[0], (1, "Sol Ring", None, None))
 
 
 class NomsDeFichiers(unittest.TestCase):
@@ -64,7 +65,7 @@ class NomsDeFichiers(unittest.TestCase):
 
 class AppartenanceAuxDecks(unittest.TestCase):
     def setUp(self):
-        self.cartes, self.kw_cartes, self.kw_decks, self.side = vo.deck_membership([A, B, SB], find, ["Flying"])
+        self.cartes, self.kw_cartes, self.kw_decks, self.side = cv.deck_membership([A, B, SB], find, ["Flying"])
 
     def test_carte_commune_liste_les_deux_decks(self):
         self.assertEqual(self.cartes["Sol Ring"], {"vault_deck_a", "vault_deck_b", "moxfield_sideboard"})
@@ -84,11 +85,11 @@ class AppartenanceAuxDecks(unittest.TestCase):
         self.assertEqual(self.kw_decks["Flying"], {"vault_deck_a"})
 
     def test_ordre_des_decks_sans_effet(self):
-        self.assertEqual(vo.deck_membership([SB, B, A], find, ["Flying"]), (self.cartes, self.kw_cartes,
+        self.assertEqual(cv.deck_membership([SB, B, A], find, ["Flying"]), (self.cartes, self.kw_cartes,
                                                                            self.kw_decks, self.side))
 
     def test_aucun_deck(self):
-        self.assertEqual(vo.deck_membership([], find, ["Flying"]), ({}, {}, {}, {}))
+        self.assertEqual(cv.deck_membership([], find, ["Flying"]), ({}, {}, {}, {}))
 
     def test_sideboard_a_part(self):
         self.assertEqual(self.side, {"Krav, the Unredeemed": {"moxfield_sideboard"},
@@ -159,19 +160,15 @@ class Roles(unittest.TestCase):
 
 class Presentation(unittest.TestCase):
     def setUp(self):
-        import argparse
         import tempfile
-        self._args = getattr(vo, "ARGS", None)
-        vo.ARGS = argparse.Namespace(cartes=False)
         self._cfg = tempfile.TemporaryDirectory()
 
     def tearDown(self):
-        vo.ARGS = self._args
         self._cfg.cleanup()
 
     def bloc(self, *cartes):
         groups = {"Sorcery": [(1, c["name"], c, None, None) for c in cartes]}
-        return "\n".join(vo.presentation_block("test", None, groups, {}, self._cfg.name))
+        return "\n".join(vo.presentation_block("test", None, groups, {}, cv.read_presentation("test", self._cfg.name)))
 
     def test_carte_d_origine_non_modifiee(self):
         self.bloc(LOAM)
@@ -207,7 +204,7 @@ class IdentiteDuDeck(unittest.TestCase):
             cf.COMMANDERS_FILE = Path(d) / "commandants.json"
             cf.COMMANDERS_FILE.write_text(json.dumps({"Deck_Sans_Rapport": ["Krav, the Unredeemed", "", ""]}))
             try:
-                nom, carte = vo.deck_commander("Deck_Sans_Rapport", None, None, CARTES, find)
+                nom, carte = cv.deck_commander("Deck_Sans_Rapport", None, None, CARTES, find)
             finally:
                 cf.COMMANDERS_FILE = vrai
         self.assertEqual((nom, carte), ("Krav, the Unredeemed", CARTES["krav, the unredeemed"]))
@@ -238,7 +235,7 @@ class RapportManabaseJson(unittest.TestCase):
             f = Path(d) / "Deck.manabase.json"
             f.write_text(json.dumps({"version": 2}), encoding="utf-8")
             with self.assertRaises(SystemExit):
-                vo.load_manabase_json(f)
+                cv.load_manabase_json(f)
 
     def test_commandant_lu_dans_le_json(self):
         import json, os, tempfile
@@ -250,7 +247,7 @@ class RapportManabaseJson(unittest.TestCase):
                                                                                 encoding="utf-8")
             os.chdir(d)
             try:
-                nom, carte = vo.deck_commander("Deck_Json_Seul", None, None, CARTES, find)
+                nom, carte = cv.deck_commander("Deck_Json_Seul", None, None, CARTES, find)
             finally:
                 os.chdir(avant)
         self.assertEqual((nom, carte), ("Krav, the Unredeemed", CARTES["krav, the unredeemed"]))
@@ -260,14 +257,13 @@ class ListeDuDeck(unittest.TestCase):
     def test_lien_vers_la_note_au_nom_scryfall(self):
         # « Fangorn Forest » (nom de la decklist) : la note est celle de Yavimaya ; un lien vers une note
         # absente créait une note vide au clic (Cheerful Osteomancer / Raise Dead contre // Raise Dead)
-        import argparse
-        ancien = getattr(vo, "ARGS", None), vo.FIND
-        vo.ARGS, vo.FIND = argparse.Namespace(cartes=True), find
+        ancien = vo.FIND
+        vo.FIND = find                                 # posé par le contrôleur avec --cartes
         try:
             self.assertEqual(vo.card_link("Fangorn Forest"), "[[Cartes/Yavimaya, Cradle of Growth|Fangorn Forest]]")
             self.assertEqual(vo.card_link("Carte Inconnue"), "Carte Inconnue")
         finally:
-            vo.ARGS, vo.FIND = ancien
+            vo.FIND = ancien
 
     def test_sections_de_la_note_de_deck_sont_des_types_connus(self):
         # un TYPE_ORDER redéfini en paires (nom, libellé) vidait la liste des notes de deck
@@ -281,7 +277,7 @@ class ImporteurTTS(unittest.TestCase):
     def liste(self, cartes, commandant=None, side=()):
         import tempfile
         with tempfile.TemporaryDirectory() as cfg:
-            L = vo.tts_block("G", commandant, cartes, find, cfg, side=side)
+            L = vo.tts_block("G", commandant, cartes, find, cv.tts_urls("G", None, cfg), side=side)
         i = L.index("```")
         return L[i + 1:L.index("```", i + 1)]
 
@@ -320,7 +316,7 @@ class ImporteurTTS(unittest.TestCase):
                  "e": "Legendary Planeswalker — Ajani", "f": "Enchantment", "g": "Artifact"}
         cartes = {n: {"name": n, "type": t} for n, t in types.items()}
         with __import__("tempfile").TemporaryDirectory() as cfg:
-            L = vo.tts_block("G", None, [(1, n, None, None) for n in "abcdefg"], cartes.get, cfg)
+            L = vo.tts_block("G", None, [(1, n, None, None) for n in "abcdefg"], cartes.get, cv.tts_urls("G", None, cfg))
         i = L.index("```")
         self.assertEqual(L[i + 1:L.index("```", i + 1)], [f"1 {n}" for n in "ecgfdba"])
 
@@ -360,7 +356,7 @@ class JetonsDuDeck(unittest.TestCase):
     def test_jetons_dans_le_bloc_sideboard_apres_un_commentaire(self):
         import tempfile
         with tempfile.TemporaryDirectory() as cfg:
-            L = vo.tts_block("G", None, [(1, "Sol Ring", None, None)], find, cfg, tokens=["1 Bear (TM19) 8"])
+            L = vo.tts_block("G", None, [(1, "Sol Ring", None, None)], find, cv.tts_urls("G", None, cfg), tokens=["1 Bear (TM19) 8"])
         self.assertEqual(L[L.index("```") + 1:L.index("```", L.index("```") + 1)],
                          ["1 Sol Ring", "", "Sideboard", "// Jetons", "1 Bear (TM19) 8"])
 
@@ -378,7 +374,7 @@ class DocumentationDuCode(unittest.TestCase):
                                            'def f():\n    """Fait f.\n    Suite."""\n    import beta\n')
         (self.tmp / "beta.py").write_text("class B: pass\n")
         (self.tmp / "test_a.py").write_text("import alpha\n")
-        self.notes = vo.code_notes([self.tmp / "alpha.py", self.tmp / "beta.py"], [self.tmp / "test_a.py"])
+        self.notes = cv.code_notes([self.tmp / "alpha.py", self.tmp / "beta.py"], [self.tmp / "test_a.py"])
 
     def test_liens_seulement_entre_modules_du_projet(self):
         a = self.notes["alpha"]
@@ -399,8 +395,8 @@ class DocumentationDuCode(unittest.TestCase):
         g.write_text(json.dumps({"showTags": True, "colorGroups": [{"query": "path:Notes", "color": {"a": 1, "rgb": 1}},
                                                                     {"query": "tag:#code", "color": {"a": 1, "rgb": 2}},
                                                                     {"query": "tag:#mtg", "color": {"a": 1, "rgb": 3}}]}))
-        vo.write_graph_colors(self.tmp)
-        vo.write_graph_colors(self.tmp)
+        cv.write_graph_colors(self.tmp)
+        cv.write_graph_colors(self.tmp)
         cfg = json.loads(g.read_text())
         self.assertTrue(cfg["showTags"])
         q = [x["query"] for x in cfg["colorGroups"]]
@@ -413,7 +409,7 @@ class DocumentationDuCode(unittest.TestCase):
         w = self.tmp / ".obsidian" / "workspace.json"
         w.parent.mkdir()
         w.write_text(json.dumps({"left": {"id": "x"}, "main": {"id": "y", "children": []}, "active": "z"}))
-        vo.write_graph_startup(self.tmp)
+        cv.write_graph_startup(self.tmp)
         cfg = json.loads(w.read_text())
         self.assertEqual(cfg["left"], {"id": "x"})
         leaf = cfg["main"]["children"][0]["children"][0]
@@ -431,7 +427,7 @@ class DocumentationDuCode(unittest.TestCase):
     def test_une_note_par_type_de_creature(self):
         cartes = {"Forest": {"type": "Basic Land — Forest"}, "Elf": {"type": "Creature — Elf Druid"},
                   "Doc": {"type": "Legendary Creature — Time Lord Doctor"}, "Bear": {"type": "Creature — Elf"}}
-        vo.write_creature_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A"}, "Doc": {"B"}, "Bear": {"B"}},
+        cv.write_creature_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A"}, "Doc": {"B"}, "Bear": {"B"}},
                                      cartes.get, True)
         self.assertEqual(sorted(p.name for p in (self.tmp / "Types-creatures").iterdir()),
                          ["Doctor.md", "Druid.md", "Elf.md", "Time Lord.md"])
@@ -446,7 +442,7 @@ class DocumentationDuCode(unittest.TestCase):
     def test_une_note_par_type(self):
         cartes = {"Forest": {"type": "Basic Land — Forest"}, "Elf": {"type": "Creature — Elf"},
                   "Bear": {"type": "Artifact Creature — Bear"}}
-        vo.write_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A", "B"}, "Bear": {"B"}}, cartes.get, True)
+        cv.write_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A", "B"}, "Bear": {"B"}}, cartes.get, True)
         self.assertEqual(sorted(p.name for p in (self.tmp / "Types").iterdir()), ["Créatures.md", "Terrains.md"])
         t = (self.tmp / "Types" / "Créatures.md").read_text()
         self.assertIn("tags: [type, creature]", t)
@@ -467,7 +463,7 @@ class ImpressionsJouees(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         (d / "A.txt").write_text("1 Bear (M21) 1\n1 Sans Set\n\nSIDEBOARD:\n1 Wolf (MID) 5\n")
         find = {"Bear": {"name": "Bear"}, "Sans Set": {"name": "Sans Set"}, "Wolf": {"name": "Wolf"}}.get
-        self.assertEqual(vo.deck_prints([d / "A.txt"], find),
+        self.assertEqual(cv.deck_prints([d / "A.txt"], find),
                          {"Bear": {"A": ("m21", "1")}, "Wolf": {"A": ("mid", "5")}})
 
     def test_illustration_partagee_affichee_une_fois_plus_jouee_d_abord(self):
@@ -513,12 +509,12 @@ class LiensCodeCartes(unittest.TestCase):
                                          "Y = 1  # [[Cartes/Bojuka Bog|Barrow-Downs]]\n")
 
     def test_lus_dans_les_commentaires_seulement(self):
-        self.assertEqual(vo.card_refs([self.tmp / "mod.py"]),
+        self.assertEqual(cv.card_refs([self.tmp / "mod.py"]),
                          {"mod": [(3, "Bojuka Bog", "imposés"), (3, "Urborg, Tomb of Yawgmoth", "imposés"),
                                   (4, "Bojuka Bog", "")]})
 
     def test_note_de_code_un_titre_par_carte(self):
-        n = vo.code_notes([self.tmp / "mod.py"])["mod"]
+        n = cv.code_notes([self.tmp / "mod.py"])["mod"]
         self.assertIn("## Cartes particulières\n\n### Bojuka Bog\n\n[[Cartes/Bojuka Bog|Bojuka Bog]]\n\n"
                       "- ligne 3 : imposés\n- ligne 4\n", n)
         self.assertIn("### Urborg, Tomb of Yawgmoth", n)
@@ -535,7 +531,7 @@ class LiensCodeCartes(unittest.TestCase):
 class LiensDuCodeValides(unittest.TestCase):
     def test_chaque_lien_du_code_mene_a_une_carte(self):
         oracle, _alias = index_reel()
-        by = vo.refs_by_card(vo.card_refs(vo.code_files()))
+        by = vo.refs_by_card(cv.card_refs(cv.code_files()))
         self.assertTrue(by)
         vo.resolve_card_refs(by, lambda n: oracle.get(n.lower()))
 
@@ -603,7 +599,7 @@ class ReglesMotsCles(unittest.TestCase):
         import tempfile
         from pathlib import Path
         with tempfile.TemporaryDirectory() as d:
-            vo.write_keyword_notes(Path(d), {"Flying": ["Bird"]}, {"Flying": ["A"]}, False, CR)
+            cv.write_keyword_notes(Path(d), {"Flying": ["Bird"]}, {"Flying": ["A"]}, False, CR)
             t = (Path(d) / "Mots-cles" / "Flying.md").read_text()
         self.assertNotIn("mtg.wiki", t)
         self.assertIn("## Règle\n\n702.9a Flying is an evasion ability.\n\nExample: A creature with flying.\n", t)
@@ -636,4 +632,4 @@ class RapportImpressionsJson(unittest.TestCase):
             f = Path(d) / "Deck.homogeneisation.json"
             f.write_text(json.dumps({"version": 2}), encoding="utf-8")
             with self.assertRaises(SystemExit):
-                vo.load_report_json(f, vo.HOMOGENEISATION_JSON_VERSION, "relancer l'homogénéisation")
+                cv.load_report_json(f, vo.HOMOGENEISATION_JSON_VERSION, "relancer l'homogénéisation")

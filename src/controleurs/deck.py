@@ -29,13 +29,12 @@ import json
 import sys
 from pathlib import Path
 
-from controleurs import config, donnees, ecrans, presse_papier
+from controleurs import config, donnees, ecrans, presse_papier, vault
 import equilibrage as eq
 import homogeneise_sets as hs
 import manabase as mb
 import synergie as syn
 from scryfall_bulk import lien
-import vault_obsidian
 import vues.texte as vt
 
 
@@ -348,7 +347,7 @@ def homogeneisation(argv):
         return
     hs.info("\nMise à jour du vault Obsidian ...")
     try:
-        vault_obsidian.main([str(path), "--cartes", "--rulings"])
+        vault.main([str(path), "--cartes", "--rulings"])
     except SystemExit as e:
         if e.code not in (None, 0):       # comme avant : decklist/ est écrite, le vault seul a échoué
             hs.warn(f"Vault Obsidian : échec ({e.code}).")
