@@ -1,6 +1,7 @@
 """Équilibrage d'un deck : rôles, catégories, suggestions, rapport, écran, branchement dans la chaîne."""
 import argparse
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -428,6 +429,7 @@ class Retraits(unittest.TestCase):
 class Analyse(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.vrai = cf.CONFIG_FILE
         cf.CONFIG_FILE = self.tmp / "sets_config.json"
         cf.CONFIG_FILE.with_name("choix_cartes.json").write_text(
@@ -740,6 +742,7 @@ class EcranDeck(unittest.TestCase):
 class Chaine(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.vrai = cf.CONFIG_FILE
         cf.CONFIG_FILE = self.tmp / "sets_config.json"
         from controleurs import donnees

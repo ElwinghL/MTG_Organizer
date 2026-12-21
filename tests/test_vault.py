@@ -1,5 +1,6 @@
 """Vault Obsidian : lecture des decklists, noms de fichiers, et liste des decks de chaque carte
 et de chaque mot-clé calculée sur TOUTES les decklists (fixtures/vault_deck_a.txt, vault_deck_b.txt)."""
+import shutil
 import unittest
 
 from aide import FIXTURES, index_reel
@@ -380,6 +381,7 @@ class DocumentationDuCode(unittest.TestCase):
         import tempfile
         from pathlib import Path
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         (self.tmp / "alpha.py").write_text('"""alpha.py — lit les [[wiki]] des decks."""\nimport json\n'
                                            'def f():\n    """Fait f.\n    Suite."""\n    import beta\n')
         (self.tmp / "beta.py").write_text("class B: pass\n")
@@ -471,6 +473,7 @@ class ImpressionsJouees(unittest.TestCase):
         import tempfile
         from pathlib import Path
         d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
         (d / "A.txt").write_text("1 Bear (M21) 1\n1 Sans Set\n\nSIDEBOARD:\n1 Wolf (MID) 5\n")
         find = {"Bear": {"name": "Bear"}, "Sans Set": {"name": "Sans Set"}, "Wolf": {"name": "Wolf"}}.get
         self.assertEqual(cv.deck_prints([d / "A.txt"], find),
@@ -495,6 +498,7 @@ class ImpressionsJouees(unittest.TestCase):
         from pathlib import Path
         import scryfall_bulk as sb
         f = Path(tempfile.mkdtemp()) / "bulk.jsonl.gz"
+        self.addCleanup(shutil.rmtree, f.parent, True)
         carte = {"set": "MID", "collector_number": "5", "set_name": "Midnight Hunt", "released_at": "2021",
                  "layout": "transform", "lang": "en", "card_faces": [
                      {"illustration_id": "r", "image_uris": {"small": "s-r", "art_crop": "a-r"}},
@@ -514,6 +518,7 @@ class LiensCodeCartes(unittest.TestCase):
         import tempfile
         from pathlib import Path
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         (self.tmp / "mod.py").write_text('"""Module."""\nX = "[[Cartes/Pas un commentaire]]"\n'
                                          "# [[Cartes/Bojuka Bog]] ; [[Cartes/Urborg, Tomb of Yawgmoth]] : imposés\n"
                                          "Y = 1  # [[Cartes/Bojuka Bog|Barrow-Downs]]\n")
