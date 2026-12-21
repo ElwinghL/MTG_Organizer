@@ -122,15 +122,14 @@ class ConfigRelueAChaqueHomogeneisation(unittest.TestCase):
     (entrée « sets », page d'aperçu, fichier modifié à la main) vaut pour la suivante."""
 
     def setUp(self):
-        import sets_config
-        from controleurs import deck as ctrl
-        self.sc, self.ctrl, self._vrai = sets_config, ctrl, sets_config.load_config
-        self.addCleanup(lambda: (setattr(sets_config, "load_config", self._vrai), hs.apply_config(self._vrai())))
+        from controleurs import config, deck as ctrl
+        self.config, self.ctrl, self._vrai = config, ctrl, config.load_config
+        self.addCleanup(lambda: (setattr(config, "load_config", self._vrai), hs.apply_config(self._vrai())))
 
     def test_config_changee_entre_deux_homogeneisations(self):
         cfg = {"favoris": ["sos"], "interdits": ["tmc"], "bannis": ["sld"], "terrains": "sos",
                "impressions": {"sol ring": ["cmm", "400"]}}
-        self.sc.load_config = lambda: cfg
+        self.config.load_config = lambda: cfg
         with self.assertRaises(SystemExit):            # liste absente : arrêt après la relecture de la config
             self.ctrl.homogeneisation(["absente.txt"])
         self.assertEqual((hs.PREFERRED_SETS, hs.BANNED_SETS, hs.HARD_BANNED_SETS, hs.LAND_FORCED_SET),
@@ -141,6 +140,112 @@ class ConfigRelueAChaqueHomogeneisation(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.ctrl.homogeneisation(["absente.txt"])
         self.assertEqual((hs.PREFERRED_SETS, hs.FORCED_PRINTS["sol ring"]), (["fdn"], ("sld", "1494")))
+
+
+def impression(set_code, num, **k):
+    p = {"set": set_code, "num": num, "frame": "2015", "border_color": "black", "full_art": False,
+         "textless": False, "frame_effects": [], "finishes": ["nonfoil", "foil"], "promo_types": [],
+         "digital": False, "set_type": "expansion", "usd": None}
+    p.update(k)
+    return p
+
+
+class HomogeneisationSurUnIndexFactice(unittest.TestCase):
+    """hs.homogenise rend tout ce que lisent bilan_final et controleurs/deck.py (une clé renommée les casserait)."""
+    ORACLE = {"ours": {"name": "Ours", "type": "Creature — Bear", "prints": [impression("m21", "1")]},
+              "chef": {"name": "Chef", "type": "Legendary Creature — Human", "prints": [impression("m21", "2")]}}
+
+    def tearDown(self):
+        hs.build_index({}, {})          # vide les tables globales remplies par l'index factice
+
+    def test_lignes_commandant_et_decomptes(self):
+        import contextlib
+        import io
+        a = hs.parser().parse_args(["Deck.txt", "--commandant", "Chef"])
+        cherches = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = hs.homogenise(a, "1 Chef (M21) 2\n1 Ours (ELD) 9\n1 Inconnue\n", "Deck", self.ORACLE, {},
+                                fuzzy=lambda n: cherches.append(n))
+            hs.bilan_final(res)
+        self.assertEqual(res["lignes"], ["1 Ours (M21) 1", "1 Inconnue"])          # commandant sorti de la liste
+        self.assertEqual(res["commandant"], ("Chef", "M21", "2"))
+        self.assertEqual(cherches, ["Inconnue"])                                 # recherche Scryfall des introuvables
+        self.assertEqual((res["changes"], res["inchangees"], res["introuvables"]), (1, 1, 1))
+        self.assertEqual(res["rapport_json"]["rapport"], res["rapport"])
+        self.assertIsNone(res["illustration"])
+
+
+class SortieDeLHomogeneisation(unittest.TestCase):
+    """deck.homogeneisation choisit le fichier écrit : une erreur ici écraserait la liste d'entrée (decklist/ n'est
+    pas suivi par git)."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        from controleurs import config, deck as ctrl, donnees
+        self.ctrl = ctrl
+        self._dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dossier.cleanup)
+        self.tmp = Path(self._dossier.name)
+        (self.tmp / "rapports").mkdir()
+        self.commandants = []
+        res = {"lignes": ["1 Ours (M21) 1"], "commandant": ("Chef", "M21", "2"), "rapport": {},
+               "rapport_json": {"rapport": {}}, "illustration": None, "changes": 1, "inchangees": 0,
+               "introuvables": 0, "basiques_changes": 0, "basiques_absents": set()}
+        for mod, nom, val in [(hs, "homogenise", lambda *a, **k: res), (hs, "bilan_final", lambda r: None),
+                              (hs, "afficher_config", lambda: None),
+                              (donnees, "download_bulk_file", lambda **k: None),
+                              (donnees, "get_shared_index", lambda: ({}, {})),
+                              (donnees, "reports_dir", lambda: self.tmp / "rapports"),
+                              (ctrl.vt, "sets_choisis_texte", lambda d: "sets\n"),
+                              (ctrl.vt, "homogeneisation_texte", lambda d: "rapport\n"),
+                              (config, "set_commander", lambda *a: self.commandants.append(a))]:
+            self.addCleanup(setattr, mod, nom, getattr(mod, nom))
+            setattr(mod, nom, val)
+        self.entree = self.tmp / "Deck.txt"
+        self.entree.write_text("1 Ours\n", encoding="utf-8")
+
+    def lancer(self, *opts, vault=False):
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.ctrl.homogeneisation([str(self.entree), "--sortie", str(self.tmp), "--no-clipboard",
+                                       *([] if vault else ["--no-vault"]), *opts])
+
+    def test_meme_dossier_sans_ecraser_copie_dans_rapports(self):
+        # dans decklist/, deck_files prendrait la copie pour un deck (relance, vault, aperçu)
+        self.lancer()
+        self.assertEqual(self.entree.read_text(encoding="utf-8"), "1 Ours\n")
+        self.assertEqual((self.tmp / "rapports" / "Deck.homogene.txt").read_text(encoding="utf-8"),
+                         "1 Ours (M21) 1\n")
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["Deck.txt", "rapports"])
+        self.assertEqual(self.commandants, [("Deck", "Chef", "M21", "2")])
+
+    def test_copie_sans_mise_a_jour_du_vault(self):
+        vus = []
+        self.addCleanup(setattr, self.ctrl.vault, "main", self.ctrl.vault.main)
+        self.ctrl.vault.main = vus.append
+        self.lancer(vault=True)
+        self.assertEqual(vus, [])
+        self.lancer("--nom", "Final.txt", vault=True)
+        self.assertEqual(vus, [[str(self.tmp / "Final.txt"), "--cartes", "--rulings"]])
+
+    def test_ecraser_remplace_l_entree(self):
+        self.lancer("--ecraser")
+        self.assertEqual(self.entree.read_text(encoding="utf-8"), "1 Ours (M21) 1\n")
+
+    def test_sans_rapports_rien_dans_rapports(self):
+        self.lancer("--sans-rapports", "--nom", "Final.txt")
+        self.assertEqual(list((self.tmp / "rapports").iterdir()), [])
+
+    def test_rapports_ecrits(self):
+        self.lancer("--nom", "Final.txt")
+        self.assertEqual(sorted(p.name for p in (self.tmp / "rapports").iterdir()),
+                         ["Deck.homogeneisation.json", "Deck.rapport.txt", "Deck.sets_choisis.txt"])
+
+    def test_commandant_enregistre_sous_le_nom_du_fichier_ecrit(self):
+        self.lancer("--nom", "Final.txt")
+        self.assertEqual(self.commandants, [("Final", "Chef", "M21", "2")])
 
 
 if __name__ == "__main__":

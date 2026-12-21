@@ -31,6 +31,7 @@ Depuis le 20 juillet 2026 Scryfall ne fournit plus que du JSONL compressé
 import gzip
 import json
 import lzma
+import os
 import pickle
 import re
 import sys
@@ -330,6 +331,50 @@ def download_rulings(force=False):
 # Cache d'index (mutualisé : chaque outil y range l'index qu'il construit)
 # ---------------------------------------------------------------------------
 
+def lire_historique(path):
+    """Lancements historisés d'un fichier .historique.jsonl (un objet JSON par ligne), lus par la chaîne et le vault.
+    Fichier absent : historique vide. Ligne illisible : arrêt avec fichier et numéro, sinon on reprendrait sans
+    bruit des options plus anciennes."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    try:
+        lignes = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as e:
+        sys.exit(f"Historique illisible : {path} ({e}).")
+    out = []
+    for n, ln in enumerate(lignes, 1):
+        if not ln.strip():
+            continue
+        try:
+            e = json.loads(ln)
+        except ValueError as err:
+            e, why = None, err
+        else:
+            why = "objet attendu"
+        if not isinstance(e, dict):
+            sys.exit(f"{path}, ligne {n} illisible ({why}) : corrige ou supprime cette ligne, puis relance.")
+        out.append(e)
+    return out
+
+
+def ecrire_texte(path, text):
+    """Écrit text (UTF-8) dans path sans jamais laisser un fichier vide ou coupé (Ctrl+C, plantage, disque plein) :
+    fichier temporaire dans le même dossier, écrit jusqu'au disque, puis os.replace, qui remplace d'un coup."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.part")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def _bulk_fingerprint():
     st = CACHE_FILE.stat()
     return (st.st_mtime_ns, st.st_size)
@@ -339,20 +384,25 @@ def _index_path(name):
     return CACHE_FILE.with_name(f"{CACHE_FILE.name}.{name}.idx")
 
 
-def load_index(name, signature):
-    """Renvoie l'index mis en cache, ou None s'il est absent / périmé
-    (bulk modifié, ou code/réglages différents)."""
+def load_index(name, signature, lecture_seule=False):
+    """Renvoie l'index mis en cache, ou None s'il est absent / périmé (bulk modifié, ou code/réglages différents).
+    Illisible (fichier coupé, abîmé) : message puis None, l'appelant le reconstruit ; en lecture seule, RuntimeError
+    (un test sur l'index réel doit échouer, pas être ignoré comme si l'index manquait)."""
     path = _index_path(name)
     if not path.exists() or not CACHE_FILE.exists():
         return None
     try:
         with open(path, "rb") as f:
             blob = pickle.load(f)
-        if blob.get("bulk") == _bulk_fingerprint() and blob.get("sig") == signature:
-            return blob["data"]
-    except Exception:
-        pass
-    return None
+        fresh = blob.get("bulk") == _bulk_fingerprint() and blob.get("sig") == signature
+        return blob["data"] if fresh else None
+    except Exception as e:         # pickle lève des types variés (UnpicklingError, EOFError, ...) sur un fichier abîmé
+        if lecture_seule:
+            raise RuntimeError(f"{path} illisible ({type(e).__name__}: {e}) : relance la chaîne pour le "
+                               "reconstruire") from e
+        print(_c("33", f"Cache d'index {path.name} illisible ({type(e).__name__}: {e}) : reconstruction."),
+              flush=True)
+        return None
 
 
 def save_index(name, signature, data):
@@ -413,14 +463,20 @@ def load_custom_cards(folder=None):
     return cards, errors
 
 
-def get_shared_index(force=False):
+def get_shared_index(force=False, lecture_seule=False):
     """Renvoie (oracle, alias) + complément MTGJSON + cartes personnalisées. Reconstruit seulement si le bulk a
-    changé (ou si force=True). Télécharge le bulk s'il est absent."""
+    changé (ou si force=True). Télécharge le bulk s'il est absent.
+    lecture_seule : None plutôt que télécharger ou reconstruire (les tests sur l'index réel ne doivent jamais
+    écrire dans scryfall_data/)."""
     if not CACHE_FILE.exists():
+        if lecture_seule:
+            return None
         print(_c("33", "Fichier Scryfall absent : téléchargement automatique."), flush=True)
         download_bulk_file()
     sig = sb.make_signature(sb.build_shared, sb._front_type, sb.SKIP_LAYOUTS)
-    data = None if force else load_index("shared", sig)
+    data = None if force else load_index("shared", sig, lecture_seule)
+    if data is None and lecture_seule:
+        return None
     if data is not None:
         print(_c("32", "Index Scryfall rechargé depuis le cache partagé "
                        "(bulk inchangé) : indexation sautée.\n"), flush=True)
@@ -600,11 +656,27 @@ def diagnostic():
     return ok
 
 
+def scryfall_parser():
+    """Options de l'entrée « scryfall » (leur aide est aussi celle du menu du lanceur)."""
+    import argparse
+    ap = argparse.ArgumentParser(prog="lanceur.py scryfall",
+                                 description="Télécharge / met à jour le fichier Scryfall puis prépare l'index partagé.")
+    ap.add_argument("--info", action="store_true", help="Affiche l'emplacement et l'âge du cache")
+    ap.add_argument("--diagnostic", action="store_true",
+                    help="Vérifie que l'API Scryfall répond et que son format n'a pas changé (rien n'est téléchargé)")
+    ap.add_argument("--refresh", action="store_true",
+                    help="Retélécharge seulement si Scryfall ou MTGJSON a une version plus récente")
+    ap.add_argument("--force", action="store_true", help="Retélécharge sans condition")
+    ap.add_argument("--sans-index", action="store_true", help="Ne prépare pas l'index partagé (téléchargement seul)")
+    return ap
+
+
 def main(argv):
     """Entrée « Données Scryfall » du lanceur : téléchargement (--refresh, --force), --info, --diagnostic."""
-    if "--diagnostic" in argv:
+    a = scryfall_parser().parse_args(argv)
+    if a.diagnostic:
         sys.exit(0 if diagnostic() else 1)
-    if "--info" in argv:
+    if a.info:
         if CACHE_FILE.exists():
             age = (time.time() - CACHE_FILE.stat().st_mtime) / 86400
             print(f"{CACHE_FILE} — {CACHE_FILE.stat().st_size / 1e6:.0f} Mo, "
@@ -617,9 +689,8 @@ def main(argv):
         else:
             print(f"Pas de cache (sera créé ici : {CACHE_FILE})")
     else:
-        download_bulk_file(force_refresh="--refresh" in argv,
-                           force="--force" in argv)
-        if "--sans-index" not in argv:
+        download_bulk_file(force_refresh=a.refresh, force=a.force)
+        if not a.sans_index:
             # Prépare tout de suite l'index partagé : les autres outils
             # (manabase, homogénéisation, aperçu, lanceur) démarrent
             # ensuite instantanément, sans indexation au premier lancement.

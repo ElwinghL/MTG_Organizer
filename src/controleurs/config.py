@@ -1,0 +1,194 @@
+"""Préférences de l'utilisateur dans config/ : sets_config.json (sets, impressions, jetons), choix_cartes.json (choix de
+cartes), commandants.json (impression du commandant de chaque deck) et journal_choix.jsonl. Seul code qui lit ou
+écrit ces fichiers ; les modèles sets_config, choix_cartes et journal_choix travaillent sur les données.
+
+Un JSON invalide arrête les scripts : repartir des valeurs par défaut écraserait les choix à la sauvegarde suivante."""
+import json
+import sys
+
+import choix_cartes as cc
+import sets_config as sc
+from controleurs.donnees import ROOT, ecrire_texte
+
+CONFIG_FILE = ROOT / "config" / "sets_config.json"
+COMMANDERS_FILE = ROOT / "config" / "commandants.json"
+_OLD_CONFIG_FILE = ROOT / "sets_config.json"      # ancien emplacement (racine)
+JOURNAL_FILE = "journal_choix.jsonl"              # dans config/, à côté de sets_config.json
+
+
+def _migrate_old_config():
+    """Déplace l'ancien sets_config.json de la racine vers config/."""
+    try:
+        if _OLD_CONFIG_FILE.exists() and not CONFIG_FILE.exists():
+            CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+            _OLD_CONFIG_FILE.replace(CONFIG_FILE)
+    except OSError:
+        pass
+
+
+_migrate_old_config()
+
+
+def _read(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        return {}                  # fichier absent
+    except ValueError as e:        # ne jamais repartir de valeurs vides : une sauvegarde les écraserait
+        sys.exit(f"{path} invalide ({e}) : corrige le fichier puis relance.")
+
+
+def _write(path, data):
+    ecrire_texte(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+# ---------------------------------------------------------------------------
+# sets_config.json
+# ---------------------------------------------------------------------------
+
+def load_config():
+    """Réglages des sets (sets_config.normalise) ; valeurs par défaut si le fichier est absent."""
+    migrate()                      # choix de cartes d'avant (terrains_bannis...) : partis avant toute sauvegarde
+    data = _read(CONFIG_FILE)
+    try:
+        return sc.normalise(data)
+    except ValueError as e:
+        sys.exit(f"{CONFIG_FILE} invalide ({e}) : corrige le fichier puis relance.")
+
+
+def save_config(cfg):
+    _write(CONFIG_FILE, cfg)
+
+
+# ---------------------------------------------------------------------------
+# commandants.json
+# ---------------------------------------------------------------------------
+
+def _raw_commanders():
+    return _read(COMMANDERS_FILE)
+
+
+def load_commanders():
+    """{deck : [carte, set, numéro]} : impression du commandant, gardée hors de decklist/ (bulk edit Moxfield).
+    Écrit par l'homogénéisation (chaîne avec --commander) et par la page d'aperçu (apercu_prints.py).
+    Un 4e élément (image, voir commander_image) est ignoré ici."""
+    return {str(k): [str(x) for x in v[:3]] for k, v in _raw_commanders().items()
+            if isinstance(v, list) and len(v) >= 3}
+
+
+def commander_image(stem):
+    """Chemin de l'image du commandant (4e élément, relatif à la racine du projet), ou None.
+    Sert aux commandants maison, qui n'ont pas d'image Scryfall."""
+    v = _raw_commanders().get(stem)
+    return ROOT / v[3] if isinstance(v, list) and len(v) >= 4 and v[3] else None
+
+
+def set_commander(stem, name, set_code, num):
+    """Remplace carte, set et numéro ; garde l'image (4e élément) notée à la main."""
+    data = _raw_commanders()
+    old = data.get(stem)
+    data[stem] = [name, (set_code or "").upper(), num or ""] + (old[3:] if isinstance(old, list) else [])
+    _write(COMMANDERS_FILE, data)
+
+
+# ---------------------------------------------------------------------------
+# choix_cartes.json (format : docstring de choix_cartes.py)
+# ---------------------------------------------------------------------------
+
+def choix_file():
+    """config/choix_cartes.json, à côté de sets_config.json : un test qui déplace l'un déplace l'autre."""
+    return CONFIG_FILE.with_name("choix_cartes.json")
+
+
+def migrate():
+    """Déplace une fois les choix rangés autrefois dans sets_config.json vers choix_cartes.json. Une même clé
+    dans les deux fichiers : arrêt, sans rien toucher (à trancher à la main)."""
+    old = _read(CONFIG_FILE)
+    moved = {k: old[k] for k in cc.KEYS if k in old}
+    if not moved:
+        return
+    new = _read(choix_file())
+    both = sorted(set(moved) & set(new))
+    if both:
+        sys.exit(f"{', '.join(both)} : à la fois dans {CONFIG_FILE} et {choix_file()} ; garde une seule "
+                 f"version (dans {choix_file().name}), puis relance.")
+    _write(choix_file(), {**new, **moved})
+    _write(CONFIG_FILE, {k: v for k, v in old.items() if k not in moved})
+    print(f"Choix de cartes ({', '.join(moved)}) déplacés de {CONFIG_FILE.name} vers {choix_file().name}.",
+          flush=True)
+
+
+def load_choix():
+    """{clé : valeur} pour toutes les clés de choix_cartes.KEYS (choix_cartes.normalise)."""
+    migrate()
+    data = _read(choix_file())
+    try:
+        return cc.normalise(data)
+    except ValueError as e:
+        sys.exit(f"{choix_file()} invalide ({e}) : corrige le fichier puis relance.")
+
+
+def save_choix(c):
+    _write(choix_file(), c)
+
+
+def _modifier(change, *args):
+    """Lecture, modification par le modèle, écriture seulement si les choix ont changé."""
+    c = load_choix()
+    if change(c, *args):
+        save_choix(c)
+
+
+def ban_land(name):
+    """Terrain banni de la manabase, pour tous les decks (touche b de l'écran des terrains)."""
+    _modifier(cc.ajouter_partout, "terrains_bannis", name)
+
+
+def ban_suggestion_all(name):
+    """Carte bannie des suggestions de l'équilibrage, pour tous les decks (touche b)."""
+    _modifier(cc.ajouter_partout, "suggestions_bannies_partout", name)
+
+
+def ban_suggestion(deck, name):
+    """Carte bannie des suggestions de l'équilibrage, pour ce deck seulement (touche e)."""
+    _modifier(cc.ajouter_au_deck, "suggestions_bannies", deck, name)
+
+
+def exclude_land(deck, name):
+    """Terrain plus jamais proposé en ajout pour ce deck, sans être banni des autres (touche e)."""
+    _modifier(cc.ajouter_au_deck, "terrains_exclus", deck, name)
+
+
+def unlock_land(deck, name):
+    """Terrain du deck verrouillé (règle de prudence) rendu remplaçable pour ce deck (touche d)."""
+    _modifier(cc.ajouter_au_deck, "terrains_deverrouilles", deck, name)
+
+
+def retire_land(deck, name):
+    """Terrain imposé (Urborg, Gond Gate..., ou plancher d'un basique) retiré de ce deck (touche r)."""
+    _modifier(cc.ajouter_au_deck, "terrains_retires", deck, name)
+
+
+def mark_core(deck, name):
+    """Carte du cœur de ce deck : jamais proposée au retrait par l'équilibrage (touche c)."""
+    _modifier(cc.ajouter_au_deck, "coeur", deck, name)
+
+
+def unmark_core(deck, name):
+    """Retire une carte du cœur de ce deck (touche c de l'écran « deck complet »)."""
+    _modifier(cc.retirer_du_coeur, deck, name)
+
+
+def set_floor(deck, name, n):
+    """Plancher d'un basique fixé à la main pour ce deck (touche p de l'écran des terrains)."""
+    _modifier(cc.fixer_plancher, deck, name, n)
+
+
+# ---------------------------------------------------------------------------
+# journal_choix.jsonl (format : docstring de journal_choix.py)
+# ---------------------------------------------------------------------------
+
+def ecrire_journal(lines):
+    """Ajoute des lignes au journal, jamais réécrit."""
+    with open(CONFIG_FILE.parent / JOURNAL_FILE, "a", encoding="utf-8") as f:
+        f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in lines)

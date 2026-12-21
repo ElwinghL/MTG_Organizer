@@ -1,11 +1,14 @@
 """Vault Obsidian : lecture des decklists, noms de fichiers, et liste des decks de chaque carte
 et de chaque mot-clé calculée sur TOUTES les decklists (fixtures/vault_deck_a.txt, vault_deck_b.txt)."""
+import shutil
 import unittest
 
-from aide import FIXTURES
+from aide import FIXTURES, index_reel
 import scryfall_bulk as sb
 from controleurs import donnees
 import vault_obsidian as vo
+from vues import notes as vn
+from controleurs import vault as cv
 
 A, B = FIXTURES / "vault_deck_a.txt", FIXTURES / "vault_deck_b.txt"
 SB = FIXTURES / "moxfield_sideboard.txt"
@@ -40,17 +43,17 @@ class Lecture(unittest.TestCase):
         self.assertIs(vo.LINE_RE, sb.LINE_RE)
 
     def test_deux_marqueurs(self):
-        noms = [n for _q, n, _s, _nm in vo.parse_deck(A)]
+        noms = [n for _q, n, _s, _nm in cv.parse_deck(A)]
         self.assertIn("Sol Ring", noms)
-        self.assertEqual(vo.parse_deck(A)[0], (1, "Sol Ring", "CMM", "400"))
+        self.assertEqual(cv.parse_deck(A)[0], (1, "Sol Ring", "CMM", "400"))
 
     def test_commentaires_et_entetes_ignores(self):
-        noms = [n for _q, n, _s, _nm in vo.parse_deck(A)]
+        noms = [n for _q, n, _s, _nm in cv.parse_deck(A)]
         self.assertNotIn("COMMANDER:", noms)
         self.assertFalse([n for n in noms if n.startswith("//")])
 
     def test_sans_set(self):
-        self.assertEqual(vo.parse_deck(B)[0], (1, "Sol Ring", None, None))
+        self.assertEqual(cv.parse_deck(B)[0], (1, "Sol Ring", None, None))
 
 
 class NomsDeFichiers(unittest.TestCase):
@@ -64,7 +67,7 @@ class NomsDeFichiers(unittest.TestCase):
 
 class AppartenanceAuxDecks(unittest.TestCase):
     def setUp(self):
-        self.cartes, self.kw_cartes, self.kw_decks, self.side = vo.deck_membership([A, B, SB], find, ["Flying"])
+        self.cartes, self.kw_cartes, self.kw_decks, self.side = cv.deck_membership([A, B, SB], find, ["Flying"])
 
     def test_carte_commune_liste_les_deux_decks(self):
         self.assertEqual(self.cartes["Sol Ring"], {"vault_deck_a", "vault_deck_b", "moxfield_sideboard"})
@@ -84,11 +87,11 @@ class AppartenanceAuxDecks(unittest.TestCase):
         self.assertEqual(self.kw_decks["Flying"], {"vault_deck_a"})
 
     def test_ordre_des_decks_sans_effet(self):
-        self.assertEqual(vo.deck_membership([SB, B, A], find, ["Flying"]), (self.cartes, self.kw_cartes,
+        self.assertEqual(cv.deck_membership([SB, B, A], find, ["Flying"]), (self.cartes, self.kw_cartes,
                                                                            self.kw_decks, self.side))
 
     def test_aucun_deck(self):
-        self.assertEqual(vo.deck_membership([], find, ["Flying"]), ({}, {}, {}, {}))
+        self.assertEqual(cv.deck_membership([], find, ["Flying"]), ({}, {}, {}, {}))
 
     def test_sideboard_a_part(self):
         self.assertEqual(self.side, {"Krav, the Unredeemed": {"moxfield_sideboard"},
@@ -159,19 +162,15 @@ class Roles(unittest.TestCase):
 
 class Presentation(unittest.TestCase):
     def setUp(self):
-        import argparse
         import tempfile
-        self._args = getattr(vo, "ARGS", None)
-        vo.ARGS = argparse.Namespace(cartes=False)
         self._cfg = tempfile.TemporaryDirectory()
 
     def tearDown(self):
-        vo.ARGS = self._args
         self._cfg.cleanup()
 
     def bloc(self, *cartes):
         groups = {"Sorcery": [(1, c["name"], c, None, None) for c in cartes]}
-        return "\n".join(vo.presentation_block("test", None, groups, {}, self._cfg.name))
+        return "\n".join(vn.presentation_block("test", None, groups, {}, cv.read_presentation("test", self._cfg.name)))
 
     def test_carte_d_origine_non_modifiee(self):
         self.bloc(LOAM)
@@ -182,6 +181,15 @@ class Voltron(unittest.TestCase):
     def test_protection_seule_pas_voltron(self):
         allc = [(1, c["name"], c) for c in (GREAVES, PARIAH, SPLITTER)]
         self.assertEqual(vo.voltron_pieces(allc), ["Bonesplitter"])
+
+
+class OrdreDesArchetypes(unittest.TestCase):
+    def test_meme_cout_trie_par_nom(self):
+        # Sans le nom en clé secondaire, l'ordre suivait le hachage de l'ensemble et changeait à chaque lancement.
+        noms = ["Zeta", "Alpha", "Mu", "Beta", "Omega", "Kappa", "Delta"]
+        allc = [(1, n, {"name": n, "cmc": 2, "type": "Creature", "text": "lifelink"}) for n in noms]
+        arch = {k: ns for k, _n, ns in vo.detect_archetypes(allc, None, {})}
+        self.assertEqual(arch["gain de vie"], sorted(noms))
 
 
 class IdentiteDuDeck(unittest.TestCase):
@@ -201,15 +209,15 @@ class IdentiteDuDeck(unittest.TestCase):
     def test_commandant_note_dans_commandants_json(self):
         import json, tempfile
         from pathlib import Path
-        import sets_config as sc
-        vrai = sc.COMMANDERS_FILE
+        from controleurs import config as cf
+        vrai = cf.COMMANDERS_FILE
         with tempfile.TemporaryDirectory() as d:
-            sc.COMMANDERS_FILE = Path(d) / "commandants.json"
-            sc.COMMANDERS_FILE.write_text(json.dumps({"Deck_Sans_Rapport": ["Krav, the Unredeemed", "", ""]}))
+            cf.COMMANDERS_FILE = Path(d) / "commandants.json"
+            cf.COMMANDERS_FILE.write_text(json.dumps({"Deck_Sans_Rapport": ["Krav, the Unredeemed", "", ""]}))
             try:
-                nom, carte = vo.deck_commander("Deck_Sans_Rapport", None, None, CARTES, find)
+                nom, carte = cv.deck_commander("Deck_Sans_Rapport", None, None, CARTES, find)
             finally:
-                sc.COMMANDERS_FILE = vrai
+                cf.COMMANDERS_FILE = vrai
         self.assertEqual((nom, carte), ("Krav, the Unredeemed", CARTES["krav, the unredeemed"]))
 
 
@@ -222,7 +230,7 @@ class RapportManabaseJson(unittest.TestCase):
                 "rapport": rapport(**k)}
 
     def test_note_depuis_les_donnees(self):
-        note = vo.synth_manabase(self.data(echanges={
+        note = vn.synth_manabase(self.data(echanges={
             "score_avant": 0.8, "score_apres": 0.85, "multicolores": [0, 1], "familles": [], "fetch_pv": None,
             "retraits": [{"nom": "Plains", "qte": 1}], "ajouts": [{"nom": "Mistveil Plains", "qte": 1, "desc": "dual"}]}))
         for attendu in ("commandant : Krav, the Unredeemed", "80.0% → 85.0%", "- **−1** Plains",
@@ -238,7 +246,7 @@ class RapportManabaseJson(unittest.TestCase):
             f = Path(d) / "Deck.manabase.json"
             f.write_text(json.dumps({"version": 2}), encoding="utf-8")
             with self.assertRaises(SystemExit):
-                vo.load_manabase_json(f)
+                cv.load_manabase_json(f)
 
     def test_commandant_lu_dans_le_json(self):
         import json, os, tempfile
@@ -250,7 +258,7 @@ class RapportManabaseJson(unittest.TestCase):
                                                                                 encoding="utf-8")
             os.chdir(d)
             try:
-                nom, carte = vo.deck_commander("Deck_Json_Seul", None, None, CARTES, find)
+                nom, carte = cv.deck_commander("Deck_Json_Seul", None, None, CARTES, find)
             finally:
                 os.chdir(avant)
         self.assertEqual((nom, carte), ("Krav, the Unredeemed", CARTES["krav, the unredeemed"]))
@@ -260,18 +268,17 @@ class ListeDuDeck(unittest.TestCase):
     def test_lien_vers_la_note_au_nom_scryfall(self):
         # « Fangorn Forest » (nom de la decklist) : la note est celle de Yavimaya ; un lien vers une note
         # absente créait une note vide au clic (Cheerful Osteomancer / Raise Dead contre // Raise Dead)
-        import argparse
-        ancien = getattr(vo, "ARGS", None), vo.FIND
-        vo.ARGS, vo.FIND = argparse.Namespace(cartes=True), find
+        ancien = vn.FIND
+        vn.FIND = find                                 # posé par le contrôleur avec --cartes
         try:
-            self.assertEqual(vo.card_link("Fangorn Forest"), "[[Cartes/Yavimaya, Cradle of Growth|Fangorn Forest]]")
-            self.assertEqual(vo.card_link("Carte Inconnue"), "Carte Inconnue")
+            self.assertEqual(vn.card_link("Fangorn Forest"), "[[Cartes/Yavimaya, Cradle of Growth|Fangorn Forest]]")
+            self.assertEqual(vn.card_link("Carte Inconnue"), "Carte Inconnue")
         finally:
-            vo.ARGS, vo.FIND = ancien
+            vn.FIND = ancien
 
     def test_sections_de_la_note_de_deck_sont_des_types_connus(self):
         # un TYPE_ORDER redéfini en paires (nom, libellé) vidait la liste des notes de deck
-        self.assertTrue(all(t in vo.TYPE_FR and (t == "Commandant" or t in vo.TYPE_TAG) for t in vo.TYPE_ORDER))
+        self.assertTrue(all(t in vn.TYPE_FR and (t == "Commandant" or t in vn.TYPE_TAG) for t in vn.TYPE_ORDER))
 
 
 class ImporteurTTS(unittest.TestCase):
@@ -281,7 +288,7 @@ class ImporteurTTS(unittest.TestCase):
     def liste(self, cartes, commandant=None, side=()):
         import tempfile
         with tempfile.TemporaryDirectory() as cfg:
-            L = vo.tts_block("G", commandant, cartes, find, cfg, side=side)
+            L = vn.tts_block("G", commandant, cartes, find, cv.tts_urls("G", None, cfg), side=side)
         i = L.index("```")
         return L[i + 1:L.index("```", i + 1)]
 
@@ -320,7 +327,7 @@ class ImporteurTTS(unittest.TestCase):
                  "e": "Legendary Planeswalker — Ajani", "f": "Enchantment", "g": "Artifact"}
         cartes = {n: {"name": n, "type": t} for n, t in types.items()}
         with __import__("tempfile").TemporaryDirectory() as cfg:
-            L = vo.tts_block("G", None, [(1, n, None, None) for n in "abcdefg"], cartes.get, cfg)
+            L = vn.tts_block("G", None, [(1, n, None, None) for n in "abcdefg"], cartes.get, cv.tts_urls("G", None, cfg))
         i = L.index("```")
         self.assertEqual(L[i + 1:L.index("```", i + 1)], [f"1 {n}" for n in "ecgfdba"])
 
@@ -360,7 +367,7 @@ class JetonsDuDeck(unittest.TestCase):
     def test_jetons_dans_le_bloc_sideboard_apres_un_commentaire(self):
         import tempfile
         with tempfile.TemporaryDirectory() as cfg:
-            L = vo.tts_block("G", None, [(1, "Sol Ring", None, None)], find, cfg, tokens=["1 Bear (TM19) 8"])
+            L = vn.tts_block("G", None, [(1, "Sol Ring", None, None)], find, cv.tts_urls("G", None, cfg), tokens=["1 Bear (TM19) 8"])
         self.assertEqual(L[L.index("```") + 1:L.index("```", L.index("```") + 1)],
                          ["1 Sol Ring", "", "Sideboard", "// Jetons", "1 Bear (TM19) 8"])
 
@@ -374,11 +381,12 @@ class DocumentationDuCode(unittest.TestCase):
         import tempfile
         from pathlib import Path
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         (self.tmp / "alpha.py").write_text('"""alpha.py — lit les [[wiki]] des decks."""\nimport json\n'
                                            'def f():\n    """Fait f.\n    Suite."""\n    import beta\n')
         (self.tmp / "beta.py").write_text("class B: pass\n")
         (self.tmp / "test_a.py").write_text("import alpha\n")
-        self.notes = vo.code_notes([self.tmp / "alpha.py", self.tmp / "beta.py"], [self.tmp / "test_a.py"])
+        self.notes = cv.code_notes([self.tmp / "alpha.py", self.tmp / "beta.py"], [self.tmp / "test_a.py"])
 
     def test_liens_seulement_entre_modules_du_projet(self):
         a = self.notes["alpha"]
@@ -399,8 +407,8 @@ class DocumentationDuCode(unittest.TestCase):
         g.write_text(json.dumps({"showTags": True, "colorGroups": [{"query": "path:Notes", "color": {"a": 1, "rgb": 1}},
                                                                     {"query": "tag:#code", "color": {"a": 1, "rgb": 2}},
                                                                     {"query": "tag:#mtg", "color": {"a": 1, "rgb": 3}}]}))
-        vo.write_graph_colors(self.tmp)
-        vo.write_graph_colors(self.tmp)
+        cv.write_graph_colors(self.tmp)
+        cv.write_graph_colors(self.tmp)
         cfg = json.loads(g.read_text())
         self.assertTrue(cfg["showTags"])
         q = [x["query"] for x in cfg["colorGroups"]]
@@ -413,7 +421,7 @@ class DocumentationDuCode(unittest.TestCase):
         w = self.tmp / ".obsidian" / "workspace.json"
         w.parent.mkdir()
         w.write_text(json.dumps({"left": {"id": "x"}, "main": {"id": "y", "children": []}, "active": "z"}))
-        vo.write_graph_startup(self.tmp)
+        cv.write_graph_startup(self.tmp)
         cfg = json.loads(w.read_text())
         self.assertEqual(cfg["left"], {"id": "x"})
         leaf = cfg["main"]["children"][0]["children"][0]
@@ -431,7 +439,7 @@ class DocumentationDuCode(unittest.TestCase):
     def test_une_note_par_type_de_creature(self):
         cartes = {"Forest": {"type": "Basic Land — Forest"}, "Elf": {"type": "Creature — Elf Druid"},
                   "Doc": {"type": "Legendary Creature — Time Lord Doctor"}, "Bear": {"type": "Creature — Elf"}}
-        vo.write_creature_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A"}, "Doc": {"B"}, "Bear": {"B"}},
+        cv.write_creature_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A"}, "Doc": {"B"}, "Bear": {"B"}},
                                      cartes.get, True)
         self.assertEqual(sorted(p.name for p in (self.tmp / "Types-creatures").iterdir()),
                          ["Doctor.md", "Druid.md", "Elf.md", "Time Lord.md"])
@@ -446,7 +454,7 @@ class DocumentationDuCode(unittest.TestCase):
     def test_une_note_par_type(self):
         cartes = {"Forest": {"type": "Basic Land — Forest"}, "Elf": {"type": "Creature — Elf"},
                   "Bear": {"type": "Artifact Creature — Bear"}}
-        vo.write_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A", "B"}, "Bear": {"B"}}, cartes.get, True)
+        cv.write_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A", "B"}, "Bear": {"B"}}, cartes.get, True)
         self.assertEqual(sorted(p.name for p in (self.tmp / "Types").iterdir()), ["Créatures.md", "Terrains.md"])
         t = (self.tmp / "Types" / "Créatures.md").read_text()
         self.assertIn("tags: [type, creature]", t)
@@ -465,9 +473,10 @@ class ImpressionsJouees(unittest.TestCase):
         import tempfile
         from pathlib import Path
         d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
         (d / "A.txt").write_text("1 Bear (M21) 1\n1 Sans Set\n\nSIDEBOARD:\n1 Wolf (MID) 5\n")
         find = {"Bear": {"name": "Bear"}, "Sans Set": {"name": "Sans Set"}, "Wolf": {"name": "Wolf"}}.get
-        self.assertEqual(vo.deck_prints([d / "A.txt"], find),
+        self.assertEqual(cv.deck_prints([d / "A.txt"], find),
                          {"Bear": {"A": ("m21", "1")}, "Wolf": {"A": ("mid", "5")}})
 
     def test_illustration_partagee_affichee_une_fois_plus_jouee_d_abord(self):
@@ -480,8 +489,8 @@ class ImpressionsJouees(unittest.TestCase):
 
     def test_impression_absente_de_l_index(self):
         self.assertEqual(vo.print_arts({"A": ("zzz", "1")}, self.PINDEX), [])
-        self.assertEqual(vo.print_label(("zzz", "1"), self.PINDEX), "[ZZZ #1](https://scryfall.com/card/zzz/1)")
-        self.assertEqual(vo.print_label(("m21", "1"), self.PINDEX),
+        self.assertEqual(vn.print_label(("zzz", "1"), self.PINDEX), "[ZZZ #1](https://scryfall.com/card/zzz/1)")
+        self.assertEqual(vn.print_label(("m21", "1"), self.PINDEX),
                          "[Core Set 2021 (M21 #1)](https://scryfall.com/card/m21/1)")
 
     def test_index_des_impressions_une_illustration_par_face(self):
@@ -489,6 +498,7 @@ class ImpressionsJouees(unittest.TestCase):
         from pathlib import Path
         import scryfall_bulk as sb
         f = Path(tempfile.mkdtemp()) / "bulk.jsonl.gz"
+        self.addCleanup(shutil.rmtree, f.parent, True)
         carte = {"set": "MID", "collector_number": "5", "set_name": "Midnight Hunt", "released_at": "2021",
                  "layout": "transform", "lang": "en", "card_faces": [
                      {"illustration_id": "r", "image_uris": {"small": "s-r", "art_crop": "a-r"}},
@@ -508,17 +518,18 @@ class LiensCodeCartes(unittest.TestCase):
         import tempfile
         from pathlib import Path
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         (self.tmp / "mod.py").write_text('"""Module."""\nX = "[[Cartes/Pas un commentaire]]"\n'
                                          "# [[Cartes/Bojuka Bog]] ; [[Cartes/Urborg, Tomb of Yawgmoth]] : imposés\n"
                                          "Y = 1  # [[Cartes/Bojuka Bog|Barrow-Downs]]\n")
 
     def test_lus_dans_les_commentaires_seulement(self):
-        self.assertEqual(vo.card_refs([self.tmp / "mod.py"]),
+        self.assertEqual(cv.card_refs([self.tmp / "mod.py"]),
                          {"mod": [(3, "Bojuka Bog", "imposés"), (3, "Urborg, Tomb of Yawgmoth", "imposés"),
                                   (4, "Bojuka Bog", "")]})
 
     def test_note_de_code_un_titre_par_carte(self):
-        n = vo.code_notes([self.tmp / "mod.py"])["mod"]
+        n = cv.code_notes([self.tmp / "mod.py"])["mod"]
         self.assertIn("## Cartes particulières\n\n### Bojuka Bog\n\n[[Cartes/Bojuka Bog|Bojuka Bog]]\n\n"
                       "- ligne 3 : imposés\n- ligne 4\n", n)
         self.assertIn("### Urborg, Tomb of Yawgmoth", n)
@@ -532,12 +543,34 @@ class LiensCodeCartes(unittest.TestCase):
                 vo.resolve_card_refs({n: [("m", 1, "")]}, find)
 
 
-@unittest.skipUnless((vo.ROOT / "scryfall_data" / "scryfall_default_cards.jsonl.gz").exists(),
-                     "index Scryfall absent (scryfall_data/)")
+class LiensDesSousDossiers(unittest.TestCase):
+    def test_lien_dans_un_controleur_relie_a_la_carte(self):
+        # avant : code_files ne lisait que src/*.py, un lien écrit dans un contrôleur n'était relié à rien
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        tmp = Path(d.name)
+        (tmp / "src" / "controleurs").mkdir(parents=True)
+        (tmp / "src" / "controleurs" / "__init__.py").write_text("")
+        (tmp / "src" / "controleurs" / "vault.py").write_text('"""C."""\n# [[Cartes/Bojuka Bog]] : imposé\n')
+        (tmp / "src" / "vault.py").write_text('"""M."""\nfrom controleurs import vault\n')
+        (tmp / "lanceur.py").write_text('"""L."""\n')
+        with mock.patch.object(cv, "ROOT", tmp):
+            fichiers = cv.code_files()
+            self.assertEqual(vo.refs_by_card(cv.card_refs(fichiers)),
+                             {"Bojuka Bog": [("controleurs.vault", 2, "imposé")]})
+            notes = cv.code_notes(fichiers)
+        self.assertEqual(sorted(notes), ["Index du code", "controleurs.vault", "lanceur", "vault"])
+        self.assertIn("### Bojuka Bog", notes["controleurs.vault"])
+        self.assertIn("[[Code/controleurs.vault|controleurs.vault]]", notes["vault"])
+
+
 class LiensDuCodeValides(unittest.TestCase):
     def test_chaque_lien_du_code_mene_a_une_carte(self):
-        oracle, _alias = donnees.get_shared_index()
-        by = vo.refs_by_card(vo.card_refs(vo.code_files()))
+        oracle, _alias = index_reel()
+        by = vo.refs_by_card(cv.card_refs(cv.code_files()))
         self.assertTrue(by)
         vo.resolve_card_refs(by, lambda n: oracle.get(n.lower()))
 
@@ -605,7 +638,7 @@ class ReglesMotsCles(unittest.TestCase):
         import tempfile
         from pathlib import Path
         with tempfile.TemporaryDirectory() as d:
-            vo.write_keyword_notes(Path(d), {"Flying": ["Bird"]}, {"Flying": ["A"]}, False, CR)
+            cv.write_keyword_notes(Path(d), {"Flying": ["Bird"]}, {"Flying": ["A"]}, False, CR)
             t = (Path(d) / "Mots-cles" / "Flying.md").read_text()
         self.assertNotIn("mtg.wiki", t)
         self.assertIn("## Règle\n\n702.9a Flying is an evasion ability.\n\nExample: A creature with flying.\n", t)
@@ -622,7 +655,7 @@ class RapportImpressionsJson(unittest.TestCase):
                         {"etat": "change_meme_set", "carte": "B", "avant": ["THS", "1"], "apres": ["THS", "2"],
                          "banni": True},
                         {"etat": "change", "carte": "C", "avant": ["X", "1"], "apres": ["CMM", "4"], "banni": False}]}
-        self.assertEqual(vo.synth_sets({"version": 1, "rapport": r}), "\n".join([
+        self.assertEqual(vn.synth_sets({"version": 1, "rapport": r}), "\n".join([
             "- 2 changements, 1 déjà optimales, 0 introuvables",
             "- Total : 1 préféré(s) + 2 autre(s) autorisé(s) + 1 banni(s)/repli, 3/3 cartes couvertes.",
             "- Sets préférés : SOS (1 carte(s))",
@@ -638,4 +671,91 @@ class RapportImpressionsJson(unittest.TestCase):
             f = Path(d) / "Deck.homogeneisation.json"
             f.write_text(json.dumps({"version": 2}), encoding="utf-8")
             with self.assertRaises(SystemExit):
-                vo.load_report_json(f, vo.HOMOGENEISATION_JSON_VERSION, "relancer l'homogénéisation")
+                cv.load_report_json(f, vo.HOMOGENEISATION_JSON_VERSION, "relancer l'homogénéisation")
+
+
+class ResetPrudent(unittest.TestCase):
+    def test_sans_deck_le_vault_reste_intact(self):
+        # avant : --reset supprimait Decks/, Cartes/... puis s'arrêtait faute de deck, et le vault restait vide
+        import io, tempfile
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        tmp = Path(d.name)
+        (tmp / "vault" / "Decks").mkdir(parents=True)
+        (tmp / "vault" / "Decks" / "X.md").write_text("note")
+        (tmp / "vide").mkdir()
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            cv.main(["--reset", "--oui", "--vault", str(tmp / "vault"), "--scan", str(tmp / "vide")])
+        self.assertTrue((tmp / "vault" / "Decks" / "X.md").exists())
+
+
+class EcrituresSuresDuVault(unittest.TestCase):
+    def test_interruption_laisse_moxfield_intact(self):
+        # avant : write_text tronquait config/moxfield.json si l'écriture était coupée (Ctrl+C, disque plein)
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = Path(d.name) / "moxfield.json"
+        p.write_text('{"A": "https://moxfield.com/decks/a"}\n', encoding="utf-8")
+        with mock.patch("controleurs.donnees.os.replace", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            cv.moxfield_links(d.name, "B", "https://moxfield.com/decks/b")
+        self.assertEqual(p.read_text(encoding="utf-8"), '{"A": "https://moxfield.com/decks/a"}\n')
+        self.assertEqual(sorted(x.name for x in Path(d.name).iterdir()), ["moxfield.json"])
+        self.assertEqual(cv.moxfield_links(d.name, "B", "https://moxfield.com/decks/b/"),
+                         {"A": "https://moxfield.com/decks/a", "B": "https://moxfield.com/decks/b"})
+
+
+class HistoriqueDuVault(unittest.TestCase):
+    """Historiques et mémoire du lanceur : absents, on fait sans ; présents mais cassés, arrêt avec le chemin.
+    Avant : les lignes illisibles étaient sautées et un lanceur.json cassé ignoré, sans le dire."""
+    def setUp(self):
+        import os, tempfile
+        from pathlib import Path
+        from unittest import mock
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = Path(d.name)
+        for patch in (mock.patch.object(cv, "ROOT", self.tmp),          # config/ cherché aussi dans le dossier courant
+                      mock.patch("pathlib.Path.home", return_value=self.tmp)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+        self.deck = self.tmp / "decklist" / "D.txt"
+
+    def ecrire(self, rel, texte):
+        p = self.tmp / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(texte, encoding="utf-8")
+        return p
+
+    def test_tout_absent_historique_vide(self):
+        self.assertEqual(cv.load_history(self.deck), [])
+
+    def test_historique_lu(self):
+        self.ecrire("vault/.historique.jsonl", '{"date": "1", "cmd": ["chaine", "D.txt"]}\n'
+                                               '{"date": "2", "cmd": ["chaine", "Autre.txt"]}\n')
+        self.assertEqual(cv.load_history(self.deck), [{"date": "1", "cmd": ["chaine", "D.txt"]}])
+
+    def test_historique_casse_arrete(self):
+        p = self.ecrire("vault/.historique.jsonl", '{"date": "1", "cmd": ["chaine", "D.txt"]}\n{coupé\n')
+        with self.assertRaises(SystemExit) as e:
+            cv.load_history(self.deck)
+        self.assertIn(f"{p}, ligne 2 illisible", str(e.exception.code))
+
+    def test_memoire_du_lanceur_lue(self):
+        self.ecrire("config/lanceur.json", '{"memo_decks": {"D.txt": {"manabase.py": "--landfall"}}}')
+        self.assertEqual([e["cmd"] for e in cv.load_history(self.deck)], [["python", "manabase.py", "D.txt", "--landfall"]])
+
+    def test_memoire_du_lanceur_cassee_arrete(self):
+        for texte in ("{coupé", '{"memo_decks": []}'):
+            with self.subTest(texte=texte):
+                p = self.ecrire("config/lanceur.json", texte)
+                with self.assertRaises(SystemExit) as e:
+                    cv.load_history(self.deck)
+                self.assertIn(f"Mémoire du lanceur illisible : {p}", str(e.exception.code))

@@ -6,7 +6,7 @@ tts.py — prépare l'import d'un deck dans Tabletop Simulator, une étape à la
   2. Entrée : la liste du deck (commandant, deck, sideboard, jetons) est copiée : colle-la dans l'importeur ;
   3. Entrée : s'il y en a un, la commande « playmat URL » est copiée : colle-la dans le chat TTS.
 
-La liste est la même que dans la section « Tabletop Simulator » de la note du deck (vault_obsidian.py) ;
+La liste est la même que dans la section « Tabletop Simulator » de la note du deck (vues/notes.py) ;
 le dos et le playmat viennent de config/tts.json (entrée du deck, sinon de son identité de couleur).
 
 Utilisation :
@@ -19,12 +19,11 @@ import argparse
 import contextlib
 import io
 import sys
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+import vault_obsidian as vo
+from controleurs import config, donnees, presse_papier, vault as cv
+from controleurs.donnees import ROOT
 
-import vault_obsidian as vo  # noqa: E402
 
 def choose_deck(files):
     if not files:
@@ -40,21 +39,19 @@ def choose_deck(files):
 
 def steps(deck_file, explicit_commander=None):
     """[(libellé, texte à copier)] : dos, liste, puis playmat s'il existe."""
-    from controleurs import donnees as sb
     with contextlib.redirect_stdout(io.StringIO()):          # messages d'index : inutiles ici
-        oracle, alias = sb.get_shared_index()
-        links, prints = sb.get_token_index()
+        oracle, alias = donnees.get_shared_index()
+        links, prints = donnees.get_token_index()
     find = lambda n: vo.lookup(oracle, alias, n)
-    vo.ARGS = argparse.Namespace(vault=str(vo.ROOT / "vault"))   # lu par load_history
     stem = deck_file.stem
-    commander, ccard = vo.deck_commander(stem, explicit_commander, vo.last_manabase_cmd(deck_file),
+    commander, ccard = cv.deck_commander(stem, explicit_commander, cv.last_manabase_cmd(deck_file),
                                          oracle, find)
-    cards, side = vo.parse_deck(deck_file), vo.parse_deck(deck_file, side=True)
+    cards, side = cv.parse_deck(deck_file), cv.parse_deck(deck_file, side=True)
     tokens = vo.deck_tokens(cards + side + [(1, commander, None, None)] * bool(commander), find, links, prints,
-                            forced=vo.load_config().get("jetons"))
-    lines, custom = vo.tts_list(commander, cards, find, side, tokens, stem)
+                            forced=config.load_config().get("jetons"))
+    lines, custom = vo.tts_list(commander, cards, find, side, tokens, stem, config.load_commanders())
     identity = ("".join(c for c in "WUBRG" if c in ccard["identity"]) or "C") if ccard else None
-    urls = vo.tts_urls(identity, stem, vo.ROOT / "config")
+    urls = cv.tts_urls(identity, stem, ROOT / "config")
     label = f"Liste de {stem} ({'commandant : ' + commander if commander else 'commandant inconnu'})"
     if custom:
         label += f" ; cartes maison à ajouter à la main : {', '.join(custom)}"
@@ -67,19 +64,22 @@ def steps(deck_file, explicit_commander=None):
     return out
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def parser():
+    """Options de l'entrée « tts » (leur aide est aussi celle du menu du lanceur)."""
+    ap = argparse.ArgumentParser(prog="lanceur.py tts", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck", nargs="?", help="nom (ou début de nom) d'un deck de decklist/, ou chemin")
-    ap.add_argument("--commander", help="commandant (sinon déduit de l'historique ou du rapport de manabase)")
-    ap.add_argument("--no-clipboard", action="store_true", help="affiche chaque étape au lieu de la copier")
-    a = ap.parse_args(argv)
-    from controleurs import donnees as sb
+    ap.add_argument("--commander", metavar="NOM", help="Commandant (sinon déduit de l'historique ou du rapport de manabase)")
+    ap.add_argument("--no-clipboard", action="store_true", help="Affiche chaque étape au lieu de la copier")
+    return ap
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
     try:
-        deck_file = sb.find_deck(a.deck) if a.deck else choose_deck(sb.deck_files())
+        deck_file = donnees.find_deck(a.deck) if a.deck else choose_deck(donnees.deck_files())
     except ValueError as e:
         sys.exit(str(e))
 
-    from controleurs.presse_papier import copier as copy_to_clipboard
     todo = steps(deck_file, a.commander)
     for i, (label, text) in enumerate(todo):
         if i:
@@ -93,7 +93,7 @@ def main(argv=None):
         elif a.no_clipboard:
             print(f"{label} :\n{text}")
         else:
-            how = copy_to_clipboard(text)
+            how = presse_papier.copier(text)
             print(f"{label} : copié dans le presse-papier ({how})." if how
                   else f"{label} : copie impossible (aucun outil de presse-papier), le voici :\n{text}")
     return 0

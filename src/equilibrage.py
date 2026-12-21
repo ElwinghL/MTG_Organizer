@@ -208,8 +208,12 @@ def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), fre
     cartes dont aucune fonction n'est à son maximum.
     rule (regles_speciales.rule_of du commandant) : une carte hors identité qu'il autorise est proposée si ses
     couleurs sont déjà jouées par le deck (colors) : un ajout n'apporte jamais de nouvelle couleur."""
-    pool = []
+    pool, deja = [], set()
     for c in oracle.values():
+        # carte double face : deck._cards ajoute la clé de sa face avant vers la même fiche, sinon proposée deux fois
+        if id(c) in deja:
+            continue
+        deja.add(id(c))
         if c.get("custom") or not c.get("edhrec") or not _addable(c, deck_keys, identity, banned, cmc, rule, colors):
             continue
         cats = categories(c, themes, impulse_draw) & set(SUGGESTED)
@@ -326,7 +330,7 @@ def starved_searchers(deck):
 
 def analyse(entries, cmd, oracle, alias, opts, target, prefs, stem=None):
     """Tout le calcul, sans écran ni fichier : (bilan, ajouts, retraits, notes, entrées, total).
-    entries : lignes de la liste lues (manabase.parse_lines) ; prefs : choix de cartes (choix_cartes.load_choix)."""
+    entries : lignes de la liste lues (manabase.parse_lines) ; prefs : choix de cartes (controleurs/config.load_choix)."""
     lo, hi = opts.cout_min, opts.cout_max
     if lo is not None and hi is not None and lo > hi:
         sys.exit(f"--cout-min {lo} plus grand que --cout-max {hi} : aucun ajout possible.")
@@ -582,20 +586,26 @@ class EquilibrageSession:
 
 def parser():
     """Options de l'équilibrage lancé seul (lues par controleurs/deck.py)."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="lanceur.py equilibrage", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck", help="decklist (chemin, ou nom d'un deck de decklist/)")
-    ap.add_argument("--commander", help="commandant (identité, pioche du commandant)")
-    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE")
-    ap.add_argument("--landfall", action="store_true")
-    ap.add_argument("--gain-vie", action="store_true")
-    ap.add_argument("--perte-vie", action="store_true")
-    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT")
-    ap.add_argument("--favoriser-type", action="append", default=[], choices=CARD_TYPES,
-                    help="type de carte favorisé dans les ajouts (cumulable)")
-    ap.add_argument("--cout-min", type=int, metavar="N", help="valeur de mana minimale des ajouts proposés")
-    ap.add_argument("--cout-max", type=int, metavar="N", help="valeur de mana maximale des ajouts proposés")
-    ap.add_argument("--taille", type=int, default=99, help="taille du deck sans commandant (défaut 99)")
-    ap.add_argument("--no-clipboard", action="store_true", help="ne copie pas la liste finale dans le presse-papier")
+    ap.add_argument("--commander", metavar="NOM",
+                    help="Commandant : identité de couleur, pioche du commandant (sinon déduite des cartes)")
+    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE",
+                    help="Thème : cartes qui renforcent ce type de créature (Utilitaire)")
+    ap.add_argument("--landfall", action="store_true",
+                    help="Thème : landfall, terrains en plus par tour, terrains depuis le cimetière")
+    ap.add_argument("--gain-vie", action="store_true", help="Thème : gain de PV")
+    ap.add_argument("--perte-vie", action="store_true", help="Thème : perte de PV")
+    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT", help="Thème : cartes dont le texte cite ce mot")
+    ap.add_argument("--favoriser-type", action="append", default=[], choices=CARD_TYPES, metavar="TYPE",
+                    help="Favorise ce type dans les ajouts (cumulable, le 1er donné en priorité ; ce n'est pas un "
+                         "--mot-cle : sans effet sur le thème)")
+    ap.add_argument("--cout-min", type=int, metavar="N",
+                    help="Valeur de mana minimale des ajouts proposés (tous, ramp compris)")
+    ap.add_argument("--cout-max", type=int, metavar="N", help="Valeur de mana maximale des ajouts proposés")
+    ap.add_argument("--taille", type=int, default=99, metavar="N", help="Taille du deck sans commandant (défaut 99)")
+    ap.add_argument("--no-clipboard", action="store_true", help="Ne copie pas la liste finale dans le presse-papier")
     ap.add_argument("--interactif", action="store_true",
-                    help="retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt")
+                    help="Retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt "
+                         "(decklist/ seulement si tu valides à la fin)")
     return ap

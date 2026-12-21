@@ -30,29 +30,6 @@ ceux de Scryfall (sos, sta, plst...), insensibles à la casse ; un code inconnu 
 cache Scryfall est signalé (mais accepté).
 """
 
-import json
-import sys
-from pathlib import Path
-
-_HERE = Path(__file__).resolve().parent
-ROOT = _HERE.parent if _HERE.name.lower() == "src" else _HERE
-CONFIG_DIRNAME = "config"
-CONFIG_FILE = ROOT / CONFIG_DIRNAME / "sets_config.json"
-COMMANDERS_FILE = ROOT / CONFIG_DIRNAME / "commandants.json"
-_OLD_CONFIG_FILE = ROOT / "sets_config.json"      # ancien emplacement (racine)
-
-
-def _migrate_old_config():
-    """Déplace l'ancien sets_config.json de la racine vers config/."""
-    try:
-        if _OLD_CONFIG_FILE.exists() and not CONFIG_FILE.exists():
-            CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-            _OLD_CONFIG_FILE.replace(CONFIG_FILE)
-    except OSError:
-        pass
-
-
-_migrate_old_config()
 
 DEFAULTS = {
     "favoris": ["sta", "sos", "soa"],
@@ -62,32 +39,43 @@ DEFAULTS = {
 }
 STATES = ("favori", "neutre", "deconseille", "banni")
 _STATE_KEY = {"favori": "favoris", "deconseille": "interdits", "banni": "bannis"}
+_LISTES = ("favoris", "interdits", "bannis")
 
 
-def load_config():
-    """Renvoie {"favoris": [...], "interdits": [...], "terrains": str} (défauts si
-    le fichier est absent ou illisible)."""
-    from choix_cartes import migrate
-    migrate()                      # choix de cartes d'avant (terrains_bannis...) : partis avant toute sauvegarde
+def _textes(v, n=None):
+    """v est une liste de textes (de n éléments si n est donné)."""
+    return isinstance(v, list) and all(isinstance(x, str) for x in v) and (n is None or len(v) == n)
+
+
+def normalise(data):
+    """{"favoris", "interdits", "bannis", "terrains"[, "impressions", "jetons"]} depuis le JSON lu, défauts pour les
+    clés absentes. Une valeur mal typée lève ValueError : l'ignorer la ferait effacer par la sauvegarde suivante.
+    Les clés inconnues (ajoutées à la main) sont gardées telles quelles, pour la même raison."""
+    if not isinstance(data, dict):
+        raise ValueError("le fichier doit contenir un objet JSON {...}")
     cfg = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
-    try:
-        data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-        for k in ("favoris", "interdits", "bannis"):
-            if isinstance(data.get(k), list):
-                cfg[k] = [str(x).lower() for x in data[k]]
-        if isinstance(data.get("terrains"), str):
-            cfg["terrains"] = data["terrains"].lower()
-        if isinstance(data.get("impressions"), dict):         # {carte : [set, numéro]} (apercu_prints.py)
-            cfg["impressions"] = {str(k).lower(): [str(v[0]).lower(), str(v[1])]
-                                  for k, v in data["impressions"].items()
-                                  if isinstance(v, list) and len(v) == 2}
-        if isinstance(data.get("jetons"), dict):              # {oracle_id du jeton : [set, numéro, nom]}
-            cfg["jetons"] = {str(k): [str(v[0]).lower(), str(v[1]), str(v[2])]
-                             for k, v in data["jetons"].items() if isinstance(v, list) and len(v) == 3}
-    except OSError:
-        pass                       # fichier absent : valeurs par défaut
-    except ValueError as e:        # ne jamais repartir des défauts : un save les écraserait
-        sys.exit(f"{CONFIG_FILE} invalide ({e}) : corrige le fichier puis relance.")
+    cfg.update({k: v for k, v in data.items() if k not in DEFAULTS and k not in ("impressions", "jetons")})
+    for k in ("favoris", "interdits", "bannis"):
+        if k in data:
+            if not _textes(data[k]):
+                raise ValueError(f"« {k} » doit être une liste de codes de set, par exemple [\"sta\", \"sos\"]")
+            cfg[k] = [x.lower() for x in data[k]]
+    if "terrains" in data:
+        if not isinstance(data["terrains"], str):
+            raise ValueError("« terrains » doit être un code de set, par exemple \"sos\"")
+        cfg["terrains"] = data["terrains"].lower()
+    if "impressions" in data:                             # {carte : [set, numéro]} (apercu_prints.py)
+        imp = data["impressions"]
+        bad = [k for k, v in imp.items() if not _textes(v, 2)] if isinstance(imp, dict) else ["impressions"]
+        if bad:
+            raise ValueError(f"« impressions » : {bad[0]} doit valoir [\"set\", \"numéro\"]")
+        cfg["impressions"] = {k.lower(): [v[0].lower(), v[1]] for k, v in imp.items()}
+    if "jetons" in data:                                  # {oracle_id du jeton : [set, numéro, nom]}
+        jet = data["jetons"]
+        bad = [k for k, v in jet.items() if not _textes(v, 3)] if isinstance(jet, dict) else ["jetons"]
+        if bad:
+            raise ValueError(f"« jetons » : {bad[0]} doit valoir [\"set\", \"numéro\", \"nom\"]")
+        cfg["jetons"] = {k: [v[0].lower(), v[1], v[2]] for k, v in jet.items()}
     return cfg
 
 
@@ -130,70 +118,8 @@ def set_token(cfg, key, set_code=None, num=None, name=""):
     return cfg
 
 
-def _raw_commanders():
-    try:
-        return json.loads(COMMANDERS_FILE.read_text(encoding="utf-8"))
-    except OSError:
-        return {}
-    except ValueError as e:        # comme sets_config.json : ne jamais écraser un fichier mal édité
-        sys.exit(f"{COMMANDERS_FILE} invalide ({e}) : corrige le fichier puis relance.")
-
-
-def load_commanders():
-    """{deck : [carte, set, numéro]} : impression du commandant, gardée hors de decklist/ (bulk edit Moxfield).
-    Écrit par homogeneise_sets.py (chaîne avec --commander) et par la page d'aperçu (apercu_prints.py).
-    Un 4e élément (image, voir commander_image) est ignoré ici."""
-    return {str(k): [str(x) for x in v[:3]] for k, v in _raw_commanders().items()
-            if isinstance(v, list) and len(v) >= 3}
-
-
-def commander_image(stem):
-    """Chemin de l'image du commandant (4e élément, relatif à la racine du projet), ou None.
-    Sert aux commandants maison, qui n'ont pas d'image Scryfall."""
-    v = _raw_commanders().get(stem)
-    return ROOT / v[3] if isinstance(v, list) and len(v) >= 4 and v[3] else None
-
-
-def set_commander(stem, name, set_code, num):
-    """Remplace carte, set et numéro ; garde l'image (4e élément) notée à la main."""
-    data = _raw_commanders()
-    old = data.get(stem)
-    data[stem] = [name, (set_code or "").upper(), num or ""] + (old[3:] if isinstance(old, list) else [])
-    COMMANDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    COMMANDERS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-def save_config(cfg):
-    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n",
-                           encoding="utf-8")
-
-
-def known_set_codes():
-    """Codes de set présents dans le cache Scryfall (vide si pas de cache)."""
-    try:
-        import contextlib
-        import io
-        sys.path.insert(0, str(_HERE))
-        from controleurs.donnees import CACHE_FILE, get_shared_index
-        if not CACHE_FILE.exists():
-            return set()
-        with contextlib.redirect_stdout(io.StringIO()):
-            oracle, _ = get_shared_index()
-        return {p["set"] for ci in oracle.values() for p in ci["prints"]}
-    except Exception:
-        return set()
-
-
-def show(cfg):
-    print(f"Fichier : {CONFIG_FILE}{'' if CONFIG_FILE.exists() else '  (pas encore créé : valeurs par défaut)'}")
-    print("Favoris (priorité décroissante) : " + (", ".join(s.upper() for s in cfg["favoris"]) or "—"))
-    print("Interdits (dernier recours)     : " + (", ".join(s.upper() for s in cfg["interdits"]) or "—"))
-    print("Bannis (dernier recours absolu)  : " + (", ".join(s.upper() for s in cfg["bannis"]) or "—"))
-    print(f"Set des terrains de base        : {cfg['terrains'].upper()}")
-
-
-def _norm(codes):
+def normalise_codes(codes):
+    """Codes de set en minuscules, sans vide ni doublon, dans l'ordre donné."""
     out = []
     for c in codes:
         c = c.strip().lower()
@@ -202,87 +128,35 @@ def _norm(codes):
     return out
 
 
-def main(argv=None):
-    a = list(sys.argv[1:] if argv is None else argv)
-    if not a or a[0] in ("-h", "--help", "aide"):
-        print(__doc__)
-        return 0
-    cfg = load_config()
-    cmd = a[0].lower()
-
-    if cmd in ("liste", "list"):
-        show(cfg)
-        return 0
-
-    if cmd in ("reinitialiser", "reset"):
-        # impressions et jetons choisis : conservés (les choix de cartes sont dans choix_cartes.json)
-        save_config({**{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()},
-                     "impressions": cfg.get("impressions", {}), "jetons": cfg.get("jetons", {})})
-        print("Configuration réinitialisée.")
-        show(load_config())
-        return 0
-
-    if cmd in ("terrains", "terrain"):
-        if len(a) != 2:
-            print("Usage : sets_config.py terrains CODE")
-            return 1
-        cfg["terrains"] = a[1].strip().lower()
-        save_config(cfg)
-        print(f"Set des terrains de base : {cfg['terrains'].upper()}")
-        return 0
-
-    if cmd in ("favori", "favoris", "interdit", "interdits", "banni", "bannis"):
-        key = ("favoris" if cmd.startswith("favori")
-               else "bannis" if cmd.startswith("banni") else "interdits")
-        others = [k for k in ("favoris", "interdits", "bannis") if k != key]
-        if len(a) < 3 or a[1].lower() not in ("ajouter", "retirer", "add", "remove"):
-            print(f"Usage : sets_config.py {cmd} ajouter|retirer CODE [CODE...]")
-            return 1
-        action = "ajouter" if a[1].lower() in ("ajouter", "add") else "retirer"
-        rest = a[2:]
-        position = None
-        if "--position" in rest:
-            i = rest.index("--position")
-            try:
-                position = int(rest[i + 1])
-            except (IndexError, ValueError):
-                print("--position attend un nombre (1 = premier).")
-                return 1
-            del rest[i:i + 2]
-        codes = _norm(rest)
-        if not codes:
-            print("Aucun code de set donné.")
-            return 1
-        if action == "ajouter":
-            known = known_set_codes()
-            for c in codes:
-                if known and c not in known:
-                    print(f"⚠ « {c} » n'existe pas dans le cache Scryfall (ajouté quand même).")
-                for other in others:
-                    if c in cfg[other]:
-                        cfg[other].remove(c)
-                        print(f"  {c.upper()} retiré de la liste « {other} ».")
-                if c in cfg[key]:
-                    cfg[key].remove(c)         # re-ajout = déplacement
-                if position is None:
-                    cfg[key].append(c)
-                else:
-                    cfg[key].insert(max(0, position - 1), c)
-                    position += 1
-                print(f"  {c.upper()} ajouté aux {key}.")
+def ajouter_sets(cfg, key, codes, position=None):
+    """Ajoute codes à la liste key (favoris, interdits, bannis) : en fin, ou à partir du rang position (1 = premier).
+    Un code déjà présent est déplacé ; un code d'une autre liste en est retiré. Rend (cfg modifiée,
+    {code: [listes dont il a été retiré]})."""
+    cfg = {**cfg, **{k: list(cfg[k]) for k in _LISTES}}
+    retraits = {}
+    for c in codes:
+        retraits[c] = [k for k in _LISTES if k != key and c in cfg[k]]
+        for k in retraits[c]:
+            cfg[k].remove(c)
+        if c in cfg[key]:
+            cfg[key].remove(c)         # re-ajout = déplacement
+        if position is None:
+            cfg[key].append(c)
         else:
-            for c in codes:
-                if c in cfg[key]:
-                    cfg[key].remove(c)
-                    print(f"  {c.upper()} retiré des {key}.")
-                else:
-                    print(f"  {c.upper()} n'était pas dans les {key}.")
-        save_config(cfg)
-        print()
-        show(cfg)
-        return 0
+            cfg[key].insert(max(0, position - 1), c)
+            position += 1
+    return cfg, retraits
 
-    print(f"Commande inconnue : {cmd}\n")
-    print(__doc__)
-    return 1
 
+def retirer_sets(cfg, key, codes):
+    """Retire codes de la liste key ; rend (cfg modifiée, [codes qui y étaient])."""
+    cfg = {**cfg, key: list(cfg[key])}
+    retires = [c for c in codes if c in cfg[key]]
+    cfg[key] = [c for c in cfg[key] if c not in retires]
+    return cfg, retires
+
+
+def reinitialiser(cfg):
+    """Seules les listes de sets et le set des terrains reviennent aux défauts : impressions, jetons et clés
+    ajoutées à la main restent."""
+    return {**cfg, **{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}}

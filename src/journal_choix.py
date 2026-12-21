@@ -10,27 +10,20 @@ Actions : cochee, ignoree (proposée, laissée décochée), bannie, coeur, decoe
 retiree (écran deck de l'équilibrage, ou terrain imposé retiré).
 Une ligne par carte (et non par écran) : compter « refusée N fois pour tel type de deck » reste un simple comptage.
 """
-import json
 import time
 import uuid
 
-import sets_config
-
 VERSION = 1
-FICHIER = "journal_choix.jsonl"     # dans config/, à côté de sets_config.json
 
 
 class Journal:
     """Une session d'écran (un deck, un outil) ; la ligne session n'est écrite qu'au premier choix : un
-    lancement sans écran ne laisse rien."""
+    lancement sans écran ne laisse rien. ecrire(lignes) : ajout au fichier (controleurs/config.ecrire_journal)."""
 
-    def __init__(self, outil, deck, cmd, opts):
+    def __init__(self, outil, deck, cmd, opts, ecrire):
         self.outil, self.deck, self.cmd, self.opts = outil, deck, cmd, opts
+        self._write = ecrire
         self.id = None
-
-    def _write(self, lines):
-        with open(sets_config.CONFIG_FILE.parent / FICHIER, "a", encoding="utf-8") as f:
-            f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in lines)
 
     def choix(self, ecran, lignes):
         """lignes : [{"carte", "sens", "action", "rang", "categories", "precochee"}] ; rien à écrire si vide."""

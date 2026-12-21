@@ -1,6 +1,7 @@
 """Équilibrage d'un deck : rôles, catégories, suggestions, rapport, écran, branchement dans la chaîne."""
 import argparse
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 from aide import carte
 import roles
 import vault_obsidian as vo
-import choix_cartes as cc
+from controleurs import config as cf
 import equilibrage as eq
 import vues.terminal as vterm
 from controleurs import deck as ctrl
@@ -18,7 +19,7 @@ import vues.texte as vt
 
 def analyser(f, cmd, oracle, alias, o, target, stem=None):
     """eq.analyse sur un fichier, choix de cartes relus comme le fait le contrôleur."""
-    return eq.analyse(ctrl.read_entries(f), cmd, oracle, alias, o, target, cc.load_choix(), stem)
+    return eq.analyse(ctrl.read_entries(f), cmd, oracle, alias, o, target, cf.load_choix(), stem)
 
 
 def nouvelle_session(path, stem, cmd, oracle, alias, o, target):
@@ -296,6 +297,14 @@ class Suggestions(unittest.TestCase):
         adds = eq.suggest_adds(b, oracle_de(bonne, *exclues), {"deja la"}, {"U", "G"}, [], {"bannie"})
         self.assertEqual([a["name"] for a in adds], ["Bonne Pioche"])
 
+    def test_carte_double_face_proposee_une_fois(self):
+        # index de la chaîne (deck._cards) : la face avant pointe sur la même fiche que le nom complet
+        dfc = carte("Pioche Recto // Verso", "Sorcery", PIOCHE, "U", edhrec=1)
+        cards = ctrl._cards(oracle_de(dfc))
+        self.assertEqual(len(cards), 2)
+        adds = eq.suggest_adds(eq.bilan(self.deck_sans_pioche(), None, []), cards, set(), {"U", "G"}, [], set())
+        self.assertEqual([a["name"] for a in adds], ["Pioche Recto // Verso"])
+
     def test_entree_reversible_sans_type_ignoree(self):
         # « Sol Ring // Sol Ring » (impression réversible) : entrée d'index sans type, pas une vraie carte
         rev = dict(carte("Sol Ring // Sol Ring", "", "{T}: Add {C}{C}.", "", edhrec=1))
@@ -428,14 +437,14 @@ class Retraits(unittest.TestCase):
 class Analyse(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        import sets_config as sc
-        self.sc, self.vrai = sc, sc.CONFIG_FILE
-        sc.CONFIG_FILE = self.tmp / "sets_config.json"
-        sc.CONFIG_FILE.with_name("choix_cartes.json").write_text(
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.vrai = cf.CONFIG_FILE
+        cf.CONFIG_FILE = self.tmp / "sets_config.json"
+        cf.CONFIG_FILE.with_name("choix_cartes.json").write_text(
             '{"suggestions_bannies": {"deck": ["Carte Fantome"], "autre": ["Pioche Verte"]}}', encoding="utf-8")
 
     def tearDown(self):
-        self.sc.CONFIG_FILE = self.vrai
+        cf.CONFIG_FILE = self.vrai
 
     def lancer(self, lignes, cmd=None, target=99):
         f = self.tmp / "deck.txt"
@@ -463,7 +472,7 @@ class Analyse(unittest.TestCase):
 
     def test_bannie_pour_tous_les_decks(self):
         # touche b : liste commune à tous les decks, en plus de celle du deck (touche e)
-        self.sc.CONFIG_FILE.with_name("choix_cartes.json").write_text('{"suggestions_bannies_partout": ["Pioche Verte"]}',
+        cf.CONFIG_FILE.with_name("choix_cartes.json").write_text('{"suggestions_bannies_partout": ["Pioche Verte"]}',
                                                                      encoding="utf-8")
         self.assertEqual(self.lancer(["1 Ours"])[1], [])
 
@@ -481,7 +490,7 @@ class Analyse(unittest.TestCase):
         self.assertEqual((total, b["coeur"]["n"]), (1, 1))
 
     def test_coeur_du_deck_lu_dans_la_config(self):
-        cc.mark_core("deck", "Ours")
+        cf.mark_core("deck", "Ours")
         b, adds, cuts, notes, *_ = self.lancer(["40 Ours"], target=40)        # cœur 40 > 30 : retirable
         self.assertNotIn("Ours", [c["name"] for c in cuts])
         self.assertTrue(any("Ours" in n and "cœur" in n.lower() for n in notes))
@@ -741,9 +750,9 @@ class EcranDeck(unittest.TestCase):
 class Chaine(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        import sets_config as sc
-        self.sc, self.vrai = sc, sc.CONFIG_FILE
-        sc.CONFIG_FILE = self.tmp / "sets_config.json"
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.vrai = cf.CONFIG_FILE
+        cf.CONFIG_FILE = self.tmp / "sets_config.json"
         from controleurs import donnees
         self.addCleanup(setattr, donnees, "reports_dir", donnees.reports_dir)
         donnees.reports_dir = lambda: self.tmp
@@ -754,7 +763,7 @@ class Chaine(unittest.TestCase):
                                 carte("Pioche Verte", "Sorcery", PIOCHE, "G", edhrec=3))
 
     def tearDown(self):
-        self.sc.CONFIG_FILE = self.vrai
+        cf.CONFIG_FILE = self.vrai
 
     def lancer(self, interactive, choix=None, deck=None):
         """choix / deck : réponses successives des écrans 1 et 2 (testés à part : Ecran, EcranDeck)."""
@@ -844,7 +853,7 @@ class Chaine(unittest.TestCase):
         s = nouvelle_session(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2)
         self.assertIn("tous les decks", s.ban("Pioche Verte"))
         s.exclude("Autre Carte")
-        cfg = cc.load_choix()
+        cfg = cf.load_choix()
         self.assertEqual((cfg["suggestions_bannies_partout"], cfg["suggestions_bannies"]),
                          (["Pioche Verte"], {"X": ["Autre Carte"]}))
 
@@ -866,7 +875,7 @@ class Chaine(unittest.TestCase):
 
     def test_sortie_du_coeur_relance_le_bilan(self):
         # écran 2 : Ours sortie du cœur, rien de retiré ; le bilan est refait et l'écran 1 revient
-        cc.mark_core("X", "Ours")
+        cf.mark_core("X", "Ours")
         vus, deck = [], iter([lambda f: (f("Ours", False), [])[1], lambda f: []])
         for nom, fn in (("choose", lambda *a, **k: vus.append(1) or ([], [])),
                         ("choose_deck", lambda rows, core, f, **k: next(deck)(f))):
@@ -874,11 +883,11 @@ class Chaine(unittest.TestCase):
             setattr(vterm, nom, fn)
         self.assertIsNone(ctrl.equilibrer(self.liste, "X", self.cmd, self.oracle, {}, opts(), 2, True))
         self.assertEqual(len(vus), 2)
-        self.assertNotIn("Ours", cc.load_choix()["coeur"].get("X", []))
+        self.assertNotIn("Ours", cf.load_choix()["coeur"].get("X", []))
 
     def test_carte_protegee_listee_sous_coeur_a_l_ecran_2(self):
         self.liste.write_text("1 Chef\n1 Pioche Verte\n1 Forest\n", encoding="utf-8")
-        cc.mark_core("X", "Pioche Verte")
+        cf.mark_core("X", "Pioche Verte")
         vues = []
         for nom, fn in (("choose", lambda *a, **k: ([], [])),
                         ("choose_deck", lambda rows, *a, **k: vues.extend(rows) or [])):
@@ -988,7 +997,7 @@ class RelanceTousEtLanceur(unittest.TestCase):
         self.assertEqual(la.deck_dirs({}), ("originaux",))
         cmd = la.build_command(eq_s, "decklist/X.txt", "--landfall")
         self.assertEqual(cmd, ["equilibrage", "decklist/X.txt", "--landfall"])          # rapport seul : pas d'--interactif
-        opts_eq = {o for o, *_ in eq_s["options"]}
+        opts_eq = {o for o, *_ in la.options(eq_s)}
         self.assertTrue({"--commander", "--favoriser-type", "--taille"} <= opts_eq)
 
     def test_aide_manabase_et_chaine_documentent_chaque_option(self):

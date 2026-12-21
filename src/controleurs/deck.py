@@ -29,15 +29,12 @@ import json
 import sys
 from pathlib import Path
 
-import choix_cartes
-from controleurs import donnees, ecrans, presse_papier
+from controleurs import config, donnees, ecrans, presse_papier, vault
 import equilibrage as eq
 import homogeneise_sets as hs
 import manabase as mb
-import sets_config
 import synergie as syn
 from scryfall_bulk import lien
-import vault_obsidian
 import vues.texte as vt
 
 
@@ -48,20 +45,26 @@ def chaine_parser():
                                  formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     ap.add_argument("deck")
     ap.add_argument("--interactif", action="store_true")
-    ap.add_argument("--sans-equilibrage", action="store_true")
-    ap.add_argument("--no-homogeneise", action="store_true")
-    ap.add_argument("--no-vault", action="store_true")
-    ap.add_argument("--no-clipboard", action="store_true")
-    ap.add_argument("--commander")
-    ap.add_argument("--taille", type=int)
-    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE")
-    ap.add_argument("--landfall", action="store_true")
-    ap.add_argument("--gain-vie", action="store_true")
-    ap.add_argument("--perte-vie", action="store_true")
-    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT")
-    ap.add_argument("--favoriser-type", action="append", default=[], choices=eq.CARD_TYPES)
-    ap.add_argument("--cout-min", type=int, metavar="N")
-    ap.add_argument("--cout-max", type=int, metavar="N")
+    ap.add_argument("--sans-equilibrage", action="store_true",
+                    help="Saute l'équilibrage (comptes par fonction, retraits / ajouts à cocher)")
+    ap.add_argument("--no-homogeneise", action="store_true", help="Ne lance pas l'homogénéisation ensuite")
+    ap.add_argument("--no-vault", action="store_true", help="Ne met pas à jour le vault Obsidian en fin de chaîne")
+    ap.add_argument("--no-clipboard", action="store_true", help="Pas de copie dans le presse-papier")
+    # options partagées avec la manabase : le menu les décrit avec l'aide de manabase.parser
+    ap.add_argument("--commander", metavar="NOM", help="Commandant")
+    ap.add_argument("--taille", type=int, metavar="N", help="Taille du deck sans commandant")
+    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE", help="Type de créature")
+    ap.add_argument("--landfall", action="store_true", help="Synergie landfall")
+    ap.add_argument("--gain-vie", action="store_true", help="Synergie gain de PV")
+    ap.add_argument("--perte-vie", action="store_true", help="Synergie perte de PV")
+    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT", help="Type / mot-clé à favoriser")
+    ap.add_argument("--favoriser-type", action="append", default=[], choices=eq.CARD_TYPES, metavar="TYPE",
+                    help="Équilibrage : favorise ce type dans les ajouts (creature, instant, sorcery, artifact, "
+                         "enchantment, planeswalker, battle ; cumulable, le 1er donné en priorité ; sans effet sur "
+                         "les terrains : ce n'est pas un --mot-cle)")
+    ap.add_argument("--cout-min", type=int, metavar="N",
+                    help="Équilibrage : valeur de mana minimale des ajouts proposés (tous, ramp compris)")
+    ap.add_argument("--cout-max", type=int, metavar="N", help="Équilibrage : valeur de mana maximale des ajouts proposés")
     return ap
 
 
@@ -125,19 +128,28 @@ def valider(path, deck_name, cmd, no_clipboard=False, ask=input):
     return True
 
 
+def afficher_manabase(res):
+    """Rapport de la manabase dans la console (après chaque passage, relances de l'écran des terrains comprises)."""
+    print()                              # sépare le rapport des messages de progression
+    for s, colr, ou in vt.manabase_lignes(res["report_json"]["rapport"]):
+        if ou != "fichier":
+            print(mb._c(colr, s) if colr else s, flush=True)
+
+
 class LandStore:
     """Écritures de l'écran des terrains (touches b, e, d, r, planchers, journal) et choix relus avant une relance :
     LandSession n'écrit rien elle-même."""
-    ban_land = staticmethod(choix_cartes.ban_land)
-    exclude_land = staticmethod(choix_cartes.exclude_land)
-    unlock_land = staticmethod(choix_cartes.unlock_land)
-    set_floor = staticmethod(choix_cartes.set_floor)
-    retire_land = staticmethod(choix_cartes.retire_land)
-    prefs = staticmethod(choix_cartes.load_choix)
+    ban_land = staticmethod(config.ban_land)
+    exclude_land = staticmethod(config.exclude_land)
+    unlock_land = staticmethod(config.unlock_land)
+    set_floor = staticmethod(config.set_floor)
+    retire_land = staticmethod(config.retire_land)
+    prefs = staticmethod(config.load_choix)
+    afficher = staticmethod(afficher_manabase)
 
     def __init__(self, stem, cmd, args):
         from journal_choix import Journal
-        self._journal = Journal("terrains", stem, cmd, args)
+        self._journal = Journal("terrains", stem, cmd, args, config.ecrire_journal)
 
     def journal(self, lignes):
         self._journal.choix("terrains", lignes)
@@ -148,7 +160,8 @@ def write_manabase(stem, res):
     (rapport, liste proposée)."""
     rep_dir = donnees.reports_dir()
     report = rep_dir / f"{stem}.manabase.txt"
-    report.write_text(res["report_text"], encoding="utf-8")
+    report.write_text("\n".join(s for s, _, ou in vt.manabase_lignes(res["report_json"]["rapport"])
+                                 if ou != "console") + "\n", encoding="utf-8")
     (rep_dir / f"{stem}.manabase.json").write_text(
         json.dumps(res["report_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     prop = rep_dir / f"{stem}.manabase_proposee.txt"
@@ -159,15 +172,15 @@ def write_manabase(stem, res):
 class EqStore:
     """Écritures des écrans d'équilibrage (touches b, e, c, journal) et choix relus à chaque bilan :
     EquilibrageSession n'écrit rien elle-même."""
-    ban_suggestion_all = staticmethod(choix_cartes.ban_suggestion_all)
-    ban_suggestion = staticmethod(choix_cartes.ban_suggestion)
-    mark_core = staticmethod(choix_cartes.mark_core)
-    unmark_core = staticmethod(choix_cartes.unmark_core)
-    prefs = staticmethod(choix_cartes.load_choix)
+    ban_suggestion_all = staticmethod(config.ban_suggestion_all)
+    ban_suggestion = staticmethod(config.ban_suggestion)
+    mark_core = staticmethod(config.mark_core)
+    unmark_core = staticmethod(config.unmark_core)
+    prefs = staticmethod(config.load_choix)
 
     def __init__(self, stem, cmd, opts):
         from journal_choix import Journal
-        self._journal = Journal("equilibrage", stem, cmd, opts)
+        self._journal = Journal("equilibrage", stem, cmd, opts, config.ecrire_journal)
 
     def journal(self, ecran, lignes):
         self._journal.choix(ecran, lignes)
@@ -209,7 +222,8 @@ def manabase(argv):
     oracle, alias = donnees.get_shared_index()
     cards = _cards(oracle)
     syn.load_creature_types(cards, mb.BASIC_TYPE_COLOR)
-    res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, choix_cartes.load_choix())
+    res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, config.load_choix())
+    afficher_manabase(res)
     stem = Path(deck_name).stem
     if args.interactif:
         # Rapport à jour dans rapports/ même si l'écran est quitté par Ctrl+C ou une erreur.
@@ -259,7 +273,7 @@ def homogeneisation(argv):
     (config/commandants.json), presse-papier, puis le vault (sauf --no-vault)."""
     a = hs.parser().parse_args(argv)
     # relue à chaque fois : le lanceur enchaîne les entrées dans un processus, la config a pu changer entre deux
-    hs.apply_config(sets_config.load_config())
+    hs.apply_config(config.load_config())
     in_path = Path(a.deck)
     if not in_path.exists():
         hs.error(f"Fichier introuvable : {in_path}")
@@ -277,19 +291,21 @@ def homogeneisation(argv):
     sets_path = rep_dir / f"{in_path.stem}.sets_choisis.txt"
     illus_path = rep_dir / f"{in_path.stem}.illustration.txt"
     path = dest / (a.nom or in_path.name)
-    if path.resolve() == in_path.resolve() and not a.ecraser:     # ne jamais écraser l'entrée
-        path = dest / (path.stem + ".homogene" + path.suffix)
+    deck = path.stem                     # nom du deck : le commandant y est noté, jamais sous « X.homogene »
+    copie = path.resolve() == in_path.resolve() and not a.ecraser
+    if copie:                            # ne jamais écraser l'entrée ; la copie va dans rapports/ : dans decklist/,
+        path = rep_dir / f"{deck}.homogene{path.suffix}"     # deck_files la prendrait pour un deck
     if not a.sans_rapports:
-        sets_path.write_text(res["sets_texte"], encoding="utf-8")
-        report_path.write_text(res["rapport_texte"], encoding="utf-8")
+        sets_path.write_text(vt.sets_choisis_texte(res["rapport"]), encoding="utf-8")
+        report_path.write_text(vt.homogeneisation_texte(res["rapport"]), encoding="utf-8")
         (rep_dir / f"{in_path.stem}.homogeneisation.json").write_text(
             json.dumps(res["rapport_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         if res["illustration"] is not None:
             illus_path.write_text("\n".join(res["illustration"]) + "\n", encoding="utf-8")
     if res["commandant"]:                # config/commandants.json, éditable aussi depuis la page d'aperçu
-        sets_config.set_commander(path.stem, *res["commandant"])
+        config.set_commander(deck, *res["commandant"])
     text = "\n".join(res["lignes"]) + "\n"
-    path.write_text(text, encoding="utf-8")
+    donnees.ecrire_texte(path, text)              # decklist/ : jamais laissée vide ou coupée
     hs.bilan_final(res)
     if not a.sans_rapports:
         hs.info(f"Sets choisis      : {lien(sets_path)}")
@@ -307,9 +323,12 @@ def homogeneisation(argv):
                     f"ouvre {path} et copie son contenu.")
     if a.no_vault:
         return
+    if copie:                            # le deck d'entrée est inchangé ; la copie n'a pas de note dans le vault
+        hs.info("\nVault Obsidian inchangé : la liste d'entrée n'a pas été modifiée (--ecraser pour la remplacer).")
+        return
     hs.info("\nMise à jour du vault Obsidian ...")
     try:
-        vault_obsidian.main([str(path), "--cartes", "--rulings"])
+        vault.main([str(path), "--cartes", "--rulings"])
     except SystemExit as e:
         if e.code not in (None, 0):       # comme avant : decklist/ est écrite, le vault seul a échoué
             hs.warn(f"Vault Obsidian : échec ({e.code}).")
@@ -384,17 +403,9 @@ _DECK_ENTRIES = ("chaine", "manabase", "chaine.py", "manabase.py")
 
 
 def load_history():
-    import json
-    out = []
-    try:
-        for ln in HISTORY_FILE.read_text(encoding="utf-8").splitlines():
-            try:
-                out.append(json.loads(ln))
-            except ValueError:
-                pass
-    except OSError:
-        pass
-    return out
+    """Lancements historisés (vault/.historique.jsonl) : donnees.lire_historique (absent : vide ; ligne illisible :
+    arrêt, sinon la relance reprendrait sans bruit des options plus anciennes pour ce deck)."""
+    return donnees.lire_historique(HISTORY_FILE)
 
 
 def last_manabase(hist, deck):
@@ -410,17 +421,34 @@ def last_manabase(hist, deck):
     return None
 
 
+def merge_options(hist, extra):
+    """Options de l'historique complétées par --opts de la relance : chaque option est prise avec ses valeurs (mots
+    suivants sans --), et une option donnée dans --opts remplace celle de l'historique (sinon « --taille 100 » et
+    « --taille 99 » donnaient « --taille 100 99 »)."""
+    def groups(words):
+        out = []
+        for w in words:
+            if w.startswith("--") or not out:
+                out.append([w])
+            else:
+                out[-1].append(w)
+        return out
+    extra_g = groups(extra)
+    given = {g[0].split("=", 1)[0] for g in extra_g}
+    return [w for g in groups(hist) if g[0].split("=", 1)[0] not in given for w in g] + [w for g in extra_g for w in g]
+
+
 def log(cmd):
     """Historise un lancement dans vault/.historique.jsonl (lu par le vault et par la relance)."""
     import datetime
-    import json
     try:
         HISTORY_FILE.parent.mkdir(exist_ok=True)
         with open(HISTORY_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps({"date": datetime.datetime.now().isoformat(timespec="seconds"),
                                 "cmd": [str(a) for a in cmd]}, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
+    except OSError as e:                 # le lancement continue ; seule la relance perdra ces options
+        print(f"Attention : lancement non historisé dans {HISTORY_FILE} ({e}) ; la relance ne retrouvera pas "
+              "ces options.", file=sys.stderr)
 
 
 def deck_command(deck, full, sans_equilibrage):
@@ -428,17 +456,24 @@ def deck_command(deck, full, sans_equilibrage):
     return [str(deck), *full, "--no-clipboard", "--sans-equilibrage" if sans_equilibrage else "--interactif"]
 
 
+def relance_parser():
+    """Options de l'entrée « relance » (leur aide est aussi celle du menu du lanceur)."""
+    ap = argparse.ArgumentParser(prog="lanceur.py relance", description=RELANCE_DOC,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dry", action="store_true", help="Affiche ce qui serait relancé (decks et options) sans rien exécuter")
+    ap.add_argument("--seulement", nargs="+", default=[], metavar="NOM",
+                    help="Seulement les decks dont le nom contient ce texte")
+    ap.add_argument("--sauf", nargs="+", default=[], metavar="NOM", help="Tous sauf ceux dont le nom contient ce texte")
+    ap.add_argument("--opts", default="", metavar='"OPTIONS"', help="Options ajoutées à tous les decks, ex. \"--sans-degats\"")
+    ap.add_argument("--stop", action="store_true", help="S'arrête au premier échec (sinon continue et récapitule)")
+    ap.add_argument("--sans-equilibrage", action="store_true", help="Saute l'équilibrage (sinon interactif)")
+    return ap
+
+
 def relance(argv):
     import shlex
     import time
-    ap = argparse.ArgumentParser(prog="lanceur.py relance", description=RELANCE_DOC,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--seulement", nargs="+", default=[])
-    ap.add_argument("--sauf", nargs="+", default=[])
-    ap.add_argument("--dry", action="store_true")
-    ap.add_argument("--opts", default="", help="options ajoutées à tous les decks")
-    ap.add_argument("--stop", action="store_true")
-    ap.add_argument("--sans-equilibrage", action="store_true", help="saute l'équilibrage (sinon interactif)")
+    ap = relance_parser()
     args, i = [], 0
     while i < len(argv):                   # --opts "--x" : valeur commençant par -- acceptée
         if argv[i] == "--opts" and i + 1 < len(argv):
@@ -460,7 +495,7 @@ def relance(argv):
     plan = []
     for d in decks:
         opts = last_manabase(hist, d)
-        plan.append((d, opts, (opts or []) + [x for x in extra if x not in (opts or [])]))
+        plan.append((d, opts, merge_options(opts or [], extra)))
     print(f"{len(plan)} deck(s) à relancer (chaîne complète) :\n")
     for d, opts, full in plan:
         tag = "" if opts is not None else "   [aucun historique : options par défaut]"

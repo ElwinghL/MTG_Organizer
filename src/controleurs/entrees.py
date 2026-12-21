@@ -1,12 +1,10 @@
 """Entrées du programme : seule porte vers les outils (menu de lanceur.py, ou `lanceur.py <entrée> [options]`).
 Aucun fichier de src/ ne se lance seul ; chaque entrée prend la liste des options (argv) et rend un code de sortie
 (None vaut 0)."""
-import apercu_prints
-import cartes_custom
-from controleurs import deck, donnees
-import sets_config
-import tts
-import vault_obsidian
+import equilibrage as eq
+import homogeneise_sets as hs
+import manabase as mb
+from controleurs import apercu, deck, donnees, outils, tts, vault
 
 ENTREES = {
     "chaine": deck.chaine,
@@ -14,10 +12,26 @@ ENTREES = {
     "equilibrage": deck.equilibrage,
     "homogeneise": deck.homogeneisation,
     "relance": deck.relance,
-    "vault": vault_obsidian.main,
+    "vault": vault.main,
     "tts": tts.main,
-    "sets": sets_config.main,
-    "cartes-custom": cartes_custom.main,
-    "apercu": apercu_prints.main,
+    "sets": outils.sets,
+    "cartes-custom": outils.cartes_custom,
+    "apercu": apercu.main,
     "scryfall": donnees.main,
+}
+
+# Parseur argparse de chaque entrée, construit sans le lancer : le menu du lanceur y lit options et aides
+# (None : l'entrée n'a pas d'option).
+PARSEURS = {
+    "chaine": deck.chaine_parser,
+    "manabase": mb.parser,
+    "equilibrage": eq.parser,
+    "homogeneise": hs.parser,
+    "relance": deck.relance_parser,
+    "vault": vault.parser,
+    "tts": tts.parser,
+    "sets": outils.sets_parser,
+    "cartes-custom": None,
+    "apercu": apercu.parser,
+    "scryfall": donnees.scryfall_parser,
 }

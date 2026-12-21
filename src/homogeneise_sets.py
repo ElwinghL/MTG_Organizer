@@ -49,7 +49,6 @@ import re
 import difflib
 from collections import Counter
 from scryfall_bulk import LINE_RE
-import vues.texte as vt
 
 # ---------------------------------------------------------------------------
 # Couleurs terminal (ANSI), désactivées automatiquement si la sortie n'est
@@ -98,7 +97,7 @@ def muted(msg, **kw):
 # Sets bannis "en dernier recours seulement", favoris (PREFERRED_SETS) et set des
 # terrains de base : lus dans sets_config.json (modifiable avec sets_config.py).
 # ---------------------------------------------------------------------------
-from sets_config import load_config, CONFIG_FILE   # gérés par sets_config.py
+import sets_config
 # remplis par apply_config (à l'import, puis à chaque homogénéisation)
 BANNED_SETS = set()       # déconseillés : dernier recours
 HARD_BANNED_SETS = set()  # dernier recours absolu
@@ -327,7 +326,8 @@ def apply_config(cfg):
     LAIR_FORCED_SET = cfg.get("lairs", "dmr")
 
 
-apply_config(load_config())
+# réglages par défaut : la config de l'utilisateur est appliquée par les contrôleurs (deck.homogeneisation, aperçu)
+apply_config(sets_config.DEFAULTS)
 
 # Cailloux à mana (artefacts non-créature qui produisent du mana, ex : Sol Ring) :
 # on privilégie leurs impressions The List (plst) quand elles existent. Les
@@ -866,22 +866,24 @@ def parser():
     import argparse
     ap = argparse.ArgumentParser(prog="lanceur.py homogeneise", description="Homogénéise les impressions d'une liste.")
     ap.add_argument("deck", help="decklist à homogénéiser")
-    ap.add_argument("--refresh", action="store_true", help="retélécharge le bulk Scryfall")
-    ap.add_argument("--no-clipboard", action="store_true", help="ne copie pas la decklist dans le presse-papier")
-    ap.add_argument("--no-vault", action="store_true", help="ne met pas à jour le vault Obsidian")
-    ap.add_argument("--sans-rapports", action="store_true", help="n'écrit rien dans rapports/")
-    ap.add_argument("--ecraser", action="store_true", help="autorise la sortie à remplacer l'entrée")
-    ap.add_argument("--sortie", metavar="DOSSIER", help="dossier de la decklist écrite (défaut decklist/)")
-    ap.add_argument("--nom", metavar="FICHIER", help="nom de la decklist écrite (défaut : celui de l'entrée)")
-    ap.add_argument("--commandant", metavar="NOM", help="commandant : sa ligne sort de la liste, son impression "
+    ap.add_argument("--refresh", action="store_true", help="Retélécharge les données Scryfall et MTGJSON")
+    ap.add_argument("--no-clipboard", action="store_true", help="Pas de copie dans le presse-papier")
+    ap.add_argument("--no-vault", action="store_true", help="Ne met pas à jour le vault Obsidian ensuite")
+    ap.add_argument("--sans-rapports", action="store_true", help="N'écrit rien dans rapports/")
+    ap.add_argument("--ecraser", action="store_true",
+                    help="Autorise la sortie à remplacer l'entrée (sinon, la copie d'un deck de decklist/ va dans rapports/)")
+    ap.add_argument("--sortie", metavar="DOSSIER", help="Dossier de la liste à jour (défaut : decklist/)")
+    ap.add_argument("--nom", metavar="FICHIER", help="Nom du fichier de sortie (défaut : celui de départ)")
+    ap.add_argument("--commandant", metavar="NOM", help="Commandant : sa ligne sort de la liste, son impression "
                     "va dans config/commandants.json")
-    ap.add_argument("--illustration", metavar="MOT", help="impressions dont l'illustration montre ce motif")
+    ap.add_argument("--illustration", metavar="MOT", help="Privilégie les illustrations au motif Scryfall art:MOT "
+                    "(ex. cat) ; rapport d'arbitrage rapports/<deck>.illustration.txt")
     return ap
 
 
 def afficher_config():
     """Réglages des sets en tête de l'homogénéisation (appelé par controleurs/deck.py, config appliquée)."""
-    muted(f"Configuration des sets ({CONFIG_FILE.name}) : favoris "
+    muted("Configuration des sets (sets_config.json) : favoris "
           f"{', '.join(s.upper() for s in PREFERRED_SETS) or '—'} ; déconseillés "
           f"{', '.join(sorted(s.upper() for s in BANNED_SETS)) or '—'} ; bannis "
           f"{', '.join(sorted(s.upper() for s in HARD_BANNED_SETS)) or '—'} ; "
@@ -890,8 +892,8 @@ def afficher_config():
 
 def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda name: None):
     """Homogénéise une liste (text : contenu déjà lu, stem : nom du deck pour le rapport ; a : parser()). Rend un
-    dict : lignes (decklist finale, commandant retiré), commandant ((nom, set, numéro) ou None), rapport (données),
-    rapport_json, sets_texte, rapport_texte, illustration (lignes ou None), et les décomptes du message de fin
+    dict : lignes (decklist finale, commandant retiré), commandant ((nom, set, numéro) ou None), rapport (données,
+    mis en forme par vues/texte.py dans le contrôleur), rapport_json, illustration (lignes ou None), et les décomptes du message de fin
     (bilan_final). Rien n'est écrit : controleurs/deck.py écrit rapports/, decklist/ et config/commandants.json.
     La config des sets est appliquée par l'appelant (apply_config). oracle, alias : index partagé ; motif :
     (date, {(set, numéro)}) de --illustration (donnees.art_search) ; fuzzy(nom) : nom Scryfall le plus proche
@@ -1052,7 +1054,6 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
     return {"lignes": updated_lines, "commandant": cmd, "rapport": data,
             "rapport_json": {"version": REPORT_JSON_VERSION, "commandant": commandant, "illustration": illustration,
                              "rapport": data},
-            "sets_texte": vt.sets_choisis_texte(data), "rapport_texte": vt.homogeneisation_texte(data),
             "illustration": illus, "changes": changed, "inchangees": unchanged, "introuvables": not_found,
             "basiques_changes": basics_changed, "basiques_absents": basics_missing}
 
