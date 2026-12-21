@@ -32,8 +32,8 @@ _migrate_old_config()
 def _read(path):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except OSError:
-        return {}                  # fichier absent
+    except FileNotFoundError:   # seulement absent : une erreur de lecture rendrait des défauts, réécrits ensuite
+        return {}
     except ValueError as e:        # ne jamais repartir de valeurs vides : une sauvegarde les écraserait
         sys.exit(f"{path} invalide ({e}) : corrige le fichier puis relance.")
 

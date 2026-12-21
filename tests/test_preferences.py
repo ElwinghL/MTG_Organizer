@@ -35,6 +35,11 @@ class Lecture(AvecFichierTemporaire):
             cf.load_config()
         self.assertEqual(cf.CONFIG_FILE.read_text(encoding="utf-8"), '{"favoris": ["sta",],}')
 
+    def test_fichier_illisible_arrete_au_lieu_des_defauts(self):
+        cf.CONFIG_FILE.mkdir()                  # présent mais illisible : pas de défauts, qu'une sauvegarde réécrirait
+        with self.assertRaises(IsADirectoryError):
+            cf.load_config()
+
     def test_codes_mis_en_minuscules(self):
         self.ecrire('{"bannis": ["SLD", "Msh"], "terrains": "SOS"}')
         cfg = cf.load_config()
