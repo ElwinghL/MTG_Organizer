@@ -997,7 +997,7 @@ class RelanceTousEtLanceur(unittest.TestCase):
         self.assertEqual(la.deck_dirs({}), ("originaux",))
         cmd = la.build_command(eq_s, "decklist/X.txt", "--landfall")
         self.assertEqual(cmd, ["equilibrage", "decklist/X.txt", "--landfall"])          # rapport seul : pas d'--interactif
-        opts_eq = {o for o, *_ in eq_s["options"]}
+        opts_eq = {o for o, *_ in la.options(eq_s)}
         self.assertTrue({"--commander", "--favoriser-type", "--taille"} <= opts_eq)
 
     def test_aide_manabase_et_chaine_documentent_chaque_option(self):

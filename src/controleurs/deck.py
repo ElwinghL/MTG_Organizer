@@ -45,20 +45,26 @@ def chaine_parser():
                                  formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     ap.add_argument("deck")
     ap.add_argument("--interactif", action="store_true")
-    ap.add_argument("--sans-equilibrage", action="store_true")
-    ap.add_argument("--no-homogeneise", action="store_true")
-    ap.add_argument("--no-vault", action="store_true")
-    ap.add_argument("--no-clipboard", action="store_true")
-    ap.add_argument("--commander")
-    ap.add_argument("--taille", type=int)
-    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE")
-    ap.add_argument("--landfall", action="store_true")
-    ap.add_argument("--gain-vie", action="store_true")
-    ap.add_argument("--perte-vie", action="store_true")
-    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT")
-    ap.add_argument("--favoriser-type", action="append", default=[], choices=eq.CARD_TYPES)
-    ap.add_argument("--cout-min", type=int, metavar="N")
-    ap.add_argument("--cout-max", type=int, metavar="N")
+    ap.add_argument("--sans-equilibrage", action="store_true",
+                    help="Saute l'équilibrage (comptes par fonction, retraits / ajouts à cocher)")
+    ap.add_argument("--no-homogeneise", action="store_true", help="Ne lance pas l'homogénéisation ensuite")
+    ap.add_argument("--no-vault", action="store_true", help="Ne met pas à jour le vault Obsidian en fin de chaîne")
+    ap.add_argument("--no-clipboard", action="store_true", help="Pas de copie dans le presse-papier")
+    # options partagées avec la manabase : le menu les décrit avec l'aide de manabase.parser
+    ap.add_argument("--commander", metavar="NOM", help="Commandant")
+    ap.add_argument("--taille", type=int, metavar="N", help="Taille du deck sans commandant")
+    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE", help="Type de créature")
+    ap.add_argument("--landfall", action="store_true", help="Synergie landfall")
+    ap.add_argument("--gain-vie", action="store_true", help="Synergie gain de PV")
+    ap.add_argument("--perte-vie", action="store_true", help="Synergie perte de PV")
+    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT", help="Type / mot-clé à favoriser")
+    ap.add_argument("--favoriser-type", action="append", default=[], choices=eq.CARD_TYPES, metavar="TYPE",
+                    help="Équilibrage : favorise ce type dans les ajouts (creature, instant, sorcery, artifact, "
+                         "enchantment, planeswalker, battle ; cumulable, le 1er donné en priorité ; sans effet sur "
+                         "les terrains : ce n'est pas un --mot-cle)")
+    ap.add_argument("--cout-min", type=int, metavar="N",
+                    help="Équilibrage : valeur de mana minimale des ajouts proposés (tous, ramp compris)")
+    ap.add_argument("--cout-max", type=int, metavar="N", help="Équilibrage : valeur de mana maximale des ajouts proposés")
     return ap
 
 
@@ -450,17 +456,24 @@ def deck_command(deck, full, sans_equilibrage):
     return [str(deck), *full, "--no-clipboard", "--sans-equilibrage" if sans_equilibrage else "--interactif"]
 
 
+def relance_parser():
+    """Options de l'entrée « relance » (leur aide est aussi celle du menu du lanceur)."""
+    ap = argparse.ArgumentParser(prog="lanceur.py relance", description=RELANCE_DOC,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dry", action="store_true", help="Affiche ce qui serait relancé (decks et options) sans rien exécuter")
+    ap.add_argument("--seulement", nargs="+", default=[], metavar="NOM",
+                    help="Seulement les decks dont le nom contient ce texte")
+    ap.add_argument("--sauf", nargs="+", default=[], metavar="NOM", help="Tous sauf ceux dont le nom contient ce texte")
+    ap.add_argument("--opts", default="", metavar='"OPTIONS"', help="Options ajoutées à tous les decks, ex. \"--sans-degats\"")
+    ap.add_argument("--stop", action="store_true", help="S'arrête au premier échec (sinon continue et récapitule)")
+    ap.add_argument("--sans-equilibrage", action="store_true", help="Saute l'équilibrage (sinon interactif)")
+    return ap
+
+
 def relance(argv):
     import shlex
     import time
-    ap = argparse.ArgumentParser(prog="lanceur.py relance", description=RELANCE_DOC,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--seulement", nargs="+", default=[])
-    ap.add_argument("--sauf", nargs="+", default=[])
-    ap.add_argument("--dry", action="store_true")
-    ap.add_argument("--opts", default="", help="options ajoutées à tous les decks")
-    ap.add_argument("--stop", action="store_true")
-    ap.add_argument("--sans-equilibrage", action="store_true", help="saute l'équilibrage (sinon interactif)")
+    ap = relance_parser()
     args, i = [], 0
     while i < len(argv):                   # --opts "--x" : valeur commençant par -- acceptée
         if argv[i] == "--opts" and i + 1 < len(argv):

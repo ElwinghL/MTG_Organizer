@@ -383,23 +383,31 @@ def write_graph_startup(vault):
                           "ouverture sur le graphe non réglée")
 
 
-def main(argv=None):
+def parser():
+    """Options de l'entrée « vault » (leur aide est aussi celle du menu du lanceur)."""
     ap = argparse.ArgumentParser(description=vo.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("decks", nargs="*", help="decklists, dossiers ou motifs (decklist/*.txt)")
-    ap.add_argument("--scan", nargs="?", const="", metavar="DOSSIER",
-                    help="scanne tous les .txt de decklist/ (ou de DOSSIER)")
-    ap.add_argument("--vault", default=str(ROOT / "vault"), help="dossier du vault (défaut : vault/)")
-    ap.add_argument("--commander", help="commandant (sinon déduit de l'historique des options)")
     ap.add_argument("--reset", action="store_true",
-                    help="efface tout ce que le script a généré dans le vault (Decks/, Cartes/, Mots-cles/, Types/, Types-creatures/, "
-                         "Code/) puis reconstruit tout de zéro depuis decklist/ (avec --cartes)")
-    ap.add_argument("--oui", action="store_true", help="avec --reset : pas de confirmation")
-    ap.add_argument("--reset-historique", action="store_true",
-                    help="avec --reset : efface aussi l'historique des options (.historique.jsonl)")
-    ap.add_argument("--cartes", action="store_true", help="une note par carte")
-    ap.add_argument("--rulings", action="store_true", help="récupère les rulings (réseau) pour les notes de cartes")
+                    help="Efface tout le vault généré (Decks, Cartes, Mots-cles, Types, Types-creatures, Code) et le "
+                         "reconstruit de zéro depuis decklist/ (confirmation demandée)")
+    ap.add_argument("--oui", action="store_true", help="Avec --reset : sans confirmation")
+    ap.add_argument("--reset-historique", action="store_true", help="Avec --reset : efface aussi l'historique des options")
+    ap.add_argument("--scan", nargs="?", const="", metavar="DOSSIER",
+                    help="Traite TOUS les .txt de decklist/ (ou DOSSIER) sans rien refaire; le champ deck accepte aussi "
+                         "decklist/*.txt")
+    ap.add_argument("--cartes", action="store_true", help="Une note par carte (graphe Obsidian, decks qui l'utilisent)")
+    ap.add_argument("--rulings", action="store_true",
+                    help="Télécharge les rulings Scryfall dans les notes de cartes (avec --cartes)")
+    ap.add_argument("--commander", metavar="NOM", help="Commandant (sinon déduit de l'historique)")
     ap.add_argument("--moxfield", metavar="URL",
-                    help="associe le deck (un seul) à son lien Moxfield, enregistré dans config/moxfield.json")
+                    help="Associe ce deck à son lien Moxfield (config/moxfield.json), affiché dans la note et proposé "
+                         "à l'importeur TTS")
+    ap.add_argument("--vault", default=str(ROOT / "vault"), metavar="DOSSIER", help="Dossier du vault (défaut : vault/)")
+    return ap
+
+
+def main(argv=None):
+    ap = parser()
     args = ap.parse_args(argv)
     present = []                                # --reset : supprimé seulement une fois decks et index chargés
     if args.reset:

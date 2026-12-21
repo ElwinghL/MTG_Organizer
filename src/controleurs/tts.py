@@ -64,12 +64,17 @@ def steps(deck_file, explicit_commander=None):
     return out
 
 
-def main(argv=None):
+def parser():
+    """Options de l'entrée « tts » (leur aide est aussi celle du menu du lanceur)."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck", nargs="?", help="nom (ou début de nom) d'un deck de decklist/, ou chemin")
-    ap.add_argument("--commander", help="commandant (sinon déduit de l'historique ou du rapport de manabase)")
-    ap.add_argument("--no-clipboard", action="store_true", help="affiche chaque étape au lieu de la copier")
-    a = ap.parse_args(argv)
+    ap.add_argument("--commander", metavar="NOM", help="Commandant (sinon déduit de l'historique ou du rapport de manabase)")
+    ap.add_argument("--no-clipboard", action="store_true", help="Affiche chaque étape au lieu de la copier")
+    return ap
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
     try:
         deck_file = donnees.find_deck(a.deck) if a.deck else choose_deck(donnees.deck_files())
     except ValueError as e:

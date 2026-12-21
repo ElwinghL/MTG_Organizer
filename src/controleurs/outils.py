@@ -45,22 +45,29 @@ def show(cfg):
 
 
 def sets_parser():
-    """Parseur de l'entrée « sets » ; les anciens mots (list, reset, add, remove, au pluriel...) restent acceptés."""
+    """Parseur de l'entrée « sets » (son aide est aussi celle du menu du lanceur) ; les anciens mots (list, reset,
+    add, remove, au pluriel...) restent acceptés."""
     ap = argparse.ArgumentParser(prog="lanceur.py sets", description=sc.__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", metavar="COMMANDE", required=True)
-    sub.add_parser("liste", aliases=["list"], help="affiche la configuration")
-    sub.add_parser("reinitialiser", aliases=["reset"], help="remet les listes de sets et le set des terrains aux défauts")
-    t = sub.add_parser("terrains", aliases=["terrain"], help="set imposé pour les terrains de base")
-    t.add_argument("code", metavar="CODE")
-    for nom, pluriel, aide in (("favori", "favoris", "sets privilégiés (le premier gagne)"),
-                               ("interdit", "interdits", "sets déconseillés (dernier recours)"),
-                               ("banni", "bannis", "sets en dernier recours absolu")):
+    sub.add_parser("liste", aliases=["list"], help="Affiche la configuration actuelle")
+    for nom, pluriel, aide, ajout, retrait in (
+            ("favori", "favoris", "sets privilégiés (le premier gagne)",
+             "Ajoute des sets favoris (1er = prioritaire)", "Retire des sets des favoris"),
+            ("interdit", "interdits", "sets déconseillés (dernier recours)",
+             "Ajoute des sets déconseillés (dernier recours)", "Retire des sets des déconseillés"),
+            ("banni", "bannis", "sets en dernier recours absolu",
+             "Bannit des sets (dernier recours absolu)", "Retire des sets des bannis")):
         p = sub.add_parser(nom, aliases=[pluriel], help=aide)
         p.set_defaults(cle=pluriel)
-        p.add_argument("action", choices=("ajouter", "retirer", "add", "remove"))
-        p.add_argument("codes", nargs="+", metavar="CODE")
-        p.add_argument("--position", type=int, metavar="N", help="avec ajouter : rang dans la liste (1 = premier)")
+        actions = p.add_subparsers(dest="action", metavar="ACTION", required=True)
+        a = actions.add_parser("ajouter", aliases=["add"], help=ajout)
+        a.add_argument("codes", nargs="+", metavar="CODE")
+        a.add_argument("--position", type=int, metavar="N", help="rang dans la liste (1 = premier)")
+        actions.add_parser("retirer", aliases=["remove"], help=retrait).add_argument("codes", nargs="+", metavar="CODE")
+    t = sub.add_parser("terrains", aliases=["terrain"], help="Set imposé pour les terrains de base")
+    t.add_argument("code", metavar="CODE")
+    sub.add_parser("reinitialiser", aliases=["reset"], help="Remet les valeurs par défaut")
     return ap
 
 

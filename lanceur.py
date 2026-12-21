@@ -26,6 +26,7 @@ racine), l'y installe et se relance dedans (plus de pip système nécessaire). L
 lance d'abord l'entrée « Données Scryfall » (lanceur.py scryfall) si besoin.
 """
 
+import argparse
 import contextlib
 import io
 import json
@@ -44,42 +45,9 @@ STATE_FILE = ROOT / "config" / "lanceur.json"          # options mémorisées du
 _OLD_STATE_FILE = Path.home() / ".mtg_lanceur.json"    # ancien emplacement (migré au 1er lancement)
 
 # ---------------------------------------------------------------------------
-# Description des scripts et de leurs options
-# (option, argument, description, répétable)
+# Entrées du menu ; leurs options et leurs aides sont lues dans le parseur argparse de chaque entrée
+# (controleurs/entrees.py PARSEURS), voir options()
 # ---------------------------------------------------------------------------
-# Options de manabase.py, reprises par la chaîne complète (qui les lui passe)
-MANA_OPTIONS = [
-    ("--commander", "NOM", "Commandant : fixe l'identité couleur", False),
-    ("--taille", "N", "Taille cible du deck sans commandant (défaut 99 ; terrains et sources s'adaptent)", False),
-    ("--gate", "", "Maximise les Gates (guildgates...)", False),
-    ("--cave", "", "Maximise les Caves", False),
-    ("--lair", "", "Maximise les Lairs (trilands à rebond)", False),
-    ("--desert", "", "Maximise les Deserts", False),
-    ("--planet", "", "Maximise les Planets", False),
-    ("--town", "", "Maximise les Towns", False),
-    ("--landfall", "", "Force la synergie landfall (fetchlands, karoos)", False),
-    ("--perte-vie", "", "Force la synergie perte de PV (shocks, pain, fetchs)", False),
-    ("--gain-vie", "", "Force la synergie gain de PV", False),
-    ("--no-auto", "", "Désactive la détection automatique des synergies", False),
-    ("--tribal", "TYPE", "Autorise les terrains d'un type de créature", True),
-    ("--no-tribal", "", "Force la non-tribalisation : exclut/retire tous les terrains tribaux", False),
-    ("--sans-basiques", "", "Aucun terrain de base (exclut aussi Evolving Wilds & co) ; favorise duals/triomes/shocks pour le ramp par type. Auto si le ramp cherche par type", False),
-    ("--sans-degats", "", "Exclut les terrains qui infligent des dégâts / font perdre de la vie (painlands, Horizon lands, Ancient Tomb, City of Brass…)", False),
-    ("--bilands-engages", "[PRIX]", "Remplace les bi-lands chers qui entrent non engagés (≥ PRIX $, défaut 10) par des versions engagées / moins chères", False),
-    ("--biland", "NOM...", "Impose ces terrains (toujours dans le deck, même avec --bilands-engages)", False),
-    ("--avec-basiques", "", "Empêche le mode sans basiques automatique", False),
-    ("--libre", "", "Ne verrouille aucun terrain (sauf basiques, Temple of the False God, Reliquary Tower)", False),
-    ("--mot-cle", "MOT", "Type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)", True),
-    ("--allow-game-changers", "", "Autorise les Game Changers", False),
-    ("--sans-dependance-types", "", "Exclut les terrains dépendant des types de base", False),
-    ("--sims", "N", "Parties simulées (défaut 5000, 0 = aucune)", False),
-    ("--iterations", "N", "Itérations du recuit simulé (défaut 10000)", False),
-    ("--restarts", "N", "Essais indépendants, en parallèle (défaut 8)", False),
-    ("--seed", "N", "Graine aléatoire", False),
-    ("--bonus-multi", "X", "Bonus par couleur supplémentaire d'un terrain (défaut 0.100)", False),
-    ("--refresh", "", "Retélécharge les données Scryfall et MTGJSON", False),
-]
-
 SCRIPTS = [
     {
         "entree": "chaine",
@@ -88,15 +56,6 @@ SCRIPTS = [
                 "l'équilibrage a changé des cartes, harmonisation des impressions, vault, et copie de la liste "
                 "dans le presse-papier.",
         "deck": True,
-        "options": MANA_OPTIONS + [
-            ("--favoriser-type", "TYPE", "Équilibrage : favorise ce type dans les ajouts (creature, instant, sorcery, artifact, enchantment, planeswalker, battle ; cumulable, le 1er donné en priorité ; sans effet sur les terrains : ce n'est pas un --mot-cle)", True),
-            ("--cout-min", "N", "Équilibrage : valeur de mana minimale des ajouts proposés (tous, ramp compris)", False),
-            ("--cout-max", "N", "Équilibrage : valeur de mana maximale des ajouts proposés", False),
-            ("--sans-equilibrage", "", "Saute l'équilibrage (comptes par fonction, retraits / ajouts à cocher)", False),
-            ("--no-homogeneise", "", "Ne lance pas l'homogénéisation ensuite", False),
-            ("--no-vault", "", "Ne met pas à jour le vault Obsidian en fin de chaîne", False),
-            ("--no-clipboard", "", "Pas de copie dans le presse-papier", False),
-        ],
     },
     {
         "entree": "manabase",
@@ -106,7 +65,6 @@ SCRIPTS = [
                 "l'écrit dans decklist/ (impressions, vault).",
         "deck": True,
         "deck_dir": ("originaux", "decklist"),   # decklist/ : revoir les terrains d'une liste déjà finale
-        "options": MANA_OPTIONS,
     },
     {
         "entree": "equilibrage",
@@ -116,20 +74,6 @@ SCRIPTS = [
                 "Avec --interactif, liste à cocher ; la liste modifiée est écrite dans rapports/ ; à la fin, « Valider ce deck ? » l'écrit dans decklist/ (impressions, vault).",
         "deck": True,
         "deck_dir": ("decklist", "originaux"),   # originaux/ : équilibrer avant la manabase
-        "options": [
-            ("--commander", "NOM", "Commandant : identité de couleur, pioche du commandant (sinon déduite des cartes)", False),
-            ("--tribal", "TYPE", "Thème : cartes qui renforcent ce type de créature (Utilitaire)", True),
-            ("--landfall", "", "Thème : landfall, terrains en plus par tour, terrains depuis le cimetière", False),
-            ("--gain-vie", "", "Thème : gain de PV", False),
-            ("--perte-vie", "", "Thème : perte de PV", False),
-            ("--mot-cle", "MOT", "Thème : cartes dont le texte cite ce mot", True),
-            ("--favoriser-type", "TYPE", "Favorise ce type dans les ajouts (cumulable, le 1er donné en priorité ; ce n'est pas un --mot-cle : sans effet sur le thème)", True),
-            ("--cout-min", "N", "Valeur de mana minimale des ajouts proposés (tous, ramp compris)", False),
-            ("--cout-max", "N", "Valeur de mana maximale des ajouts proposés", False),
-            ("--taille", "N", "Taille du deck sans commandant (défaut 99)", False),
-            ("--no-clipboard", "", "Ne copie pas la liste finale dans le presse-papier", False),
-            ("--interactif", "", "Retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt (decklist/ seulement si tu valides à la fin)", False),
-        ],
     },
     {
         "entree": "homogeneise",
@@ -138,15 +82,6 @@ SCRIPTS = [
                 "basiques SOS, foils évités ; copie le résultat.",
         "deck": True,
         "deck_dir": ("decklist", "originaux"),   # seule, refait les impressions d'une liste finale
-        "options": [
-            ("--refresh", "", "Retélécharge les données Scryfall et MTGJSON", False),
-            ("--no-clipboard", "", "Pas de copie dans le presse-papier", False),
-            ("--no-vault", "", "Ne met pas à jour le vault Obsidian ensuite", False),
-            ("--sortie", "DOSSIER", "Dossier de la liste à jour (défaut : decklist/)", False),
-            ("--nom", "FICHIER", "Nom du fichier de sortie (défaut : celui de départ)", False),
-            ("--illustration", "MOT", "Privilégie les illustrations au motif Scryfall art:MOT (ex. cat) ; "
-             "rapport d'arbitrage rapports/<deck>.illustration.txt", False),
-        ],
     },
     {
         "entree": "vault",
@@ -155,17 +90,6 @@ SCRIPTS = [
                 "liste par type avec liens Scryfall (rulings) et EDHREC, rapport de manabase.",
         "deck": True,
         "deck_dir": "decklist",                  # la note documente la liste finale, pas l'export brut
-        "options": [
-            ("--reset", "", "Efface tout le vault généré (Decks, Cartes, Mots-cles, Types, Types-creatures, Code) et le reconstruit de zéro depuis decklist/ (confirmation demandée)", False),
-            ("--oui", "", "Avec --reset : sans confirmation", False),
-            ("--reset-historique", "", "Avec --reset : efface aussi l'historique des options", False),
-            ("--scan", "DOSSIER", "Traite TOUS les .txt de decklist/ (ou DOSSIER) sans rien refaire; le champ deck accepte aussi decklist/*.txt", False),
-            ("--cartes", "", "Une note par carte (graphe Obsidian, decks qui l'utilisent)", False),
-            ("--rulings", "", "Télécharge les rulings Scryfall dans les notes de cartes (avec --cartes)", False),
-            ("--commander", "NOM", "Commandant (sinon déduit de l'historique)", False),
-            ("--moxfield", "URL", "Associe ce deck à son lien Moxfield (config/moxfield.json), affiché dans la note et proposé à l'importeur TTS", False),
-            ("--vault", "DOSSIER", "Dossier du vault (défaut : vault/)", False),
-        ],
     },
     {
         "entree": "tts",
@@ -174,10 +98,6 @@ SCRIPTS = [
                 "à chaque Entrée : l'URL du dos de carte, la liste pour l'importeur TTS (commandant, deck, "
                 "sideboard, jetons), puis la commande playmat (config/tts.json).",
         "deck": False,
-        "options": [
-            ("--commander", "NOM", "Commandant (sinon déduit de l'historique ou du rapport de manabase)", False),
-            ("--no-clipboard", "", "Affiche chaque étape au lieu de la copier", False),
-        ],
     },
     {
         "entree": "relance",
@@ -185,13 +105,6 @@ SCRIPTS = [
         "desc": "Rejoue la chaîne complète (manabase -> équilibrage -> impressions -> vault) sur tous les decks de decklist/, "
                 "avec les options de leur dernier lancement (historique).",
         "deck": False,
-        "options": [
-            ("--dry", "", "Affiche ce qui serait relancé (decks et options) sans rien exécuter", False),
-            ("--seulement", "NOM...", "Seulement les decks dont le nom contient ce texte", False),
-            ("--sauf", "NOM...", "Tous sauf ceux dont le nom contient ce texte", False),
-            ("--opts", "\"OPTIONS\"", "Options ajoutées à tous les decks, ex. \"--sans-degats\"", False),
-            ("--stop", "", "S'arrête au premier échec (sinon continue et récapitule)", False),
-        ],
     },
     {
         "entree": "cartes-custom",
@@ -200,7 +113,6 @@ SCRIPTS = [
                 "Elles sont ajoutées automatiquement à l'index : utilisables comme "
                 "commandant ou dans une decklist.",
         "deck": False,
-        "options": [],
     },
     {
         "entree": "sets",
@@ -209,17 +121,6 @@ SCRIPTS = [
                 "(dernier recours) pour l'homogénéisation. Tab complète les "
                 "commandes et les codes de set.",
         "deck": False,
-        "options": [
-            ("liste", "", "Affiche la configuration actuelle", False),
-            ("favori ajouter", "CODE... [--position N]", "Ajoute des sets favoris (1er = prioritaire)", False),
-            ("favori retirer", "CODE...", "Retire des sets des favoris", False),
-            ("interdit ajouter", "CODE...", "Ajoute des sets déconseillés (dernier recours)", False),
-            ("interdit retirer", "CODE...", "Retire des sets des déconseillés", False),
-            ("banni ajouter", "CODE...", "Bannit des sets (dernier recours absolu)", False),
-            ("banni retirer", "CODE...", "Retire des sets des bannis", False),
-            ("terrains", "CODE", "Set imposé pour les terrains de base", False),
-            ("reinitialiser", "", "Remet les valeurs par défaut", False),
-        ],
     },
     {
         "entree": "apercu",
@@ -230,10 +131,6 @@ SCRIPTS = [
                 "(★ favori, ⛔ banni...). Mode « Jetons (tous les decks) » : forcer une impression de jeton "
                 "ou laisser l'algo. Tape le nom du deck dans les options (sinon le premier).",
         "deck": False,
-        "options": [
-            ("--port", "N", "Port du serveur local (défaut 8765)", False),
-            ("--refresh", "", "Retélécharge les données Scryfall et MTGJSON", False),
-        ],
     },
     {
         "entree": "scryfall",
@@ -242,13 +139,6 @@ SCRIPTS = [
                 "scryfall_data/) puis prépare l'index partagé utilisé par tous "
                 "les autres scripts (autocomplétion comprise).",
         "deck": False,
-        "options": [
-            ("--info", "", "Affiche l'emplacement et l'âge du cache", False),
-            ("--diagnostic", "", "Vérifie que l'API Scryfall répond et que son format n'a pas changé (rien n'est téléchargé)", False),
-            ("--refresh", "", "Retélécharge seulement si Scryfall ou MTGJSON a une version plus récente", False),
-            ("--force", "", "Retélécharge sans condition", False),
-            ("--sans-index", "", "Ne prépare pas l'index partagé (téléchargement seul)", False),
-        ],
     },
 ]
 
@@ -333,6 +223,8 @@ def load_state():
 
 
 # Options de chaîne que la manabase n'accepte plus depuis la chaîne (valeur : nombre d'arguments)
+# Écrit à la main, pas lu dans les parseurs : migrate_memo convertit des options mémorisées avant la refonte, il
+# doit donc décrire les options d'alors, même si les parseurs changent depuis
 CHAIN_ONLY = {"--favoriser-type": 1, "--cout-min": 1, "--cout-max": 1, "--sans-equilibrage": 0,
               "--no-homogeneise": 0, "--no-vault": 0, "--no-clipboard": 0, "--homogeneise": 0}
 # options mémorisées avant la refonte : rangées sous le nom du script, désormais sous le nom de l'entrée
@@ -373,6 +265,63 @@ def save_state(state):
         ecrire_texte(STATE_FILE, json.dumps(data, ensure_ascii=False))
     except Exception:
         pass
+
+
+def _arg(a):
+    """Argument d'une option tel que l'affiche l'aide : « N », « [PRIX] », « NOM... »."""
+    if a.nargs == 0:
+        return ""
+    mv = a.metavar or a.dest.upper()
+    return {"?": f"[{mv}]", "+": f"{mv}...", "*": f"[{mv}...]"}.get(a.nargs, mv)
+
+
+def _options_du_parseur(ap, prefixe="", sauf=()):
+    """(option, argument, description, répétable) de chaque option visible. Une sous-commande sans sous-commandes
+    devient une ligne (« favori ajouter », « CODE... [--position N] ») ; les autres sont parcourues."""
+    out = []
+    for a in ap._actions:
+        if isinstance(a, argparse._SubParsersAction):
+            for choix in a._choices_actions:
+                sous = a.choices[choix.dest]
+                nom = prefixe + choix.dest
+                if any(isinstance(x, argparse._SubParsersAction) for x in sous._actions):
+                    out += _options_du_parseur(sous, nom + " ")
+                    continue
+                params = [_arg(x) if not x.option_strings else f"[{x.option_strings[-1]} {_arg(x)}]".replace(" ]", "]")
+                          for x in sous._actions
+                          if x.help != argparse.SUPPRESS and "-h" not in x.option_strings]
+                out.append((nom, " ".join(params), choix.help or "", False))
+            continue
+        if not a.option_strings or a.help == argparse.SUPPRESS:
+            continue
+        opt = next((o for o in a.option_strings if o.startswith("--")), a.option_strings[0])    # --libre, pas --no-lock
+        if opt in ("-h", "--help") or opt in sauf:
+            continue
+        out.append((opt, _arg(a), a.help or "", isinstance(a, (argparse._AppendAction, argparse._ExtendAction))))
+    return out
+
+
+_OPTIONS = {}
+
+
+def options(script):
+    """Options affichées et complétées pour une entrée, lues dans son parseur (controleurs/entrees.py PARSEURS) :
+    une seule source pour l'aide du menu et celle de --help. La chaîne passe ses options à la manabase : elle montre
+    celles de la manabase (avec leur aide), puis les siennes."""
+    e = script["entree"]
+    if e not in _OPTIONS:
+        from controleurs.entrees import PARSEURS
+        # build_command ajoute --interactif lui-même à la chaîne et à la manabase : inutile de le proposer
+        sauf = ("--interactif",) if e in ("chaine", "manabase") else ()
+        fabriques = [PARSEURS["manabase"], PARSEURS["chaine"]] if e == "chaine" else [PARSEURS[e]]
+        vues, out = set(), []
+        for f in filter(None, fabriques):
+            for o in _options_du_parseur(f(), sauf=sauf):
+                if o[0] not in vues:
+                    vues.add(o[0])
+                    out.append(o)
+        _OPTIONS[e] = out
+    return _OPTIONS[e]
 
 
 def build_command(script, deck, args_text):
@@ -563,7 +512,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
             if word and not word.startswith("-"):
                 return
             used = [t for t in split_args(before) if t.startswith("--")]
-            for opt, arg, desc, rep in cur()["options"]:
+            for opt, arg, desc, rep in options(cur()):
                 if opt.startswith(word) and (rep or opt not in used):
                     yield Completion(opt, start_position=-len(word),
                                      display_meta=(arg + "  " if arg else "") + desc)
@@ -663,7 +612,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         frags = [("class:h1", f" {s['label']} — {s['entree']}\n"),
                  ("", f" {s['desc']}\n\n"),
                  ("class:h2", " Options\n")]
-        for opt, arg, desc, rep in s["options"]:
+        for opt, arg, desc, rep in options(s):
             on = opt in used
             frags.append(("class:on" if on else "", f" {'✔' if on else ' '} "))
             frags.append(("class:opt", f"{opt}{(' ' + arg) if arg else ''}\n"))

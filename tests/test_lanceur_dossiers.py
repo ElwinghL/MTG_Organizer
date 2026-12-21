@@ -15,7 +15,7 @@ class DossiersDesDecks(unittest.TestCase):
         self.assertEqual(dirs["manabase"], ("originaux", "decklist"))
         self.assertEqual(dirs["chaine"], ("originaux",))
         hs = next(s for s in la.SCRIPTS if s["entree"] == "homogeneise")
-        self.assertIn("--illustration", {o for o, *_ in hs["options"]})
+        self.assertIn("--illustration", {o for o, *_ in la.options(hs)})
 
     def test_aucun_script_lancable_dans_src(self):
         # seule entrée : lanceur.py ; chaque entrée du menu est servie par controleurs/entrees.py
@@ -28,6 +28,33 @@ class DossiersDesDecks(unittest.TestCase):
         spec.loader.exec_module(la)
         self.assertEqual(sorted(s["entree"] for s in la.SCRIPTS if s["entree"] not in ENTREES), [])
 
+
+    def test_aide_du_menu_lue_dans_les_parseurs(self):
+        # l'aide du menu était une copie à la main des options : elle oubliait des options (homogeneise --ecraser)
+        # et en gardait de disparues ; elle vient désormais du parseur de chaque entrée
+        from controleurs.entrees import PARSEURS
+        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+        la = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(la)
+        self.assertEqual(sorted(PARSEURS), sorted(s["entree"] for s in la.SCRIPTS))
+        par = {s["entree"]: la.options(s) for s in la.SCRIPTS}
+        for entree, opts in par.items():
+            self.assertEqual([o for o, _a, aide, _r in opts if not aide.strip()], [], entree)   # aucune aide vide
+        noms = {e: [o for o, *_ in opts] for e, opts in par.items()}
+        for e in ("chaine", "manabase"):
+            self.assertNotIn("--interactif", noms[e])      # ajouté par build_command
+            self.assertNotIn("--nom", noms[e])             # option interne, masquée
+        self.assertIn("--interactif", noms["equilibrage"])
+        self.assertEqual(noms["chaine"][:len(noms["manabase"])], noms["manabase"])    # la chaîne les passe à la manabase
+        self.assertTrue({"--sans-equilibrage", "--no-vault", "--no-clipboard"} <= set(noms["chaine"]))
+        self.assertIn("--ecraser", noms["homogeneise"])
+        sets = {o: arg for o, arg, *_ in par["sets"]}
+        self.assertEqual(sets["favori ajouter"], "CODE... [--position N]")
+        self.assertEqual(sets["terrains"], "CODE")
+        self.assertIn("reinitialiser", sets)
+        self.assertEqual(par["cartes-custom"], [])
+        biland = next(x for x in par["manabase"] if x[0] == "--biland")
+        self.assertEqual((biland[1], biland[3]), ("NOM...", True))
 
     def test_cles_lues_par_le_menu_presentes(self):
         # « file » retiré des entrées par la refonte, mais encore lu par le menu : KeyError dès l'affichage
