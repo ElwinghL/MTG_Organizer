@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from aide import carte
+from aide import AVEC_PT, carte
 import roles
 import vault_obsidian as vo
 from controleurs import config as cf
@@ -569,13 +569,6 @@ class Analyse(unittest.TestCase):
         self.assertNotIn("attaque", [c["cle"] for c in r["categories"]])      # sans fourchette et vide : cachée
 
 
-try:
-    import prompt_toolkit  # noqa: F401  (venv du lanceur seulement)
-    PT = True
-except ImportError:
-    PT = False
-
-
 class Ecran(unittest.TestCase):
     CUTS = [{"name": "X", "cats": ["coeur"], "rank": 9000}]
     ADDS = [{"name": "Y", "cats": ["pioche"], "rank": 5}, {"name": "Z", "cats": ["pioche"], "rank": 6}]
@@ -644,7 +637,7 @@ class Ecran(unittest.TestCase):
                             on_core=coeur.append if coeur is not None else None)
         return res, bannies
 
-    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    @AVEC_PT
     def test_c_marque_le_coeur_et_retire_la_ligne(self):
         coeur = []
         # c sur X (retrait) : mémorisé, ligne retirée ; c sur Y (ajout, désormais en tête) : ignoré ;
@@ -658,18 +651,18 @@ class Ecran(unittest.TestCase):
         self.assertEqual(rendues, ["T"])
         self.assertIsNone(next(vues, None))          # attend que le navigateur ait pris le focus
 
-    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    @AVEC_PT
     def test_fleche_droite_ouvre_scryfall(self):
         ouverts = []
         self.clavier("\x1b[B\x1b[C\x1b", open_url=ouverts.append)   # ↓ sur Y, → , Échap
         self.assertEqual(ouverts, ["https://scryfall.com/search?q=%21%22Y%22"])
 
-    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    @AVEC_PT
     def test_cocher_bannir_valider(self):
         # Espace coche X (retrait), ↓ va sur Y, b le bannit (Z prend sa place), Espace coche Z, Entrée
         self.assertEqual(self.clavier(" \x1b[Bb \r"), ((["X"], ["Z"]), ["Y"]))
 
-    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    @AVEC_PT
     def test_entree_rend_la_selection_meme_si_compte_faux(self):
         # X seule cochée : 98 cartes ; c'est la session qui repropose de quoi combler
         self.assertEqual(self.clavier(" \r"), ((["X"], []), []))
@@ -690,23 +683,23 @@ class EcranDeck(unittest.TestCase):
                                  pt_input=inp, pt_output=DummyOutput())
         return res, coeur
 
-    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    @AVEC_PT
     def test_marquer_deproteger_valider(self):
         # Espace Espace sur X (pioche) : marquée puis démarquée ; ↓ X (removal), Espace : marquée (partout) ;
         # ↓ Y : c la déprotège ; Entrée
         self.assertEqual(self.clavier("  \x1b[B \x1b[Bc\r"), (["X"], [("Y", False)]))
 
-    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    @AVEC_PT
     def test_espace_sur_le_coeur_le_retire_du_coeur_seulement(self):
         # ↓↓ Y (cœur) : Espace la sort du cœur sans la marquer pour retrait
         self.assertEqual(self.clavier("\x1b[B\x1b[B \r"), ([], [("Y", False)]))
 
-    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    @AVEC_PT
     def test_c_bascule_et_echap_sort(self):
         # c protège X, Espace sur X (désormais du cœur) la sort du cœur, c la protège de nouveau
         self.assertEqual(self.clavier("c c\x1b"), (None, [("X", True), ("X", False), ("X", True)]))
 
-    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    @AVEC_PT
     def test_defile_vers_la_ligne_choisie(self):
         # terminal de 15 lignes, 60 cartes : la 51e doit apparaître à l'écran une fois atteinte,
         # le rappel des touches aussi alors que la fin de la liste ne l'est jamais
@@ -724,7 +717,7 @@ class EcranDeck(unittest.TestCase):
         self.assertNotIn("Carte59", buf.getvalue())
         self.assertIn("naviguer", buf.getvalue())       # rappel des touches fixé en bas, hors de la liste
 
-    @unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
+    @AVEC_PT
     def test_courbe_fixee_en_tete(self):
         # 15 lignes, 60 propositions : descendre jusqu'à la 51e garde la courbe (en-tête) et les touches (pied)
         import io

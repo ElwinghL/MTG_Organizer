@@ -9,17 +9,11 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-import aide  # noqa: F401
+from aide import AVEC_PT
 import vues.terminal as vterm
 from controleurs import ecrans
 import manabase as mb
 from controleurs import config as cf
-
-try:
-    import prompt_toolkit  # noqa: F401  (venv du lanceur seulement)
-    PT = True
-except ImportError:
-    PT = False
 
 TERRAINS = ["Island", "Plains", "Watery Grave", "Hallowed Fountain", "Steam Vents", "Sol Ring"]
 CARDS = {n.lower(): {"name": n, "type": "Artifact" if n == "Sol Ring" else "Land", "cmc": 1 if n == "Sol Ring" else 0}
@@ -30,12 +24,12 @@ def ligne(n, q=1, desc=""):
     return {"name": n, "qty": q, "desc": desc, "cats": [], "rank": None}
 
 
-@unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
 def texte(res):
     """Liste choisie par l'écran, telle que le contrôleur l'écrit."""
     return "\n".join(res["proposal"]) + "\n"
 
 
+@AVEC_PT
 class Ecran(unittest.TestCase):
     def clavier(self, touches, imposed=(), exclus=None, basics=(), planchers=None):
         from prompt_toolkit.input import create_pipe_input

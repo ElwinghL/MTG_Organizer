@@ -3,8 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import aide  # noqa: F401
-from aide import carte
+from aide import AVEC_PT, carte
 import equilibrage as eq
 import manabase as mb
 import synergie as syn
@@ -92,6 +91,7 @@ class CartesQuiSynergisent(AvecTypes):
         self.assertTrue(adds[names.index("Ours Pioche")]["syn"])
 
 
+@AVEC_PT
 class Ecran(unittest.TestCase):
     def test_section_synergie_en_tete_cochable(self):
         from prompt_toolkit.input import create_pipe_input

@@ -1,5 +1,7 @@
 """Outils communs aux tests : accès à src/ et fabrique de cartes au format de l'index Scryfall."""
+import importlib.util
 import sys
+import unittest
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
@@ -15,6 +17,10 @@ from controleurs import config  # noqa: E402
 _CONFIG_TESTS = Path(tempfile.mkdtemp(prefix="mtg_tests_config_"))
 atexit.register(shutil.rmtree, _CONFIG_TESTS, True)
 config.CONFIG_FILE = _CONFIG_TESTS / "sets_config.json"
+
+# écrans interactifs : prompt_toolkit n'est installé que dans le venv du lanceur ; hors venv, ces tests sautent
+PT = importlib.util.find_spec("prompt_toolkit") is not None
+AVEC_PT = unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
 
 
 def carte(name, type_line, text, produced="", identity=None, legal=True, gc=False, edhrec=None):
