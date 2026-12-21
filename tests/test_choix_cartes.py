@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 import aide  # noqa: F401
-from controleurs import config as cf
+from controleurs import config as cf, outils
 import sets_config as sc
 
 
@@ -124,7 +124,7 @@ class Migration(AvecDossierTemporaire):
 
     def test_reset_des_sets_ne_touche_pas_aux_choix(self):
         cf.ban_land("Tarnished Citadel")
-        sc.main(["reset"])
+        outils.sets(["reset"])
         self.assertEqual(cf.load_choix()["terrains_bannis"], ["Tarnished Citadel"])
 
 

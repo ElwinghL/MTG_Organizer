@@ -15,7 +15,7 @@ class DossiersDesDecks(unittest.TestCase):
         self.assertEqual(dirs["manabase"], ("originaux", "decklist"))
         self.assertEqual(dirs["chaine"], ("originaux",))
         hs = next(s for s in la.SCRIPTS if s["entree"] == "homogeneise")
-        self.assertIn("--illustration", {o for o, *_ in hs["options"]})
+        self.assertIn("--illustration", {o for o, *_ in la.options(hs)})
 
     def test_aucun_script_lancable_dans_src(self):
         # seule entrée : lanceur.py ; chaque entrée du menu est servie par controleurs/entrees.py
@@ -29,14 +29,55 @@ class DossiersDesDecks(unittest.TestCase):
         self.assertEqual(sorted(s["entree"] for s in la.SCRIPTS if s["entree"] not in ENTREES), [])
 
 
+    def test_aide_du_menu_lue_dans_les_parseurs(self):
+        # l'aide du menu était une copie à la main des options : elle oubliait des options (homogeneise --ecraser)
+        # et en gardait de disparues ; elle vient désormais du parseur de chaque entrée
+        from controleurs.entrees import PARSEURS
+        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+        la = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(la)
+        self.assertEqual(sorted(PARSEURS), sorted(s["entree"] for s in la.SCRIPTS))
+        # --help sans menu doit nommer l'entrée, sinon l'usage affiché (« lanceur.py [-h] ») ne se lance pas
+        self.assertEqual({e: f().prog for e, f in PARSEURS.items() if f},
+                         {e: f"lanceur.py {e}" for e, f in PARSEURS.items() if f})
+        par = {s["entree"]: la.options(s) for s in la.SCRIPTS}
+        for entree, opts in par.items():
+            self.assertEqual([o for o, _a, aide, _r in opts if not aide.strip()], [], entree)   # aucune aide vide
+        noms = {e: [o for o, *_ in opts] for e, opts in par.items()}
+        for e in ("chaine", "manabase"):
+            self.assertNotIn("--interactif", noms[e])      # ajouté par build_command
+            self.assertNotIn("--nom", noms[e])             # option interne, masquée
+        self.assertIn("--interactif", noms["equilibrage"])
+        self.assertEqual(noms["chaine"][:len(noms["manabase"])], noms["manabase"])    # la chaîne les passe à la manabase
+        self.assertTrue({"--sans-equilibrage", "--no-vault", "--no-clipboard"} <= set(noms["chaine"]))
+        self.assertIn("--ecraser", noms["homogeneise"])
+        sets = {o: arg for o, arg, *_ in par["sets"]}
+        self.assertEqual(sets["favori ajouter"], "CODE... [--position N]")
+        self.assertEqual(sets["terrains"], "CODE")
+        self.assertIn("reinitialiser", sets)
+        self.assertEqual(par["cartes-custom"], [])
+        biland = next(x for x in par["manabase"] if x[0] == "--biland")
+        self.assertEqual((biland[1], biland[3]), ("NOM...", True))
+
+    def test_cles_lues_par_le_menu_presentes(self):
+        # « file » retiré des entrées par la refonte, mais encore lu par le menu : KeyError dès l'affichage
+        import ast
+        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+        la = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(la)
+        arbre = ast.parse((RACINE / "lanceur.py").read_text(encoding="utf-8"))
+        lues = {n.slice.value for n in ast.walk(arbre)
+                if isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str)
+                and ((isinstance(n.value, ast.Name) and n.value.id in ("s", "script"))
+                     or (isinstance(n.value, ast.Call) and getattr(n.value.func, "id", "") == "cur"))}
+        self.assertTrue(lues)
+        self.assertEqual({(s["entree"], k) for s in la.SCRIPTS for k in lues if k not in s}, set())
+
     def test_aucun_modele_n_importe_les_vues(self):
         # décision du 2026-12-20 : un modèle ne fabrique jamais de texte de vue, le contrôleur appelle vues/
         import re
-        # vault_obsidian rend les notes du vault (markdown) avec vues.texte : c'est une vue ; son passage dans vues/
-        # reste à décider (code_files, liens [[Cartes/...]] et tests le lisent dans src/)
-        exceptions = {"vault_obsidian.py"}
-        fautifs = [p.name for p in (RACINE / "src").glob("*.py") if p.name not in exceptions
-                   and re.search(r"^\s*(import vues|from vues)\b", p.read_text(encoding="utf-8"), re.M)]
+        fautifs = [p.name for p in (RACINE / "src").glob("*.py")
+                   if re.search(r"^\s*(import vues|from vues)\b", p.read_text(encoding="utf-8"), re.M)]
         self.assertEqual(fautifs, [])
 
     def test_erreur_inattendue_retour_au_menu(self):

@@ -2159,50 +2159,53 @@ class LandSession:
 
 
 def parser():
-    """Options de la manabase (lues par controleurs/deck.py)."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    """Options de la manabase (lues par controleurs/deck.py ; leur aide est aussi celle du menu du lanceur)."""
+    ap = argparse.ArgumentParser(prog="lanceur.py manabase", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck")
-    ap.add_argument("--commander")
-    ap.add_argument("--taille", type=int, default=None)
-    ap.add_argument("--sims", type=int, default=5000)
-    ap.add_argument("--iterations", type=int, default=10000)
-    ap.add_argument("--restarts", type=int, default=8)
-    ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--bonus-multi", type=float, default=MULTI_BONUS)
-    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE")
+    ap.add_argument("--commander", metavar="NOM", help="Commandant : fixe l'identité couleur")
+    ap.add_argument("--taille", type=int, default=None, metavar="N",
+                    help="Taille cible du deck sans commandant (défaut 99 ; terrains et sources s'adaptent)")
+    ap.add_argument("--sims", type=int, default=5000, metavar="N", help="Parties simulées (défaut 5000, 0 = aucune)")
+    ap.add_argument("--iterations", type=int, default=10000, metavar="N", help="Itérations du recuit simulé (défaut 10000)")
+    ap.add_argument("--restarts", type=int, default=8, metavar="N", help="Essais indépendants, en parallèle (défaut 8)")
+    ap.add_argument("--seed", type=int, default=1, metavar="N", help="Graine aléatoire")
+    ap.add_argument("--bonus-multi", type=float, default=MULTI_BONUS, metavar="X",
+                    help="Bonus par couleur supplémentaire d'un terrain (défaut 0.100)")
+    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE",
+                    help="Autorise les terrains d'un type de créature")
     ap.add_argument("--no-tribal", action="store_true",
-                    help="exclut tous les terrains tribaux (types de créature), même déjà au deck")
+                    help="Force la non-tribalisation : exclut/retire tous les terrains tribaux")
     ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT",
-                    help="type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)")
-    ap.add_argument("--allow-game-changers", action="store_true")
-    ap.add_argument("--sans-dependance-types", action="store_true")
+                    help="Type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)")
+    ap.add_argument("--allow-game-changers", action="store_true", help="Autorise les Game Changers")
+    ap.add_argument("--sans-dependance-types", action="store_true",
+                    help="Exclut les terrains dépendant des types de base")
+    familles = {"gate": "Maximise les Gates (guildgates...)", "cave": "Maximise les Caves",
+                "lair": "Maximise les Lairs (trilands à rebond)", "desert": "Maximise les Deserts",
+                "planet": "Maximise les Planets", "town": "Maximise les Towns"}
     for k in FAMILIES:
-        ap.add_argument(f"--{k}", action="store_true")
-    ap.add_argument("--landfall", action="store_true")
-    ap.add_argument("--perte-vie", action="store_true")
-    ap.add_argument("--gain-vie", action="store_true")
-    ap.add_argument("--no-auto", action="store_true")
+        ap.add_argument(f"--{k}", action="store_true", help=familles[k])
+    ap.add_argument("--landfall", action="store_true", help="Force la synergie landfall (fetchlands, karoos)")
+    ap.add_argument("--perte-vie", action="store_true", help="Force la synergie perte de PV (shocks, pain, fetchs)")
+    ap.add_argument("--gain-vie", action="store_true", help="Force la synergie gain de PV")
+    ap.add_argument("--no-auto", action="store_true", help="Désactive la détection automatique des synergies")
     ap.add_argument("--libre", "--no-lock", dest="libre", action="store_true",
-                    help="ne verrouille aucun terrain sauf les basiques, Temple of the False God "
-                         "et Reliquary Tower : tous les autres peuvent être remplacés")
+                    help="Ne verrouille aucun terrain (sauf basiques, Temple of the False God, Reliquary Tower)")
     ap.add_argument("--sans-basiques", action="store_true",
-                    help="aucun terrain de base ; exclut aussi les terrains qui cherchent des basiques "
-                         "(Evolving Wilds...) ; favorise duals/triomes/shocks cherchables par type")
+                    help="Aucun terrain de base (exclut aussi Evolving Wilds & co) ; favorise duals/triomes/shocks "
+                         "pour le ramp par type. Auto si le ramp cherche par type")
     ap.add_argument("--sans-degats", action="store_true",
-                    help="exclut les terrains qui infligent des dégâts ou font perdre de la vie (painlands, Horizon lands, "
-                         "Ancient Tomb, City of Brass, Mana Confluence…) ; les shocklands ne sont pas touchés")
+                    help="Exclut les terrains qui infligent des dégâts / font perdre de la vie (painlands, Horizon "
+                         "lands, Ancient Tomb, City of Brass…)")
     ap.add_argument("--bilands-engages", nargs="?", const=10.0, type=float, default=None, metavar="PRIX",
-                    help="exclut (et retire du deck) les bi-lands qui entrent non engagés et coûtent au moins PRIX $ "
-                         "(défaut 10 $ : duals d'origine, Mana Confluence, City of Brass...) ; l'optimiseur "
-                         "les remplace par des versions qui entrent engagées ou des terrains moins chers")
+                    help="Remplace les bi-lands chers qui entrent non engagés (≥ PRIX $, défaut 10) par des versions "
+                         "engagées / moins chères")
     ap.add_argument("--biland", nargs="+", action="extend", default=[], metavar="NOM",
-                    help="impose ces terrains (ex. --biland \"Underground Sea\" \"Tropical Island\") : toujours dans le deck, "
-                         "même avec --bilands-engages")
-    ap.add_argument("--avec-basiques", action="store_true",
-                    help="désactive le mode sans basiques automatique (ramp par type uniquement)")
-    ap.add_argument("--refresh", action="store_true")
+                    help="Impose ces terrains (toujours dans le deck, même avec --bilands-engages)")
+    ap.add_argument("--avec-basiques", action="store_true", help="Empêche le mode sans basiques automatique")
+    ap.add_argument("--refresh", action="store_true", help="Retélécharge les données Scryfall et MTGJSON")
     ap.add_argument("--interactif", action="store_true",
                     help="écran des terrains : retraits / ajouts proposés à cocher (ajouté par le lanceur)")
-    ap.add_argument("--nom", help="nom du deck quand l'entrée est une liste intermédiaire (relance après équilibrage)")
+    ap.add_argument("--nom", help=argparse.SUPPRESS)   # nom du deck quand l'entrée est une liste intermédiaire (chaîne)
     ap.add_argument("--chaine", action="store_true", help=argparse.SUPPRESS)   # passage de la chaîne : elle valide
     return ap

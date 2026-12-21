@@ -162,7 +162,7 @@ def choose(b, adds, cuts, total, target, on_ban, pt_input=None, pt_output=None, 
     if not adds and not cuts and not imposed and not option and not basics and not locked and not extras:
         return [], []
     _a, get_app, KeyBindings, *_ = _pt()
-    from vault_obsidian import scry_url
+    from vues.notes import scry_url
     open_url = open_url or open_keep_focus
     rows = ([["option", {"name": option["name"], "desc": "", "rank": None}]] if option else []) \
         + [["cut", p] for p in cuts] + [["syn", p] for p in adds if p.get("syn")] \
@@ -438,7 +438,7 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
     if not rows:
         return []
     _a, get_app, KeyBindings, *_ = _pt()
-    from vault_obsidian import scry_url
+    from vues.notes import scry_url
     open_url = open_url or open_keep_focus
     core = {n.lower() for n in core}
     marked, st = set(), {"i": 0, "msg": "", "result": None}

@@ -1,6 +1,7 @@
 """Équilibrage d'un deck : rôles, catégories, suggestions, rapport, écran, branchement dans la chaîne."""
 import argparse
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -436,6 +437,7 @@ class Retraits(unittest.TestCase):
 class Analyse(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.vrai = cf.CONFIG_FILE
         cf.CONFIG_FILE = self.tmp / "sets_config.json"
         cf.CONFIG_FILE.with_name("choix_cartes.json").write_text(
@@ -748,6 +750,7 @@ class EcranDeck(unittest.TestCase):
 class Chaine(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.vrai = cf.CONFIG_FILE
         cf.CONFIG_FILE = self.tmp / "sets_config.json"
         from controleurs import donnees
@@ -994,7 +997,7 @@ class RelanceTousEtLanceur(unittest.TestCase):
         self.assertEqual(la.deck_dirs({}), ("originaux",))
         cmd = la.build_command(eq_s, "decklist/X.txt", "--landfall")
         self.assertEqual(cmd, ["equilibrage", "decklist/X.txt", "--landfall"])          # rapport seul : pas d'--interactif
-        opts_eq = {o for o, *_ in eq_s["options"]}
+        opts_eq = {o for o, *_ in la.options(eq_s)}
         self.assertTrue({"--commander", "--favoriser-type", "--taille"} <= opts_eq)
 
     def test_aide_manabase_et_chaine_documentent_chaque_option(self):

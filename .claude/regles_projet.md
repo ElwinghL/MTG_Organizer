@@ -16,7 +16,7 @@
 - Investigate first: read the code or reproduce the problem before stating a root cause or a fix.
 - Fail fast: no silent fallback and no broad `except` that hides an error; an unexpected state stops the script with a clear message (as for an invalid `config/*.json`).
 - Comments explain why (what triggers the case, what it prevents), never restate the code.
-- A special case for a named card (exception, table entry, rule-breaking card) gets a comment `# [[Cartes/<note name>]] : why` right above it (several cards: `[[Cartes/A]] ; [[Cartes/B]]`). The note name is the Scryfall name as written in `vault/Cartes/` (`//` becomes `--`). `vault_obsidian.py` copies these links into `Code/<module>.md` and the card note; a link to an unknown card stops the vault and fails `tests/test_vault.py`.
+- A special case for a named card (exception, table entry, rule-breaking card) gets a comment `# [[Cartes/<note name>]] : why` right above it (several cards: `[[Cartes/A]] ; [[Cartes/B]]`). The note name is the Scryfall name as written in `vault/Cartes/` (`//` becomes `--`). The vault (`controleurs/vault.py`) copies these links into `Code/<module>.md` and the card note; a link to an unknown card stops the vault and fails `tests/test_vault.py`.
 - This file holds guidance for working on the code. How to use the tools belongs in `README.md`.
 
 ## Checks

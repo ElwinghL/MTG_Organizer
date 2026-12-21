@@ -30,7 +30,6 @@ ceux de Scryfall (sos, sta, plst...), insensibles à la casse ; un code inconnu 
 cache Scryfall est signalé (mais accepté).
 """
 
-import sys
 
 DEFAULTS = {
     "favoris": ["sta", "sos", "soa"],
@@ -40,6 +39,7 @@ DEFAULTS = {
 }
 STATES = ("favori", "neutre", "deconseille", "banni")
 _STATE_KEY = {"favori": "favoris", "deconseille": "interdits", "banni": "bannis"}
+_LISTES = ("favoris", "interdits", "bannis")
 
 
 def _textes(v, n=None):
@@ -118,31 +118,8 @@ def set_token(cfg, key, set_code=None, num=None, name=""):
     return cfg
 
 
-def known_set_codes():
-    """Codes de set présents dans le cache Scryfall (vide si pas de cache)."""
-    try:
-        import contextlib
-        import io
-        from controleurs.donnees import CACHE_FILE, get_shared_index
-        if not CACHE_FILE.exists():
-            return set()
-        with contextlib.redirect_stdout(io.StringIO()):
-            oracle, _ = get_shared_index()
-        return {p["set"] for ci in oracle.values() for p in ci["prints"]}
-    except Exception:
-        return set()
-
-
-def show(cfg):
-    from controleurs.config import CONFIG_FILE     # éditeur des sets : sans main() à l'étape c7
-    print(f"Fichier : {CONFIG_FILE}{'' if CONFIG_FILE.exists() else '  (pas encore créé : valeurs par défaut)'}")
-    print("Favoris (priorité décroissante) : " + (", ".join(s.upper() for s in cfg["favoris"]) or "—"))
-    print("Interdits (dernier recours)     : " + (", ".join(s.upper() for s in cfg["interdits"]) or "—"))
-    print("Bannis (dernier recours absolu)  : " + (", ".join(s.upper() for s in cfg["bannis"]) or "—"))
-    print(f"Set des terrains de base        : {cfg['terrains'].upper()}")
-
-
-def _norm(codes):
+def normalise_codes(codes):
+    """Codes de set en minuscules, sans vide ni doublon, dans l'ordre donné."""
     out = []
     for c in codes:
         c = c.strip().lower()
@@ -151,87 +128,35 @@ def _norm(codes):
     return out
 
 
-def main(argv=None):
-    a = list(sys.argv[1:] if argv is None else argv)
-    if not a or a[0] in ("-h", "--help", "aide"):
-        print(__doc__)
-        return 0
-    from controleurs.config import load_config, save_config     # éditeur des sets : sans main() à l'étape c7
-    cfg = load_config()
-    cmd = a[0].lower()
-
-    if cmd in ("liste", "list"):
-        show(cfg)
-        return 0
-
-    if cmd in ("reinitialiser", "reset"):
-        # seules les listes de sets reviennent aux défauts : impressions, jetons et clés ajoutées à la main restent
-        save_config({**cfg, **{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}})
-        print("Configuration réinitialisée.")
-        show(load_config())
-        return 0
-
-    if cmd in ("terrains", "terrain"):
-        if len(a) != 2:
-            print("Usage : sets_config.py terrains CODE")
-            return 1
-        cfg["terrains"] = a[1].strip().lower()
-        save_config(cfg)
-        print(f"Set des terrains de base : {cfg['terrains'].upper()}")
-        return 0
-
-    if cmd in ("favori", "favoris", "interdit", "interdits", "banni", "bannis"):
-        key = ("favoris" if cmd.startswith("favori")
-               else "bannis" if cmd.startswith("banni") else "interdits")
-        others = [k for k in ("favoris", "interdits", "bannis") if k != key]
-        if len(a) < 3 or a[1].lower() not in ("ajouter", "retirer", "add", "remove"):
-            print(f"Usage : sets_config.py {cmd} ajouter|retirer CODE [CODE...]")
-            return 1
-        action = "ajouter" if a[1].lower() in ("ajouter", "add") else "retirer"
-        rest = a[2:]
-        position = None
-        if "--position" in rest:
-            i = rest.index("--position")
-            try:
-                position = int(rest[i + 1])
-            except (IndexError, ValueError):
-                print("--position attend un nombre (1 = premier).")
-                return 1
-            del rest[i:i + 2]
-        codes = _norm(rest)
-        if not codes:
-            print("Aucun code de set donné.")
-            return 1
-        if action == "ajouter":
-            known = known_set_codes()
-            for c in codes:
-                if known and c not in known:
-                    print(f"⚠ « {c} » n'existe pas dans le cache Scryfall (ajouté quand même).")
-                for other in others:
-                    if c in cfg[other]:
-                        cfg[other].remove(c)
-                        print(f"  {c.upper()} retiré de la liste « {other} ».")
-                if c in cfg[key]:
-                    cfg[key].remove(c)         # re-ajout = déplacement
-                if position is None:
-                    cfg[key].append(c)
-                else:
-                    cfg[key].insert(max(0, position - 1), c)
-                    position += 1
-                print(f"  {c.upper()} ajouté aux {key}.")
+def ajouter_sets(cfg, key, codes, position=None):
+    """Ajoute codes à la liste key (favoris, interdits, bannis) : en fin, ou à partir du rang position (1 = premier).
+    Un code déjà présent est déplacé ; un code d'une autre liste en est retiré. Rend (cfg modifiée,
+    {code: [listes dont il a été retiré]})."""
+    cfg = {**cfg, **{k: list(cfg[k]) for k in _LISTES}}
+    retraits = {}
+    for c in codes:
+        retraits[c] = [k for k in _LISTES if k != key and c in cfg[k]]
+        for k in retraits[c]:
+            cfg[k].remove(c)
+        if c in cfg[key]:
+            cfg[key].remove(c)         # re-ajout = déplacement
+        if position is None:
+            cfg[key].append(c)
         else:
-            for c in codes:
-                if c in cfg[key]:
-                    cfg[key].remove(c)
-                    print(f"  {c.upper()} retiré des {key}.")
-                else:
-                    print(f"  {c.upper()} n'était pas dans les {key}.")
-        save_config(cfg)
-        print()
-        show(cfg)
-        return 0
+            cfg[key].insert(max(0, position - 1), c)
+            position += 1
+    return cfg, retraits
 
-    print(f"Commande inconnue : {cmd}\n")
-    print(__doc__)
-    return 1
 
+def retirer_sets(cfg, key, codes):
+    """Retire codes de la liste key ; rend (cfg modifiée, [codes qui y étaient])."""
+    cfg = {**cfg, key: list(cfg[key])}
+    retires = [c for c in codes if c in cfg[key]]
+    cfg[key] = [c for c in cfg[key] if c not in retires]
+    return cfg, retires
+
+
+def reinitialiser(cfg):
+    """Seules les listes de sets et le set des terrains reviennent aux défauts : impressions, jetons et clés
+    ajoutées à la main restent."""
+    return {**cfg, **{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}}
