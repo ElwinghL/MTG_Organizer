@@ -4,11 +4,12 @@ import shutil
 import unittest
 
 from aide import FIXTURES, index_reel
+
 import scryfall_bulk as sb
-from controleurs import donnees
 import vault_obsidian as vo
-from vues import notes as vn
+from controleurs import donnees
 from controleurs import vault as cv
+from vues import notes as vn
 
 A, B = FIXTURES / "vault_deck_a.txt", FIXTURES / "vault_deck_b.txt"
 SB = FIXTURES / "moxfield_sideboard.txt"
@@ -207,8 +208,10 @@ class IdentiteDuDeck(unittest.TestCase):
         self.assertEqual(vo.deck_identity([{"type": "Artifact", "identity": ""}], []), "C")
 
     def test_commandant_note_dans_commandants_json(self):
-        import json, tempfile
+        import json
+        import tempfile
         from pathlib import Path
+
         from controleurs import config as cf
         vrai = cf.COMMANDERS_FILE
         with tempfile.TemporaryDirectory() as d:
@@ -222,8 +225,10 @@ class IdentiteDuDeck(unittest.TestCase):
 
 
     def test_partenaires_notes_dans_commandants_json(self):
-        import json, tempfile
+        import json
+        import tempfile
         from pathlib import Path
+
         from controleurs import config as cf
         vrai = cf.COMMANDERS_FILE
         with tempfile.TemporaryDirectory() as d:
@@ -257,7 +262,8 @@ class RapportManabaseJson(unittest.TestCase):
             self.assertIn(attendu, note)
 
     def test_version_inconnue_arrete(self):
-        import json, tempfile
+        import json
+        import tempfile
         from pathlib import Path
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "Deck.manabase.json"
@@ -266,7 +272,9 @@ class RapportManabaseJson(unittest.TestCase):
                 cv.load_manabase_json(f)
 
     def test_commandant_lu_dans_le_json(self):
-        import json, os, tempfile
+        import json
+        import os
+        import tempfile
         from pathlib import Path
         avant = os.getcwd()
         with tempfile.TemporaryDirectory() as d:
@@ -522,8 +530,11 @@ class ImpressionsJouees(unittest.TestCase):
                          "[Core Set 2021 (M21 #1)](https://scryfall.com/card/m21/1)")
 
     def test_index_des_impressions_une_illustration_par_face(self):
-        import gzip, json, tempfile
+        import gzip
+        import json
+        import tempfile
         from pathlib import Path
+
         import scryfall_bulk as sb
         f = Path(tempfile.mkdtemp()) / "bulk.jsonl.gz"
         self.addCleanup(shutil.rmtree, f.parent, True)
@@ -693,7 +704,8 @@ class RapportImpressionsJson(unittest.TestCase):
             "- A → (THS) 68"]) + "\n")      # comme l'ancienne lecture du texte : [CHANGÉ] seulement, pas « même set »
 
     def test_version_inconnue_arrete(self):
-        import json, tempfile
+        import json
+        import tempfile
         from pathlib import Path
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "Deck.homogeneisation.json"
@@ -705,7 +717,8 @@ class RapportImpressionsJson(unittest.TestCase):
 class ResetPrudent(unittest.TestCase):
     def test_sans_deck_le_vault_reste_intact(self):
         # avant : --reset supprimait Decks/, Cartes/... puis s'arrêtait faute de deck, et le vault restait vide
-        import io, tempfile
+        import io
+        import tempfile
         from contextlib import redirect_stderr, redirect_stdout
         from pathlib import Path
         d = tempfile.TemporaryDirectory()
@@ -742,7 +755,8 @@ class HistoriqueDuVault(unittest.TestCase):
     """Historiques et mémoire du lanceur : absents, on fait sans ; présents mais cassés, arrêt avec le chemin.
     Avant : les lignes illisibles étaient sautées et un lanceur.json cassé ignoré, sans le dire."""
     def setUp(self):
-        import os, tempfile
+        import os
+        import tempfile
         from pathlib import Path
         from unittest import mock
         d = tempfile.TemporaryDirectory()

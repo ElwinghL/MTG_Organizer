@@ -10,10 +10,11 @@ from collections import Counter
 from pathlib import Path
 
 from aide import AVEC_PT
-import vues.terminal as vterm
-from controleurs import ecrans
+
 import manabase as mb
+import vues.terminal as vterm
 from controleurs import config as cf
+from controleurs import ecrans
 
 TERRAINS = ["Island", "Plains", "Watery Grave", "Hallowed Fountain", "Steam Vents", "Sol Ring"]
 CARDS = {n.lower(): {"name": n, "type": "Artifact" if n == "Sol Ring" else "Land", "cmc": 1 if n == "Sol Ring" else 0}
@@ -69,9 +70,10 @@ class Ecran(unittest.TestCase):
     def test_nombre_courant_de_terrains_en_tete(self):
         # 33 terrains : Island ×2 retirée et Watery Grave ajoutée -> 32 ; Island décochée -> 34
         import io
+
+        from prompt_toolkit.data_structures import Size
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output.vt100 import Vt100_Output
-        from prompt_toolkit.data_structures import Size
         buf = io.StringIO()
         out = Vt100_Output(buf, lambda: Size(rows=30, columns=100), term="xterm")
         with create_pipe_input() as inp:

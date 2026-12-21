@@ -6,9 +6,10 @@ from collections import Counter
 from pathlib import Path
 
 import aide  # noqa: F401  (ajoute src/ au chemin)
+
+import homogeneise_sets as hs
 import manabase as mb
 from controleurs.deck import read_entries
-import homogeneise_sets as hs
 
 
 def entrees(texte):

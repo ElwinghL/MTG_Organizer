@@ -37,7 +37,8 @@ import apercu_prints as ap
 import homogeneise_sets as hs
 import sets_config as sc
 import vault_obsidian as vo
-from controleurs import config, donnees, vault as cv
+from controleurs import config, donnees
+from controleurs import vault as cv
 from scryfall_bulk import LINE_RE
 from vault_obsidian import lookup
 

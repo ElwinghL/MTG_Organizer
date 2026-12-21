@@ -8,7 +8,8 @@ import threading
 import time
 import webbrowser
 
-from vues.texte import CATEGORIE_LABELS as LABELS, fonctions as _roles
+from vues.texte import CATEGORIE_LABELS as LABELS
+from vues.texte import fonctions as _roles
 
 
 def _fit(text, width):
@@ -76,7 +77,7 @@ def curve_lines(before, after, height=5):
         out.append(("fg:ansicyan", line + "\n"))
     out.append(("", "".join(f"{c:^6}" for c in CURVE_COLS) + "\n"))
     out.append(("", "".join(f"{n:^6}" for n in ha) + "\n"))
-    for a, b in zip(ha, hb):
+    for a, b in zip(ha, hb, strict=True):
         out.append(("fg:ansigreen" if a > b else "fg:ansired" if a < b else "", f"{a - b:^+6}" if a != b else " " * 6))
     out.append(("", "\n"))
     return out

@@ -26,7 +26,7 @@ import os
 import random
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
-from functools import lru_cache, partial
+from functools import cache, partial
 
 # Poids d'une source selon qu'elle entre engagée ou non (modèle exact).
 STATUS_WEIGHT = {"untapped": 1.0, "conditional": 0.85, "tapped": 0.65}
@@ -38,12 +38,12 @@ LIB_FORCED_PENALTY = 0.05   # pénalité par terrain interdit encore présent
 # (3) Modèle exact
 # ---------------------------------------------------------------------------
 
-@lru_cache(maxsize=None)
+@cache
 def hyper_sf(N, K, n, k):
     """P(X >= k) pour X ~ Hypergéométrique(N cartes, K sources, n piochées)."""
     if k <= 0:
         return 1.0
-    if K < k or n < k:
+    if k > K or n < k:
         return 0.0
     total = math.comb(N, n)
     s = 0
@@ -72,7 +72,7 @@ def build_groups(spells):
     agg = {}
     for s in spells:
         pips = tuple(sorted(s["pips"]))
-        cmc = int(round(s["cmc"]))
+        cmc = round(s["cmc"])
         key = (pips, cmc)
         agg[key] = agg.get(key, 0.0) + s["weight"]
     groups = []
@@ -194,7 +194,7 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
     mval = {}
     for o in opts:
         w = STATUS_WEIGHT[o["status"]] * o.get("mult", 1.0)
-        contrib[o["name"]] = {c: w for c in o["colors"]}
+        contrib[o["name"]] = dict.fromkeys(o["colors"], w)
         mval[o["name"]] = (o.get("bonus", 0.0)
                            + multi_bonus * min(2, max(0, len(o["colors"]) - 1)) * w)
 
@@ -353,7 +353,7 @@ def best_of_restarts(kwargs, seeds, workers=None):
     run = partial(optimize, **kwargs)
     seeds = list(seeds)
     if (workers or os.cpu_count()) == 1 or len(seeds) == 1:
-        results = map(lambda s: run(seed=s), seeds)
+        results = (run(seed=s) for s in seeds)
     else:
         with ProcessPoolExecutor(workers or os.cpu_count()) as ex:
             results = list(ex.map(_seeded, [run] * len(seeds), seeds))
@@ -406,15 +406,12 @@ def can_pay(sources, pips, cmc):
                     return True
         return False
 
-    for pi in range(len(pips)):
-        if not try_pip(pi, set()):
-            return False
-    return True
+    return all(try_pip(pi, set()) for pi in range(len(pips)))
 
 
 def commander_turn(pips, cmc, tmax=8):
     """Tour où le commandant est lancé à sa courbe (simulation et cmd_src de exact_score)."""
-    return min(max(int(round(cmc)), len(pips), 1), tmax - 1)
+    return min(max(round(cmc), len(pips), 1), tmax - 1)
 
 
 def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):

@@ -32,8 +32,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from scryfall_bulk import LINE_RE, creature_subtypes  # lecteur de ligne commun
 from roles import ROLE_PATTERNS, card_roles
+from scryfall_bulk import LINE_RE, creature_subtypes  # lecteur de ligne commun
 
 BAD_FILE = re.compile(r'[\\/:*?"<>|#^\[\]]')
 
@@ -210,9 +210,8 @@ def card_keywords(c, all_kw):
             for tok in re.split(r"[,;]", re.sub(r"\(.*?\)", "", ln)):
                 w = tok.strip()
                 for k in all_kw:
-                    if w == k or w.startswith(k + " ") or w.startswith(k + "\u2014"):
-                        if k not in kws:
-                            kws.append(k)
+                    if (w == k or w.startswith(k + " ") or w.startswith(k + "\u2014")) and k not in kws:
+                        kws.append(k)
     return sorted(set(kws))
 
 
@@ -239,7 +238,9 @@ def split_cmd(cmd):
         t = toks[i]
         if t.startswith("--"):
             if i + 1 < len(toks) and not toks[i + 1].startswith("--"):
-                opts.append((t, toks[i + 1])); i += 2; continue
+                opts.append((t, toks[i + 1]))
+                i += 2
+                continue
             opts.append((t, ""))
         i += 1
     return script, opts
@@ -254,7 +255,8 @@ def group_cards(cards, find, commanders):
         c = find(name)
         total += q
         if c is None:
-            missing.append(name); t = "Autre"
+            missing.append(name)
+            t = "Autre"
         else:
             t = main_type(c)
         if name.lower() in lows:
@@ -403,7 +405,7 @@ def win_groups(allc, ccards, exclude=()):
 def voltron_pieces(allc):
     """Équipements / auras du deck triés par efficacité (bonus de force/endurance, double strike, évasion, protection)."""
     res = []
-    for q, n, c in allc:
+    for _q, n, c in allc:
         t = c["type"]
         if not ("Equipment" in t or ("Aura" in t and "Enchantment" in t)):
             continue

@@ -87,11 +87,11 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from scryfall_bulk import LINE_RE
 import manabase_optim as mo
 import regles_speciales as rs
-from synergie import (CREATURE_TYPES, TRIBAL, cited_creature_types, creature_words,  # noqa: F401
-                      profile, relevance, strip_reminder as _strip_reminder)
+from scryfall_bulk import LINE_RE
+from synergie import CREATURE_TYPES, TRIBAL, cited_creature_types, creature_words, profile, relevance
+from synergie import strip_reminder as _strip_reminder
 
 # ---------------------------------------------------------------------------
 # Paramètres modifiables
@@ -395,7 +395,7 @@ def is_snow(c):
 
 
 def pips(cost):
-    res = {k: 0.0 for k in COLORS}
+    res = dict.fromkeys(COLORS, 0.0)
     for tok in re.findall(r"\{([^}]+)\}", cost or ""):
         if tok in COLORS:
             res[tok] += 1
@@ -440,7 +440,7 @@ def apply_deck_scale(size):
 def karsten_need(p, cmc):
     n = max(1, math.ceil(p - 0.01))
     table = KARSTEN_SINGLE if n == 1 else KARSTEN_DOUBLE if n == 2 else KARSTEN_TRIPLE
-    return math.ceil(table[min(max(int(round(cmc)), 1), 7) - 1] * DECK_SCALE - 1e-9)
+    return math.ceil(table[min(max(round(cmc), 1), 7) - 1] * DECK_SCALE - 1e-9)
 
 
 def tapped_status(c):
@@ -708,7 +708,7 @@ def off_identity_mana(c):
 # ---------------------------------------------------------------------------
 
 def count_sources(lands, rocks, mdfcs, identity):
-    src = {k: 0.0 for k in COLORS}
+    src = dict.fromkeys(COLORS, 0.0)
     for c, q in lands.values():
         for col in land_colors(c, identity):
             src[col] += q
@@ -752,7 +752,7 @@ def targets(needs, src):
 def mana_needs(spells, identity):
     """Ce que la manabase lit de la courbe (DECK_SCALE déjà réglé) : terrains conseillés, sources visées par
     couleur (ideal), symboles par couleur, besoins de Karsten, MV moyenne, ramp. spells : [(carte, quantité)]."""
-    pip_total = {k: 0.0 for k in COLORS}
+    pip_total = dict.fromkeys(COLORS, 0.0)
     needs = {k: [] for k in COLORS}
     for c, q in spells:
         p = pips(c["cost"])
@@ -805,9 +805,7 @@ def build_library(lands_dict, rocks, identity, size):
                         "basic" if is_basic(c) else "fetch" if fs else "other", bool(fs and fs["basic"]),
                         frozenset(land_basic_types(c)), fs["types"] if fs and fs["typed"] else None))
     for c, q in rocks:
-        for _ in range(q):
-            lib.append(("R", frozenset(produced_colors(c, identity)),
-                        source_amount(c), int(round(c["cmc"]))))
+        lib += [("R", frozenset(produced_colors(c, identity)), source_amount(c), round(c["cmc"]))] * q
     while len(lib) < size:
         lib.append(("X",))
     return lib[:size] if len(lib) > size else lib
@@ -858,7 +856,7 @@ EFFECT_SIGS = {
 
 def effect_sigs(text):
     """Familles d'effets d'un texte (hors capacités de mana et recherche de terrain)."""
-    t = "\n".join(l for l in _strip_reminder(text).split("\n") if not re.search(r"\bAdd \{", l))
+    t = "\n".join(ln for ln in _strip_reminder(text).split("\n") if not re.search(r"\bAdd \{", ln))
     return {k for k, rx in EFFECT_SIGS.items() if re.search(rx, t, re.I)}
 
 
@@ -994,7 +992,7 @@ def land_exclusion(c, ctx, proposal):
     if unknown:
         return "mana restreint non reconnu (par prudence)"
     if words:
-        best = max(((count_matching(w, ctx["spells"]), w) for w in words))
+        best = max((count_matching(w, ctx["spells"]), w) for w in words)
         if best[0] < MIN_RESTRICTION_CARDS:
             return (f"mana restreint à « {best[1]} » (le deck n'a que {best[0]} carte(s) "
                     f"concernée(s), il en faut ≥ {MIN_RESTRICTION_CARDS})")
@@ -1192,8 +1190,7 @@ def land_tags(c, syn):
     fam = family_of(c)
     if fam and fam in syn["fam"]:
         tags.append(fam.capitalize())
-    for k in keyword_hit(c):
-        tags.append(f"mot-clé : {k}")
+    tags.extend(f"mot-clé : {k}" for k in keyword_hit(c))
     if fetch_spec(c):
         tags.append("fetch")
     elif is_bounce(c):
@@ -1579,7 +1576,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
 
     # --- Contexte d'exclusion ---
     avail_types = {t for t, col in BASIC_TYPE_COLOR.items() if col in identity}
-    for c, q in lands.values():
+    for c, _q in lands.values():
         avail_types |= set(re.findall(r"\b(Plains|Island|Swamp|Mountain|Forest)\b", c["type"]))
         if is_basic(c):
             avail_types |= {t for t in BASIC_TYPE_COLOR if t.lower() == c["name"].lower()}
@@ -1603,7 +1600,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
 
     locked_excluded = {}
     libre_free = set()
-    for key, (c, q) in lands.items():
+    for key, (c, _q) in lands.items():
         if not is_basic(c):
             reason = land_exclusion(c, ctx, False)
             if reason:
@@ -1614,7 +1611,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     dropped = {k: lands[k] for k, r in locked_excluded.items() if r.startswith("interdit")}
     rap["retires"] = [{"nom": c["name"], "qte": q, "raison": locked_excluded[k]} for k, (c, q) in dropped.items()]
     rap["remplacables"] = []
-    for k, (c, q) in dropped.items():
+    for k in dropped:
         del locked_excluded[k]
         del lands[k]
         n_lands -= q
@@ -1640,8 +1637,6 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
                         "ecartes": [[r, n] for r, n in excl.most_common(3)]}
 
     # --- Taille / basiques ---
-    had_basic = {basic_color(c) for c, q in lands.values()
-                 if is_basic(c) and q > 0 and basic_color(c) in identity}
     deck_size0 = sum(e["qty"] for e in entries if e["name"] is not None)
     deck_size0 -= len(cmds_in_list)
     deck_size0 -= dropped_q
@@ -1676,9 +1671,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
             locked[key] = (c, q)
             if is_basic(c) and basic_color(c):
                 snow_basic_q[basic_color(c)] += q
-        elif is_basic(c):
-            movable[key] = (c, q)
-        elif (is_fixing(c) and land_colors(c, identity)) or (
+        elif is_basic(c) or (is_fixing(c) and land_colors(c, identity)) or (
                 not land_colors(c, identity) and
                 (is_vanilla_colorless(c) or off_identity_mana(c))):
             movable[key] = (c, q)
@@ -1702,7 +1695,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
             cap = movable[nm][1] if nm in movable else 0
             add_opt(nm, movable[nm][0] if nm in movable else make_basic_card(col),
                     basics[nm] if nm in basics else 0 if NO_BASICS[0] else cap if nm in refuse else None, True, True)
-    for key, (c, q) in movable.items():
+    for key, (c, _q) in movable.items():
         if key in card_of:
             continue
         if is_basic(c):
@@ -1824,8 +1817,8 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
                                   {v.lower() for v in BASIC_FOR_COLOR.values()} - set(basics))
 
     # sources fixes ; fixed_n : sources distinctes possibles (fetchs exclues, mo.land_caps)
-    fixed_k = {k: 0.0 for k in COLORS}
-    fixed_n = {k: 0 for k in COLORS}
+    fixed_k = dict.fromkeys(COLORS, 0.0)
+    fixed_n = dict.fromkeys(COLORS, 0)
     for c, q in locked.values():
         w = mo.STATUS_WEIGHT[land_status(c)] * source_mult(c)
         for col in land_colors(c, identity):
@@ -1844,7 +1837,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
 
     spell_list = []
     for c, q in spells:
-        cmc = int(round(c["cmc"]))
+        cmc = round(c["cmc"])
         if cmc < 1:
             continue
         w = q / (1 + 0.1 * cmc) * (3.0 if any(c is m for m in cmds) else 1.0)
@@ -1881,12 +1874,11 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
 
     t0 = time.time()
     final_cfg, score_after, _, _ = mo.best_of_restarts(
-        dict(opts=opts, fixed_k=fixed_k, groups=groups, N=N, init=init_cfg, min_counts=min_cfg, orig=orig_cfg,
-             iters=args.iterations, limits=limits, multi_bonus=args.bonus_multi, fixed_n=fixed_n,
-             cmd_src=cmd_src),
+        {"opts": opts, "fixed_k": fixed_k, "groups": groups, "N": N, "init": init_cfg, "min_counts": min_cfg,
+         "orig": orig_cfg, "iters": args.iterations, "limits": limits, "multi_bonus": args.bonus_multi,
+         "fixed_n": fixed_n, "cmd_src": cmd_src},
         range(args.seed, args.seed + args.restarts))
-    contrib = {o["name"]: {col: mo.STATUS_WEIGHT[o["status"]] * o["mult"]
-                           for col in o["colors"]} for o in opts}
+    contrib = {o["name"]: dict.fromkeys(o["colors"], mo.STATUS_WEIGHT[o["status"]] * o["mult"]) for o in opts}
     k_before = mo.effective_sources(orig_cfg, contrib, fixed_k)
     score_before = mo.exact_score(groups, N, k_before, caps=mo.land_caps(orig_cfg, opts, fixed_n), cmd_src=cmd_src,
                                   k_fetch=mo.fetch_k(orig_cfg, opts))
@@ -1903,8 +1895,6 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
             cuts += [card_of[nm]] * (-d)
         elif d > 0:
             adds += [card_of[nm]] * d
-    swaps = list(zip(cuts, adds))
-    fills = adds[len(cuts):]
 
     def n_multi(cfg):
         return sum(q for nm, q in cfg.items()
@@ -1970,7 +1960,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         commander = None
         if cmd is not None:
             commander = {"pips": hard_pips(cmd["cost"], identity),
-                         "cmc": int(round(cmd["cmc"])), "produced": cmd_cols}
+                         "cmc": round(cmd["cmc"]), "produced": cmd_cols}
         t0 = time.time()
         res_b = mo.simulate(build_library(lands, rocks, identity, args.taille),
                             groups, commander, demand, args.sims, args.seed)
@@ -2004,7 +1994,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         """(lignes, taille sans commandant) de la liste d'entrée avec ces retraits / ajouts ({nom : qté}). Les
         terrains interdits du deck sont toujours retirés."""
         to_cut = Counter({n.lower(): q for n, q in cut_q.items()})
-        for k_, (c_, q_) in dropped.items():
+        for c_, q_ in dropped.values():
             to_cut[c_["name"].lower()] += q_
         new_lines = build_proposed_lines(entries, resolve, to_cut, Counter(add_q))
         for m in reversed([m for m in cmds if m not in cmds_in_list]):   # homogénéisés avec le deck, puis
@@ -2015,7 +2005,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     proposal, _ = apply(cut_q, add_q)
     desc = {c["name"]: describe(c, syn) for c in cuts + adds}
     desc.update({c["name"]: utility_label(c, identity) for c in util_adds})
-    for nm_, mn_ in floor.items():
+    for nm_ in floor:
         desc.setdefault(card_of[nm_]["name"], "basique")
     return {"report_json": report_json, "proposal": proposal, "cmds": cmds,
             "cuts": cut_q, "adds": add_q, "lands": n_lands, "desc": desc, "apply": apply, "total": deck_size0, "land_cap": land_cap,
@@ -2208,7 +2198,7 @@ class LandSession:
                 return
             # trop de terrains et plus rien de retirable d'office (tout gardé ou imposé) : pas de sortie
             # sans Échap (ou la case cochée), tous les terrains du deck à cocher
-            res["cuts"] = Counter({n: 1 for n in sorted(self.deck_lands(self.work))})
+            res["cuts"] = Counter(dict.fromkeys(sorted(self.deck_lands(self.work)), 1))
             self.pre = False
             self.msg = ((f"{total} cartes pour {self.args.taille}" if size_over else
                          f"{sum(lands.values())} terrains pour un plafond de {cap}")

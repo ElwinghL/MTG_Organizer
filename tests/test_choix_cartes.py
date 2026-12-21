@@ -6,8 +6,10 @@ import unittest
 from pathlib import Path
 
 import aide  # noqa: F401
-from controleurs import config as cf, outils
+
 import sets_config as sc
+from controleurs import config as cf
+from controleurs import outils
 
 
 class AvecDossierTemporaire(unittest.TestCase):

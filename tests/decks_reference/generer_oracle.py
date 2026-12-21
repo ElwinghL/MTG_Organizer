@@ -14,7 +14,7 @@ from pathlib import Path
 ICI = Path(__file__).resolve().parent
 sys.path.insert(0, str(ICI.parent.parent / "src"))
 
-from controleurs import donnees as dn  # noqa: E402
+from controleurs import donnees as dn
 
 SORTIE = ICI / "oracle.json.gz"
 # champs que les modèles ne lisent pas (rulings, vault) : retirés pour alléger l'extrait

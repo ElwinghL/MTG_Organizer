@@ -29,13 +29,13 @@ import json
 import sys
 from pathlib import Path
 
-from controleurs import config, donnees, ecrans, presse_papier, vault
 import equilibrage as eq
 import homogeneise_sets as hs
 import manabase as mb
 import synergie as syn
-from scryfall_bulk import lien
 import vues.texte as vt
+from controleurs import config, donnees, ecrans, presse_papier, vault
+from scryfall_bulk import lien
 
 
 def chaine_parser():
@@ -258,9 +258,8 @@ def manabase(argv):
     print()
     mb.success(f"Rapport : {lien(report)}")
     mb.success(f"Liste proposée : {lien(prop)}")
-    if args.interactif and not args.chaine:
-        if not valider(prop, deck_name, res["cmds"]):
-            mb.muted("Équilibrage, impressions et vault : entrée « Chaîne complète » du lanceur.")
+    if args.interactif and not args.chaine and not valider(prop, deck_name, res["cmds"]):
+        mb.muted("Équilibrage, impressions et vault : entrée « Chaîne complète » du lanceur.")
 
 
 def equilibrage(argv):
@@ -499,9 +498,11 @@ def relance(argv):
     args, i = [], 0
     while i < len(argv):                   # --opts "--x" : valeur commençant par -- acceptée
         if argv[i] == "--opts" and i + 1 < len(argv):
-            args.append("--opts=" + argv[i + 1]); i += 2
+            args.append("--opts=" + argv[i + 1])
+            i += 2
         else:
-            args.append(argv[i]); i += 1
+            args.append(argv[i])
+            i += 1
     a = ap.parse_args(args)
 
     decks = sorted(p for p in (ROOT / "decklist").glob("*.txt") if p.is_file())
@@ -526,7 +527,7 @@ def relance(argv):
         return 0
 
     res, t0 = [], time.time()
-    for n, (d, opts, full) in enumerate(plan, 1):
+    for n, (d, _opts, full) in enumerate(plan, 1):
         argv_deck = deck_command(d, full, a.sans_equilibrage)
         print(f"\n{'=' * 78}\n[{n}/{len(plan)}] {d.stem}\n$ lanceur.py chaine {d.name} "
               f"{' '.join(shlex.quote(x) for x in full)}\n{'=' * 78}", flush=True)

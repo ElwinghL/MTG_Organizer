@@ -21,7 +21,8 @@ import io
 import sys
 
 import vault_obsidian as vo
-from controleurs import config, donnees, presse_papier, vault as cv
+from controleurs import config, donnees, presse_papier
+from controleurs import vault as cv
 from controleurs.donnees import ROOT
 
 

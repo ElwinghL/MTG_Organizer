@@ -4,11 +4,12 @@ import unittest
 from pathlib import Path
 
 from aide import AVEC_PT, carte
+from test_equilibrage import opts, oracle_de
+
 import equilibrage as eq
 import manabase as mb
 import synergie as syn
 import vues.terminal as vterm
-from test_equilibrage import opts, oracle_de
 
 MARQUEUR = "Put a +1/+1 counter on target creature you control."
 

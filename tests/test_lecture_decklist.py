@@ -6,9 +6,10 @@ une carte à la fois dans le deck et au sideboard (Sol Ring), une carte foil au 
 import unittest
 
 from aide import FIXTURES
-from controleurs.deck import read_entries
+
 import homogeneise_sets as hs
 from controleurs import vault as cv
+from controleurs.deck import read_entries
 
 DECK = FIXTURES / "deck_cas_limites.txt"
 
@@ -55,7 +56,8 @@ class LectureManabase(unittest.TestCase):
         self.assertNotIn("Lightning Bolt", [n for _, n in self.cartes])
 
     def test_maybeboard_sans_deux_points(self):
-        import tempfile, os
+        import os
+        import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
             f.write("1 Sol Ring\nMaybeboard\n1 Mana Crypt\n")
         try:
@@ -67,7 +69,7 @@ class LectureManabase(unittest.TestCase):
 class LectureHomogeneise(unittest.TestCase):
     def setUp(self):
         self.lignes = hs.parse_lines(DECK.read_text(encoding="utf-8"))
-        self.par_nom = {l["name"]: l for l in self.lignes if l["parsed"]}
+        self.par_nom = {ln["name"]: ln for ln in self.lignes if ln["parsed"]}
 
     def test_set_mis_en_majuscules(self):
         self.assertEqual(self.par_nom["Counterspell"]["set"], "SLD")
@@ -83,7 +85,7 @@ class LectureHomogeneise(unittest.TestCase):
 
     def test_meme_lecture_que_manabase_hors_sideboard(self):
         # homogeneise lit aussi le sideboard (ses impressions sont harmonisées), pas manabase
-        a = [(int(l["qty"]), l["name"]) for l in self.lignes if l["parsed"]]
+        a = [(int(ln["qty"]), ln["name"]) for ln in self.lignes if ln["parsed"]]
         b = [(e["qty"], e["name"]) for e in read_entries(DECK) if e["name"]]
         self.assertEqual(a, b + [(1, "Lightning Bolt")])
 
@@ -115,7 +117,7 @@ class ExportMoxfieldAvecSideboard(unittest.TestCase):
 
     def test_homogeneise_harmonise_aussi_le_sideboard(self):
         lignes = hs.parse_lines(self.EXPORT.read_text(encoding="utf-8"))
-        cartes = [(int(l["qty"]), l["name"]) for l in lignes if l["parsed"]]
+        cartes = [(int(ln["qty"]), ln["name"]) for ln in lignes if ln["parsed"]]
         mana = [(e["qty"], e["name"]) for e in read_entries(self.EXPORT) if e["name"]]
         self.assertEqual(cartes, mana + self.SIDE)
         self.assertIn({"raw": "SIDEBOARD:", "parsed": False}, lignes)

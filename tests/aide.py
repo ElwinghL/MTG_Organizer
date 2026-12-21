@@ -10,10 +10,12 @@ sys.path.insert(0, str(RACINE / "src"))
 
 # config des tests dans un dossier temporaire : lire sets_config.json peut l'écrire (migration des choix de cartes
 # vers choix_cartes.json, qui le suit) ; ta vraie config n'est jamais touchée
-import atexit  # noqa: E402
-import shutil  # noqa: E402
-import tempfile  # noqa: E402
-from controleurs import config  # noqa: E402
+import atexit
+import shutil
+import tempfile
+
+from controleurs import config
+
 _CONFIG_TESTS = Path(tempfile.mkdtemp(prefix="mtg_tests_config_"))
 atexit.register(shutil.rmtree, _CONFIG_TESTS, True)
 config.CONFIG_FILE = _CONFIG_TESTS / "sets_config.json"
@@ -33,6 +35,7 @@ def index_reel():
     """(oracle, alias) de scryfall_data/ en lecture seule : les tests n'y écrivent ni ne téléchargent jamais ; le test
     est ignoré si l'index est absent ou périmé (le premier lancement de la chaîne le reconstruit)."""
     import unittest
+
     from controleurs import donnees
     idx = donnees.get_shared_index(lecture_seule=True)
     if idx is None:

@@ -43,11 +43,13 @@ suivants sont donc quasi instantanés (pas de retéléchargement, sauf --refresh
 Aucune dépendance externe (urllib + json suffisent).
 """
 
-import sys
+import difflib
 import os
 import re
-import difflib
+import sys
 from collections import Counter
+
+import sets_config
 from scryfall_bulk import LINE_RE
 
 # ---------------------------------------------------------------------------
@@ -97,7 +99,7 @@ def muted(msg, **kw):
 # Sets bannis "en dernier recours seulement", favoris (PREFERRED_SETS) et set des
 # terrains de base : lus dans sets_config.json (modifiable avec sets_config.py).
 # ---------------------------------------------------------------------------
-import sets_config
+
 # remplis par apply_config (à l'import, puis à chaque homogénéisation)
 BANNED_SETS = set()       # déconseillés : dernier recours
 HARD_BANNED_SETS = set()  # dernier recours absolu
@@ -206,9 +208,7 @@ def is_visually_coherent(card):
     # elles reflètent la lumière différemment, cassent la cohérence visuelle
     # à côté de cartes non-foil, et coûtent souvent plus cher pour rien.
     finishes = card.get("finishes", []) or []
-    if finishes and "nonfoil" not in finishes:
-        return False
-    return True
+    return not finishes or "nonfoil" in finishes
 
 # ---------------------------------------------------------------------------
 # TERRAINS : critère de LISIBILITÉ supplémentaire. Les impressions "scène"
@@ -691,7 +691,7 @@ def greedy_set_cover(card_sets):
 
     while uncovered:
         set_counts = {}
-        for name, sets in uncovered.items():
+        for sets in uncovered.values():
             for set_code in sets:
                 set_counts[set_code] = set_counts.get(set_code, 0) + 1
         if not set_counts:
@@ -742,7 +742,7 @@ def choose_coverage(card_allowed, card_banned, quiet=False):
             order = [fs] + [x for x in order if x != fs]
         if k in ROCK_NAMES or k.split(" // ")[0] in ROCK_NAMES:
             order = [s for s in ROCK_STYLE_SETS if (k, s) in STYLE_PICK] + [ROCK_PREFERRED_SET] \
-                + list(PREFERRED_SETS) + [x for x in ARTENCH_FALLBACK_SETS]
+                + list(PREFERRED_SETS) + list(ARTENCH_FALLBACK_SETS)
             if k in FORCED_PRINTS:
                 order = [FORCED_PRINTS[k][0]] + order
         for preferred in order:

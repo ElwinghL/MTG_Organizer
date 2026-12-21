@@ -3,6 +3,7 @@ import math
 import unittest
 
 from aide import carte
+
 import manabase as mb
 import manabase_optim as mo
 
@@ -131,8 +132,8 @@ class FetchsEtSymbolesMultiples(unittest.TestCase):
 
     def test_l_optimiseur_garde_deux_swamps(self):
         # 16 places : sans plafond, une fetch dégagée vaut un Swamp (rien ne bouge) ; avec, il faut 2 Swamps
-        cas = dict(opts=self.OPTS, fixed_k={}, groups=self.BB, N=40, init={"Fetch": 15, "Swamp": 1},
-                   min_counts={}, orig={"Fetch": 15, "Swamp": 1}, iters=2000, seed=1, fixed_n={})
+        cas = {"opts": self.OPTS, "fixed_k": {}, "groups": self.BB, "N": 40, "init": {"Fetch": 15, "Swamp": 1},
+                   "min_counts": {}, "orig": {"Fetch": 15, "Swamp": 1}, "iters": 2000, "seed": 1, "fixed_n": {}}
         cfg, score, _, _ = mo.optimize(**cas)
         self.assertGreaterEqual(cfg.get("Swamp", 0), 2)
         self.assertGreater(score, 0.5)
@@ -140,13 +141,13 @@ class FetchsEtSymbolesMultiples(unittest.TestCase):
     def test_pas_plus_de_fetchs_que_de_basiques(self):
         wubrg = mo.build_groups([{"pips": list("WUBRG"), "cmc": 5, "weight": 1.0}])
         opts = [{"name": b, "colors": frozenset(c), "status": "untapped", "max_qty": None, "allowed_in": True,
-                 "basic": True} for b, c in zip(("Plains", "Island", "Swamp", "Mountain", "Forest"), "WUBRG")]
+                 "basic": True} for b, c in zip(("Plains", "Island", "Swamp", "Mountain", "Forest"), "WUBRG", strict=True)]
         opts.append({"name": "Fetch", "colors": frozenset("WUBRG"), "status": "untapped", "max_qty": None,
                      "allowed_in": True, "basic": False, "fetch": True, "bonus": 1.2})       # bonus 5 couleurs
         limite = {"names": {"Fetch"}, "ratio": 1.0, "base": {o["name"] for o in opts if o["basic"]},
                   "weight": 2.2 / mo.LIB_FORCED_PENALTY}
-        cas = dict(opts=opts, fixed_k={}, groups=wubrg, N=40, init={"Fetch": 11, "Mountain": 5},
-                   min_counts={}, orig={"Fetch": 11, "Mountain": 5}, iters=3000, seed=1, fixed_n={})
+        cas = {"opts": opts, "fixed_k": {}, "groups": wubrg, "N": 40, "init": {"Fetch": 11, "Mountain": 5},
+                   "min_counts": {}, "orig": {"Fetch": 11, "Mountain": 5}, "iters": 3000, "seed": 1, "fixed_n": {}}
         libre, _, _, _ = mo.optimize(**cas)
         borne, _, _, _ = mo.optimize(**cas, limits=[limite])
         self.assertGreater(libre.get("Fetch", 0), 8)

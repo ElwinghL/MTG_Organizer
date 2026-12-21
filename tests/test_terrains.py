@@ -6,6 +6,7 @@ import io
 import unittest
 
 from aide import carte
+
 import manabase as mb
 
 SHOCK = carte("Hallowed Fountain", "Land — Plains Island",

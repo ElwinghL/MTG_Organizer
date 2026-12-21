@@ -7,14 +7,15 @@ import unittest
 from pathlib import Path
 
 from aide import AVEC_PT, carte
+
+import equilibrage as eq
+import manabase as mb
 import roles
 import vault_obsidian as vo
-from controleurs import config as cf
-import equilibrage as eq
 import vues.terminal as vterm
-from controleurs import deck as ctrl
-import manabase as mb
 import vues.texte as vt
+from controleurs import config as cf
+from controleurs import deck as ctrl
 
 
 def analyser(f, cmds, oracle, alias, o, target, stem=None):
@@ -28,8 +29,8 @@ def nouvelle_session(path, stem, cmds, oracle, alias, o, target):
 
 
 def opts(**kw):
-    base = dict(tribal=[], landfall=False, gain_vie=False, perte_vie=False, mot_cle=[], favoriser_type=[],
-                cout_min=None, cout_max=None)
+    base = {"tribal": [], "landfall": False, "gain_vie": False, "perte_vie": False, "mot_cle": [], "favoriser_type": [],
+                "cout_min": None, "cout_max": None}
     return argparse.Namespace(**{**base, **kw})
 
 
@@ -84,8 +85,11 @@ class RolesPartages(unittest.TestCase):
 
 class RangEdhrec(unittest.TestCase):
     def test_index_garde_le_meilleur_rang_des_impressions(self):
-        import gzip, json, tempfile
+        import gzip
+        import json
+        import tempfile
         from pathlib import Path
+
         import scryfall_bulk as sb
         from controleurs import donnees
         base = {"name": "Rhystic Study", "lang": "en", "layout": "normal", "type_line": "Enchantment",
@@ -543,7 +547,7 @@ class Analyse(unittest.TestCase):
         b = eq.bilan([], [], th, 198)                                       # deck deux fois plus grand
         self.assertEqual({k: (v["min"], v["max"]) for k, v in b.items()},
                          {"terrains": (72, 80), "ramp": (20, 24), "pioche": (20, 24), "removal": (10, 16),
-                          "mass": (2, 6), **{k: (None, None) for k in eq.FREE}, "utilitaire": (8, None),
+                          "mass": (2, 6), **dict.fromkeys(eq.FREE, (None, None)), "utilitaire": (8, None),
                           "coeur": (50, None)})
         self.assertEqual((b["utilitaire"]["floor"], b["coeur"]["floor"]), (24, 60))
         petit = eq.bilan([], [], [], 59)                                     # jamais 0 pour une fonction
@@ -704,9 +708,10 @@ class EcranDeck(unittest.TestCase):
         # terminal de 15 lignes, 60 cartes : la 51e doit apparaître à l'écran une fois atteinte,
         # le rappel des touches aussi alors que la fin de la liste ne l'est jamais
         import io
+
+        from prompt_toolkit.data_structures import Size
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output.vt100 import Vt100_Output
-        from prompt_toolkit.data_structures import Size
         buf = io.StringIO()
         out = Vt100_Output(buf, lambda: Size(rows=15, columns=80), term="xterm")
         rows = [("pioche", {"name": f"Carte{i:02d}", "cats": ["pioche"], "rank": i}) for i in range(60)]
@@ -721,9 +726,10 @@ class EcranDeck(unittest.TestCase):
     def test_courbe_fixee_en_tete(self):
         # 15 lignes, 60 propositions : descendre jusqu'à la 51e garde la courbe (en-tête) et les touches (pied)
         import io
+
+        from prompt_toolkit.data_structures import Size
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output.vt100 import Vt100_Output
-        from prompt_toolkit.data_structures import Size
         buf = io.StringIO()
         out = Vt100_Output(buf, lambda: Size(rows=30, columns=80), term="xterm")
         adds = [{"name": f"Carte{i:02d}", "cats": ["pioche"], "rank": i} for i in range(60)]
@@ -921,7 +927,6 @@ class Chaine(unittest.TestCase):
 
     def test_seul_interactif_ecrit_la_liste_sans_relance(self):
         from controleurs import donnees
-        vus = {}
         for mod, nom, val in [(donnees, "get_shared_index", lambda: (self.oracle, {})),
                               (donnees, "reports_dir", lambda: self.tmp),
                               (vterm, "choose", lambda *a, **k: (["Ours"], ["Pioche Verte"])),
@@ -969,6 +974,7 @@ class RelanceTousEtLanceur(unittest.TestCase):
 
     def lanceur(self):
         import importlib.util
+
         from aide import RACINE
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         mod = importlib.util.module_from_spec(spec)
@@ -995,6 +1001,7 @@ class RelanceTousEtLanceur(unittest.TestCase):
 
     def test_aide_manabase_et_chaine_documentent_chaque_option(self):
         import re
+
         from aide import RACINE
         for script, debut, fin in (("manabase.py", "def parser(", "return ap"),
                                    ("controleurs/deck.py", "def chaine_parser(", "return ap")):

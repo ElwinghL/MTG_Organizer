@@ -31,18 +31,17 @@ Utilisation :
 """
 import argparse
 import re
-from collections import Counter
 import sys
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from manabase import (LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, fetch_spec, find_card,  # noqa: E402
-                      is_land, options_hash, parse_lines)
-from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
 import regles_speciales as rs  # noqa: E402
 import synergie as syn  # noqa: E402
+from manabase import LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, fetch_spec, find_card, is_land, options_hash, parse_lines  # noqa: E402
+from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
 
 # Catégories sans fourchette (FREE) : affichées et comptées comme des fonctions (une carte qui pioche et force
 # l'attaque n'est plus à fonction unique, donc plus proposée au retrait), mais ni ajout ni retrait pour les remplir ;
@@ -52,7 +51,7 @@ FREE = ("protection", "tutor", "recursion", "selection", "impulse", "jetons", "c
         "selfmill", "exilcim", "stax", "voltron", "vol", "doubleurs", "spells", "imblocable", "fling", "attaque")
 # thème et cœur sans maximum : beaucoup de cartes du plan du deck n'est pas un défaut
 RANGES = {"terrains": (36, 40), "ramp": (10, 12), "pioche": (10, 12), "removal": (5, 8),
-          "mass": (1, 3), **{k: (None, None) for k in FREE}, "utilitaire": (4, None), "coeur": (25, None)}
+          "mass": (1, 3), **dict.fromkeys(FREE, (None, None)), "utilitaire": (4, None), "coeur": (25, None)}
 # Planchers quand il faut faire de la place pour des ajouts : leurs cartes, spécifiques au deck, ont un rang
 # EDHREC global médiocre et partiraient en premier ; les fonctions descendent jusqu'à leur minimum
 ROOM_FLOOR = {"utilitaire": 12, "coeur": 30}
@@ -85,9 +84,7 @@ FAVORED_FACTOR = 2
 
 def theme_patterns(opts):
     """Motifs des cartes « utilitaires » d'après les options de thème de la manabase."""
-    pats = []
-    for t in opts.tribal:
-        pats.append(re.compile(rf"\b{re.escape(t)}s?\b", re.I))
+    pats = [re.compile(rf"\b{re.escape(t)}s?\b", re.I) for t in opts.tribal]
     if opts.tribal:
         pats.append(re.compile(r"of the chosen type", re.I))
     if opts.landfall:
@@ -365,9 +362,8 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
     core = cfg["coeur"].get(stem, []) if stem else []
     if core:
         notes.append("Cœur du deck (jamais proposé au retrait, config/choix_cartes.json) : " + ", ".join(core))
-    for n in banned:
-        if find_card(oracle, alias, n) is None:
-            notes.append(f"suggestions_bannies : « {n} » ne correspond à aucune carte (faute de frappe ?)")
+    notes.extend(f"suggestions_bannies : « {n} » ne correspond à aucune carte (faute de frappe ?)"
+                 for n in banned if find_card(oracle, alias, n) is None)
     themes = theme_patterns(opts)
     starved = [(c, ts) for c, ts in starved_searchers(deck)
                if c["name"].lower() not in {n.lower() for n in core}]          # cœur : jamais retiré
@@ -459,7 +455,7 @@ class EquilibrageSession:
     def _apply(self, cut_names, add_names):
         from manabase import build_proposed_lines
         self.work = build_proposed_lines(self.entries, self._resolve, {n.lower(): 1 for n in cut_names},
-                                         {n: 1 for n in add_names})
+                                         dict.fromkeys(add_names, 1))
         self.changed = True
         self._redo()
 

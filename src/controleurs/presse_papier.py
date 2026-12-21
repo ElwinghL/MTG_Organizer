@@ -1,5 +1,6 @@
 """Presse-papier : copie d'une liste (decklist finale, liste équilibrée, liste Tabletop Simulator).
 Rend le nom de l'outil utilisé, ou None si aucun n'a marché (l'appelant le dit)."""
+import contextlib
 import os
 import shutil
 import subprocess
@@ -28,10 +29,8 @@ def copier(text):
                                    capture_output=True, timeout=20)
                 return r.returncode == 0
             finally:
-                try:
+                with contextlib.suppress(OSError):
                     os.unlink(tmp)
-                except OSError:
-                    pass
         attempts.append(("PowerShell Set-Clipboard", win_powershell))
     elif sys.platform == "darwin":
         def mac():

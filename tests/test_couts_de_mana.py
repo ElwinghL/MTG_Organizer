@@ -2,12 +2,13 @@
 import unittest
 
 import aide  # noqa: F401  (accès à src/)
+
 import manabase as mb
 
 
 class Pips(unittest.TestCase):
     def test_cout_vide_ou_absent(self):
-        zero = {c: 0.0 for c in "WUBRG"}
+        zero = dict.fromkeys("WUBRG", 0.0)
         self.assertEqual(mb.pips(""), zero)
         self.assertEqual(mb.pips(None), zero)
 

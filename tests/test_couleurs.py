@@ -9,6 +9,7 @@ import itertools
 import unittest
 
 from aide import carte, index_reel
+
 import manabase as mb
 
 IDENTITES = ["".join(c) for n in range(6) for c in itertools.combinations("WUBRG", n)]
@@ -21,12 +22,12 @@ def ctx():
 
 
 def terrain_de(cols, **kw):
-    add = " or ".join("{%s}" % c for c in cols)
+    add = " or ".join(f"{{{c}}}" for c in cols)
     return carte(f"Land {cols}", "Land", f"This land enters tapped.\n{{T}}: Add {add}.", cols, **kw)
 
 
 def caillou_de(col, **kw):
-    return dict(carte(f"Rock {col}", "Artifact", "{T}: Add {%s}." % col, col, **kw), cmc=2, cost="{2}")
+    return dict(carte(f"Rock {col}", "Artifact", f"{{T}}: Add {{{col}}}.", col, **kw), cmc=2, cost="{2}")
 
 
 class AvecIdentite(unittest.TestCase):

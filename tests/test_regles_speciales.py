@@ -3,6 +3,7 @@ import re
 import unittest
 
 from aide import carte, index_reel
+
 import equilibrage as eq
 import manabase as mb
 import regles_speciales as rs

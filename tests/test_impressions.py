@@ -2,6 +2,7 @@
 import unittest
 
 import aide  # noqa: F401
+
 import homogeneise_sets as hs
 
 
@@ -122,7 +123,8 @@ class ConfigRelueAChaqueHomogeneisation(unittest.TestCase):
     (entrée « sets », page d'aperçu, fichier modifié à la main) vaut pour la suivante."""
 
     def setUp(self):
-        from controleurs import config, deck as ctrl
+        from controleurs import config
+        from controleurs import deck as ctrl
         self.config, self.ctrl, self._vrai = config, ctrl, config.load_config
         self.addCleanup(lambda: (setattr(config, "load_config", self._vrai), hs.apply_config(self._vrai())))
 
@@ -192,7 +194,9 @@ class SortieDeLHomogeneisation(unittest.TestCase):
     def setUp(self):
         import tempfile
         from pathlib import Path
-        from controleurs import config, deck as ctrl, donnees
+
+        from controleurs import config, donnees
+        from controleurs import deck as ctrl
         self.ctrl = ctrl
         self._dossier = tempfile.TemporaryDirectory()
         self.addCleanup(self._dossier.cleanup)

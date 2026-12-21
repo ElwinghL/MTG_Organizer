@@ -2,16 +2,31 @@
 et liens. Reçoit des données déjà lues (le contrôleur controleurs/vault.py lit et écrit les fichiers) et
 l'analyse de vault_obsidian (archétypes, finisseurs, rôles) ; rend des lignes ou des textes."""
 import datetime as dt
-import re, unicodedata
+import re
+import unicodedata
 import urllib.parse
 from collections import Counter
 
 import regles_speciales as rs
 import vues.texte as vt
-from vault_obsidian import (ARCHETYPES, FINISHER_TAGS, WIN_RE, card_keywords, creature_tags, creature_types,
-                            detect_archetypes, detect_roles, keyword_rule, known_finishers, main_type, print_arts,
-                            safe, split_cmd, tts_list, win_groups)
-
+from vault_obsidian import (
+    ARCHETYPES,
+    FINISHER_TAGS,
+    WIN_RE,
+    card_keywords,
+    creature_tags,
+    creature_types,
+    detect_archetypes,
+    detect_roles,
+    keyword_rule,
+    known_finishers,
+    main_type,
+    print_arts,
+    safe,
+    split_cmd,
+    tts_list,
+    win_groups,
+)
 
 TYPE_ORDER = ["Commandant", "Creature", "Planeswalker", "Instant", "Sorcery", "Artifact",
               "Enchantment", "Battle", "Land"]
@@ -371,7 +386,7 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, wins, deck_kw
     else:
         # plan de jeu
         if "mutation" in keys:
-            a = dict((k, (n, ns)) for k, n, ns in arch)["mutation"]
+            a = {k: (n, ns) for k, n, ns in arch}["mutation"]
             plan = (f"Deck de **mutation** : {ARCH_DESC['mutation']}. "
                     f"{a[0]} carte(s) y participent ({_names(a[1])}).")
         elif "landfall" in keys and ("gates" in keys or "dévotion" in keys):
@@ -428,13 +443,13 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, wins, deck_kw
                        + (f" ; finisseurs (≥ 10 cartes d'un coup) : {_names(fin, 10)}" if fin else "") + ".")
     for label, ns in win_groups(allc, ccards, known_seen):
         win.append(f"**{label}** ({len(ns)}) : " + _names(ns, 40 if label.startswith("Victoire") else 12))
-    for q, n, c in allc:
+    for _q, n, c in allc:
         mm_ = re.search(r"you have (\d+) or more cards in your library, you win", c["text"])
         if mm_ and total_cards >= int(mm_.group(1)):
             win.append(f"**{n}** : condition « {mm_.group(1)} cartes en bibliothèque » réalisable ici ({total_cards} cartes dans le deck).")
     if "voltron" in keys:
-        vp = dict((k, ns) for k, n, ns in arch)["voltron"]
-        win.append(f"**Voltron** : concentrer les dégâts sur une créature ; équipements / auras les plus efficaces : " + _names(vp, 6) + ".")
+        vp = {k: ns for k, n, ns in arch}["voltron"]
+        win.append("**Voltron** : concentrer les dégâts sur une créature ; équipements / auras les plus efficaces : " + _names(vp, 6) + ".")
     if not win:
         win.append("Dégâts de combat des créatures du deck, soutenus par les synergies ci-dessus.")
     L += ["### Condition de victoire", ""] + [w if w.startswith("  - ") else f"- {w}" for w in win] + [""]

@@ -52,7 +52,7 @@ def manabase_lignes(r):
     out(f"Cartes : {v['cartes']}")
     out(f"Terrains : {v['terrains']}  (dont {v['basiques']} basiques, {v['terrains'] - v['basiques']} non-basiques)")
     out(f"Utilitaires de mana : {v['cailloux']} cailloux / créatures"
-        f"{f', Leyline of the Guildpact ×' + str(v['leyline']) if v['leyline'] else ''}"
+        f"{', Leyline of the Guildpact ×' + str(v['leyline']) if v['leyline'] else ''}"
         f"{', médaillons ×' + str(v['medaillons_qte']) + ' (' + ', '.join(v['medaillons']) + ')' if v['medaillons'] else ''}")
     out(f"Valeur de mana moyenne des sorts : {v['mv_moyenne']:.2f}")
     out(f"Ramp / pioche à bas coût (MV ≤ 3) : {v['ramp']}")
