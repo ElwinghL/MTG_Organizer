@@ -1,6 +1,8 @@
 """Classement des terrains : entrée engagée, fetchs, ramp par type, exclusions et candidats.
 Les textes sont les textes Oracle réels des cartes citées."""
 import argparse
+import contextlib
+import io
 import unittest
 
 from aide import carte
@@ -408,6 +410,24 @@ class Candidats(EtatGlobal):
         mono = carte("Mono Land", "Land", "{T}: Add {W}.", "W")
         cands, _ = self.candidats(mono)
         self.assertEqual(cands, [])
+
+
+class RelanceSansCommandant(unittest.TestCase):
+    def test_commandant_changelin_oublie(self):
+        # chaîne ou écran des terrains : mb.run relancé dans le même processus, sur un deck sans commandant
+        forest = carte("Forest", "Basic Land — Forest", "({T}: Add {G}.)", "G", edhrec=1)
+        ours = carte("Ours", "Creature — Bear", "", identity="G", edhrec=5)
+        prefs = {k: [] for k in ("terrains_bannis", "suggestions_bannies_partout")}
+        prefs.update({k: {} for k in ("suggestions_bannies", "coeur", "terrains_exclus", "terrains_retires",
+                                      "terrains_deverrouilles", "planchers")})
+        args = mb.parser().parse_args(["deck.txt", "--sims", "10", "--iterations", "10", "--restarts", "1"])
+        sauve = mb.CMD_CHANGELING[0]
+        self.addCleanup(mb.CMD_CHANGELING.__setitem__, 0, sauve)
+        mb.CMD_CHANGELING[0] = True                      # laissé par un commandant changelin
+        with contextlib.redirect_stdout(io.StringIO()):
+            mb.run(args, mb.parse_lines("30 Forest\n60 Ours\n"), "deck.txt", {"forest": forest, "ours": ours}, {},
+                   prefs)
+        self.assertFalse(mb.CMD_CHANGELING[0])
 
 
 if __name__ == "__main__":

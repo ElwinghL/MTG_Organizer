@@ -1,7 +1,10 @@
 """Chaîne de controleurs/deck.py (manabase -> équilibrage -> manabase refaite -> homogénéisation) : options passées
 à la manabase, ordre des étapes (étapes et équilibrage remplacés par des faux), reprise par la relance de tous les
 decks et migration des options mémorisées du lanceur (avant la chaîne, « Mana base » la portait)."""
+import contextlib
 import importlib.util
+import io
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -137,6 +140,52 @@ class Reprise(unittest.TestCase):
                 {"cmd": ["py", "/x/chaine.py", "decklist/Deck.txt", "--landfall", "--interactif"]}]
         self.assertEqual(chaine.last_manabase(hist, Path("decklist/Deck.txt")), ["--landfall"])
         self.assertEqual(chaine.last_manabase(hist[:1], Path("decklist/Deck.txt")), ["--gate"])
+
+    def test_opts_de_la_relance_remplace_la_valeur_de_l_historique(self):
+        self.assertEqual(chaine.merge_options(["--taille", "100", "--landfall"], ["--taille", "99"]),
+                         ["--landfall", "--taille", "99"])
+        self.assertEqual(chaine.merge_options(["--biland", "A", "B", "--gate"], ["--sans-degats", "--gate"]),
+                         ["--biland", "A", "B", "--sans-degats", "--gate"])
+        self.assertEqual(chaine.merge_options(["--taille=100"], ["--taille", "99"]), ["--taille", "99"])
+        self.assertEqual(chaine.merge_options([], []), [])
+
+    def historique(self, contenu=None):
+        """HISTORY_FILE dans un dossier temporaire (contenu None : fichier absent)."""
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        sauve = chaine.HISTORY_FILE
+        self.addCleanup(setattr, chaine, "HISTORY_FILE", sauve)
+        chaine.HISTORY_FILE = d / "vault" / ".historique.jsonl"
+        if contenu is not None:
+            chaine.HISTORY_FILE.parent.mkdir()
+            chaine.HISTORY_FILE.write_text(contenu, encoding="utf-8")
+        return chaine.HISTORY_FILE
+
+    def test_historique_absent_vide(self):
+        self.historique()
+        self.assertEqual(chaine.load_history(), [])
+
+    def test_historique_ligne_illisible_arrete(self):
+        for ligne in ("{pas du json", "[1, 2]"):
+            with self.subTest(ligne=ligne):
+                f = self.historique('{"cmd": ["chaine", "Deck.txt"]}\n\n' + ligne + "\n")
+                with self.assertRaises(SystemExit) as e:
+                    chaine.load_history()
+                self.assertIn(f"{f}, ligne 3 illisible", str(e.exception.code))
+
+    def test_historique_ecrit_puis_relu(self):
+        self.historique()
+        chaine.log(["chaine", "Deck.txt", "--landfall"])
+        self.assertEqual([e["cmd"] for e in chaine.load_history()], [["chaine", "Deck.txt", "--landfall"]])
+
+    def test_ecriture_impossible_signalee(self):
+        f = self.historique()
+        f.parent.mkdir()
+        f.mkdir()                        # un dossier à la place du fichier : open échoue
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            chaine.log(["chaine", "Deck.txt"])
+        self.assertIn("lancement non historisé", err.getvalue())
 
     def test_historique_ancien_et_nouveau_format(self):
         # lanceur avant la refonte : chemin du script ; depuis : nom de l'entrée

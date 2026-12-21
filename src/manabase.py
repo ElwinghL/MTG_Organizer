@@ -1358,6 +1358,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     # --- Identité ---
     cmd = None
     CMD_IDENTITY[0] = None
+    CMD_CHANGELING[0] = False      # relance dans le même processus : rien ne doit rester du deck précédent
     if args.commander:
         cmd = find_card(cards, alias, args.commander)
         if cmd is None:
