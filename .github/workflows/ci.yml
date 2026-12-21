@@ -44,7 +44,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements.txt
-      - name: ruff check (bloquant : un avertissement fait échouer la CI)
+      - name: ruff check (bloquant, un avertissement fait échouer la CI)
         run: |
           ruff check --output-format github src lanceur.py tests
           n=$(ruff check --exit-zero --output-format json src lanceur.py tests | jq length)
