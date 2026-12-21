@@ -635,7 +635,7 @@ def detect_archetypes(allc, ccard, deck_kw):
     cmc_of = {n: c["cmc"] for q, n, c in allc}
     for k, (pat, thr) in ARCHETYPES.items():
         pool = allc if k in ("gates", "landfall") else [(q, n, c) for q, n, c in allc if "Land" not in c["type"]]
-        names = sorted({n for q, n, c in pool if re.search(pat, c["text"])}, key=lambda n: cmc_of.get(n, 0))
+        names = sorted({n for q, n, c in pool if re.search(pat, c["text"])}, key=lambda n: (cmc_of.get(n, 0), n))
         bonus = 3 if ccard and re.search(pat, ccard["text"]) else 0
         if k == "landfall" and deck_kw.get("Landfall"):
             names = sorted(set(names) | set(deck_kw["Landfall"]))

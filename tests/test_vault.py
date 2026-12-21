@@ -181,6 +181,15 @@ class Voltron(unittest.TestCase):
         self.assertEqual(vo.voltron_pieces(allc), ["Bonesplitter"])
 
 
+class OrdreDesArchetypes(unittest.TestCase):
+    def test_meme_cout_trie_par_nom(self):
+        # Sans le nom en clé secondaire, l'ordre suivait le hachage de l'ensemble et changeait à chaque lancement.
+        noms = ["Zeta", "Alpha", "Mu", "Beta", "Omega", "Kappa", "Delta"]
+        allc = [(1, n, {"name": n, "cmc": 2, "type": "Creature", "text": "lifelink"}) for n in noms]
+        arch = {k: ns for k, _n, ns in vo.detect_archetypes(allc, None, {})}
+        self.assertEqual(arch["gain de vie"], sorted(noms))
+
+
 class IdentiteDuDeck(unittest.TestCase):
     """Identité de la note de deck : vide autrefois quand le commandant était inconnu."""
     TERRAIN = {"type": "Land", "identity": "R"}
