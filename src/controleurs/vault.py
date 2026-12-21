@@ -3,6 +3,7 @@ lancements, les rapports, la config et le source, récupère les rulings, et éc
 import argparse
 import json
 import shlex
+import shutil
 import sys
 import urllib.error
 import urllib.parse
@@ -407,8 +408,8 @@ def main(argv=None):
     ap.add_argument("--moxfield", metavar="URL",
                     help="associe le deck (un seul) à son lien Moxfield, enregistré dans config/moxfield.json")
     args = ap.parse_args(argv)
+    present = []                                # --reset : supprimé seulement une fois decks et index chargés
     if args.reset:
-        import shutil
         vroot = Path(args.vault)
         gen = [vroot / "Decks", vroot / "Cartes", vroot / "Mots-cles", vroot / "Types", vroot / "Types-creatures", vroot / "Code"]
         if args.reset_historique:
@@ -427,8 +428,6 @@ def main(argv=None):
             if rep not in ("o", "oui", "y", "yes"):
                 print("Annulé.")
                 sys.exit(0)
-        for p in present:
-            shutil.rmtree(p) if p.is_dir() else p.unlink()
         args.cartes = args.rulings = True      # reconstruction complète : rulings recopiés comme dans la chaîne
         if not args.decks and args.scan is None:
             args.scan = ""
@@ -501,6 +500,9 @@ def main(argv=None):
         still = unknown_cards()
         print(f"  {len(miss) - len(still)} carte(s) retrouvée(s) ; {len(still)} toujours introuvable(s).")
 
+    # le reset attend jusqu'ici : un --scan sans deck, un index illisible ou un téléchargement en échec laissaient le vault vide
+    for p in present:
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
     vault = Path(args.vault)
     (vault / "Decks").mkdir(parents=True, exist_ok=True)
     all_kw = sorted({k for c in oracle.values() for k in c.get("kw", [])}, key=lambda k: -len(k))

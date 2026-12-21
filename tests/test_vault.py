@@ -667,3 +667,20 @@ class RapportImpressionsJson(unittest.TestCase):
             f.write_text(json.dumps({"version": 2}), encoding="utf-8")
             with self.assertRaises(SystemExit):
                 cv.load_report_json(f, vo.HOMOGENEISATION_JSON_VERSION, "relancer l'homogénéisation")
+
+
+class ResetPrudent(unittest.TestCase):
+    def test_sans_deck_le_vault_reste_intact(self):
+        # avant : --reset supprimait Decks/, Cartes/... puis s'arrêtait faute de deck, et le vault restait vide
+        import io, tempfile
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        tmp = Path(d.name)
+        (tmp / "vault" / "Decks").mkdir(parents=True)
+        (tmp / "vault" / "Decks" / "X.md").write_text("note")
+        (tmp / "vide").mkdir()
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            cv.main(["--reset", "--oui", "--vault", str(tmp / "vault"), "--scan", str(tmp / "vide")])
+        self.assertTrue((tmp / "vault" / "Decks" / "X.md").exists())
