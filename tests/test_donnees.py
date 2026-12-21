@@ -117,5 +117,53 @@ class EcritureSure(unittest.TestCase):
         self.assertEqual([x.name for x in self.f.parent.iterdir()], ["choix.json"])
 
 
+class TelechargementTronque(unittest.TestCase):
+    """Connexion fermée avant la fin : le cache et sa méta restent ceux d'avant, --refresh pourra réessayer."""
+
+    class Reponse:
+        def __init__(self, morceaux, manquants):
+            self.morceaux, self.length = list(morceaux), manquants
+
+        def read(self, n):
+            return self.morceaux.pop(0) if self.morceaux else b""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def setUp(self):
+        self._dossier = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dossier.cleanup)
+        self.dir = Path(self._dossier.name)
+        noms = ("CACHE_FILE", "META_FILE", "ensure_complement", "get_bulk_info", "urlopen")
+        for n in noms:
+            self.addCleanup(setattr, donnees, n, getattr(donnees, n))
+        donnees.CACHE_FILE = self.dir / "bulk.jsonl.gz"
+        donnees.META_FILE = self.dir / "bulk.jsonl.gz.meta.json"
+        donnees.CACHE_FILE.write_bytes(b"ancien")
+        donnees.META_FILE.write_text('{"updated_at": "hier"}', encoding="utf-8")
+        donnees.ensure_complement = lambda **k: None
+        donnees.get_bulk_info = lambda: {"url": "https://x", "size": 10, "updated_at": "aujourd'hui"}
+
+    def telecharger(self, manquants):
+        donnees.urlopen = lambda *a, **k: self.Reponse([b"abc", b"de"], manquants)
+        with contextlib.redirect_stdout(io.StringIO()):
+            donnees.download_bulk_file(force=True)
+
+    def test_coupure_garde_l_ancien_cache(self):
+        with self.assertRaises(OSError):
+            self.telecharger(manquants=5)
+        self.assertEqual(donnees.CACHE_FILE.read_bytes(), b"ancien")
+        self.assertIn("hier", donnees.META_FILE.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(x.name for x in self.dir.iterdir()), ["bulk.jsonl.gz", "bulk.jsonl.gz.meta.json"])
+
+    def test_complet_remplace_le_cache(self):
+        self.telecharger(manquants=0)
+        self.assertEqual(donnees.CACHE_FILE.read_bytes(), b"abcde")
+        self.assertIn("aujourd'hui", donnees.META_FILE.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

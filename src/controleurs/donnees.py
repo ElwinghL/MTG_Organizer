@@ -170,18 +170,25 @@ def download_bulk_file(force_refresh=False, force=False):
     CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = CACHE_FILE.with_suffix(CACHE_FILE.suffix + ".part")
     start, done = time.time(), 0
-    with urlopen(Request(url, headers=HEADERS), timeout=60) as resp, \
-            open(tmp, "wb") as out:
-        while True:
-            chunk = resp.read(1024 * 1024)
-            if not chunk:
-                break
-            out.write(chunk)
-            done += len(chunk)
-            speed = done / max(time.time() - start, 0.01) / 1e6
-            pct = f"{done / expected * 100:5.1f}%" if expected else ""
-            print(f"\r  {done / 1e6:6.1f} Mo / {expected / 1e6:.0f} Mo "
-                  f"({pct}) — {speed:.1f} Mo/s", end="", flush=True)
+    try:
+        with urlopen(Request(url, headers=HEADERS), timeout=60) as resp, \
+                open(tmp, "wb") as out:
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                done += len(chunk)
+                speed = done / max(time.time() - start, 0.01) / 1e6
+                pct = f"{done / expected * 100:5.1f}%" if expected else ""
+                print(f"\r  {done / 1e6:6.1f} Mo / {expected / 1e6:.0f} Mo "
+                      f"({pct}) — {speed:.1f} Mo/s", end="", flush=True)
+            # connexion fermée trop tôt : http.client rend b"" sans erreur, resp.length compte les octets manquants
+            if resp.length:
+                raise OSError(f"téléchargement tronqué ({resp.length} octets manquants) : cache inchangé, relance --refresh")
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     tmp.replace(CACHE_FILE)  # remplacement atomique : pas de cache à moitié écrit
     META_FILE.write_text(json.dumps({"updated_at": meta["updated_at"],
                                      "size": meta["size"]}), encoding="utf-8")
