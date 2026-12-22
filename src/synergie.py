@@ -130,28 +130,46 @@ def profile(spells, cmds=()):
             "cited": {t for t, k in citers.items() if k >= MIN_CITERS}}
 
 
+def traits(c, themes=()):
+    """Ce que relevance lit d'une carte, indépendamment du deck : calculé une fois par carte (atelier : à l'ouverture
+    du deck), puis score() ne fait que des comptes. themes : comme relevance."""
+    t = c["text"].replace("Activate only as a sorcery", "")
+    return {"t": t, "words": creature_words(c),
+            # « creature type » seulement : « the chosen type » de Thran Portal est un type de terrain
+            "chosen": bool(re.search(r"\bcreature type\b", t, re.I)),
+            "theme": styles.theme_hit(c, themes, t),
+            "own": {x.lower() for x in creature_subtypes(c["type"])},
+            "asks": {lb for lb, crx, _, _, _ in SIGNALS if re.search(crx, t, re.I)},
+            "gives": {lb for lb, _, drx, f, _ in SIGNALS if re.search(drx, c[f], re.I)},
+            "rank": c.get("edhrec")}
+
+
 def relevance(c, prof, basic_counts=None, two_way=False, themes=()):
     """(score, [étiquettes]) : part du deck qui répond à ce que demande la carte, poids de SIGNALS ; two_way : aussi
     ce que la carte apporte à ce que le deck demande (son type de créature tribal ou cité, ses motifs). Plus la
     notoriété EDHREC (au plus 1) pour départager. basic_counts : {type de basique : copies au deck}.
     themes : motifs du plan déclaré du deck (equilibrage.theme_patterns : --mot-cle, --landfall...), un seul bonus."""
-    t = c["text"].replace("Activate only as a sorcery", "")
+    return score(traits(c, themes), prof, basic_counts, two_way)
+
+
+def score(tr, prof, basic_counts=None, two_way=False):
+    """relevance sur les traits d'une carte (traits) : sans regex sur la carte, rapide sur tout l'index."""
+    t = tr["t"]
     score, why = 0.0, []
-    types = creature_words(c)
+    types = tr["words"]
     if types:
         k = sum(q for ts, q in prof["types"] if ts & types)
         if k:
             score += TYPE_WEIGHT * min(1.0, 3 * k / prof["n"])
             why.append(", ".join(sorted(types)))
-    # « creature type » seulement : « the chosen type » de Thran Portal est un type de terrain
-    if TRIBAL and re.search(r"\bcreature type\b", t, re.I):
+    if TRIBAL and tr["chosen"]:
         score += TYPE_WEIGHT        # Cavern of Souls, Path of Ancestry : le type du deck tribal
         why.append("type choisi (tribal)")
-    if styles.theme_hit(c, themes, t):
+    if tr["theme"]:
         score += TYPE_WEIGHT                # le plan déclaré : la dévotion pour le deck des Chats
         why.append("thème du deck")
     if two_way:
-        own = {x.lower() for x in creature_subtypes(c["type"])}
+        own = tr["own"]
         if own & set(TRIBAL):
             score += TYPE_WEIGHT                # une Bear dans le deck d'Ayula (--tribal Bear)
             why.append(", ".join(sorted(own & set(TRIBAL))))
@@ -160,6 +178,7 @@ def relevance(c, prof, basic_counts=None, two_way=False, themes=()):
             k = sum(q for ts, q in prof["types"] if {x.lower() for x in ts} & own & prof["cited"])
             score += TYPE_WEIGHT * min(1.0, 3 * k / prof["n"])
             why.append(", ".join(sorted(own & prof["cited"])))
+    # basiques : seulement pour les terrains de la manabase (quelques centaines), le motif dépend du deck
     for b, k in (basic_counts or {}).items():
         if k and re.search(rf"\b{b}s?\b", t):
             score += BASIC_WEIGHT * min(1.0, k / 10)
@@ -169,12 +188,12 @@ def relevance(c, prof, basic_counts=None, two_way=False, themes=()):
         score += BASIC_WEIGHT * min(1.0, k / 10)
         why.append(f"basiques ×{k}")
     floor = MIN_SHARE if two_way else 0.0
-    for label, card_rx, deck_rx, field, w in SIGNALS:
+    for label, _, _, _, w in SIGNALS:
         best = 0.0
-        if re.search(card_rx, t, re.I) and prof["asks"][label] > floor:
+        if label in tr["asks"] and prof["asks"][label] > floor:
             best = w * min(1.0, 3 * prof["asks"][label]) + (w if prof["cmd_does"][label] else 0)
             by_cmd = prof["cmd_does"][label]
-        if two_way and re.search(deck_rx, c[field], re.I) and prof["gives"][label] > floor:
+        if two_way and label in tr["gives"] and prof["gives"][label] > floor:
             back = w * min(1.0, 3 * prof["gives"][label]) + (w if prof["cmd_asks"][label] else 0)
             if back > best:
                 best, by_cmd = back, prof["cmd_asks"][label]
@@ -182,6 +201,6 @@ def relevance(c, prof, basic_counts=None, two_way=False, themes=()):
             score += best
             # un effet du commandant (combat, marqueurs), pas son type : tout commandant est une créature
             why.append(label + (" (commandant)" if by_cmd else ""))
-    rank = c.get("edhrec")
+    rank = tr["rank"]
     score += max(0.0, 1 - math.log10(rank) / 4) if rank else 0.0
     return score, why

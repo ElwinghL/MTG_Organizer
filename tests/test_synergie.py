@@ -78,6 +78,21 @@ class CartesQuiSynergisent(AvecTypes):
         self.assertEqual([p["name"] for p in out], ["Chat Ours"])
         self.assertIn("bear", out[0]["syn"])
 
+    def test_traits_gardes_d_un_appel_a_l_autre(self):
+        # atelier : un appel par carte ajoutée, chaque carte de l'index n'est lue qu'une fois
+        maison = dict(carte("Chat Ours", "Creature — Bear", MARQUEUR, "G"), custom=True)
+        populaire = carte("Pioche", "Sorcery", "Draw a card.", "G", edhrec=1)
+        oracle = oracle_de(maison, populaire)
+        deck = [(1, ours(i)) for i in range(10)]
+        traits = {}
+        premier = eq.suggest_synergy(deck, [], oracle, set(), set("G"), [], set(), traits=traits)
+        self.assertEqual(premier, eq.suggest_synergy(deck, [], oracle, set(), set("G"), [], set()))
+        self.assertEqual(set(traits), {id(maison), id(populaire)})
+        # traits déjà là : relus tels quels, la carte n'est pas relue (sinon Pioche n'aurait pas de thème)
+        traits[id(populaire)] = dict(traits[id(populaire)], theme=True)
+        out = eq.suggest_synergy(deck + [(1, ours(10))], [], oracle, set(), set("G"), [], set(), traits=traits)
+        self.assertIn("thème du deck", out[[p["name"] for p in out].index("Pioche")]["syn"])
+
     def test_une_carte_dans_une_seule_liste(self):
         # Ours Pioche manque en Pioche et synergise : listée une fois, dans « Cartes qui synergisent »
         both = carte("Ours Pioche", "Creature — Bear", "Draw a card.", "G", edhrec=5)

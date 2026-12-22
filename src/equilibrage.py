@@ -175,18 +175,26 @@ SYNERGY_SHOWN = 10
 
 
 def suggest_synergy(spells, cmds, oracle, deck_keys, identity, themes, banned, cmc=(None, None), impulse_draw=False,
-                    rule=None, colors=frozenset(), plan=()):
+                    rule=None, colors=frozenset(), plan=(), traits=None):
     """« Cartes qui synergisent » : les SYNERGY_SHOWN cartes hors deck les plus liées au deck (synergie.relevance, dans
     les deux sens), classées par synergie puis rang EDHREC ; une carte maison (custom/), sans rang, y a sa place.
     spells : [(quantité, carte)] du deck, terrains compris (ignorés). themes : motifs des catégories ; plan : thèmes
-    déclarés hors tribal (synergie.relevance)."""
+    déclarés hors tribal (synergie.relevance). traits : {id(carte) : synergie.traits}, gardé par l'appelant d'un appel
+    à l'autre et complété ici, valable pour un même plan : chaque carte n'est lue qu'une fois (atelier : un appel par
+    carte ajoutée)."""
+    # shortcut: traits valables pour un même index chargé (un id est réutilisé après un rechargement) et un même plan ;
+    # l'appelant (l'atelier, étape d) le vide quand l'un des deux change. Le nom Oracle comme clé garderait des traits
+    # périmés après une mise à jour du bulk.
+    traits = {} if traits is None else traits
     prof = syn.profile([(c, q) for q, c in spells if not is_land_card(c)], cmds)
     pool, seen = [], set()
     for c in oracle.values():
         if id(c) in seen or not _addable(c, deck_keys, identity, banned, cmc, rule, colors):
             continue
         seen.add(id(c))
-        score, why = syn.relevance(c, prof, two_way=True, themes=plan)
+        if id(c) not in traits:
+            traits[id(c)] = syn.traits(c, plan)
+        score, why = syn.score(traits[id(c)], prof, two_way=True)
         if why:
             pool.append((-score, c.get("edhrec") or 10 ** 9, c["name"], c, why))
     out = []
