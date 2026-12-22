@@ -4,6 +4,7 @@ journal_choix.jsonl. Seul code qui lit ou
 écrit ces fichiers ; les modèles sets_config, choix_cartes et journal_choix travaillent sur les données.
 
 Un JSON invalide arrête les scripts : repartir des valeurs par défaut écraserait les choix à la sauvegarde suivante."""
+
 import json
 import sys
 
@@ -14,15 +15,15 @@ from controleurs.donnees import ROOT, ecrire_texte
 CONFIG_FILE = ROOT / "config" / "sets_config.json"
 COMMANDERS_FILE = ROOT / "config" / "commandants.json"
 DECKS_FILE = ROOT / "config" / "decks.json"
-JOURNAL_FILE = "journal_choix.jsonl"              # dans config/, à côté de sets_config.json
+JOURNAL_FILE = "journal_choix.jsonl"  # dans config/, à côté de sets_config.json
 
 
 def _read(path):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:   # seulement absent : une erreur de lecture rendrait des défauts, réécrits ensuite
+    except FileNotFoundError:  # seulement absent : une erreur de lecture rendrait des défauts, réécrits ensuite
         return {}
-    except ValueError as e:        # ne jamais repartir de valeurs vides : une sauvegarde les écraserait
+    except ValueError as e:  # ne jamais repartir de valeurs vides : une sauvegarde les écraserait
         sys.exit(f"{path} invalide ({e}) : corrige le fichier puis relance.")
 
 
@@ -34,9 +35,10 @@ def _write(path, data):
 # sets_config.json
 # ---------------------------------------------------------------------------
 
+
 def load_config():
     """Réglages des sets (sets_config.normalise) ; valeurs par défaut si le fichier est absent."""
-    migrate()                      # choix de cartes d'avant (terrains_bannis...) : partis avant toute sauvegarde
+    migrate()  # choix de cartes d'avant (terrains_bannis...) : partis avant toute sauvegarde
     data = _read(CONFIG_FILE)
     try:
         return sc.normalise(data)
@@ -51,6 +53,7 @@ def save_config(cfg):
 # ---------------------------------------------------------------------------
 # commandants.json
 # ---------------------------------------------------------------------------
+
 
 def _raw_commanders():
     return _read(COMMANDERS_FILE)
@@ -70,8 +73,7 @@ def load_commanders():
     """{deck : [[carte, set, numéro]]} : impression de chaque commandant (un, ou deux partenaires), gardée hors de
     decklist/ (bulk edit Moxfield). Écrit par l'homogénéisation (chaîne avec --commander) et par la page d'aperçu.
     Un 4e élément (image, voir commander_image) est ignoré ici."""
-    return {str(k): [[str(x) for x in e[:3]] for e in _entries(v)]
-            for k, v in _raw_commanders().items() if _entries(v)}
+    return {str(k): [[str(x) for x in e[:3]] for e in _entries(v)] for k, v in _raw_commanders().items() if _entries(v)}
 
 
 def commander_image(stem, name):
@@ -99,6 +101,7 @@ def set_commander(stem, prints):
 # decks.json (format : docstring de fiche.py)
 # ---------------------------------------------------------------------------
 
+
 def load_decks():
     """{deck sans .txt : fiche} ; vide si le fichier est absent (JSON invalide : arrêt, comme les autres)."""
     return _read(DECKS_FILE)
@@ -118,6 +121,7 @@ def memo_decks():
 # choix_cartes.json (format : docstring de choix_cartes.py)
 # ---------------------------------------------------------------------------
 
+
 def choix_file():
     """config/choix_cartes.json, à côté de sets_config.json : un test qui déplace l'un déplace l'autre."""
     return CONFIG_FILE.with_name("choix_cartes.json")
@@ -133,12 +137,13 @@ def migrate():
     new = _read(choix_file())
     both = sorted(set(moved) & set(new))
     if both:
-        sys.exit(f"{', '.join(both)} : à la fois dans {CONFIG_FILE} et {choix_file()} ; garde une seule "
-                 f"version (dans {choix_file().name}), puis relance.")
+        sys.exit(
+            f"{', '.join(both)} : à la fois dans {CONFIG_FILE} et {choix_file()} ; garde une seule "
+            f"version (dans {choix_file().name}), puis relance."
+        )
     _write(choix_file(), {**new, **moved})
     _write(CONFIG_FILE, {k: v for k, v in old.items() if k not in moved})
-    print(f"Choix de cartes ({', '.join(moved)}) déplacés de {CONFIG_FILE.name} vers {choix_file().name}.",
-          flush=True)
+    print(f"Choix de cartes ({', '.join(moved)}) déplacés de {CONFIG_FILE.name} vers {choix_file().name}.", flush=True)
 
 
 def load_choix():
@@ -210,6 +215,7 @@ def set_floor(deck, name, n):
 # ---------------------------------------------------------------------------
 # journal_choix.jsonl (format : docstring de journal_choix.py)
 # ---------------------------------------------------------------------------
+
 
 def ecrire_journal(lines):
     """Ajoute des lignes au journal, jamais réécrit."""

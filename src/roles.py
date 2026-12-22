@@ -16,21 +16,22 @@ Classements tranchés carte par carte (docstring : reprise dans la note Code/rol
   - « target player draws », soi en pratique (Stroke of Genius, Mind Spiral) ;
   - « a player draws », punition de la pioche des autres (Phyrexian Tyranny, Booby Trap, Norn's Decree).
 """
+
 import re
 
 ROLE_PATTERNS = {
     # [[Cartes/Nature's Lore]] ; [[Cartes/Farseek]] : terrain cherché par son type (« Forest card »), du ramp
     # [[Cartes/Grim Hireling]] : Trésors sans texte de rappel (« Add one mana » absent), du ramp
     "Ramp": r"search your library for [^.]*\b(?:basic land|land card|(?:Plains|Island|Swamp|Mountain|Forest) cards?)"
-            r"[^.]*onto the battlefield|put (?:a|up to \w+) lands? [^.]*onto the battlefield|\{T\}: Add \{"
-            r"|adds? (?:an additional|\w+ mana)|\bcreates? [^.]*\btreasure tokens?",
+    r"[^.]*onto the battlefield|put (?:a|up to \w+) lands? [^.]*onto the battlefield|\{T\}: Add \{"
+    r"|adds? (?:an additional|\w+ mana)|\bcreates? [^.]*\btreasure tokens?",
     # « would draw » : rappel de Dredge. « opponent / its controller / its owner draws » : la pioche va à un
     # autre joueur
     # [[Cartes/Smothering Tithe]] ; [[Cartes/Prophesied End]] ; [[Cartes/Master of the Feast]] ; [[Cartes/Apple of Eden, Isu Relic]] : pioche d'un autre joueur, hors Pioche
     "Pioche": r"(?<!would )(?<!opponent )(?<!its controller )(?<!its owner )\bdraws? (?:a|two|three|\w+) (?:additional )?cards?\b",
     # [[Cartes/Rest in Peace]] : exil d'un cimetière ou d'une carte d'un cimetière, « Exil du cimetière », pas du removal
     "Suppression ciblée": r"(?:destroy|exile) target (?!(?:[\w-]+ ){0,2}creatures? you control|player's graveyard"
-                          r"|(?:[\w-]+ ){0,3}cards? from [^.]*graveyard)|deals? \d+ damage to (?:any|target)|gets? -\d+/-\d+|return target [^.]*to its owner's hand",
+    r"|(?:[\w-]+ ){0,3}cards? from [^.]*graveyard)|deals? \d+ damage to (?:any|target)|gets? -\d+/-\d+|return target [^.]*to its owner's hand",
     # [[Cartes/Crux of Fate]] : « non-Dragon creatures », balayage
     # [[Cartes/Cyclonic Rift]] : « return each ... you don't control » (surchargé), balayage
     # le renvoi seul ne suffit pas, « return all creature cards from your graveyard » est de la récursion
@@ -38,14 +39,14 @@ ROLE_PATTERNS = {
     "Protection": r"hexproof|indestructible|protection from|counter target (?:spell|noncreature)|phase[sd]? out|prevent all (?:combat )?damage|can't be countered|(?<!can't be )regenerate",
     # [[Cartes/Reanimate]] : « put ... from a graveyard onto the battlefield », réanimation sans le mot « return »
     "Recursion": r"return [^.]*(?:card|permanent|creature)[^.]*from (?:your|a) graveyard|from your graveyard (?:onto|to)"
-                 r"|play lands? from your graveyard|put [^.]*from (?:a|any|an opponent's) graveyard onto the battlefield",
+    r"|play lands? from your graveyard|put [^.]*from (?:a|any|an opponent's) graveyard onto the battlefield",
     "Recherche (tutor)": r"search your library for (?:a|an|up to \w+) (?!basic land|land card|Plains|Island|Swamp|Mountain|Forest)",
     # [[Cartes/Bident of Thassa]] : créatures adverses, ciblées ou toutes forcées d'attaquer
     # [[Cartes/Juggernaut]] : « This creature attacks each combat if able », contrainte sur sa propre créature, hors catégorie
     "Attaque forcée": r"\bgoad(?:s|ed)?\b"
-                      r"|creatures? (?:your opponents control|an opponent controls|(?:target|that) (?:opponent|player)"
-                      r" controls|defending player controls) [^.]*\battacks? [^.]*if able"
-                      r"|\b(?:target|all|each) creatures? [^.]*\battacks? (?:this|each) (?:turn|combat) if able",
+    r"|creatures? (?:your opponents control|an opponent controls|(?:target|that) (?:opponent|player)"
+    r" controls|defending player controls) [^.]*\battacks? [^.]*if able"
+    r"|\b(?:target|all|each) creatures? [^.]*\battacks? (?:this|each) (?:turn|combat) if able",
     # [[Cartes/Jeska's Will]] : exil du dessus de la bibliothèque jouable ensuite, pas « Pioche »
     # sauf dans un deck qui joue hors de la main (equilibrage.EXILE_DECK_RE)
     "Impulse draw": r"exile the top [^.]*\.(?: [^.]*\.)? (?:until [^,]*, )?you may (?:play|cast)",
@@ -60,7 +61,7 @@ ROLE_PATTERNS = {
     "Tour supplémentaire": r"extra turn",
     # [[Cartes/Impact Tremors]] : perte de vie ou dégâts infligés à toute la table adverse
     "Drain": r"(?:each|target) opponents? loses? (?:\d+|x|that much) life"
-             r"|deals? (?:\d+|x|that much) damage to each opponent",
+    r"|deals? (?:\d+|x|that much) damage to each opponent",
     "Compteurs +1/+1": r"\+1/\+1 counters?",
     "Clones": r"(?:token that's a copy|enters? as a copy|becomes? a copy) of",
     # [[Cartes/Dig Through Time]] : regarder le dessus et prendre en main sans le mot « draw »
@@ -69,22 +70,22 @@ ROLE_PATTERNS = {
     # discover le sont
     # [[Cartes/Archaeomancer's Map]] : terrain posé depuis la main, pas de la triche
     "Lancement gratuit": r"without paying (?:its|their) mana cost|\bcascade\b|\bdiscover \d"
-                         r"|put (?:a|an) (?![^.]*\bland card)[^.]*card from your hand onto the battlefield",
+    r"|put (?:a|an) (?![^.]*\bland card)[^.]*card from your hand onto the battlefield",
     "Blink": r"exile [^.]*\. return (?:it|that card|them|those cards) to the battlefield"
-             r"|return (?:it|that card|them|those cards) to the battlefield under (?:its|their) owner's control",
+    r"|return (?:it|that card|them|those cards) to the battlefield under (?:its|their) owner's control",
     # sources et récompenses (« whenever you gain life ») ; lien de vie compris
     # [[Cartes/Soul Warden]] : source de gain de vie
     # [[Cartes/Swords to Plowshares]] : « Its controller gains life », la vie va à un adversaire
     "Gain de vie": r"\byou gain (?:\d+|x|that much|life)|(?<!controller )\bgains? life\b|life you(?:'ve)? gained|\blifelink\b",
     "Aristocrates": r"whenever (?:a|another|one or more) (?:nontoken )?creatures? (?:you control )?dies?"
-                    r"|^sacrifice (?:a|another) (?:creature|permanent|artifact)[^:]*:",
+    r"|^sacrifice (?:a|another) (?:creature|permanent|artifact)[^:]*:",
     "Combat supplémentaire": r"additional combat phase",
     "Mill": r"(?:target|each) (?:opponent|player)s? mills?\b|(?:target|each) opponent puts the top [^.]* graveyard",
     # « Mill three cards. » à l'impératif ou « you mill » : sa propre bibliothèque
     "Self-mill": r"(?:^|[.,:]\s*)mill (?:a|one|two|three|four|five|six|seven|eight|nine|ten|x|\d+) cards?"
-                 r"|\byou mill|put the top [^.]* of your library into your graveyard",
+    r"|\byou mill|put the top [^.]* of your library into your graveyard",
     "Exil du cimetière": r"exile (?:target player's|each opponent's|each player's|all) graveyards?"
-                         r"|exile all cards from all graveyards|exile (?:up to \w+ )?target cards? from (?:a|an opponent's) graveyard",
+    r"|exile all cards from all graveyards|exile (?:up to \w+ )?target cards? from (?:a|an opponent's) graveyard",
     "Stax": r"can't cast more than|cost \{\d\} more|don't untap during",
     # [[Cartes/Lightning Greaves]] ; [[Cartes/All That Glitters]] : équipement ou aura qui renforce sa créature
     # [[Cartes/Pacifism]] : « Enchanted creature can't attack », une aura qui handicape, hors catégorie
@@ -95,7 +96,7 @@ ROLE_PATTERNS = {
     "Doubleurs": r"triggers an additional time|twice that many|double the number|that many plus one",
     # [[Cartes/Veyran, Voice of Duality]] : récompense des éphémères et rituels lancés
     "Déclencheurs de sorts": r"whenever you cast (?:a|an|your) (?:instant|sorcery|noncreature)|\bmagecraft\b"
-                             r"|\bprowess\b",
+    r"|\bprowess\b",
     # [[Cartes/Whispersilk Cloak]] : la créature passe sans être bloquée
     "Imblocable": r"can't be blocked",
     # [[Cartes/Ram Through]] ; [[Cartes/Chandra's Ignition]] : dégâts égaux à la force d'une créature
@@ -108,8 +109,10 @@ ROLE_PATTERNS = {
 # [[Cartes/An Offer You Can't Refuse]] ; [[Cartes/Buy Your Silence]] ; [[Cartes/Wanted Scoundrels]] : Trésors donnés à un adversaire, hors Ramp
 # [[Cartes/Swan Song]] : l'oiseau est pour le joueur contré, hors Jetons
 # [[Cartes/Guild Artisan]] : « that player, you create » reste du ramp, le sujet doit précéder directement « create »
-GIFTED_MANA_RE = (r"(?:its controller|target opponent|that player|each opponent|defending player) creates? [^.]*\."
-                  r"\s*(?:\([^)]*\))?")
+GIFTED_MANA_RE = (
+    r"(?:its controller|target opponent|that player|each opponent|defending player) creates? [^.]*\."
+    r"\s*(?:\([^)]*\))?"
+)
 
 
 # Sujets des pioches laissées en Pioche par choix (docstring) : affichées « Pioche* » par equilibrage.py
@@ -119,7 +122,7 @@ OTHERS_DRAW_RE = re.compile(r"(?:each player|that player|they|target player|a pl
 def draw_by_others(c):
     """Vrai si toutes les pioches de la carte sont faites par « each / that / target / a player » ou « they »."""
     ms = list(re.finditer(ROLE_PATTERNS["Pioche"], c["text"], re.I))
-    return bool(ms) and all(OTHERS_DRAW_RE.search(c["text"][max(0, m.start() - 20):m.start()]) for m in ms)
+    return bool(ms) and all(OTHERS_DRAW_RE.search(c["text"][max(0, m.start() - 20) : m.start()]) for m in ms)
 
 
 def card_roles(c):

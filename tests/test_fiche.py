@@ -1,6 +1,7 @@
 """Fiche de deck (fiche.py) et sa migration (entrée « fiches ») : lecture d'une ligne de la chaîne, argv rendu,
 fiche refusée avec un message clair, fiche existante jamais remplacée. Index et config factices ; ni réseau, ni
 données de l'utilisateur."""
+
 import io
 import json
 import tempfile
@@ -14,20 +15,40 @@ from aide import carte
 import fiche
 from controleurs import config, deck, donnees, outils, vault
 
-CARTES = {c["name"].lower(): c for c in (
-    carte("Grandmother Goby", "Legendary Creature — Goblin", ""),
-    carte("Grizzly Bears", "Creature — Bear", ""),
-    carte("Tymna the Weaver", "Legendary Creature — Human Cleric", "Partner"),
-    carte("Kraum, Ludevic's Opus", "Legendary Creature — Zombie Horror", "Partner"),
-    carte("Wilson, Refined Grizzly", "Legendary Creature — Bear Warrior", "Choose a Background"),
-    carte("Raised by Giants", "Legendary Enchantment — Background", "Commander creatures you own get +10/+10."),
-    # rituel légendaire maison (custom/) qui « can be your commander »
-    carte("Fatal Shockwave", "Legendary Sorcery", "Fatal Shockwave can be your commander."))}
+CARTES = {
+    c["name"].lower(): c
+    for c in (
+        carte("Grandmother Goby", "Legendary Creature — Goblin", ""),
+        carte("Grizzly Bears", "Creature — Bear", ""),
+        carte("Tymna the Weaver", "Legendary Creature — Human Cleric", "Partner"),
+        carte("Kraum, Ludevic's Opus", "Legendary Creature — Zombie Horror", "Partner"),
+        carte("Wilson, Refined Grizzly", "Legendary Creature — Bear Warrior", "Choose a Background"),
+        carte("Raised by Giants", "Legendary Enchantment — Background", "Commander creatures you own get +10/+10."),
+        # rituel légendaire maison (custom/) qui « can be your commander »
+        carte("Fatal Shockwave", "Legendary Sorcery", "Fatal Shockwave can be your commander."),
+    )
+}
 find = CARTES.get
 find_nom = lambda n: CARTES.get(n.lower())
 
-GOBY = ["--commander", "Grandmother Goby", "--tribal", "Merfolk", "--tribal", "Merfolk", "--favoriser-type",
-        "instant", "--mot-cle", "instant", "--interactif", "--cout-min", "4", "--landfall", "--style", "flash"]
+GOBY = [
+    "--commander",
+    "Grandmother Goby",
+    "--tribal",
+    "Merfolk",
+    "--tribal",
+    "Merfolk",
+    "--favoriser-type",
+    "instant",
+    "--mot-cle",
+    "instant",
+    "--interactif",
+    "--cout-min",
+    "4",
+    "--landfall",
+    "--style",
+    "flash",
+]
 
 
 def bonne(**k):
@@ -36,19 +57,29 @@ def bonne(**k):
 
 class LigneDeLaChaine(unittest.TestCase):
     def test_buts_a_part_but_repete_une_fois_lancement_seul_oublie(self):
-        self.assertEqual(fiche.depuis_argv(GOBY), {
-            "commandant": ["Grandmother Goby"],
-            "buts": [{"sorte": "tribal", "nom": "Merfolk"}, {"sorte": "mot-cle", "nom": "instant"},
-                     {"sorte": "landfall"}, {"sorte": "style", "nom": "flash"}],
-            "options": ["--favoriser-type", "instant", "--cout-min", "4"]})
+        self.assertEqual(
+            fiche.depuis_argv(GOBY),
+            {
+                "commandant": ["Grandmother Goby"],
+                "buts": [
+                    {"sorte": "tribal", "nom": "Merfolk"},
+                    {"sorte": "mot-cle", "nom": "instant"},
+                    {"sorte": "landfall"},
+                    {"sorte": "style", "nom": "flash"},
+                ],
+                "options": ["--favoriser-type", "instant", "--cout-min", "4"],
+            },
+        )
 
     def test_aller_retour(self):
         f = fiche.depuis_argv(GOBY)
         self.assertEqual(fiche.depuis_argv(fiche.options(f)), f)
 
     def test_forme_avec_egal(self):
-        self.assertEqual(fiche.depuis_argv(["--commander=Grandmother Goby", "--tribal=Elf", "--taille=100"]),
-                         bonne(buts=[{"sorte": "tribal", "nom": "Elf"}], options=["--taille", "100"]))
+        self.assertEqual(
+            fiche.depuis_argv(["--commander=Grandmother Goby", "--tribal=Elf", "--taille=100"]),
+            bonne(buts=[{"sorte": "tribal", "nom": "Elf"}], options=["--taille", "100"]),
+        )
 
     def test_partenaires_en_un_seul_commander(self):
         f = fiche.depuis_argv(["--commander", "Tymna the Weaver ; Kraum, Ludevic's Opus"])
@@ -65,8 +96,11 @@ class Validation(unittest.TestCase):
         fiche.valider(fiche.depuis_argv(GOBY), find_nom)
 
     def test_commandants_permis(self):
-        for noms in (["Fatal Shockwave"], ["Tymna the Weaver", "Kraum, Ludevic's Opus"],
-                     ["Wilson, Refined Grizzly", "Raised by Giants"]):
+        for noms in (
+            ["Fatal Shockwave"],
+            ["Tymna the Weaver", "Kraum, Ludevic's Opus"],
+            ["Wilson, Refined Grizzly", "Raised by Giants"],
+        ):
             fiche.valider(bonne(commandant=noms), find_nom)
 
     def test_commandants_refuses(self):
@@ -96,19 +130,22 @@ class Migration(unittest.TestCase):
         (self.racine / "config").mkdir()
         for nom in ("Goby", "Ours", "Ancien"):
             (self.racine / "decklist" / f"{nom}.txt").write_text("1 Grizzly Bears\n", encoding="utf-8")
-        self.memo = {"Goby.txt": {"chaine": '--commander "Grandmother Goby" --tribal Merfolk --interactif'},
-                     "Ours.txt": {"chaine": "--commander 'Grizzly Bears'"}}
-        (self.racine / "config" / "lanceur.json").write_text(json.dumps({"memo_decks": self.memo}),
-                                                             encoding="utf-8")
+        self.memo = {
+            "Goby.txt": {"chaine": '--commander "Grandmother Goby" --tribal Merfolk --interactif'},
+            "Ours.txt": {"chaine": "--commander 'Grizzly Bears'"},
+        }
+        (self.racine / "config" / "lanceur.json").write_text(json.dumps({"memo_decks": self.memo}), encoding="utf-8")
         self.ancienne = bonne(commandant=["Fatal Shockwave"])
         self.decks = self.racine / "config" / "decks.json"
         self.decks.write_text(json.dumps({"Ancien": self.ancienne}), encoding="utf-8")
-        for p in (mock.patch.object(config, "ROOT", self.racine),
-                  mock.patch.object(config, "DECKS_FILE", self.decks),
-                  mock.patch.object(config, "load_commanders", return_value={}),
-                  mock.patch.object(deck, "load_history", return_value=[]),
-                  mock.patch.object(vault, "ROOT", self.racine),
-                  mock.patch.object(donnees, "get_shared_index", return_value=(CARTES, {}))):
+        for p in (
+            mock.patch.object(config, "ROOT", self.racine),
+            mock.patch.object(config, "DECKS_FILE", self.decks),
+            mock.patch.object(config, "load_commanders", return_value={}),
+            mock.patch.object(deck, "load_history", return_value=[]),
+            mock.patch.object(vault, "ROOT", self.racine),
+            mock.patch.object(donnees, "get_shared_index", return_value=(CARTES, {})),
+        ):
             p.start()
             self.addCleanup(p.stop)
 
@@ -121,9 +158,10 @@ class Migration(unittest.TestCase):
         code, out = self.lancer()
         self.assertEqual(code, 1)
         self.assertIn("Ours : fiche refusée (Grizzly Bears ne peut pas être commandant", out)
-        self.assertEqual(json.loads(self.decks.read_text(encoding="utf-8")), {
-            "Ancien": self.ancienne,
-            "Goby": bonne(buts=[{"sorte": "tribal", "nom": "Merfolk"}])})
+        self.assertEqual(
+            json.loads(self.decks.read_text(encoding="utf-8")),
+            {"Ancien": self.ancienne, "Goby": bonne(buts=[{"sorte": "tribal", "nom": "Merfolk"}])},
+        )
 
     def test_dry_n_ecrit_rien(self):
         avant = self.decks.read_text(encoding="utf-8")
@@ -138,7 +176,7 @@ class Migration(unittest.TestCase):
         with mock.patch.object(deck, "load_history", return_value=hist):
             self.lancer()
         goby = json.loads(self.decks.read_text(encoding="utf-8"))["Goby"]
-        self.assertEqual(goby, bonne(options=["--gate"]))          # nom Scryfall exact, casse comprise
+        self.assertEqual(goby, bonne(options=["--gate"]))  # nom Scryfall exact, casse comprise
 
 
 if __name__ == "__main__":

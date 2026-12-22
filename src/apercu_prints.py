@@ -15,7 +15,7 @@ def classify(p, card_type, name):
     c = dict(p, type_line=card_type)
     is_land = "Land" in card_type
     if "Basic" in card_type:
-        c = hs.basic_relaxed(c)          # full art autorisé pour les basiques
+        c = hs.basic_relaxed(c)  # full art autorisé pour les basiques
     if c.get("digital"):
         return "bad", "numérique"
     if hs.is_foil_only(c):
@@ -54,8 +54,16 @@ def card_prints(card, pindex, cfg):
     for p in card["prints"]:
         set_name, rel, img = pindex.get((p["set"], p["num"]), ("", "", ""))[:3]
         cls, lbl = classify(p, card["type"], card["name"])
-        s = sets.setdefault(p["set"], {"code": p["set"], "name": set_name or p["set"].upper(), "rel": rel,
-                                       "state": sc.state_of(cfg, p["set"]), "prints": []})
+        s = sets.setdefault(
+            p["set"],
+            {
+                "code": p["set"],
+                "name": set_name or p["set"].upper(),
+                "rel": rel,
+                "state": sc.state_of(cfg, p["set"]),
+                "prints": [],
+            },
+        )
         s["prints"].append({"num": p["num"], "img": img, "cls": cls, "lbl": lbl})
     for s in sets.values():
         s["prints"].sort(key=lambda x: (int(re.sub(r"\D", "", x["num"]) or 0), x["num"]))
@@ -72,8 +80,18 @@ def tokens_page(tokens, prints, cfg):
             (s, n), o, variantes = forced[key][:2], "choisi", 0
         else:
             (s, n), o, variantes = picks.most_common(1)[0][0], "algo", len(picks)
-        out.append({"key": key, "name": tk["name"], "set": s, "num": n, "img": prints[key].get("img", {}).get((s, n), ""),
-                    "origine": o, "decks": sorted(tk["decks"]), "variantes": variantes if variantes > 1 else 0})
+        out.append(
+            {
+                "key": key,
+                "name": tk["name"],
+                "set": s,
+                "num": n,
+                "img": prints[key].get("img", {}).get((s, n), ""),
+                "origine": o,
+                "decks": sorted(tk["decks"]),
+                "variantes": variantes if variantes > 1 else 0,
+            }
+        )
     return out
 
 
@@ -82,12 +100,12 @@ def token_prints(key, prints):
     sets = {}
     for s, n in prints[key]["prints"]:
         sets.setdefault(s, {"code": s, "name": s.upper(), "rel": "", "state": None, "prints": []})["prints"].append(
-            {"num": n, "img": prints[key].get("img", {}).get((s, n), ""), "cls": "ok", "lbl": ""})
+            {"num": n, "img": prints[key].get("img", {}).get((s, n), ""), "cls": "ok", "lbl": ""}
+        )
     return sorted(sets.values(), key=lambda x: x["code"])
 
 
-def deck_page(deck, cards, pindex, cfg, commanders=(), side=frozenset(), tokens=(), tprints=None,
-              commander_imgs=None):
+def deck_page(deck, cards, pindex, cfg, commanders=(), side=frozenset(), tokens=(), tprints=None, commander_imgs=None):
     """Page d'un deck, en données : sections commandant, types (vo.SORT_ORDER), sideboard (side : noms en minuscules
     des cartes hors du deck), puis les jetons du deck [(clé, nom, set, num)].
     commanders : noms (un, ou deux partenaires) ; commander_imgs : {nom en minuscules : URL de son image
@@ -115,11 +133,30 @@ def deck_page(deck, cards, pindex, cfg, commanders=(), side=frozenset(), tokens=
         if sec[0] == 0:
             img = imgs.get(name.lower(), img)
         # carte maison ou absente de l'index : affichée, sans autres impressions à proposer
-        hors = None if card is not None and not card.get("custom") else ("carte personnalisée" if card else "introuvable")
-        sections[-1]["cartes"].append({"qty": q, "name": name, "set": (set_code or "").lower(), "num": num or "",
-                                       "img": img, "origine": origin(key, set_code, num, cfg), "hors": hors})
+        hors = (
+            None if card is not None and not card.get("custom") else ("carte personnalisée" if card else "introuvable")
+        )
+        sections[-1]["cartes"].append(
+            {
+                "qty": q,
+                "name": name,
+                "set": (set_code or "").lower(),
+                "num": num or "",
+                "img": img,
+                "origine": origin(key, set_code, num, cfg),
+                "hors": hors,
+            }
+        )
     forced = cfg.get("jetons", {})
-    jetons = [{"key": key, "name": name, "set": s, "num": n, "img": tprints[key].get("img", {}).get((s, n), ""),
-               "origine": "choisi" if key in forced else "algo"} for key, name, s, n in tokens]
+    jetons = [
+        {
+            "key": key,
+            "name": name,
+            "set": s,
+            "num": n,
+            "img": tprints[key].get("img", {}).get((s, n), ""),
+            "origine": "choisi" if key in forced else "algo",
+        }
+        for key, name, s, n in tokens
+    ]
     return {"deck": deck.stem, "sections": sections, "jetons": jetons}
-

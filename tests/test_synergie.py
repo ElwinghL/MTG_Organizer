@@ -1,4 +1,5 @@
 """Synergie commune (synergie.py) : terrains utilitaires et « Cartes qui synergisent » de l'équilibrage."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -61,6 +62,7 @@ class Pertinence(AvecTypes):
 
     def test_theme_declare_un_seul_bonus(self):
         import re
+
         prof = syn.profile([(ours(i), 1) for i in range(10)])
         devot = carte("Dévot", "Sorcery", "Draw cards equal to your devotion to green.", "G")
         plan = [re.compile(r"\bdevotion\b", re.I), re.compile(r"\bgreen\b", re.I)]
@@ -100,8 +102,15 @@ class CartesQuiSynergisent(AvecTypes):
             p = Path(d) / "Deck.txt"
             p.write_text("".join(f"1 Ours {i}\n" for i in range(10)), encoding="utf-8")
             oracle = oracle_de(both, *(ours(i) for i in range(10)))
-            adds = eq.analyse(mb.parse_lines(p.read_text(encoding="utf-8")), [], oracle, {}, opts(tribal=["Bear"]), 99, {
-                "suggestions_bannies": {}, "suggestions_bannies_partout": [], "coeur": {}})[1]
+            adds = eq.analyse(
+                mb.parse_lines(p.read_text(encoding="utf-8")),
+                [],
+                oracle,
+                {},
+                opts(tribal=["Bear"]),
+                99,
+                {"suggestions_bannies": {}, "suggestions_bannies_partout": [], "coeur": {}},
+            )[1]
         names = [a["name"] for a in adds]
         self.assertEqual(names.count("Ours Pioche"), 1)
         self.assertTrue(adds[names.index("Ours Pioche")]["syn"])
@@ -112,12 +121,14 @@ class Ecran(unittest.TestCase):
     def test_section_synergie_en_tete_cochable(self):
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output import DummyOutput
-        adds = [{"name": "Banale", "cats": ["pioche"], "rank": 1},
-                {"name": "Chat Ours", "cats": [], "rank": None, "syn": ["bear"]}]
+
+        adds = [
+            {"name": "Banale", "cats": ["pioche"], "rank": 1},
+            {"name": "Chat Ours", "cats": [], "rank": None, "syn": ["bear"]},
+        ]
         with create_pipe_input() as inp:
             inp.send_text(" \r")
-            res = vterm.choose(eq.bilan([], [], []), adds, [], 99, 99, print, pt_input=inp,
-                               pt_output=DummyOutput())
+            res = vterm.choose(eq.bilan([], [], []), adds, [], 99, 99, print, pt_input=inp, pt_output=DummyOutput())
         self.assertEqual(res, ([], ["Chat Ours"]))
 
 

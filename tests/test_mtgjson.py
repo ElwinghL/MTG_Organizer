@@ -1,4 +1,5 @@
 """Complément MTGJSON : saltiness et decks officiels, rangés sous le nom Scryfall et ajoutés à l'oracle."""
+
 import json
 import tempfile
 import unittest
@@ -8,14 +9,21 @@ import mtgjson as mj
 from controleurs import donnees
 from vues.texte import fonctions
 
-ATOMIC = {"Stasis": [{"edhrecSaltiness": 3.05}],
-          "Fire // Ice": [{"edhrecSaltiness": 0.2}, {"edhrecSaltiness": 0.2}],
-          "Carte Neuve": [{}]                                       # saltiness inconnue
+ATOMIC = {
+    "Stasis": [{"edhrecSaltiness": 3.05}],
+    "Fire // Ice": [{"edhrecSaltiness": 0.2}, {"edhrecSaltiness": 0.2}],
+    "Carte Neuve": [{}],  # saltiness inconnue
 }
-DECKS = [({"name": "Deck B", "code": "BBB", "releaseDate": "2023-01-01"},
-          {"commander": [{"name": "Stasis"}], "mainBoard": [{"name": "Sol Ring"}], "sideBoard": [{"name": "Hors"}]}),
-         ({"name": "Deck A", "code": "AAA", "releaseDate": "2020-05-01"},
-          {"commander": [], "mainBoard": [{"name": "Sol Ring"}, {"name": "Sol Ring"}]})]
+DECKS = [
+    (
+        {"name": "Deck B", "code": "BBB", "releaseDate": "2023-01-01"},
+        {"commander": [{"name": "Stasis"}], "mainBoard": [{"name": "Sol Ring"}], "sideBoard": [{"name": "Hors"}]},
+    ),
+    (
+        {"name": "Deck A", "code": "AAA", "releaseDate": "2020-05-01"},
+        {"commander": [], "mainBoard": [{"name": "Sol Ring"}, {"name": "Sol Ring"}]},
+    ),
+]
 
 
 class Complement(unittest.TestCase):
@@ -25,11 +33,14 @@ class Complement(unittest.TestCase):
         self.assertEqual(out["fire // ice"], {"salt": 0.2})
         self.assertNotIn("carte neuve", out)
         self.assertEqual(out["sol ring"]["decks"], [["Deck A", "AAA", "2020-05-01"], ["Deck B", "BBB", "2023-01-01"]])
-        self.assertNotIn("hors", out)                              # réserve : pas dans le deck
+        self.assertNotIn("hors", out)  # réserve : pas dans le deck
 
     def test_ajout_a_l_oracle(self):
-        oracle = {"stasis": {"name": "Stasis"}, "sol ring": {"name": "Sol Ring"},
-                  "bruna, the fading light": {"name": "Bruna, the Fading Light"}}
+        oracle = {
+            "stasis": {"name": "Stasis"},
+            "sol ring": {"name": "Sol Ring"},
+            "bruna, the fading light": {"name": "Bruna, the Fading Light"},
+        }
         atomic = dict(ATOMIC, **{"Bruna, the Fading Light // Brisela, Voice of Nightmares": [{"edhrecSaltiness": 0.5}]})
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "c.json"
@@ -38,12 +49,12 @@ class Complement(unittest.TestCase):
             try:
                 mj.merge(oracle, donnees.load_complement())
                 f.write_text(json.dumps({"cartes": {}}))
-                with self.assertRaises(SystemExit):                # fichier abîmé : arrêt, pas de valeurs vides
+                with self.assertRaises(SystemExit):  # fichier abîmé : arrêt, pas de valeurs vides
                     donnees.load_complement()
             finally:
                 donnees.COMPLEMENT_FILE = garde
         self.assertEqual(oracle["stasis"]["salt"], 3.05)
-        self.assertEqual(oracle["bruna, the fading light"]["salt"], 0.5)        # meld : nom MTGJSON à deux faces
+        self.assertEqual(oracle["bruna, the fading light"]["salt"], 0.5)  # meld : nom MTGJSON à deux faces
         self.assertNotIn("salt", oracle["sol ring"])
         self.assertEqual(len(oracle["sol ring"]["decks_officiels"]), 2)
 

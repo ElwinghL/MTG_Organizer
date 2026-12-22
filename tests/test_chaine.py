@@ -1,6 +1,7 @@
 """Chaîne de controleurs/deck.py (manabase -> équilibrage -> manabase refaite -> homogénéisation) : options passées
 à la manabase, ordre des étapes (étapes et équilibrage remplacés par des faux), reprise par la relance de tous les
 decks."""
+
 import contextlib
 import io
 import shutil
@@ -17,13 +18,41 @@ from controleurs import deck as chaine
 class Options(unittest.TestCase):
     def test_inconnues_passees_a_manabase_sans_abreviation(self):
         a, rest = chaine.chaine_parser().parse_known_args(
-            ["d.txt", "--commander", "Chef", "--sans-degats", "--biland", "Underground Sea", "Tropical Island",
-             "--favoriser-type", "instant", "--bilands-engages", "12", "--interactif", "--tribal", "Elf"])
-        self.assertFalse(a.sans_equilibrage)                # --sans-degats n'abrège pas --sans-equilibrage
-        self.assertEqual(a.favoriser_type, ["instant"])     # équilibrage seulement : pas pour manabase.py
-        self.assertEqual(chaine.manabase_args(a, rest),
-                         ["--commander", "Chef", "--tribal", "Elf", "--sans-degats", "--biland", "Underground Sea",
-                          "Tropical Island", "--bilands-engages", "12", "--interactif"])
+            [
+                "d.txt",
+                "--commander",
+                "Chef",
+                "--sans-degats",
+                "--biland",
+                "Underground Sea",
+                "Tropical Island",
+                "--favoriser-type",
+                "instant",
+                "--bilands-engages",
+                "12",
+                "--interactif",
+                "--tribal",
+                "Elf",
+            ]
+        )
+        self.assertFalse(a.sans_equilibrage)  # --sans-degats n'abrège pas --sans-equilibrage
+        self.assertEqual(a.favoriser_type, ["instant"])  # équilibrage seulement : pas pour manabase.py
+        self.assertEqual(
+            chaine.manabase_args(a, rest),
+            [
+                "--commander",
+                "Chef",
+                "--tribal",
+                "Elf",
+                "--sans-degats",
+                "--biland",
+                "Underground Sea",
+                "Tropical Island",
+                "--bilands-engages",
+                "12",
+                "--interactif",
+            ],
+        )
 
 
 class Etapes(unittest.TestCase):
@@ -34,8 +63,14 @@ class Etapes(unittest.TestCase):
         self.deck.write_text("1 Forest\n", encoding="utf-8")
         (self.tmp / "Deck.manabase_proposee.txt").write_text("1 Forest\n", encoding="utf-8")
         (self.tmp / "Deck.equilibrage_propose.txt").write_text("1 Forest\n1 Sort\n", encoding="utf-8")
-        self._vrais = (chaine.manabase, chaine.homogeneisation, donnees.get_shared_index, donnees.reports_dir,
-                       chaine.equilibrer, chaine.mb.needs_change)
+        self._vrais = (
+            chaine.manabase,
+            chaine.homogeneisation,
+            donnees.get_shared_index,
+            donnees.reports_dir,
+            chaine.equilibrer,
+            chaine.mb.needs_change,
+        )
         self.etapes, self.equilibrages = [], []
         chaine.manabase = lambda argv: self.etapes.append(["manabase", *argv])
         chaine.homogeneisation = lambda argv: self.etapes.append(["homogeneisation", *argv])
@@ -43,15 +78,23 @@ class Etapes(unittest.TestCase):
         donnees.reports_dir = lambda: self.tmp
 
     def tearDown(self):
-        (chaine.manabase, chaine.homogeneisation, donnees.get_shared_index, donnees.reports_dir, chaine.equilibrer,
-         chaine.mb.needs_change) = self._vrais
+        (
+            chaine.manabase,
+            chaine.homogeneisation,
+            donnees.get_shared_index,
+            donnees.reports_dir,
+            chaine.equilibrer,
+            chaine.mb.needs_change,
+        ) = self._vrais
         self._dossier.cleanup()
 
     def lancer(self, *opts, change=True, courbe=("terrains conseillés 36 → 37",)):
         chaine.mb.needs_change = lambda avant, apres: list(courbe)
+
         def faux_equilibrage(prop, stem, cmd, cards, alias, a, target, interactive):
             self.equilibrages.append((prop.name, stem, target, interactive))
             return self.tmp / "Deck.equilibrage_propose.txt" if change else None
+
         chaine.equilibrer = faux_equilibrage
         self.assertEqual(chaine.chaine([str(self.deck), "--landfall", "--gate", *opts]), 0)
 
@@ -59,11 +102,20 @@ class Etapes(unittest.TestCase):
         self.lancer("--interactif", "--no-clipboard")
         nouv = str(self.tmp / "Deck.equilibrage_propose.txt")
         self.assertEqual(self.equilibrages, [("Deck.manabase_proposee.txt", "Deck", 99, True)])
-        self.assertEqual(self.etapes, [
-            ["manabase", "--chaine", str(self.deck), "--landfall", "--gate", "--interactif"],
-            ["manabase", "--chaine", nouv, "--landfall", "--gate", "--interactif", "--nom", "Deck.txt"],
-            ["homogeneisation", str(self.tmp / "Deck.manabase_proposee.txt"), "--nom", "Deck.txt",
-             "--no-clipboard"]])
+        self.assertEqual(
+            self.etapes,
+            [
+                ["manabase", "--chaine", str(self.deck), "--landfall", "--gate", "--interactif"],
+                ["manabase", "--chaine", nouv, "--landfall", "--gate", "--interactif", "--nom", "Deck.txt"],
+                [
+                    "homogeneisation",
+                    str(self.tmp / "Deck.manabase_proposee.txt"),
+                    "--nom",
+                    "Deck.txt",
+                    "--no-clipboard",
+                ],
+            ],
+        )
 
     def test_courbe_presque_inchangee_liste_equilibree_gardee_sans_relance(self):
         self.lancer(courbe=())
@@ -84,9 +136,15 @@ class Etapes(unittest.TestCase):
 
     def test_deux_partenaires_jusqu_a_l_homogeneisation(self):
         from aide import carte
+
         partner = "Partner (You can have two commanders.)"
-        oracle = {c["name"].lower(): c for c in (carte("Thrasios", "Legendary Creature — Merfolk", partner, "GU"),
-                                                 carte("Tymna", "Legendary Creature — Human", partner, "WB"))}
+        oracle = {
+            c["name"].lower(): c
+            for c in (
+                carte("Thrasios", "Legendary Creature — Merfolk", partner, "GU"),
+                carte("Tymna", "Legendary Creature — Human", partner, "WB"),
+            )
+        }
         donnees.get_shared_index = lambda: (oracle, {})
         self.lancer("--commander", "Thrasios ; Tymna", "--no-clipboard", courbe=())
         self.assertEqual([e[0] for e in self.etapes], ["manabase", "homogeneisation"])
@@ -108,17 +166,22 @@ class EcrituresDeLaManabase(unittest.TestCase):
             donnees.reports_dir = lambda: Path(d)
             # mise en forme : vues/texte.py ; les lignes « console » ne vont pas dans le fichier
             self.addCleanup(setattr, chaine.vt, "manabase_lignes", chaine.vt.manabase_lignes)
-            chaine.vt.manabase_lignes = lambda rap: [(f"Terrains {rap['terrains']}", None, "tous"),
-                                                     ("Pour la console", None, "console")]
-            res = {"report_json": {"version": 1, "rapport": {"terrains": 36}},
-                   "proposal": ["1 Forest", "1 Sol Ring"]}
+            chaine.vt.manabase_lignes = lambda rap: [
+                (f"Terrains {rap['terrains']}", None, "tous"),
+                ("Pour la console", None, "console"),
+            ]
+            res = {"report_json": {"version": 1, "rapport": {"terrains": 36}}, "proposal": ["1 Forest", "1 Sol Ring"]}
             report, prop = chaine.write_manabase("Deck", res)
-            self.assertEqual((report.read_text(encoding="utf-8"), prop.read_text(encoding="utf-8")),
-                             ("Terrains 36\n", "1 Forest\n1 Sol Ring\n"))
+            self.assertEqual(
+                (report.read_text(encoding="utf-8"), prop.read_text(encoding="utf-8")),
+                ("Terrains 36\n", "1 Forest\n1 Sol Ring\n"),
+            )
             self.assertEqual((report.name, prop.name), ("Deck.manabase.txt", "Deck.manabase_proposee.txt"))
             import json
-            self.assertEqual(json.loads((Path(d) / "Deck.manabase.json").read_text(encoding="utf-8")),
-                             res["report_json"])
+
+            self.assertEqual(
+                json.loads((Path(d) / "Deck.manabase.json").read_text(encoding="utf-8")), res["report_json"]
+            )
 
 
 class ValidationApresScriptSeul(unittest.TestCase):
@@ -135,8 +198,10 @@ class ValidationApresScriptSeul(unittest.TestCase):
     def test_non_rien_d_ecrit(self):
         for rep in ("", "n"):
             self.assertFalse(chaine.valider(Path("p.txt"), "Deck.txt", [], ask=lambda q, r=rep: r))
+
         def fin(q):
             raise EOFError
+
         self.assertFalse(chaine.valider(Path("p.txt"), "Deck.txt", [], ask=fin))
         self.assertEqual(self.appels, [])
 
@@ -147,16 +212,22 @@ class ValidationApresScriptSeul(unittest.TestCase):
 
 class Reprise(unittest.TestCase):
     def test_relance_tous_lit_chaine_et_ancien_manabase(self):
-        hist = [{"cmd": ["py", "/x/manabase.py", "decklist/Deck.txt", "--gate", "--no-vault"]},
-                {"cmd": ["py", "/x/chaine.py", "decklist/Deck.txt", "--landfall", "--interactif"]}]
+        hist = [
+            {"cmd": ["py", "/x/manabase.py", "decklist/Deck.txt", "--gate", "--no-vault"]},
+            {"cmd": ["py", "/x/chaine.py", "decklist/Deck.txt", "--landfall", "--interactif"]},
+        ]
         self.assertEqual(chaine.last_manabase(hist, Path("decklist/Deck.txt")), ["--landfall"])
         self.assertEqual(chaine.last_manabase(hist[:1], Path("decklist/Deck.txt")), ["--gate"])
 
     def test_opts_de_la_relance_remplace_la_valeur_de_l_historique(self):
-        self.assertEqual(chaine.merge_options(["--taille", "100", "--landfall"], ["--taille", "99"]),
-                         ["--landfall", "--taille", "99"])
-        self.assertEqual(chaine.merge_options(["--biland", "A", "B", "--gate"], ["--sans-degats", "--gate"]),
-                         ["--biland", "A", "B", "--sans-degats", "--gate"])
+        self.assertEqual(
+            chaine.merge_options(["--taille", "100", "--landfall"], ["--taille", "99"]),
+            ["--landfall", "--taille", "99"],
+        )
+        self.assertEqual(
+            chaine.merge_options(["--biland", "A", "B", "--gate"], ["--sans-degats", "--gate"]),
+            ["--biland", "A", "B", "--sans-degats", "--gate"],
+        )
         self.assertEqual(chaine.merge_options(["--taille=100"], ["--taille", "99"]), ["--taille", "99"])
         self.assertEqual(chaine.merge_options([], []), [])
 
@@ -192,7 +263,7 @@ class Reprise(unittest.TestCase):
     def test_ecriture_impossible_signalee(self):
         f = self.historique()
         f.parent.mkdir()
-        f.mkdir()                        # un dossier à la place du fichier : open échoue
+        f.mkdir()  # un dossier à la place du fichier : open échoue
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             chaine.log(["chaine", "Deck.txt"])
@@ -200,8 +271,10 @@ class Reprise(unittest.TestCase):
 
     def test_historique_ancien_et_nouveau_format(self):
         # lanceur avant la refonte : chemin du script ; depuis : nom de l'entrée
-        hist = [{"cmd": ["py", "/x/chaine.py", "decklist/Deck.txt", "--gate"]},
-                {"cmd": ["chaine", "decklist/Deck.txt", "--landfall", "--interactif"]}]
+        hist = [
+            {"cmd": ["py", "/x/chaine.py", "decklist/Deck.txt", "--gate"]},
+            {"cmd": ["chaine", "decklist/Deck.txt", "--landfall", "--interactif"]},
+        ]
         self.assertEqual(chaine.last_manabase(hist, Path("decklist/Deck.txt")), ["--landfall"])
         self.assertEqual(chaine.last_manabase(hist[:1], Path("decklist/Deck.txt")), ["--gate"])
 
@@ -215,7 +288,7 @@ class RelanceDeTousLesDecks(unittest.TestCase):
             (root / "decklist" / f"{nom}.txt").write_text("1 Forest\n", encoding="utf-8")
         self._vrais = (chaine.ROOT, chaine.HISTORY_FILE, chaine.chaine, config.DECKS_FILE)
         chaine.ROOT, chaine.HISTORY_FILE = root, root / "vault" / ".historique.jsonl"
-        config.DECKS_FILE = root / "decks.json"           # jamais la fiche de l'utilisateur
+        config.DECKS_FILE = root / "decks.json"  # jamais la fiche de l'utilisateur
         config.DECKS_FILE.write_text("{}", encoding="utf-8")
         self.lances, self.argvs = [], []
 
@@ -225,6 +298,7 @@ class RelanceDeTousLesDecks(unittest.TestCase):
             if argv[0].endswith("A.txt"):
                 raise SystemExit("Commandant introuvable : X")
             return 0
+
         chaine.chaine = faux
 
     def tearDown(self):
@@ -244,6 +318,7 @@ class RelanceDeTousLesDecks(unittest.TestCase):
             self.lances.append(Path(argv[0]).stem)
             if argv[0].endswith("A.txt"):
                 raise KeyError("prints")
+
         chaine.chaine = bug
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()) as out:
@@ -254,8 +329,10 @@ class RelanceDeTousLesDecks(unittest.TestCase):
         self.assertIn("ÉCHEC (KeyError", out.getvalue())
 
     def test_options_de_la_fiche_et_deck_sans_fiche_signale(self):
-        config.DECKS_FILE.write_text('{"B": {"commandant": ["Kraum ; Tymna"], "buts": [{"sorte": "landfall"}], '
-                                     '"options": ["--gate"]}}', encoding="utf-8")
+        config.DECKS_FILE.write_text(
+            '{"B": {"commandant": ["Kraum ; Tymna"], "buts": [{"sorte": "landfall"}], "options": ["--gate"]}}',
+            encoding="utf-8",
+        )
         with contextlib.redirect_stdout(io.StringIO()) as out:
             chaine.relance(["--sans-equilibrage", "--opts", "--taille 99"])
         self.assertIn("A" + " " * 39 + " --taille 99   [ni fiche ni historique : options par défaut]", out.getvalue())

@@ -1,4 +1,5 @@
 """Composition de CLAUDE.md : règles génériques (.claude/regles_generiques.md) puis règles du projet."""
+
 import importlib.util
 import unittest
 

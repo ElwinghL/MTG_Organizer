@@ -30,13 +30,14 @@ from functools import cache, partial
 
 # Poids d'une source selon qu'elle entre engagée ou non (modèle exact).
 STATUS_WEIGHT = {"untapped": 1.0, "conditional": 0.85, "tapped": 0.65}
-MAX_TURN = 7            # tour maximum pris en compte pour jouer un sort
-LIB_FORCED_PENALTY = 0.05   # pénalité par terrain interdit encore présent
+MAX_TURN = 7  # tour maximum pris en compte pour jouer un sort
+LIB_FORCED_PENALTY = 0.05  # pénalité par terrain interdit encore présent
 
 
 # ---------------------------------------------------------------------------
 # (3) Modèle exact
 # ---------------------------------------------------------------------------
+
 
 @cache
 def hyper_sf(N, K, n, k):
@@ -78,13 +79,15 @@ def build_groups(spells):
     groups = []
     for (pips, cmc), w in agg.items():
         cnt = Counter(pips)
-        groups.append({
-            "pips": list(pips),
-            "req": tuple(sorted(cnt.items())),
-            "cmc": cmc,
-            "turn": min(max(cmc, len(pips), 1), MAX_TURN),
-            "weight": w,
-        })
+        groups.append(
+            {
+                "pips": list(pips),
+                "req": tuple(sorted(cnt.items())),
+                "cmc": cmc,
+                "turn": min(max(cmc, len(pips), 1), MAX_TURN),
+                "weight": w,
+            }
+        )
     return groups
 
 
@@ -138,6 +141,7 @@ def exact_score(groups, N, k_eff, colors_only=True, caps=None, cmd_src=None, k_f
 # Recherche : recuit simulé + montée de colline exhaustive
 # ---------------------------------------------------------------------------
 
+
 def fetch_k(counts, opts):
     """{couleurs: sources effectives} des fetchs (option "fetch") de la configuration, comptées dans k_eff."""
     out = {}
@@ -160,9 +164,24 @@ def land_caps(counts, opts, fixed_n):
     return caps
 
 
-def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
-             iters=30000, churn=0.0005, seed=0, log=None,
-             limits=None, multi_bonus=0.0, climb_steps=200, fixed_n=None, cmd_src=None):
+def optimize(
+    opts,
+    fixed_k,
+    groups,
+    N,
+    init,
+    min_counts,
+    orig,
+    iters=30000,
+    churn=0.0005,
+    seed=0,
+    log=None,
+    limits=None,
+    multi_bonus=0.0,
+    climb_steps=200,
+    fixed_n=None,
+    cmd_src=None,
+):
     """
     opts       : liste de {"name", "colors": frozenset, "status", "max_qty"
                  (None = illimité), "allowed_in": bool, "basic": bool,
@@ -198,8 +217,9 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
         # fetch : pas de bonus multicolore, elle ne pose qu'un terrain d'une couleur (comme land_bonus) ; avec les
         # couleurs de ses cibles typées, Flood Plain passait devant Evolving Wilds chez Worf (décision de
         # l'utilisateur : se méfier de ces fetchs)
-        mval[o["name"]] = (o.get("bonus", 0.0)
-                           + (0.0 if o.get("fetch") else multi_bonus * min(2, max(0, len(o["colors"]) - 1)) * w))
+        mval[o["name"]] = o.get("bonus", 0.0) + (
+            0.0 if o.get("fetch") else multi_bonus * min(2, max(0, len(o["colors"]) - 1)) * w
+        )
 
     counts = {n: q for n, q in init.items() if q > 0}
     pool = [o["name"] for o in opts if o["allowed_in"]]
@@ -213,18 +233,15 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
     kf = fetch_k(counts, opts)
 
     lims = list(limits or [])
-    state = {"l1": 0, "forb": 0, "mb": 0.0,
-             "cnt": [0] * len(lims), "base": [0] * len(lims)}
+    state = {"l1": 0, "forb": 0, "mb": 0.0, "cnt": [0] * len(lims), "base": [0] * len(lims)}
 
     def recount_state():
-        state["l1"] = sum(abs(counts.get(n, 0) - orig.get(n, 0))
-                          for n in set(counts) | set(orig))
+        state["l1"] = sum(abs(counts.get(n, 0) - orig.get(n, 0)) for n in set(counts) | set(orig))
         state["forb"] = sum(q for n, q in counts.items() if not by_name[n]["allowed_in"])
         state["mb"] = sum(mval.get(n, 0.0) * q for n, q in counts.items())
         for i, L in enumerate(lims):
             state["cnt"][i] = sum(q for n, q in counts.items() if n in L["names"])
-            state["base"][i] = sum(q for n, q in counts.items()
-                                   if n in L.get("base", ()))
+            state["base"][i] = sum(q for n, q in counts.items() if n in L.get("base", ()))
 
     recount_state()
 
@@ -243,10 +260,12 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
         return v
 
     def energy():
-        return (exact_score(groups, N, k_eff, caps=caps, cmd_src=cmd_src, k_fetch=kf)
-                + state["mb"]
-                - churn * (state["l1"] / 2)
-                - LIB_FORCED_PENALTY * (state["forb"] + violation()))
+        return (
+            exact_score(groups, N, k_eff, caps=caps, cmd_src=cmd_src, k_fetch=kf)
+            + state["mb"]
+            - churn * (state["l1"] / 2)
+            - LIB_FORCED_PENALTY * (state["forb"] + violation())
+        )
 
     def bump(n, d):
         old = counts.get(n, 0)
@@ -385,6 +404,7 @@ def effective_sources(counts, contrib_by_name, fixed_k):
 # (5) Simulation Monte Carlo
 # ---------------------------------------------------------------------------
 
+
 def can_pay(sources, pips, cmc):
     """sources : liste de (frozenset couleurs, quantité de mana).
     Vrai si on peut payer un coût de valeur de mana `cmc` avec les symboles
@@ -396,7 +416,7 @@ def can_pay(sources, pips, cmc):
         return False
     if not pips:
         return True
-    sources = [s for s in sources for _ in range(s[1])]    # {G}{G} : deux symboles G payables
+    sources = [s for s in sources for _ in range(s[1])]  # {G}{G} : deux symboles G payables
     match = {}
 
     def try_pip(pi, seen):
@@ -457,8 +477,14 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
         want = fetch[7] if len(fetch) > 7 else None
         for j in range(pos, end):
             e = lib[idx[j]]
-            if (e[0] != "L" or len(e) < 5 or e[4] == "fetch" or (fetch[5] and e[4] != "basic")
-                    or not e[1] & fetch[1] or (want and not (e[6] if len(e) > 6 else frozenset()) & want)):
+            if (
+                e[0] != "L"
+                or len(e) < 5
+                or e[4] == "fetch"
+                or (fetch[5] and e[4] != "basic")
+                or not e[1] & fetch[1]
+                or (want and not (e[6] if len(e) > 6 else frozenset()) & want)
+            ):
                 continue
             if e[1] - have:
                 return j
@@ -470,15 +496,15 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
         rng.shuffle(idx)
         hand = [lib[i] for i in idx[:7]]
         pos = 7
-        end = n              # cartes [pos, end) de idx : la bibliothèque (une fetch en retire sa cible)
+        end = n  # cartes [pos, end) de idx : la bibliothèque (une fetch en retire sa cible)
         nl = sum(1 for c in hand if c[0] == "L")
-        if nl < 2 or nl > 5:                      # mulligan gratuit (Commander)
+        if nl < 2 or nl > 5:  # mulligan gratuit (Commander)
             rng.shuffle(idx)
             hand = [lib[i] for i in idx[:7]]
             pos = 7
-        bf_land = []         # sources de terrain disponibles
-        bf_rock = []         # cailloux en jeu
-        bf_cmd = []          # le commandant, s'il produit du mana et a été lancé un tour précédent
+        bf_land = []  # sources de terrain disponibles
+        bf_rock = []  # cailloux en jeu
+        bf_cmd = []  # le commandant, s'il produit du mana et a été lancé un tour précédent
         miss_game = False
         for t in range(1, tmax + 1):
             if pos < end:
@@ -501,7 +527,7 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
                 if st == "untapped":
                     sc += 1.0
                 elif t == 1:
-                    sc += 1.6      # poser un terrain engagé tour 1 est gratuit
+                    sc += 1.6  # poser un terrain engagé tour 1 est gratuit
                 if sc > best_sc:
                     best_sc, best_i = sc, i
             pending = None
@@ -554,9 +580,14 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
                     got |= pending[0]
                 if any(c not in got for c in demand_colors):
                     screw5 += 1
-            if (cmd_turn is not None and commander.get("produced") and not bf_cmd and t >= cmd_turn
-                    and can_pay(sources, commander["pips"], commander["cmc"])):
-                bf_cmd.append((commander["produced"], 1))      # lancé ce tour : son mana sert au suivant
+            if (
+                cmd_turn is not None
+                and commander.get("produced")
+                and not bf_cmd
+                and t >= cmd_turn
+                and can_pay(sources, commander["pips"], commander["cmc"])
+            ):
+                bf_cmd.append((commander["produced"], 1))  # lancé ce tour : son mana sert au suivant
             if pending:
                 bf_land.append(pending)
             # --- cailloux : on les pose avec le mana restant ---

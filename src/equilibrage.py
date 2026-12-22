@@ -29,6 +29,7 @@ Utilisation :
     lanceur.py equilibrage decklist/MonDeck.txt --commander "Nom" [--landfall] [--tribal Merfolk]
     lanceur.py equilibrage decklist/MonDeck.txt --commander "Nom" --interactif
 """
+
 import argparse
 import re
 import sys
@@ -47,36 +48,105 @@ from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
 # Catégories sans fourchette (FREE) : affichées et comptées comme des fonctions (une carte qui pioche et force
 # l'attaque n'est plus à fonction unique, donc plus proposée au retrait), mais ni ajout ni retrait pour les remplir ;
 # une carte qui n'a qu'elles reste aussi dans le cœur (son minimum et son plancher ne bougent pas).
-FREE = ("protection", "tutor", "recursion", "selection", "impulse", "jetons", "compteurs", "clones", "reduction",
-        "gratuit", "anthem", "mots", "copie", "blink", "tour", "combat", "drain", "vie", "aristocrates", "mill",
-        "selfmill", "exilcim", "stax", "voltron", "vol", "doubleurs", "spells", "imblocable", "fling", "attaque")
+FREE = (
+    "protection",
+    "tutor",
+    "recursion",
+    "selection",
+    "impulse",
+    "jetons",
+    "compteurs",
+    "clones",
+    "reduction",
+    "gratuit",
+    "anthem",
+    "mots",
+    "copie",
+    "blink",
+    "tour",
+    "combat",
+    "drain",
+    "vie",
+    "aristocrates",
+    "mill",
+    "selfmill",
+    "exilcim",
+    "stax",
+    "voltron",
+    "vol",
+    "doubleurs",
+    "spells",
+    "imblocable",
+    "fling",
+    "attaque",
+)
 # thème et cœur sans maximum : beaucoup de cartes du plan du deck n'est pas un défaut
-RANGES = {"terrains": (36, 40), "ramp": (10, 12), "pioche": (10, 12), "removal": (5, 8),
-          "mass": (1, 3), **dict.fromkeys(FREE, (None, None)), "utilitaire": (4, None), "coeur": (25, None)}
+RANGES = {
+    "terrains": (36, 40),
+    "ramp": (10, 12),
+    "pioche": (10, 12),
+    "removal": (5, 8),
+    "mass": (1, 3),
+    **dict.fromkeys(FREE, (None, None)),
+    "utilitaire": (4, None),
+    "coeur": (25, None),
+}
 # Planchers quand il faut faire de la place pour des ajouts : leurs cartes, spécifiques au deck, ont un rang
 # EDHREC global médiocre et partiraient en premier ; les fonctions descendent jusqu'à leur minimum
 ROOM_FLOOR = {"utilitaire": 12, "coeur": 30}
-ROLE_CAT = {"Ramp": "ramp", "Pioche": "pioche", "Suppression ciblée": "removal", "Balayage": "mass",
-            "Protection": "protection", "Recherche (tutor)": "tutor", "Recursion": "recursion",
-            "Impulse draw": "impulse", "Jetons de créature": "jetons", "Réduction de coût": "reduction",
-            "Anthem": "anthem", "Mots-clés donnés": "mots", "Copie de sort": "copie", "Tour supplémentaire": "tour",
-            "Drain": "drain", "Attaque forcée": "attaque", "Compteurs +1/+1": "compteurs", "Clones": "clones",
-            "Sélection": "selection", "Lancement gratuit": "gratuit", "Blink": "blink", "Gain de vie": "vie",
-            "Aristocrates": "aristocrates", "Combat supplémentaire": "combat", "Mill": "mill",
-            "Self-mill": "selfmill", "Exil du cimetière": "exilcim", "Stax": "stax", "Équipements et Auras": "voltron",
-            "Vol de contrôle": "vol", "Doubleurs": "doubleurs", "Déclencheurs de sorts": "spells",
-            "Imblocable": "imblocable", "Fling": "fling"}
+ROLE_CAT = {
+    "Ramp": "ramp",
+    "Pioche": "pioche",
+    "Suppression ciblée": "removal",
+    "Balayage": "mass",
+    "Protection": "protection",
+    "Recherche (tutor)": "tutor",
+    "Recursion": "recursion",
+    "Impulse draw": "impulse",
+    "Jetons de créature": "jetons",
+    "Réduction de coût": "reduction",
+    "Anthem": "anthem",
+    "Mots-clés donnés": "mots",
+    "Copie de sort": "copie",
+    "Tour supplémentaire": "tour",
+    "Drain": "drain",
+    "Attaque forcée": "attaque",
+    "Compteurs +1/+1": "compteurs",
+    "Clones": "clones",
+    "Sélection": "selection",
+    "Lancement gratuit": "gratuit",
+    "Blink": "blink",
+    "Gain de vie": "vie",
+    "Aristocrates": "aristocrates",
+    "Combat supplémentaire": "combat",
+    "Mill": "mill",
+    "Self-mill": "selfmill",
+    "Exil du cimetière": "exilcim",
+    "Stax": "stax",
+    "Équipements et Auras": "voltron",
+    "Vol de contrôle": "vol",
+    "Doubleurs": "doubleurs",
+    "Déclencheurs de sorts": "spells",
+    "Imblocable": "imblocable",
+    "Fling": "fling",
+}
 # Commandant qui joue des cartes hors de la main (exil, cimetière, dessus de la bibliothèque) : l'impulse draw y
 # remplace la pioche et compte en Pioche
-EXILE_DECK_RE = re.compile(r"from exile|exiled with|other than (?:your|their) hand"
-                           r"|(?:cast|play) [^.]*from (?:your graveyard|the top of your library)", re.I)
-SUGGESTED = ("ramp", "pioche", "removal", "mass", "utilitaire")   # catégories où l'on propose des ajouts
-ALTERNATIVES = 2           # suggestions en plus du manque, pour laisser le choix
+EXILE_DECK_RE = re.compile(
+    r"from exile|exiled with|other than (?:your|their) hand"
+    r"|(?:cast|play) [^.]*from (?:your graveyard|the top of your library)",
+    re.I,
+)
+SUGGESTED = ("ramp", "pioche", "removal", "mass", "utilitaire")  # catégories où l'on propose des ajouts
+ALTERNATIVES = 2  # suggestions en plus du manque, pour laisser le choix
 # Balayage qui épargne son propre camp : « you don't control », « non-Dragon creatures »... (pas « nonland »
 # ni « nontoken », qui touchent tout le monde)
-ASYM_RE = re.compile(r"you don't control|your opponents control|an opponent controls"
-                     r"|\bnon-?(?!land\b|token\b)[\w-]+ creatures?|aren't of the chosen type", re.I)
-ASYM_FACTOR = 2            # rang EDHREC divisé par 2 pour un balayage asymétrique (ajouts)
+ASYM_RE = re.compile(
+    r"you don't control|your opponents control|an opponent controls"
+    r"|\bnon-?(?!land\b|token\b)[\w-]+ creatures?|aren't of the chosen type",
+    re.I,
+)
+ASYM_FACTOR = 2  # rang EDHREC divisé par 2 pour un balayage asymétrique (ajouts)
 CARD_TYPES = ("creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle")
 # --favoriser-type T1 T2... : rang EDHREC divisé par 2 × (n − position), donc 2 pour le dernier type (ou un
 # seul), plus pour les premiers : l'ordre donné fixe la priorité sans écraser le classement
@@ -89,8 +159,11 @@ def theme_patterns(opts):
     if opts.tribal:
         pats.append(re.compile(r"of the chosen type", re.I))
     if opts.landfall:
-        pats += [LANDFALL_RE, re.compile(r"play (?:an|two|\w+) additional lands?", re.I),
-                 re.compile(r"play lands? from your graveyard", re.I)]
+        pats += [
+            LANDFALL_RE,
+            re.compile(r"play (?:an|two|\w+) additional lands?", re.I),
+            re.compile(r"play lands? from your graveyard", re.I),
+        ]
     if opts.gain_vie:
         pats.append(LIFEGAIN_RE)
     if opts.perte_vie:
@@ -131,11 +204,15 @@ def bilan(deck, cmds, themes, size=99, impulse_draw=False):
     commandants (liste, partenaires compris) hors comptes. Sans thème, utilitaire sans bornes ; thème et cœur sans maximum.
     Fourchettes et planchers (ROOM_FLOOR) calés sur 99 cartes, multipliés par size / 99 (--taille),
     jamais sous 1."""
+
     def sc(x):
         return None if x is None else max(1, round(x * size / 99))
-    b = {k: {"n": 0, "min": sc(lo), "max": sc(hi), "floor": sc(ROOM_FLOOR.get(k)), "cartes": []}
-         for k, (lo, hi) in RANGES.items()}
-    draw = sum("Pioche" in card_roles(m) for m in cmds)    # chaque commandant qui pioche : une source de plus
+
+    b = {
+        k: {"n": 0, "min": sc(lo), "max": sc(hi), "floor": sc(ROOM_FLOOR.get(k)), "cartes": []}
+        for k, (lo, hi) in RANGES.items()
+    }
+    draw = sum("Pioche" in card_roles(m) for m in cmds)  # chaque commandant qui pioche : une source de plus
     b["pioche"]["min"] -= draw
     b["pioche"]["max"] -= draw
     if not themes:
@@ -150,32 +227,51 @@ def bilan(deck, cmds, themes, size=99, impulse_draw=False):
 
 
 def _deficits(b):
-    return {k: b[k]["min"] - b[k]["n"] for k in SUGGESTED
-            if b[k]["min"] is not None and b[k]["n"] < b[k]["min"]}
+    return {k: b[k]["min"] - b[k]["n"] for k in SUGGESTED if b[k]["min"] is not None and b[k]["n"] < b[k]["min"]}
 
 
 def _asym(c, cats):
     """Balayage asymétrique : l'épargne est dans la phrase même du balayage (The Meathook Massacre, symétrique,
     parle des créatures adverses dans une autre phrase)."""
-    return "mass" in cats and any(re.search(ROLE_PATTERNS["Balayage"], ph, re.I) and ASYM_RE.search(ph)
-                                  for ph in re.split(r"[.\n]", c["text"]))
+    return "mass" in cats and any(
+        re.search(ROLE_PATTERNS["Balayage"], ph, re.I) and ASYM_RE.search(ph) for ph in re.split(r"[.\n]", c["text"])
+    )
 
 
 def _addable(c, deck_keys, identity, banned, cmc, rule, colors):
     """Carte proposable en ajout : sort légal hors deck, ni game changer ni bannie, dans l'identité (ou hors identité
     permise par le commandant, dans les couleurs déjà jouées), dans les bornes de valeur de mana."""
-    return not (not c["type"] or c.get("gc") or not c.get("legal") or is_land_card(c)
-                or not (set(c["identity"]) <= identity
-                        or (rs.allowed_off_identity(rule, c) and set(c["identity"]) <= colors))
-                or c["name"].lower() in deck_keys or c["name"].lower() in banned
-                or (cmc[0] is not None and c["cmc"] < cmc[0]) or (cmc[1] is not None and c["cmc"] > cmc[1]))
+    return not (
+        not c["type"]
+        or c.get("gc")
+        or not c.get("legal")
+        or is_land_card(c)
+        or not (set(c["identity"]) <= identity or (rs.allowed_off_identity(rule, c) and set(c["identity"]) <= colors))
+        or c["name"].lower() in deck_keys
+        or c["name"].lower() in banned
+        or (cmc[0] is not None and c["cmc"] < cmc[0])
+        or (cmc[1] is not None and c["cmc"] > cmc[1])
+    )
 
 
 SYNERGY_SHOWN = 10
 
 
-def suggest_synergy(spells, cmds, oracle, deck_keys, identity, themes, banned, cmc=(None, None), impulse_draw=False,
-                    rule=None, colors=frozenset(), plan=(), traits=None):
+def suggest_synergy(
+    spells,
+    cmds,
+    oracle,
+    deck_keys,
+    identity,
+    themes,
+    banned,
+    cmc=(None, None),
+    impulse_draw=False,
+    rule=None,
+    colors=frozenset(),
+    plan=(),
+    traits=None,
+):
     """« Cartes qui synergisent » : les SYNERGY_SHOWN cartes hors deck les plus liées au deck (synergie.relevance, dans
     les deux sens), classées par synergie puis rang EDHREC ; une carte maison (custom/), sans rang, y a sa place.
     spells : [(quantité, carte)] du deck, terrains compris (ignorés). themes : motifs des catégories ; plan : thèmes
@@ -196,17 +292,39 @@ def suggest_synergy(spells, cmds, oracle, deck_keys, identity, themes, banned, c
             traits[id(c)] = syn.traits(c, plan)
         score, why = syn.score(traits[id(c)], prof, two_way=True)
         if why:
-            pool.append((-score, c.get("edhrec") or 10 ** 9, c["name"], c, why))
+            pool.append((-score, c.get("edhrec") or 10**9, c["name"], c, why))
     out = []
     for _, _, _, c, why in sorted(pool)[:SYNERGY_SHOWN]:
         cats = categories(c, themes, impulse_draw) & set(SUGGESTED)
-        out.append({"name": c["name"], "cats": sorted(cats), "rank": c.get("edhrec"), "syn": why, "fav": [],
-                    "asym": _asym(c, cats), "star": draw_by_others(c), "salt": c.get("salt")})
+        out.append(
+            {
+                "name": c["name"],
+                "cats": sorted(cats),
+                "rank": c.get("edhrec"),
+                "syn": why,
+                "fav": [],
+                "asym": _asym(c, cats),
+                "star": draw_by_others(c),
+                "salt": c.get("salt"),
+            }
+        )
     return out
 
 
-def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), free=0, cmc=(None, None),
-                 impulse_draw=False, rule=None, colors=frozenset()):
+def suggest_adds(
+    b,
+    oracle,
+    deck_keys,
+    identity,
+    themes,
+    banned,
+    favored=(),
+    free=0,
+    cmc=(None, None),
+    impulse_draw=False,
+    rule=None,
+    colors=frozenset(),
+):
     """[{"name", "cats", "rank"}] : pour chaque catégorie sous son minimum, le manque + 2 cartes.
     favored : types de carte (CARD_TYPES) favorisés, le premier en priorité.
     cmc : (min, max) de valeur de mana des ajouts, None = pas de borne (--cout-min / --cout-max).
@@ -236,15 +354,27 @@ def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), fre
     pool.sort(key=lambda x: x[0])
     out, seen = [], set()
     for k, need in _deficits(b).items():
-        picked = [x for x in pool if k in x[2] and x[1]["name"] not in seen][:need + ALTERNATIVES]
+        picked = [x for x in pool if k in x[2] and x[1]["name"] not in seen][: need + ALTERNATIVES]
         for _, c, cats, fav, asym in picked:
             seen.add(c["name"])
-            out.append({"name": c["name"], "cats": sorted(cats), "rank": c["edhrec"], "fav": fav, "asym": asym,
-                        "star": draw_by_others(c), "salt": c.get("salt")})
+            out.append(
+                {
+                    "name": c["name"],
+                    "cats": sorted(cats),
+                    "rank": c["edhrec"],
+                    "fav": fav,
+                    "asym": asym,
+                    "star": draw_by_others(c),
+                    "salt": c.get("salt"),
+                }
+            )
     # sans cela, un deck réduit à l'écran 2 (cartes du cœur retirées : aucune catégorie en manque) n'aurait
     # rien à ajouter et ne pourrait jamais revenir à sa taille
-    room = {k: (b[k]["max"] - b[k]["n"]) if b[k]["max"] is not None else float("inf")
-            for k in SUGGESTED if b[k]["min"] is not None}
+    room = {
+        k: (b[k]["max"] - b[k]["n"]) if b[k]["max"] is not None else float("inf")
+        for k in SUGGESTED
+        if b[k]["min"] is not None
+    }
     for _, c, cats, fav, asym in pool:
         if not free or len(out) >= free + ALTERNATIVES:
             break
@@ -253,14 +383,23 @@ def suggest_adds(b, oracle, deck_keys, identity, themes, banned, favored=(), fre
         for k in cats:
             room[k] -= 1
         seen.add(c["name"])
-        out.append({"name": c["name"], "cats": sorted(cats), "rank": c["edhrec"], "fav": fav, "asym": asym,
-                    "star": draw_by_others(c), "salt": c.get("salt")})
+        out.append(
+            {
+                "name": c["name"],
+                "cats": sorted(cats),
+                "rank": c["edhrec"],
+                "fav": fav,
+                "asym": asym,
+                "star": draw_by_others(c),
+                "salt": c.get("salt"),
+            }
+        )
     return out
 
 
 def _worst_first(c):
     r = c.get("edhrec")
-    return (r is None, -(r or 0))     # rang le moins bon d'abord, cartes sans rang en dernier
+    return (r is None, -(r or 0))  # rang le moins bon d'abord, cartes sans rang en dernier
 
 
 def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw=False):
@@ -276,8 +415,7 @@ def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw
         cand.append((cats, c))
     # une seule fonction sans fourchette (jetons...) : retirée comme une carte du cœur ; balayage asymétrique
     # après les symétriques
-    cand.sort(key=lambda x: (max(1, len(x[0] - {"coeur"})), "coeur" in x[0], _asym(x[1], x[0]),
-                             _worst_first(x[1])))
+    cand.sort(key=lambda x: (max(1, len(x[0] - {"coeur"})), "coeur" in x[0], _asym(x[1], x[0]), _worst_first(x[1])))
     left = {k: v["n"] for k, v in b.items()}
     out, used = [], set()
 
@@ -293,15 +431,23 @@ def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw
         for k in cats:
             left[k] -= 1
         shown = sorted(cats - {"coeur"}) or ["coeur"]
-        out.append({"name": c["name"], "cats": shown, "rank": c.get("edhrec"), "asym": _asym(c, cats),
-                    "star": draw_by_others(c), "salt": c.get("salt")})
+        out.append(
+            {
+                "name": c["name"],
+                "cats": shown,
+                "rank": c.get("edhrec"),
+                "asym": _asym(c, cats),
+                "star": draw_by_others(c),
+                "salt": c.get("salt"),
+            }
+        )
 
     for k, v in b.items():
         if v["max"] is not None:
             for cats, c in cand:
                 if k in cats and left[k] > v["max"] and c["name"] not in used and fits(cats - {k}):
                     take(cats, c)
-    room = len(out) + n_needed           # places à libérer pour les ajouts, en plus des excédents
+    room = len(out) + n_needed  # places à libérer pour les ajouts, en plus des excédents
     for cats, c in cand:
         if len(out) >= room:
             break
@@ -343,15 +489,17 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
         sys.exit(f"--cout-min {lo} plus grand que --cout-max {hi} : aucun ajout possible.")
     deck, notes, total, homemade = [], [], 0, []
     if lo is not None or hi is not None:
-        notes.append("Ajouts limités à une valeur de mana " + " et ".join(
-            x for x in (f"≥ {lo}" if lo is not None else "", f"≤ {hi}" if hi is not None else "") if x)
-            + " (--cout-min / --cout-max, ramp compris).")
+        notes.append(
+            "Ajouts limités à une valeur de mana "
+            + " et ".join(x for x in (f"≥ {lo}" if lo is not None else "", f"≤ {hi}" if hi is not None else "") if x)
+            + " (--cout-min / --cout-max, ramp compris)."
+        )
     for e in entries:
         if e["name"] is None:
             continue
         c = find_card(oracle, alias, e["name"])
         if c is not None and any(c["name"] == m["name"] for m in cmds):
-            continue                   # ligne d'un commandant ajoutée par la manabase : hors des 99
+            continue  # ligne d'un commandant ajoutée par la manabase : hors des 99
         total += e["qty"]
         if c is None:
             notes.append(f"Introuvable dans l'index (ignorée) : {e['name']}")
@@ -371,14 +519,16 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
     core = cfg["coeur"].get(stem, []) if stem else []
     if core:
         notes.append("Cœur du deck (jamais proposé au retrait, config/choix_cartes.json) : " + ", ".join(core))
-    notes.extend(f"suggestions_bannies : « {n} » ne correspond à aucune carte (faute de frappe ?)"
-                 for n in banned if find_card(oracle, alias, n) is None)
+    notes.extend(
+        f"suggestions_bannies : « {n} » ne correspond à aucune carte (faute de frappe ?)"
+        for n in banned
+        if find_card(oracle, alias, n) is None
+    )
     themes = theme_patterns(opts)
     # cœur : jamais retiré
-    starved = [(c, ts) for c, ts in starved_searchers(deck)
-               if c["name"].lower() not in {n.lower() for n in core}]
+    starved = [(c, ts) for c, ts in starved_searchers(deck) if c["name"].lower() not in {n.lower() for n in core}]
     gone = {c["name"] for c, _ in starved}
-    deck = [(q, c) for q, c in deck if c["name"] not in gone]       # hors bilan : leur place sert aux ajouts
+    deck = [(q, c) for q, c in deck if c["name"] not in gone]  # hors bilan : leur place sert aux ajouts
     impulse = any(EXILE_DECK_RE.search(m["text"]) for m in cmds)
     if impulse:
         notes.append("Impulse draw compté en Pioche : le commandant joue des cartes hors de la main.")
@@ -388,22 +538,33 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
     free = max(0, target - total + len(starved))
     keys |= {c["name"].lower() for _, c in homemade}
     rule, colors, ban = rs.deck_rule(cmds), rs.mana_colors(cmds, [c for _, c in deck]), {n.lower() for n in banned}
-    adds = suggest_adds(b, oracle, keys, identity, themes, ban, opts.favoriser_type, free, (lo, hi), impulse, rule, colors)
+    adds = suggest_adds(
+        b, oracle, keys, identity, themes, ban, opts.favoriser_type, free, (lo, hi), impulse, rule, colors
+    )
     syn.load_creature_types(oracle)
     syn.TRIBAL[:] = [t.strip().lower() for t in opts.tribal if t.strip()]
     # thèmes sans le tribal : la synergie a déjà son signal de type (sinon compté deux fois)
     plan = theme_patterns(argparse.Namespace(**{**vars(opts), "tribal": []}))
-    synergy = suggest_synergy(deck + homemade, cmds, oracle, keys, identity, themes, ban, (lo, hi), impulse, rule, colors,
-                              plan)
+    synergy = suggest_synergy(
+        deck + homemade, cmds, oracle, keys, identity, themes, ban, (lo, hi), impulse, rule, colors, plan
+    )
     # une carte n'est que dans une des deux listes : la synergie d'abord
     adds = synergy + [a for a in adds if a["name"] not in {x["name"] for x in synergy}]
-    cuts = [{"name": c["name"], "cats": [], "rank": c.get("edhrec"), "salt": c.get("salt"),
-             "desc": f"cherche {' / '.join(ts)} de base : moins de {MIN_SEARCHED_BASICS} au deck"}
-            for c, ts in starved]
+    cuts = [
+        {
+            "name": c["name"],
+            "cats": [],
+            "rank": c.get("edhrec"),
+            "salt": c.get("salt"),
+            "desc": f"cherche {' / '.join(ts)} de base : moins de {MIN_SEARCHED_BASICS} au deck",
+        }
+        for c, ts in starved
+    ]
     # deck trop long (la manabase ne règle plus la taille, seulement le plafond de terrains) : le surplus en plus
     over = max(0, total - len(starved) - target)
-    cuts += suggest_cuts(b, deck, cmds, themes, max(0, sum(_deficits(b).values()) - free) + over,
-                         {n.lower() for n in core}, impulse)
+    cuts += suggest_cuts(
+        b, deck, cmds, themes, max(0, sum(_deficits(b).values()) - free) + over, {n.lower() for n in core}, impulse
+    )
     if total != target:
         notes.append(f"Le deck compte {total} cartes pour une cible de {target}.")
     return b, adds, cuts, notes, entries, total
@@ -417,21 +578,40 @@ def report_data(stem, b, adds, cuts, notes, total, target):
     cats = []
     for k, v in b.items():
         if not v["n"] and k in FREE:
-            continue                       # sans fourchette et vide : rien à dire
-        cats.append({"cle": k, "n": v["n"], "min": v["min"], "max": v["max"],
-                     "sans_theme": k == "utilitaire" and v["min"] is None,
-                     "manque": max(0, v["min"] - v["n"]) if v["min"] is not None else 0,
-                     "excedent": max(0, v["n"] - v["max"]) if v["max"] is not None else 0,
-                     "cartes": sorted(v["cartes"])})
-    return {"deck": stem, "cartes": total, "cible": target, "categories": cats, "ajouts": adds, "retraits": cuts,
-            "notes": notes}
+            continue  # sans fourchette et vide : rien à dire
+        cats.append(
+            {
+                "cle": k,
+                "n": v["n"],
+                "min": v["min"],
+                "max": v["max"],
+                "sans_theme": k == "utilitaire" and v["min"] is None,
+                "manque": max(0, v["min"] - v["n"]) if v["min"] is not None else 0,
+                "excedent": max(0, v["n"] - v["max"]) if v["max"] is not None else 0,
+                "cartes": sorted(v["cartes"]),
+            }
+        )
+    return {
+        "deck": stem,
+        "cartes": total,
+        "cible": target,
+        "categories": cats,
+        "ajouts": adds,
+        "retraits": cuts,
+        "notes": notes,
+    }
 
 
 def report_json(data, cmds, opts):
     """Contenu de rapports/<deck>.equilibrage.json (écrit par controleurs/deck.py) : données, options, empreinte."""
     options = {k: v for k, v in vars(opts).items() if k != "deck"}
-    return {"version": REPORT_JSON_VERSION, "commandant": " ; ".join(m["name"] for m in cmds) or None,
-            "options": options, "empreinte": options_hash(options), "rapport": data}
+    return {
+        "version": REPORT_JSON_VERSION,
+        "commandant": " ; ".join(m["name"] for m in cmds) or None,
+        "options": options,
+        "empreinte": options_hash(options),
+        "rapport": data,
+    }
 
 
 class EquilibrageSession:
@@ -448,15 +628,23 @@ class EquilibrageSession:
     def __init__(self, lines, stem, cmds, oracle, alias, opts, target, store):
         self.stem, self.cmds, self.oracle, self.alias = stem, cmds, oracle, alias
         self.opts, self.target, self.store = opts, target, store
-        self.work = list(lines)            # liste analysée, puis modifiée par chaque écran validé
+        self.work = list(lines)  # liste analysée, puis modifiée par chaque écran validé
         self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse()
         self.ecran, self.msg, self.changed, self.done, self.freed = "suggestions", "", False, False, set()
-        self.over = False                  # écran suggestions déjà revenu parce que le deck était trop long
-        self.banned, self.cored, self.excluded = [], [], []   # touches b, c, e depuis le dernier écran validé (journal)
+        self.over = False  # écran suggestions déjà revenu parce que le deck était trop long
+        self.banned, self.cored, self.excluded = [], [], []  # touches b, c, e depuis le dernier écran validé (journal)
 
     def _analyse(self):
-        return analyse(parse_lines("\n".join(self.work)), self.cmds, self.oracle, self.alias, self.opts, self.target,
-                       self.store.prefs(), self.stem)
+        return analyse(
+            parse_lines("\n".join(self.work)),
+            self.cmds,
+            self.oracle,
+            self.alias,
+            self.opts,
+            self.target,
+            self.store.prefs(),
+            self.stem,
+        )
 
     def _redo(self):
         """Bilan refait sur la liste courante (bannies, cœur changés) sans rien appliquer."""
@@ -464,8 +652,10 @@ class EquilibrageSession:
 
     def _apply(self, cut_names, add_names):
         from manabase import build_proposed_lines
-        self.work = build_proposed_lines(self.entries, self._resolve, {n.lower(): 1 for n in cut_names},
-                                         dict.fromkeys(add_names, 1))
+
+        self.work = build_proposed_lines(
+            self.entries, self._resolve, {n.lower(): 1 for n in cut_names}, dict.fromkeys(add_names, 1)
+        )
         self.changed = True
         self._redo()
 
@@ -479,8 +669,10 @@ class EquilibrageSession:
     def _info(self, name):
         """Rang et catégories d'une carte du deck (écran deck), pour le journal."""
         c = find_card(self.oracle, self.alias, name)
-        return {"rang": c.get("edhrec") if c else None,
-                "categories": [k for k in self.b if k != "terrains" and name in self.b[k]["cartes"]]}
+        return {
+            "rang": c.get("edhrec") if c else None,
+            "categories": [k for k in self.b if k != "terrains" and name in self.b[k]["cartes"]],
+        }
 
     def ban(self, name):
         self.store.ban_suggestion_all(name)
@@ -514,8 +706,16 @@ class EquilibrageSession:
 
         def row(k, n):
             c = find_card(self.oracle, self.alias, n)
-            return (k, {"name": n, "cats": [kk for kk in b if kk != "terrains" and n in b[kk]["cartes"]],
-                        "rank": c.get("edhrec") if c else None, "star": bool(c) and draw_by_others(c)})
+            return (
+                k,
+                {
+                    "name": n,
+                    "cats": [kk for kk in b if kk != "terrains" and n in b[kk]["cartes"]],
+                    "rank": c.get("edhrec") if c else None,
+                    "star": bool(c) and draw_by_others(c),
+                },
+            )
+
         return [row(k, n) for k in b if k != "terrains" for n in sorted(shown(k))]
 
     def curve(self):
@@ -526,33 +726,58 @@ class EquilibrageSession:
             c = find_card(self.oracle, self.alias, e["name"]) if e["name"] else None
             if c and not is_land(c) and all(c is not m for m in self.cmds):
                 deck += [c["cmc"]] * e["qty"]
-                mv[e["name"]] = mv[c["name"]] = c["cmc"]     # lignes de l'écran deck : nom Scryfall
+                mv[e["name"]] = mv[c["name"]] = c["cmc"]  # lignes de l'écran deck : nom Scryfall
         for p in self.adds + self.cuts:
             mv[p["name"]] = find_card(self.oracle, self.alias, p["name"])["cmc"]
         return {"deck": deck, "mv": mv}
 
     def screen(self):
         if self.ecran == "suggestions":
-            return {"ecran": "suggestions", "b": self.b, "adds": self.adds, "cuts": self.cuts, "total": self.total,
-                    "target": self.target, "msg": self.msg}
-        return {"ecran": "deck", "rows": self._deck_rows(), "core": self.store.prefs()["coeur"].get(self.stem, []),
-                "total": self.total, "target": self.target}
+            return {
+                "ecran": "suggestions",
+                "b": self.b,
+                "adds": self.adds,
+                "cuts": self.cuts,
+                "total": self.total,
+                "target": self.target,
+                "msg": self.msg,
+            }
+        return {
+            "ecran": "deck",
+            "rows": self._deck_rows(),
+            "core": self.store.prefs()["coeur"].get(self.stem, []),
+            "total": self.total,
+            "target": self.target,
+        }
 
     def submit(self, picked):
         """picked : (noms retirés, noms ajoutés) cochés à l'écran suggestions, None = Échap."""
         self.msg = ""
         lignes = []
-        for sens, props, coches in (("ajout", self.adds, picked[1] if picked else ()),
-                                    ("retrait", self.cuts, picked[0] if picked else ())):
+        for sens, props, coches in (
+            ("ajout", self.adds, picked[1] if picked else ()),
+            ("retrait", self.cuts, picked[0] if picked else ()),
+        ):
             for p in props:
                 n = p["name"]
                 # Échap : rien n'est appliqué, seules les touches b et c (déjà écrites) comptent
-                action = ("bannie" if n in self.banned else "exclue" if n in self.excluded
-                          else "coeur" if n in self.cored else "cochee" if n in coches
-                          else "ignoree" if picked is not None else None)
+                action = (
+                    "bannie"
+                    if n in self.banned
+                    else "exclue"
+                    if n in self.excluded
+                    else "coeur"
+                    if n in self.cored
+                    else "cochee"
+                    if n in coches
+                    else "ignoree"
+                    if picked is not None
+                    else None
+                )
                 if action:
-                    lignes.append({"carte": n, "sens": sens, "action": action, "rang": p["rank"],
-                                   "categories": p["cats"]})
+                    lignes.append(
+                        {"carte": n, "sens": sens, "action": action, "rang": p["rank"], "categories": p["cats"]}
+                    )
         self.store.journal("suggestions", lignes)
         self.banned, self.cored, self.excluded = [], [], []
         if picked is None:
@@ -560,7 +785,7 @@ class EquilibrageSession:
             return
         if picked[0] or picked[1]:
             self._apply(*picked)
-        elif self.total != self.target:    # rien de coché mais des bannies ou du cœur : bilan refait quand même
+        elif self.total != self.target:  # rien de coché mais des bannies ou du cœur : bilan refait quand même
             self._redo()
         # trop long une deuxième fois de suite : le tri se fait sur le deck complet, pas sur de nouvelles propositions
         if self.total != self.target and (self.adds or self.cuts) and not (self.over and self.total > self.target):
@@ -574,16 +799,21 @@ class EquilibrageSession:
 
     def submit_deck(self, marked):
         """marked : noms marqués pour retrait à l'écran deck, None = Échap."""
-        self.store.journal("deck", [{"carte": n, "sens": "retrait", "action": a, **self._info(n)}
-                                    for a, names in (("retiree", marked or []), ("coeur", self.cored),
-                                                     ("decoeur", sorted(self.freed))) for n in names])
+        self.store.journal(
+            "deck",
+            [
+                {"carte": n, "sens": "retrait", "action": a, **self._info(n)}
+                for a, names in (("retiree", marked or []), ("coeur", self.cored), ("decoeur", sorted(self.freed)))
+                for n in names
+            ],
+        )
         self.cored = []
-        if marked is None or not (marked or self.freed):    # Échap, ou rien de retiré ni sorti du cœur : fin
+        if marked is None or not (marked or self.freed):  # Échap, ou rien de retiré ni sorti du cœur : fin
             self.done = True
             return
         if marked:
             self._apply(marked, [])
-        else:                              # cartes sorties du cœur : le bilan refait peut les proposer au retrait
+        else:  # cartes sorties du cœur : le bilan refait peut les proposer au retrait
             self._redo()
         self.ecran = "suggestions"
 
@@ -593,28 +823,59 @@ class EquilibrageSession:
 
 def parser():
     """Options de l'équilibrage lancé seul (lues par controleurs/deck.py)."""
-    ap = argparse.ArgumentParser(prog="lanceur.py equilibrage", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        prog="lanceur.py equilibrage", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("deck", help="decklist (chemin, ou nom d'un deck de decklist/)")
-    ap.add_argument("--commander", metavar="NOM",
-                    help="Commandant : identité de couleur, pioche du commandant (sinon déduite des cartes)")
-    ap.add_argument("--tribal", action="append", default=[], metavar="TYPE",
-                    help="Thème : cartes qui renforcent ce type de créature (Utilitaire)")
-    ap.add_argument("--landfall", action="store_true",
-                    help="Thème : landfall, terrains en plus par tour, terrains depuis le cimetière")
+    ap.add_argument(
+        "--commander",
+        metavar="NOM",
+        help="Commandant : identité de couleur, pioche du commandant (sinon déduite des cartes)",
+    )
+    ap.add_argument(
+        "--tribal",
+        action="append",
+        default=[],
+        metavar="TYPE",
+        help="Thème : cartes qui renforcent ce type de créature (Utilitaire)",
+    )
+    ap.add_argument(
+        "--landfall",
+        action="store_true",
+        help="Thème : landfall, terrains en plus par tour, terrains depuis le cimetière",
+    )
     ap.add_argument("--gain-vie", action="store_true", help="Thème : gain de PV")
     ap.add_argument("--perte-vie", action="store_true", help="Thème : perte de PV")
-    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT", help="Thème : cartes dont le texte cite ce mot")
-    ap.add_argument("--style", action="append", default=[], choices=list(styles.STYLES), metavar="NOM",
-                    help="Thème : style de jeu (aristocrats, voltron, tokens... liste dans src/styles.py ; cumulable)")
-    ap.add_argument("--favoriser-type", action="append", default=[], choices=CARD_TYPES, metavar="TYPE",
-                    help="Favorise ce type dans les ajouts (cumulable, le 1er donné en priorité ; ce n'est pas un "
-                         "--mot-cle : sans effet sur le thème)")
-    ap.add_argument("--cout-min", type=int, metavar="N",
-                    help="Valeur de mana minimale des ajouts proposés (tous, ramp compris)")
+    ap.add_argument(
+        "--mot-cle", action="append", default=[], metavar="MOT", help="Thème : cartes dont le texte cite ce mot"
+    )
+    ap.add_argument(
+        "--style",
+        action="append",
+        default=[],
+        choices=list(styles.STYLES),
+        metavar="NOM",
+        help="Thème : style de jeu (aristocrats, voltron, tokens... liste dans src/styles.py ; cumulable)",
+    )
+    ap.add_argument(
+        "--favoriser-type",
+        action="append",
+        default=[],
+        choices=CARD_TYPES,
+        metavar="TYPE",
+        help="Favorise ce type dans les ajouts (cumulable, le 1er donné en priorité ; ce n'est pas un "
+        "--mot-cle : sans effet sur le thème)",
+    )
+    ap.add_argument(
+        "--cout-min", type=int, metavar="N", help="Valeur de mana minimale des ajouts proposés (tous, ramp compris)"
+    )
     ap.add_argument("--cout-max", type=int, metavar="N", help="Valeur de mana maximale des ajouts proposés")
     ap.add_argument("--taille", type=int, default=99, metavar="N", help="Taille du deck sans commandant (défaut 99)")
     ap.add_argument("--no-clipboard", action="store_true", help="Ne copie pas la liste finale dans le presse-papier")
-    ap.add_argument("--interactif", action="store_true",
-                    help="Retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt "
-                         "(decklist/ seulement si tu valides à la fin)")
+    ap.add_argument(
+        "--interactif",
+        action="store_true",
+        help="Retraits / ajouts à cocher ; la liste modifiée va dans rapports/<deck>.equilibrage_propose.txt "
+        "(decklist/ seulement si tu valides à la fin)",
+    )
     return ap

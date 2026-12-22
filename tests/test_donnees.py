@@ -1,4 +1,5 @@
 """Index Scryfall en lecture seule : ni téléchargement ni reconstruction (les tests sur l'index réel s'en servent)."""
+
 import contextlib
 import gzip
 import io
@@ -100,7 +101,8 @@ class EcritureSure(unittest.TestCase):
 
         def coupure(fd):
             raise KeyboardInterrupt
-        donnees.os.fsync = coupure                     # Ctrl+C pendant l'écriture
+
+        donnees.os.fsync = coupure  # Ctrl+C pendant l'écriture
         with self.assertRaises(KeyboardInterrupt):
             donnees.ecrire_texte(self.f, "nouveau, coupé")
         self.assertEqual(self.f.read_text(encoding="utf-8"), "ancien\n")
@@ -113,7 +115,8 @@ class EcritureSure(unittest.TestCase):
 
         def plein(fd):
             raise OSError(28, "No space left on device")
-        donnees.os.fsync = plein                       # l'écriture n'atteint pas le disque
+
+        donnees.os.fsync = plein  # l'écriture n'atteint pas le disque
         with self.assertRaises(OSError):
             donnees.ecrire_texte(self.f, "nouveau, coupé")
         self.assertEqual(self.f.read_text(encoding="utf-8"), "ancien\n")
@@ -170,6 +173,7 @@ class TelechargementTronque(unittest.TestCase):
 
 class Rulings(unittest.TestCase):
     """Bulk des rulings : jamais de fichier coupé, et un fichier illisible le dit au lieu de se taire."""
+
     ANCIEN = '[{"oracle_id": "a", "published_at": "2020-01-01", "comment": "ancien"}]'
 
     def setUp(self):
@@ -193,7 +197,7 @@ class Rulings(unittest.TestCase):
 
     def test_fichier_illisible_signale(self):
         donnees.RULINGS_FILE.write_text("[coupé", encoding="utf-8")
-        res, sortie = self.lire("hier")                   # à jour : relu sans téléchargement
+        res, sortie = self.lire("hier")  # à jour : relu sans téléchargement
         self.assertIsNone(res)
         self.assertIn("Rulings illisibles", sortie)
 
@@ -203,8 +207,9 @@ class Rulings(unittest.TestCase):
 
         def plein(fd):
             raise OSError(28, "No space left on device")
+
         donnees.os.fsync = plein
-        res, _ = self.lire("aujourd'hui")                 # nouvelle version : téléchargée, écriture en échec
+        res, _ = self.lire("aujourd'hui")  # nouvelle version : téléchargée, écriture en échec
         self.assertEqual(res, {"a": [{"date": "2020-01-01", "text": "ancien"}]})
         self.assertEqual(sorted(x.name for x in self.dir.iterdir()), ["rulings.json", "rulings.json.meta.json"])
         self.assertIn("hier", donnees.RULINGS_META.read_text(encoding="utf-8"))
@@ -226,11 +231,12 @@ class IndexEnMemoire(unittest.TestCase):
         donnees._INDEX = {}
         self.lectures = 0
 
-        def lire(*_):                       # index sur disque : relu en entier à chaque lecture
+        def lire(*_):  # index sur disque : relu en entier à chaque lecture
             self.lectures += 1
             return {"sol ring": {"name": "Sol Ring", "text": "", "type": "Artifact"}}, {"anneau": "sol ring"}
+
         donnees.load_index = lire
-        donnees._shared_raw = lire                   # force=True : reconstruit depuis le bulk
+        donnees._shared_raw = lire  # force=True : reconstruit depuis le bulk
         donnees.save_index = lambda *a: None
 
     def charger(self, **opts):
@@ -239,7 +245,7 @@ class IndexEnMemoire(unittest.TestCase):
 
     def test_lu_une_fois_et_copie_pour_chaque_appelant(self):
         oracle, alias = self.charger()
-        oracle["ajout"] = {"name": "Ajout"}                 # comme deck._cards : clés ajoutées par l'appelant
+        oracle["ajout"] = {"name": "Ajout"}  # comme deck._cards : clés ajoutées par l'appelant
         del alias["anneau"]
         oracle2, alias2 = self.charger()
         self.assertEqual(self.lectures, 1)
@@ -259,7 +265,7 @@ class IndexEnMemoire(unittest.TestCase):
         self.assertIn("chat", self.charger()[0])
         carte.write_text("Nom: Chat\nType: Legendary Creature", encoding="utf-8")
         st = carte.stat()
-        os.utime(carte, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))   # même seconde : mtime forcé
+        os.utime(carte, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))  # même seconde : mtime forcé
         self.assertEqual(self.charger()[0]["chat"]["type"], "Legendary Creature")
         self.assertEqual(self.lectures, 3)
 

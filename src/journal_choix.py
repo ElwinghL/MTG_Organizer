@@ -10,6 +10,7 @@ Actions : cochee, ignoree (proposée, laissée décochée), bannie, coeur, decoe
 retiree (écran deck de l'équilibrage, ou terrain imposé retiré).
 Une ligne par carte (et non par écran) : compter « refusée N fois pour tel type de deck » reste un simple comptage.
 """
+
 import time
 import uuid
 
@@ -32,13 +33,37 @@ class Journal:
         head = []
         if self.id is None:
             from manabase import options_hash  # manabase importe ce module (écran des terrains)
+
             self.id = uuid.uuid4().hex
             options = {k: v for k, v in vars(self.opts).items() if k != "deck"}
             ident = set().union(*(m["identity"] for m in self.cmds))
-            head = [{"v": VERSION, "type": "session", "id": self.id, "date": time.strftime("%Y-%m-%d"),
-                     "outil": self.outil, "deck": self.deck,
-                     "commandant": " ; ".join(m["name"] for m in self.cmds) or None,
-                     "couleurs": "".join(c for c in "WUBRG" if c in ident) if self.cmds else None,
-                     "options": options, "empreinte": options_hash(options)}]
-        self._write(head + [{"v": VERSION, "type": "choix", "session": self.id, "ecran": ecran,
-                             "precochee": False, "rang": None, "categories": [], **x} for x in lignes])
+            head = [
+                {
+                    "v": VERSION,
+                    "type": "session",
+                    "id": self.id,
+                    "date": time.strftime("%Y-%m-%d"),
+                    "outil": self.outil,
+                    "deck": self.deck,
+                    "commandant": " ; ".join(m["name"] for m in self.cmds) or None,
+                    "couleurs": "".join(c for c in "WUBRG" if c in ident) if self.cmds else None,
+                    "options": options,
+                    "empreinte": options_hash(options),
+                }
+            ]
+        self._write(
+            head
+            + [
+                {
+                    "v": VERSION,
+                    "type": "choix",
+                    "session": self.id,
+                    "ecran": ecran,
+                    "precochee": False,
+                    "rang": None,
+                    "categories": [],
+                    **x,
+                }
+                for x in lignes
+            ]
+        )

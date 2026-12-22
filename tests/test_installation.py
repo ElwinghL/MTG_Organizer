@@ -1,4 +1,5 @@
 """Scripts d'installation (installer.sh, installer.ps1) et requirements.txt."""
+
 import contextlib
 import importlib.util
 import io
@@ -28,10 +29,13 @@ class VerificationDuLanceur(unittest.TestCase):
             if nom != "prompt_toolkit":
                 raise PackageNotFoundError(nom)
             return "1.0"
+
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "requirements.txt"
-            f.write_text("# commentaire\n\n-r autre.txt\nprompt_toolkit>=1.0  # présent\npaquet-absent-mtg==1.2\n",
-                         encoding="utf-8")
+            f.write_text(
+                "# commentaire\n\n-r autre.txt\nprompt_toolkit>=1.0  # présent\npaquet-absent-mtg==1.2\n",
+                encoding="utf-8",
+            )
             with mock.patch("importlib.metadata.version", side_effect=version):
                 self.assertEqual(lanceur().paquets_manquants(f), ["paquet-absent-mtg"])
 
@@ -39,21 +43,28 @@ class VerificationDuLanceur(unittest.TestCase):
         # le projet ne se lance jamais avec un autre Python que celui de .venv
         la = lanceur()
         err = io.StringIO()
-        with mock.patch.object(la, "in_venv", return_value=False), \
-                mock.patch.object(la, "venv_python", return_value=RACINE / "absent" / "python"), \
-                mock.patch.object(la, "_reexec") as reexec, contextlib.redirect_stderr(err):
+        with (
+            mock.patch.object(la, "in_venv", return_value=False),
+            mock.patch.object(la, "venv_python", return_value=RACINE / "absent" / "python"),
+            mock.patch.object(la, "_reexec") as reexec,
+            contextlib.redirect_stderr(err),
+        ):
             self.assertFalse(la.verifier_installation())
         reexec.assert_not_called()
         self.assertIn("installer", err.getvalue())
 
     def test_dans_le_venv_paquet_manquant_refuse(self):
         la = lanceur()
-        with mock.patch.object(la, "in_venv", return_value=True), \
-                mock.patch.object(la, "paquets_manquants", return_value=["ruff"]), \
-                contextlib.redirect_stderr(io.StringIO()):
+        with (
+            mock.patch.object(la, "in_venv", return_value=True),
+            mock.patch.object(la, "paquets_manquants", return_value=["ruff"]),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
             self.assertFalse(la.verifier_installation())
-        with mock.patch.object(la, "in_venv", return_value=True), \
-                mock.patch.object(la, "paquets_manquants", return_value=[]):
+        with (
+            mock.patch.object(la, "in_venv", return_value=True),
+            mock.patch.object(la, "paquets_manquants", return_value=[]),
+        ):
             self.assertTrue(la.verifier_installation())
 
 

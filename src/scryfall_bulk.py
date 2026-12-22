@@ -20,7 +20,8 @@ from pathlib import Path
 LINE_RE = re.compile(
     r"^\s*(?P<qty>\d+)x?\s+(?P<name>.+?)"
     r"(?:\s+\((?P<set>[A-Za-z0-9]+)\)(?:\s+(?P<num>[^\s*]\S*))?)?"
-    r"(?:\s+\*[A-Za-z]+\*)*\s*$")
+    r"(?:\s+\*[A-Za-z]+\*)*\s*$"
+)
 
 _USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
@@ -56,7 +57,7 @@ def make_signature(*parts):
             h.update(inspect.getsource(part).encode("utf-8"))
         else:
             if isinstance(part, (set, frozenset)):
-                part = sorted(part)      # repr d'un set : ordre instable d'un lancement à l'autre
+                part = sorted(part)  # repr d'un set : ordre instable d'un lancement à l'autre
             elif isinstance(part, dict):
                 part = sorted(part.items())
             h.update(repr(part).encode("utf-8"))
@@ -75,9 +76,7 @@ def _price(c):
     return None
 
 
-
-SKIP_LAYOUTS = {"art_series", "token", "double_faced_token", "emblem",
-                "vanguard", "scheme", "planar"}
+SKIP_LAYOUTS = {"art_series", "token", "double_faced_token", "emblem", "vanguard", "scheme", "planar"}
 
 
 def _front_type(c):
@@ -90,7 +89,7 @@ def build_shared(cards):
     oracle, alias = {}, {}
     for c in cards:
         if c.get("layout") in SKIP_LAYOUTS or c.get("lang", "en") != "en":
-            continue   # jamais de carte non anglaise
+            continue  # jamais de carte non anglaise
         name = c.get("name", "")
         set_code = (c.get("set") or "").lower()
         if not (name and set_code):
@@ -99,45 +98,47 @@ def build_shared(cards):
         info = oracle.get(key)
         if info is None:
             faces = c.get("card_faces") or []
-            text = c.get("oracle_text") or "\n".join(
-                fc.get("oracle_text", "") for fc in faces)
+            text = c.get("oracle_text") or "\n".join(fc.get("oracle_text", "") for fc in faces)
             cost = c.get("mana_cost") or (faces[0].get("mana_cost", "") if faces else "")
-            back_is_land = (c.get("layout") == "modal_dfc" and len(faces) > 1
-                            and "Land" in (faces[1].get("type_line") or ""))
+            back_is_land = (
+                c.get("layout") == "modal_dfc" and len(faces) > 1 and "Land" in (faces[1].get("type_line") or "")
+            )
             info = oracle[key] = {
-                "kw": list(c.get("keywords") or []),   # mots-clés officiels (liens du vault)
-                "oid": c.get("oracle_id"),       # sert à relier les rulings (bulk « rulings »)
+                "kw": list(c.get("keywords") or []),  # mots-clés officiels (liens du vault)
+                "oid": c.get("oracle_id"),  # sert à relier les rulings (bulk « rulings »)
                 "name": name,
                 "type": _front_type(c),
                 "cost": cost,
                 "cmc": c.get("cmc", 0) or 0,
-                "power": c.get("power") or (faces[0].get("power") if faces else None),   # texte : "4", "*", "1+*"
+                "power": c.get("power") or (faces[0].get("power") if faces else None),  # texte : "4", "*", "1+*"
                 "text": text,
                 "produced": set(c.get("produced_mana") or []),
                 "identity": set(c.get("color_identity") or []),
                 "legal": (c.get("legalities") or {}).get("commander") == "legal",
                 "gc": bool(c.get("game_changer")),
-                "edhrec": None,                  # meilleur rang EDHREC des impressions (equilibrage.py)
+                "edhrec": None,  # meilleur rang EDHREC des impressions (equilibrage.py)
                 "mdfc_land": back_is_land,
                 "prints": [],
             }
         rank = c.get("edhrec_rank")
         if rank and (info["edhrec"] is None or rank < info["edhrec"]):
             info["edhrec"] = rank
-        info["prints"].append({
-            "set": set_code,
-            "num": c.get("collector_number", ""),
-            "frame": c.get("frame"),
-            "border_color": c.get("border_color"),
-            "full_art": bool(c.get("full_art")),
-            "textless": bool(c.get("textless")),
-            "frame_effects": c.get("frame_effects") or [],
-            "finishes": c.get("finishes") or [],
-            "promo_types": c.get("promo_types") or [],
-            "digital": bool(c.get("digital")),
-            "set_type": c.get("set_type") or "",
-            "usd": _price(c),
-        })
+        info["prints"].append(
+            {
+                "set": set_code,
+                "num": c.get("collector_number", ""),
+                "frame": c.get("frame"),
+                "border_color": c.get("border_color"),
+                "full_art": bool(c.get("full_art")),
+                "textless": bool(c.get("textless")),
+                "frame_effects": c.get("frame_effects") or [],
+                "finishes": c.get("finishes") or [],
+                "promo_types": c.get("promo_types") or [],
+                "digital": bool(c.get("digital")),
+                "set_type": c.get("set_type") or "",
+                "usd": _price(c),
+            }
+        )
         alts = {c.get("flavor_name"), c.get("printed_name")}
         for face in c.get("card_faces") or []:
             alts.add(face.get("flavor_name"))
@@ -151,22 +152,22 @@ def build_shared(cards):
 def add_custom_cards(data, cards):
     """Ajoute les cartes personnalisées (lues par controleurs/donnees.py) à l'index (oracle, alias)."""
     oracle, alias = data
-    changelings = [i for i in cards.values()
-                   if re.search(r"^\s*Changeling\b", i["text"], re.I | re.M)]
-    if changelings:                 # changelin : tous les types de créature à la fois
+    changelings = [i for i in cards.values() if re.search(r"^\s*Changeling\b", i["text"], re.I | re.M)]
+    if changelings:  # changelin : tous les types de créature à la fois
         all_types = set()
         for ci in oracle.values():
             # carte non légale (B.F.M. : « The Biggest, Baddest... ») : pas de vrai type de créature
             if ci.get("legal", True) and "Land" not in ci.get("type", ""):
                 all_types.update(creature_subtypes(ci.get("type", "")))
         for i in changelings:
-            i["printed_type"] = i["type"]   # tags du vault : types écrits (Shapeshifter), pas les ~300
+            i["printed_type"] = i["type"]  # tags du vault : types écrits (Shapeshifter), pas les ~300
             head = i["type"].split("—", 1)[0].strip()
-            own = [w for w in (i["type"].split("—", 1)[1].split() if "—" in i["type"] else [])
-                   if w.lower() != "changeling"]
+            own = [
+                w for w in (i["type"].split("—", 1)[1].split() if "—" in i["type"] else []) if w.lower() != "changeling"
+            ]
             i["type"] = head + " — " + " ".join(own + sorted(all_types - set(own)))
     for key, info in cards.items():
-        oracle[key] = info          # une carte perso prime sur une carte Scryfall de même nom
+        oracle[key] = info  # une carte perso prime sur une carte Scryfall de même nom
     return oracle, alias
 
 
@@ -214,20 +215,45 @@ def build_prints(cards):
             continue
         iu = c.get("image_uris") or ((c.get("card_faces") or [{}])[0].get("image_uris")) or {}
         faces = [c] if c.get("image_uris") else (c.get("card_faces") or [])
-        arts = [[f.get("illustration_id", ""), f["image_uris"]["art_crop"]]
-                for f in faces if (f.get("image_uris") or {}).get("art_crop")]
+        arts = [
+            [f.get("illustration_id", ""), f["image_uris"]["art_crop"]]
+            for f in faces
+            if (f.get("image_uris") or {}).get("art_crop")
+        ]
         out[((c.get("set") or "").lower(), c.get("collector_number", ""))] = (
-            c.get("set_name", ""), c.get("released_at", ""), iu.get("small", ""), arts)
+            c.get("set_name", ""),
+            c.get("released_at", ""),
+            iu.get("small", ""),
+            arts,
+        )
     return out
 
 
 # Champs d'une carte Scryfall lus par _build_shared_raw (toujours présents sur une carte simple)
-REQUIRED_FIELDS = ("name", "set", "collector_number", "lang", "layout", "type_line", "oracle_id",
-                   "cmc", "color_identity", "legalities", "frame", "border_color", "finishes",
-                   "prices", "set_type", "digital", "keywords", "game_changer")
+REQUIRED_FIELDS = (
+    "name",
+    "set",
+    "collector_number",
+    "lang",
+    "layout",
+    "type_line",
+    "oracle_id",
+    "cmc",
+    "color_identity",
+    "legalities",
+    "frame",
+    "border_color",
+    "finishes",
+    "prices",
+    "set_type",
+    "digital",
+    "keywords",
+    "game_changer",
+)
 
 
 def missing_fields(card):
     """Champs de REQUIRED_FIELDS absents de la carte (format Scryfall modifié ?)."""
     return [f for f in REQUIRED_FIELDS if f not in card] + (
-        [] if "commander" in (card.get("legalities") or {}) else ["legalities.commander"])
+        [] if "commander" in (card.get("legalities") or {}) else ["legalities.commander"]
+    )

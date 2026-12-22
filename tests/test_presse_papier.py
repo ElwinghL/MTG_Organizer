@@ -1,5 +1,6 @@
 """Presse-papier : ordre des outils essayés et repli quand l'un échoue. Outils, sous-processus et tkinter factices :
 aucun vrai presse-papier n'est touché."""
+
 import subprocess
 import sys
 import unittest
@@ -14,18 +15,21 @@ class Copier(unittest.TestCase):
     def setUp(self):
         self.appels = []
         self.tk = mock.MagicMock()
-        for p in (mock.patch.object(pp.sys, "platform", "linux"),
-                  mock.patch.dict(sys.modules, {"tkinter": self.tk})):
+        for p in (mock.patch.object(pp.sys, "platform", "linux"), mock.patch.dict(sys.modules, {"tkinter": self.tk})):
             p.start()
             self.addCleanup(p.stop)
 
     def copier(self, outils, codes, texte="Lórien"):
         """outils : commandes présentes ; codes : code de retour de chacune (absente : 0)."""
+
         def lancer(cmd, input=None, **_):
             self.appels.append((cmd[0], input, _.get("env", {}).get("LC_ALL")))
             return subprocess.CompletedProcess(cmd, codes.get(cmd[0], 0))
-        with mock.patch.object(pp.shutil, "which", lambda c: f"/usr/bin/{c}" if c in outils else None), \
-                mock.patch.object(pp.subprocess, "run", lancer):
+
+        with (
+            mock.patch.object(pp.shutil, "which", lambda c: f"/usr/bin/{c}" if c in outils else None),
+            mock.patch.object(pp.subprocess, "run", lancer),
+        ):
             return pp.copier(texte)
 
     def test_outil_en_echec_passe_au_suivant(self):

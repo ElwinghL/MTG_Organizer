@@ -1,5 +1,6 @@
 """vault --reset : ce qui est supprimé, et quand. Vault, deck et index factices dans un dossier temporaire ;
 ni réseau ni écriture dans les données de l'utilisateur (index, jetons et liens Moxfield remplacés)."""
+
 import io
 import tempfile
 import unittest
@@ -33,15 +34,20 @@ class ResetDuVault(unittest.TestCase):
         for rel in [f"{x}/note.md" for x in LISTES] + list(HORS_LISTE):
             (self.vault / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.vault / rel).write_text("x", encoding="utf-8")
-        for p in (mock.patch.object(donnees, "get_token_index", return_value=({}, {})),
-                  mock.patch.object(cv, "moxfield_links", return_value={}),
-                  mock.patch.object(vn, "FIND", vn.FIND)):          # main() le remplace : rendu après le test
+        for p in (
+            mock.patch.object(donnees, "get_token_index", return_value=({}, {})),
+            mock.patch.object(cv, "moxfield_links", return_value={}),
+            mock.patch.object(vn, "FIND", vn.FIND),
+        ):  # main() le remplace : rendu après le test
             p.start()
             self.addCleanup(p.stop)
 
     def lancer(self, *opts, index=None):
-        with mock.patch.object(donnees, "get_shared_index", **(index or {"return_value": (ORACLE, {})})), \
-                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+        with (
+            mock.patch.object(donnees, "get_shared_index", **(index or {"return_value": (ORACLE, {})})),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
             cv.main(["--reset", "--oui", *opts, "--vault", str(self.vault), str(self.deck)])
 
     def restants(self):
@@ -67,7 +73,7 @@ class ResetDuVault(unittest.TestCase):
         # Coupure n'est plus levée (ou l'est avant la suppression) et le test échoue au lieu de passer à vide
         with mock.patch.object(config, "load_commanders", side_effect=Coupure), self.assertRaises(Coupure):
             self.lancer(*opts)
-        self.assertEqual([p.name for p in self.vault.iterdir() if p.name in LISTES], ["Decks"])   # recréé vide
+        self.assertEqual([p.name for p in self.vault.iterdir() if p.name in LISTES], ["Decks"])  # recréé vide
 
     def test_ne_supprime_que_les_dossiers_listes(self):
         self.reset_coupe()

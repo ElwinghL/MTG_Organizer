@@ -1,4 +1,5 @@
 """La suite ne lit ni n'écrit jamais la configuration de l'utilisateur (config/ du dépôt) : aide.py la redirige."""
+
 import unittest
 
 import aide

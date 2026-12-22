@@ -5,6 +5,7 @@ Mise à jour volontaire, quand on veut suivre un nouveau bulk Scryfall :
 Il lit l'index partagé de scryfall_data/ (à télécharger d'abord avec le lanceur) ; les tests, eux, ne lisent que
 l'extrait, hors ligne. Les résultats des tests peuvent changer avec le nouvel index : à relire avant de commiter.
 """
+
 import gzip
 import json
 import sys
@@ -37,9 +38,11 @@ def main():
     oracle, alias = dn.get_shared_index()
     # cartes maison (custom/) : données privées, hors du dépôt
     perso = {k for k, c in oracle.items() if c.get("custom")}
-    data = {"releve": date.today().isoformat(),
-            "oracle": {k: allege(c) for k, c in oracle.items() if k not in perso},
-            "alias": {a: n for a, n in alias.items() if n.lower() not in perso}}
+    data = {
+        "releve": date.today().isoformat(),
+        "oracle": {k: allege(c) for k, c in oracle.items() if k not in perso},
+        "alias": {a: n for a, n in alias.items() if n.lower() not in perso},
+    }
     with gzip.open(SORTIE, "wt", encoding="utf-8", compresslevel=9) as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     print(f"{SORTIE} : {len(data['oracle'])} cartes, {SORTIE.stat().st_size // 1024} Kio")

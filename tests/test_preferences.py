@@ -1,5 +1,6 @@
 """Préférences (config/sets_config.json) : lecture, erreurs, déplacements entre listes.
 Travaille sur un fichier temporaire : ta vraie configuration n'est jamais écrite."""
+
 import json
 import tempfile
 import unittest
@@ -38,7 +39,7 @@ class Lecture(AvecFichierTemporaire):
         self.assertEqual(cf.CONFIG_FILE.read_text(encoding="utf-8"), '{"favoris": ["sta",],}')
 
     def test_fichier_illisible_arrete_au_lieu_des_defauts(self):
-        cf.CONFIG_FILE.mkdir()                  # présent mais illisible : pas de défauts, qu'une sauvegarde réécrirait
+        cf.CONFIG_FILE.mkdir()  # présent mais illisible : pas de défauts, qu'une sauvegarde réécrirait
         with self.assertRaises(IsADirectoryError):
             cf.load_config()
 
@@ -48,8 +49,12 @@ class Lecture(AvecFichierTemporaire):
         self.assertEqual((cfg["bannis"], cfg["terrains"]), (["sld", "msh"], "sos"))
 
     def test_mauvais_types_arretent_sans_toucher_au_fichier(self):
-        for texte, cle in (('{"favoris": "sta"}', "favoris"), ('{"terrains": 3}', "terrains"),
-                           ('{"bannis": ["sld", 1]}', "bannis"), ('["sta"]', "objet JSON")):
+        for texte, cle in (
+            ('{"favoris": "sta"}', "favoris"),
+            ('{"terrains": 3}', "terrains"),
+            ('{"bannis": ["sld", 1]}', "bannis"),
+            ('["sta"]', "objet JSON"),
+        ):
             with self.subTest(texte):
                 self.ecrire(texte)
                 with self.assertRaises(SystemExit) as e:
@@ -107,9 +112,13 @@ class ImpressionsEtJetonsChoisis(AvecFichierTemporaire):
         self.assertEqual(cf.load_config()["jetons"], {})
 
     def test_entrees_mal_formees_arretent(self):
-        for texte, cle in (('{"impressions": {"a": ["x"]}}', "a"), ('{"impressions": {"b": ["sld", 1]}}', "b"),
-                           ('{"impressions": {"c": ["sld", "1", "2"]}}', "c"), ('{"jetons": {"k": ["t", "1"]}}', "k"),
-                           ('{"jetons": []}', "jetons")):
+        for texte, cle in (
+            ('{"impressions": {"a": ["x"]}}', "a"),
+            ('{"impressions": {"b": ["sld", 1]}}', "b"),
+            ('{"impressions": {"c": ["sld", "1", "2"]}}', "c"),
+            ('{"jetons": {"k": ["t", "1"]}}', "k"),
+            ('{"jetons": []}', "jetons"),
+        ):
             with self.subTest(texte):
                 self.ecrire(texte)
                 with self.assertRaises(SystemExit) as e:
@@ -127,13 +136,14 @@ class ImpressionsEtJetonsChoisis(AvecFichierTemporaire):
 
 class ListesDeSets(unittest.TestCase):
     """Opérations pures de l'éditeur des sets (sets_config), sur un dict."""
+
     CFG = {"favoris": ["sta", "sos"], "interdits": ["tmc"], "bannis": [], "terrains": "sos", "note": "gardée"}
 
     def test_ajout_deplace_et_retire_des_autres_listes(self):
         cfg, retraits = sc.ajouter_sets(self.CFG, "favoris", ["tmc", "sta"], position=1)
         self.assertEqual((cfg["favoris"], cfg["interdits"], cfg["note"]), (["tmc", "sta", "sos"], [], "gardée"))
         self.assertEqual(retraits, {"tmc": ["interdits"], "sta": []})
-        self.assertEqual(self.CFG["favoris"], ["sta", "sos"])            # l'original n'est pas modifié
+        self.assertEqual(self.CFG["favoris"], ["sta", "sos"])  # l'original n'est pas modifié
 
     def test_ajout_en_fin_et_retrait(self):
         cfg, _ = sc.ajouter_sets(self.CFG, "bannis", ["sld"])
@@ -146,13 +156,17 @@ class ListesDeSets(unittest.TestCase):
 
 class EditeurDesSets(AvecFichierTemporaire):
     """Entrée « sets » : sous-commandes argparse ; les anciens mots restent acceptés."""
+
     def setUp(self):
         super().setUp()
         import io
         from contextlib import redirect_stdout
         from unittest import mock
-        for p in (mock.patch.object(outils, "known_set_codes", return_value={"sta", "sos", "sld"}),
-                  redirect_stdout(io.StringIO())):
+
+        for p in (
+            mock.patch.object(outils, "known_set_codes", return_value={"sta", "sos", "sld"}),
+            redirect_stdout(io.StringIO()),
+        ):
             p.__enter__()
             self.addCleanup(p.__exit__, None, None, None)
 
@@ -179,10 +193,12 @@ class EditeurDesSets(AvecFichierTemporaire):
 
 class IndexAbsentPourLesSets(AvecFichierTemporaire):
     """Index absent ou périmé : la vérification des codes est sautée, et c'est dit."""
+
     def test_index_absent_codes_non_verifies(self):
         import io
         from contextlib import redirect_stdout
         from unittest import mock
+
         sortie = io.StringIO()
         with mock.patch.object(outils.donnees, "load_index", return_value=None), redirect_stdout(sortie):
             outils.sets(["favori", "ajouter", "zzz"])
@@ -193,11 +209,14 @@ class IndexAbsentPourLesSets(AvecFichierTemporaire):
         import io
         from contextlib import redirect_stdout
         from unittest import mock
+
         index = ({"sol ring": {"name": "Sol Ring", "prints": [{"set": "sld"}, {"set": "cmm"}]}}, {})
         sortie = io.StringIO()
-        with mock.patch.object(outils.donnees, "load_index", return_value=index), \
-                mock.patch.object(outils.donnees, "load_custom_cards", side_effect=AssertionError("cartes maison lues")), \
-                redirect_stdout(sortie):
+        with (
+            mock.patch.object(outils.donnees, "load_index", return_value=index),
+            mock.patch.object(outils.donnees, "load_custom_cards", side_effect=AssertionError("cartes maison lues")),
+            redirect_stdout(sortie),
+        ):
             self.assertEqual(outils.known_set_codes(), {"sld", "cmm"})
         self.assertEqual(sortie.getvalue(), "")
 
@@ -205,6 +224,7 @@ class IndexAbsentPourLesSets(AvecFichierTemporaire):
 def mock_stderr():
     import io
     from contextlib import redirect_stderr
+
     return redirect_stderr(io.StringIO())
 
 
@@ -228,15 +248,17 @@ class Commandants(AvecFichierTemporaire):
         cf.set_commander("A", [("Arzakon", "mbc", "33")])
         cf.set_commander("K", [("Karador, Ghost Chieftain", None, None)])
         cf.set_commander("A", [("Arzakon", "pmbc", "1")])
-        self.assertEqual(cf.load_commanders(), {"A": [["Arzakon", "PMBC", "1"]],
-                                                "K": [["Karador, Ghost Chieftain", "", ""]]})
+        self.assertEqual(
+            cf.load_commanders(), {"A": [["Arzakon", "PMBC", "1"]], "K": [["Karador, Ghost Chieftain", "", ""]]}
+        )
 
     def test_image_ignoree_a_la_lecture_et_gardee_a_l_ecriture(self):
         cf.COMMANDERS_FILE.write_text(json.dumps({"C": ["Chat", "", "", "custom/Chat.png"]}), encoding="utf-8")
         self.assertEqual(cf.load_commanders(), {"C": [["Chat", "", ""]]})
         cf.set_commander("C", [("Chat", "mbc", "1")])
-        self.assertEqual(json.loads(cf.COMMANDERS_FILE.read_text(encoding="utf-8"))["C"],
-                         ["Chat", "MBC", "1", "custom/Chat.png"])
+        self.assertEqual(
+            json.loads(cf.COMMANDERS_FILE.read_text(encoding="utf-8"))["C"], ["Chat", "MBC", "1", "custom/Chat.png"]
+        )
         self.assertEqual(cf.commander_image("C", "chat"), cf.ROOT / "custom/Chat.png")
         self.assertIsNone(cf.commander_image("C", "Autre"))
         self.assertIsNone(cf.commander_image("absent", "Chat"))
@@ -246,20 +268,25 @@ class Commandants(AvecFichierTemporaire):
 
     def test_partenaires_forme_double_et_images_par_carte(self):
         cf.COMMANDERS_FILE.write_text(json.dumps({"T": ["Thrasios", "", "", "img/t.png"]}), encoding="utf-8")
-        cf.set_commander("T", [("Thrasios", "c16", "1"), ("Tymna", "c16", "2")])         # plat -> double
+        cf.set_commander("T", [("Thrasios", "c16", "1"), ("Tymna", "c16", "2")])  # plat -> double
         self.assertEqual(self.lire()["T"], [["Thrasios", "C16", "1", "img/t.png"], ["Tymna", "C16", "2"]])
-        cf.set_commander("A", [("Arzakon", "mbc", "33")])                               # autre deck : T intact
+        cf.set_commander("A", [("Arzakon", "mbc", "33")])  # autre deck : T intact
         self.assertEqual(self.lire()["T"], [["Thrasios", "C16", "1", "img/t.png"], ["Tymna", "C16", "2"]])
-        cf.set_commander("T", [("Thrasios", "cmr", "9")])                               # double -> plat
+        cf.set_commander("T", [("Thrasios", "cmr", "9")])  # double -> plat
         self.assertEqual(self.lire()["T"], ["Thrasios", "CMR", "9", "img/t.png"])
 
     def test_fichier_mixte_forme_plate_et_double(self):
-        cf.COMMANDERS_FILE.write_text(json.dumps({"A": ["Arzakon", "MBC", "33"],
-                                                  "T": [["Thrasios", "C16", "1", "i.png"], ["Tymna", "C16", "2"]]}),
-                                      encoding="utf-8")
-        self.assertEqual(cf.load_commanders(), {"A": [["Arzakon", "MBC", "33"]],
-                                                "T": [["Thrasios", "C16", "1"], ["Tymna", "C16", "2"]]})
-        self.assertEqual(cf.commander_image("T", "Thrasios"), cf.ROOT / "i.png")       # une image par partenaire
+        cf.COMMANDERS_FILE.write_text(
+            json.dumps(
+                {"A": ["Arzakon", "MBC", "33"], "T": [["Thrasios", "C16", "1", "i.png"], ["Tymna", "C16", "2"]]}
+            ),
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            cf.load_commanders(),
+            {"A": [["Arzakon", "MBC", "33"]], "T": [["Thrasios", "C16", "1"], ["Tymna", "C16", "2"]]},
+        )
+        self.assertEqual(cf.commander_image("T", "Thrasios"), cf.ROOT / "i.png")  # une image par partenaire
         self.assertIsNone(cf.commander_image("T", "Tymna"))
 
     def test_json_invalide_arrete_sans_ecraser(self):

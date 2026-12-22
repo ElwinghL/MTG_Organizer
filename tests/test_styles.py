@@ -1,4 +1,5 @@
 """Styles de jeu (--style) : chaque recette repère sa carte témoin et laisse les cartes hors sujet."""
+
 import argparse
 import contextlib
 import io
@@ -102,13 +103,16 @@ class Recettes(unittest.TestCase):
     def test_artifacts_lit_le_type_pas_le_texte(self):
         th = styles.patterns(["artifacts"])
         self.assertTrue(styles.theme_hit(carte("Caillou", "Artifact", "{T}: Add {C}."), th))
-        self.assertFalse(styles.theme_hit(carte("Naturalisation", "Instant", "Destroy target artifact or enchantment."), th))
+        self.assertFalse(
+            styles.theme_hit(carte("Naturalisation", "Instant", "Destroy target artifact or enchantment."), th)
+        )
 
     def test_x_spells_lit_le_cout(self):
         c = {**carte("Boule", "Sorcery", "This spell deals damage to any target."), "cost": "{X}{R}"}
         self.assertTrue(styles.theme_hit(c, styles.patterns(["x-spells"])))
-        self.assertFalse(styles.theme_hit(carte("Choc", "Instant", "Deals 2 damage to any target."),
-                                          styles.patterns(["x-spells"])))
+        self.assertFalse(
+            styles.theme_hit(carte("Choc", "Instant", "Deals 2 damage to any target."), styles.patterns(["x-spells"]))
+        )
 
     def test_texte_nettoye_de_la_synergie(self):
         # synergie.relevance lit son propre texte (sans « Activate only as a sorcery ») : c'est lui qui compte

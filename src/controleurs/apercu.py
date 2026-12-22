@@ -22,6 +22,7 @@ Utilisation :
     lanceur.py apercu Kenrith         nom (ou début de nom) d'un deck, ou chemin
     lanceur.py apercu --port 8800 --refresh
 """
+
 import argparse
 import json
 import mimetypes
@@ -44,11 +45,13 @@ from vault_obsidian import lookup
 
 WEB = Path(__file__).resolve().parent.parent / "vues" / "web" / "apercu"
 # liste fermée : le serveur ne sert aucun autre fichier (pas de chemin construit à partir de l'URL)
-STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/apercu.css": ("apercu.css", "text/css; charset=utf-8"),
-          "/apercu.js": ("apercu.js", "text/javascript; charset=utf-8")}
+STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/apercu.css": ("apercu.css", "text/css; charset=utf-8"),
+    "/apercu.js": ("apercu.js", "text/javascript; charset=utf-8"),
+}
 ORIGINS = {"choisi": "choisi", "force": "forcé", "prefere": "préféré", "algo": "algo", "aucune": "sans impression"}
-STATE_LABELS = (("favori", "★ Favori"), ("neutre", "Neutre"),
-                ("deconseille", "⚠ Déconseillé"), ("banni", "⛔ Banni"))
+STATE_LABELS = (("favori", "★ Favori"), ("neutre", "Neutre"), ("deconseille", "⚠ Déconseillé"), ("banni", "⛔ Banni"))
 
 
 def deck_cards(path, find):
@@ -95,7 +98,9 @@ def all_tokens(oracle, find, links, prints):
 
 def parser():
     """Options de l'entrée « apercu » (leur aide est aussi celle du menu du lanceur)."""
-    ap = argparse.ArgumentParser(prog="lanceur.py apercu", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        prog="lanceur.py apercu", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("deck", nargs="?", help="nom (ou début de nom) d'un deck de decklist/, ou chemin")
     ap.add_argument("--port", type=int, default=8765, metavar="N", help="Port du serveur local (défaut 8765)")
     ap.add_argument("--refresh", action="store_true", help="Retélécharge les données Scryfall et MTGJSON")
@@ -113,7 +118,7 @@ def main(argv=None):
         sys.exit(str(e))
     if first is None:
         sys.exit("Aucun deck dans decklist/.")
-    hs.apply_config(config.load_config())        # sets et impressions choisis : homogeneise_sets ne la lit plus
+    hs.apply_config(config.load_config())  # sets et impressions choisis : homogeneise_sets ne la lit plus
     oracle, alias = donnees.get_shared_index()
     pindex = donnees.get_print_index()
     links, tprints = donnees.get_token_index()
@@ -160,7 +165,7 @@ def make_server(first, find, pindex, port, tok):
                 return self._send(403, "hôte refusé", "text/plain")
             try:
                 return self._get()
-            except (OSError, SystemExit) as e:   # SystemExit : config invalide (message : fichier et cause)
+            except (OSError, SystemExit) as e:  # SystemExit : config invalide (message : fichier et cause)
                 return self._send(500, str(e), "text/plain")
 
         def do_POST(self):
@@ -180,12 +185,21 @@ def make_server(first, find, pindex, port, tok):
                 return self._send(200, (WEB / fichier).read_bytes(), ctype)
             if u.path == "/api/session":
                 # le jeton n'est lisible que par la page elle-même : une autre origine ne peut pas lire la réponse
-                return self._json({"token": token, "premier": first.stem, "decks": [d.stem for d in donnees.deck_files()],
-                                   "etats": STATE_LABELS, "origines": ORIGINS})
+                return self._json(
+                    {
+                        "token": token,
+                        "premier": first.stem,
+                        "decks": [d.stem for d in donnees.deck_files()],
+                        "etats": STATE_LABELS,
+                        "origines": ORIGINS,
+                    }
+                )
             if u.path.startswith("/api/") and self.headers.get("X-Token") != token:
                 return self._send(403, "refusé", "text/plain")
             if u.path == "/api/jetons":
-                return self._json(ap.tokens_page(all_tokens(oracle, find, links, tprints), tprints, config.load_config()))
+                return self._json(
+                    ap.tokens_page(all_tokens(oracle, find, links, tprints), tprints, config.load_config())
+                )
             if u.path == "/api/token_prints":
                 if q.get("key") not in tprints:
                     return self._send(404, "jeton inconnu", "text/plain")
@@ -193,7 +207,7 @@ def make_server(first, find, pindex, port, tok):
             deck = deck_named(q["deck"]) if "deck" in q else first
             if deck is None:
                 return self._send(404, "deck introuvable", "text/plain")
-            if u.path == "/img_commandant":     # image locale d'un commandant maison (config/commandants.json)
+            if u.path == "/img_commandant":  # image locale d'un commandant maison (config/commandants.json)
                 p = config.commander_image(deck.stem, q.get("carte", ""))
                 if p is None or not p.is_file():
                     return self._send(404, f"image du commandant introuvable : {p}", "text/plain")
@@ -204,26 +218,34 @@ def make_server(first, find, pindex, port, tok):
                 table = config.load_commanders()
                 for c in reversed(names):
                     if not any(e[1].lower() == c.lower() for e in cards):
-                        _q, n, st, num = vo.commander_entry(deck.stem, c, table)   # hors de decklist/
+                        _q, n, st, num = vo.commander_entry(deck.stem, c, table)  # hors de decklist/
                         cards.insert(0, (1, n, st, num, find(n)))
                 main, side = cv.parse_deck(deck), cv.parse_deck(deck, side=True)
                 side_only = {e[1].lower() for e in side} - {e[1].lower() for e in main}
-                imgs = {n.lower(): f"/img_commandant?deck={quote(deck.stem)}&carte={quote(n)}"
-                        for n in names if config.commander_image(deck.stem, n)}
+                imgs = {
+                    n.lower(): f"/img_commandant?deck={quote(deck.stem)}&carte={quote(n)}"
+                    for n in names
+                    if config.commander_image(deck.stem, n)
+                }
                 # config relue à chaque requête (set ou impression changés depuis la page ou le menu) ; sous le
                 # verrou : apply_config vide puis remplit hs.FORCED_PRINTS, qu'une requête parallèle lirait vide
                 with lock:
                     cfg = config.load_config()
                     hs.apply_config(cfg)
-                    tokens = vo.deck_token_prints(main + side + [(1, n, None, None) for n in names], find,
-                                                  links, tprints, forced=cfg.get("jetons"))
+                    tokens = vo.deck_token_prints(
+                        main + side + [(1, n, None, None) for n in names],
+                        find,
+                        links,
+                        tprints,
+                        forced=cfg.get("jetons"),
+                    )
                     page = ap.deck_page(deck, cards, pindex, cfg, names, side_only, tokens, tprints, imgs)
                 return self._json(page)
             if u.path == "/api/prints":
                 card = find(q.get("card", ""))
                 if card is None or not card.get("prints"):
                     return self._send(404, "carte introuvable", "text/plain")
-                with lock:                      # même raison que /api/deck : classify lit les réglages de hs
+                with lock:  # même raison que /api/deck : classify lit les réglages de hs
                     cfg = config.load_config()
                     hs.apply_config(cfg)
                     sets = ap.card_prints(card, pindex, cfg)
@@ -273,15 +295,21 @@ def make_server(first, find, pindex, port, tok):
                         config.save_config(cfg)
                         names = deck_commanders(deck)
                         is_cmd = any((find(n) or {}).get("name") == card["name"] for n in names)
-                        if is_cmd:      # le partenaire garde son impression notée
+                        if is_cmd:  # le partenaire garde son impression notée
                             table = config.load_commanders()
-                            config.set_commander(deck.stem, [
-                                (card["name"].replace(" // ", " / "), code, num)
-                                if (find(n) or {}).get("name") == card["name"]
-                                else vo.commander_entry(deck.stem, n, table)[1:] for n in names])
+                            config.set_commander(
+                                deck.stem,
+                                [
+                                    (card["name"].replace(" // ", " / "), code, num)
+                                    if (find(n) or {}).get("name") == card["name"]
+                                    else vo.commander_entry(deck.stem, n, table)[1:]
+                                    for n in names
+                                ],
+                            )
                     img = pindex.get((code, num), ("", "", ""))[2]
-                    return self._send(200, json.dumps({"lines": lines, "img": img, "commandant": is_cmd}),
-                                      "application/json")
+                    return self._send(
+                        200, json.dumps({"lines": lines, "img": img, "commandant": is_cmd}), "application/json"
+                    )
             except (ValueError, KeyError, TypeError) as e:
                 return self._send(400, str(e), "text/plain")
             self._send(404, "introuvable", "text/plain")
@@ -298,8 +326,11 @@ def serve(first, find, pindex, port, tok):
     """Lance le serveur de make_server, ouvre la page et tourne jusqu'à Ctrl+C."""
     server = make_server(first, find, pindex, port, tok)
     url = f"http://127.0.0.1:{server.server_address[1]}/?deck={first.stem}"
-    print(f"\nPage interactive : {url}\nLes choix sont enregistrés dans {config.CONFIG_FILE} "
-          f"et dans decklist/.\nCtrl+C pour arrêter.", flush=True)
+    print(
+        f"\nPage interactive : {url}\nLes choix sont enregistrés dans {config.CONFIG_FILE} "
+        f"et dans decklist/.\nCtrl+C pour arrêter.",
+        flush=True,
+    )
     webbrowser.open(url)
     try:
         server.serve_forever()

@@ -6,6 +6,7 @@ place ; le rang ne sert qu'à départager (au plus 1 point).
 Usage : prof = profile(sorts, commandants), puis relevance(carte, prof) pour chaque candidate. Le profil est calculé une
 fois : parcourir l'oracle entier ne relit pas le deck à chaque carte.
 """
+
 import math
 import re
 from collections import Counter
@@ -13,8 +14,8 @@ from collections import Counter
 import styles
 from scryfall_bulk import creature_subtypes
 
-CREATURE_TYPES = set()   # types de créature de l'index (load_creature_types), sans les types de terrain
-TRIBAL = []              # types tribaux du deck en minuscules (option --tribal)
+CREATURE_TYPES = set()  # types de créature de l'index (load_creature_types), sans les types de terrain
+TRIBAL = []  # types tribaux du deck en minuscules (option --tribal)
 
 
 def strip_reminder(text):
@@ -48,11 +49,14 @@ def creature_words(c):
     found = set()
     for m in re.finditer(r"\b[A-Z][a-z']+\b", text):
         w = m.group()
-        if text[max(0, m.start() - 4):m.start()].lower() == "non-":
-            continue                        # [[Cartes/Drannith Ruins]] : « non-Human » exclut ce type, ne le cite pas
-        for cand in (w, w[:-1] if w.endswith("s") else None,
-                     w[:-3] + "f" if w.endswith("ves") else None,
-                     w[:-3] + "man" if w.endswith("men") else None):
+        if text[max(0, m.start() - 4) : m.start()].lower() == "non-":
+            continue  # [[Cartes/Drannith Ruins]] : « non-Human » exclut ce type, ne le cite pas
+        for cand in (
+            w,
+            w[:-1] if w.endswith("s") else None,
+            w[:-3] + "f" if w.endswith("ves") else None,
+            w[:-3] + "man" if w.endswith("men") else None,
+        ):
             if cand and cand in CREATURE_TYPES:
                 found.add(cand)
     return found
@@ -67,9 +71,11 @@ def cited_creature_types(spells):
         text = strip_reminder(c["text"])
         for w in sorted(creature_words(c)):
             t = re.escape(w)
-            if re.search(rf"\b(?:other|each|another|that's an?)\b(?: \w+(?:,| or| and))* {t}s?\b"
-                         rf"|(?<!non-)(?<!Non-)\b{t}s?(?: (?:creatures?|permanents?))? (?:you control|spells?|cards?)\b",
-                         text):
+            if re.search(
+                rf"\b(?:other|each|another|that's an?)\b(?: \w+(?:,| or| and))* {t}s?\b"
+                rf"|(?<!non-)(?<!Non-)\b{t}s?(?: (?:creatures?|permanents?))? (?:you control|spells?|cards?)\b",
+                text,
+            ):
                 out.setdefault(w.lower(), c["name"])
     return out
 
@@ -80,13 +86,23 @@ def cited_creature_types(spells):
 # encore une fois s'il le fait lui-même : il fixe le plan. Rappels compris (Earthbend pose des marqueurs).
 # (étiquette, motif de la carte, motif du deck, champ, poids)
 SIGNALS = [
-    ("combat", r"\bfights?\b|damage equal to (?:its|their) power", r"\bfights?\b|damage equal to (?:its|their) power",
-     "text", 6),
+    (
+        "combat",
+        r"\bfights?\b|damage equal to (?:its|their) power",
+        r"\bfights?\b|damage equal to (?:its|their) power",
+        "text",
+        6,
+    ),
     ("créatures", r"creatures? you control|target creature you control|creature spells?", r"Creature", "type", 2),
     ("mana par créature", r"for each creature you control", r"Creature", "type", 4),
     ("marqueurs +1/+1", r"\+1/\+1 counter", r"\+1/\+1 counter", "text", 4),
-    ("terrains", r"search your library for [^.]*lands?|put [^.]*lands? [^.]*onto the battlefield",
-     r"Landfall|lands? (?:you control )?enters?|search your library for [^.]*land", "text", 4),
+    (
+        "terrains",
+        r"search your library for [^.]*lands?|put [^.]*lands? [^.]*onto the battlefield",
+        r"Landfall|lands? (?:you control )?enters?|search your library for [^.]*land",
+        "text",
+        4,
+    ),
     ("cimetière", r"graveyard", r"graveyard", "text", 2),
     ("artefacts", r"\bartifacts?\b", r"Artifact", "type", 3),
     ("enchantements", r"\benchantments?\b", r"Enchantment", "type", 3),
@@ -95,14 +111,14 @@ SIGNALS = [
     ("évasion", r"can't be blocked", r"Creature", "type", 2),
 ] + [(tok, rf"\b{tok}\b", rf"\b{tok}\b", "text", 4) for tok in ("Food", "Treasure", "Clue", "Blood", "Map")]
 CMD_WEIGHT = 5
-TYPE_WEIGHT = 6        # type de créature du deck cité (Argoth et ses Bears)
-BASIC_WEIGHT = 3       # type de basique du deck cité (Gingerbread Cabin et ses Forests)
+TYPE_WEIGHT = 6  # type de créature du deck cité (Argoth et ses Bears)
+BASIC_WEIGHT = 3  # type de basique du deck cité (Gingerbread Cabin et ses Forests)
 # sorts (two_way) : un signal ne compte que si cette part du deck y répond ; sinon une mention isolée
 # (« artifact » dans un seul sort) s'additionne aux autres et une carte quelconque remonte
 MIN_SHARE = 0.15
 
 
-MIN_CITERS = 2         # type cité par une seule carte (Riders of Gavony : « Human creatures ») : pas un thème
+MIN_CITERS = 2  # type cité par une seule carte (Riders of Gavony : « Human creatures ») : pas un thème
 
 
 def _types(c):
@@ -120,28 +136,35 @@ def profile(spells, cmds=()):
 
     def share(rx, field):
         return sum(q for s, q in sp if re.search(rx, s[field], re.I)) / n
+
     ctext = "\n".join(m["text"] for m in cmds)
-    return {"spells": sp, "n": n,
-            "asks": {lb: share(drx, f) for lb, _, drx, f, _ in SIGNALS},          # le deck a ce que la carte demande
-            "gives": {lb: share(crx, "text") for lb, crx, _, _, _ in SIGNALS},    # le texte du deck demande ce motif
-            "cmd_does": {lb: f == "text" and bool(re.search(drx, ctext, re.I)) for lb, _, drx, f, _ in SIGNALS},
-            "cmd_asks": {lb: bool(re.search(crx, ctext, re.I)) for lb, crx, _, _, _ in SIGNALS},
-            "types": [(_types(s), q) for s, q in sp],
-            "cited": {t for t, k in citers.items() if k >= MIN_CITERS}}
+    return {
+        "spells": sp,
+        "n": n,
+        "asks": {lb: share(drx, f) for lb, _, drx, f, _ in SIGNALS},  # le deck a ce que la carte demande
+        "gives": {lb: share(crx, "text") for lb, crx, _, _, _ in SIGNALS},  # le texte du deck demande ce motif
+        "cmd_does": {lb: f == "text" and bool(re.search(drx, ctext, re.I)) for lb, _, drx, f, _ in SIGNALS},
+        "cmd_asks": {lb: bool(re.search(crx, ctext, re.I)) for lb, crx, _, _, _ in SIGNALS},
+        "types": [(_types(s), q) for s, q in sp],
+        "cited": {t for t, k in citers.items() if k >= MIN_CITERS},
+    }
 
 
 def traits(c, themes=()):
     """Ce que relevance lit d'une carte, indépendamment du deck : calculé une fois par carte (atelier : à l'ouverture
     du deck), puis score() ne fait que des comptes. themes : comme relevance."""
     t = c["text"].replace("Activate only as a sorcery", "")
-    return {"t": t, "words": creature_words(c),
-            # « creature type » seulement : « the chosen type » de Thran Portal est un type de terrain
-            "chosen": bool(re.search(r"\bcreature type\b", t, re.I)),
-            "theme": styles.theme_hit(c, themes, t),
-            "own": {x.lower() for x in creature_subtypes(c["type"])},
-            "asks": {lb for lb, crx, _, _, _ in SIGNALS if re.search(crx, t, re.I)},
-            "gives": {lb for lb, _, drx, f, _ in SIGNALS if re.search(drx, c[f], re.I)},
-            "rank": c.get("edhrec")}
+    return {
+        "t": t,
+        "words": creature_words(c),
+        # « creature type » seulement : « the chosen type » de Thran Portal est un type de terrain
+        "chosen": bool(re.search(r"\bcreature type\b", t, re.I)),
+        "theme": styles.theme_hit(c, themes, t),
+        "own": {x.lower() for x in creature_subtypes(c["type"])},
+        "asks": {lb for lb, crx, _, _, _ in SIGNALS if re.search(crx, t, re.I)},
+        "gives": {lb for lb, _, drx, f, _ in SIGNALS if re.search(drx, c[f], re.I)},
+        "rank": c.get("edhrec"),
+    }
 
 
 def relevance(c, prof, basic_counts=None, two_way=False, themes=()):
@@ -163,15 +186,15 @@ def score(tr, prof, basic_counts=None, two_way=False):
             score += TYPE_WEIGHT * min(1.0, 3 * k / prof["n"])
             why.append(", ".join(sorted(types)))
     if TRIBAL and tr["chosen"]:
-        score += TYPE_WEIGHT        # Cavern of Souls, Path of Ancestry : le type du deck tribal
+        score += TYPE_WEIGHT  # Cavern of Souls, Path of Ancestry : le type du deck tribal
         why.append("type choisi (tribal)")
     if tr["theme"]:
-        score += TYPE_WEIGHT                # le plan déclaré : la dévotion pour le deck des Chats
+        score += TYPE_WEIGHT  # le plan déclaré : la dévotion pour le deck des Chats
         why.append("thème du deck")
     if two_way:
         own = tr["own"]
         if own & set(TRIBAL):
-            score += TYPE_WEIGHT                # une Bear dans le deck d'Ayula (--tribal Bear)
+            score += TYPE_WEIGHT  # une Bear dans le deck d'Ayula (--tribal Bear)
             why.append(", ".join(sorted(own & set(TRIBAL))))
         elif own & prof["cited"]:
             # type que le deck cite sans être son tribal (Humans de Sigarda) : pèse selon les cartes de ce type
@@ -184,7 +207,7 @@ def score(tr, prof, basic_counts=None, two_way=False):
             score += BASIC_WEIGHT * min(1.0, k / 10)
             why.append(f"{b} ×{k}")
     k = sum((basic_counts or {}).values())
-    if k and re.search(r"\bbasic lands?\b", t, re.I):          # Blighted Woodland : cherche des basiques
+    if k and re.search(r"\bbasic lands?\b", t, re.I):  # Blighted Woodland : cherche des basiques
         score += BASIC_WEIGHT * min(1.0, k / 10)
         why.append(f"basiques ×{k}")
     floor = MIN_SHARE if two_way else 0.0

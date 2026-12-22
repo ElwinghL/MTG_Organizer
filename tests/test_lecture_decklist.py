@@ -3,6 +3,7 @@ lire les mêmes lignes de la même façon, y compris les lignes tordues de fixtu
 fixtures/moxfield_sideboard.txt est un vrai export Moxfield (Kenrith) avec sideboard, sans la ligne du
 commandant (il est donné au script par --commander), complété de deux cas :
 une carte à la fois dans le deck et au sideboard (Sol Ring), une carte foil au sideboard."""
+
 import unittest
 
 from aide import FIXTURES
@@ -58,6 +59,7 @@ class LectureManabase(unittest.TestCase):
     def test_maybeboard_sans_deux_points(self):
         import os
         import tempfile
+
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
             f.write("1 Sol Ring\nMaybeboard\n1 Mana Crypt\n")
         try:
@@ -76,8 +78,7 @@ class LectureHomogeneise(unittest.TestCase):
         self.assertEqual(self.par_nom["Counterspell"]["num"], "")
 
     def test_set_et_numero(self):
-        self.assertEqual((self.par_nom["Fire / Ice"]["set"], self.par_nom["Fire / Ice"]["num"]),
-                         ("MH2", "290"))
+        self.assertEqual((self.par_nom["Fire / Ice"]["set"], self.par_nom["Fire / Ice"]["num"]), ("MH2", "290"))
         self.assertEqual(self.par_nom["Erase (Not the Urza's Legacy One)"]["set"], "UNH")
 
     def test_sans_set(self):
@@ -142,8 +143,9 @@ class CommandantHorsDeLaDecklist(unittest.TestCase):
 
     def test_sorti_du_deck_principal(self):
         lignes = ["1 Karador, Ghost Chieftain (CMM) 342", "1 Sol Ring (CMM) 400", "SIDEBOARD:", "1 Krav (BBD) 4"]
-        self.assertEqual(hs.pop_commander(lignes, "karador, ghost chieftain"),
-                         ("1 Karador, Ghost Chieftain (CMM) 342", lignes[1:]))
+        self.assertEqual(
+            hs.pop_commander(lignes, "karador, ghost chieftain"), ("1 Karador, Ghost Chieftain (CMM) 342", lignes[1:])
+        )
 
     def test_double_face_et_sideboard_ignore(self):
         self.assertEqual(hs.pop_commander(["1 A / B (X) 1"], "A // B")[0], "1 A / B (X) 1")

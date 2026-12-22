@@ -1,5 +1,6 @@
 """Entrée « tts » : les étapes à copier (dos, liste, playmat) et leur déroulé. Index, deck et config/tts.json
 factices dans un dossier temporaire ; ni réseau, ni presse-papier, ni données de l'utilisateur."""
+
 import io
 import json
 import tempfile
@@ -13,10 +14,14 @@ from aide import carte
 from controleurs import config, donnees, presse_papier, tts
 from controleurs import vault as cv
 
-ORACLE = {c["name"].lower(): {**c, "prints": [], "oid": c["name"], "kw": []} for c in (
-    carte("Kenrith, the Returned King", "Legendary Creature — Human Noble", "", identity="WUBRG"),
-    carte("Sol Ring", "Artifact", "{T}: Add {C}{C}."),
-    carte("Island", "Basic Land — Island", "", produced="U"))}
+ORACLE = {
+    c["name"].lower(): {**c, "prints": [], "oid": c["name"], "kw": []}
+    for c in (
+        carte("Kenrith, the Returned King", "Legendary Creature — Human Noble", "", identity="WUBRG"),
+        carte("Sol Ring", "Artifact", "{T}: Add {C}{C}."),
+        carte("Island", "Basic Land — Island", "", produced="U"),
+    )
+}
 
 
 class Etapes(unittest.TestCase):
@@ -27,11 +32,13 @@ class Etapes(unittest.TestCase):
         (self.racine / "config").mkdir()
         self.deck = self.racine / "Kenrith.txt"
         self.deck.write_text("1 Sol Ring\n1 Island\n", encoding="utf-8")
-        for p in (mock.patch.object(donnees, "get_shared_index", return_value=(ORACLE, {})),
-                  mock.patch.object(donnees, "get_token_index", return_value=({}, {})),
-                  mock.patch.object(cv, "last_manabase_cmd", return_value=None),
-                  mock.patch.object(config, "load_commanders", return_value={}),
-                  mock.patch.object(tts, "ROOT", self.racine)):
+        for p in (
+            mock.patch.object(donnees, "get_shared_index", return_value=(ORACLE, {})),
+            mock.patch.object(donnees, "get_token_index", return_value=({}, {})),
+            mock.patch.object(cv, "last_manabase_cmd", return_value=None),
+            mock.patch.object(config, "load_commanders", return_value={}),
+            mock.patch.object(tts, "ROOT", self.racine),
+        ):
             p.start()
             self.addCleanup(p.stop)
 
@@ -52,7 +59,7 @@ class Etapes(unittest.TestCase):
 
     def test_sans_dos_ni_playmat(self):
         (l_dos, dos), (_, liste) = self.etapes()
-        self.assertIsNone(dos)                                     # rien à copier : seulement annoncé
+        self.assertIsNone(dos)  # rien à copier : seulement annoncé
         self.assertIn("aucune URL dans config/tts.json", l_dos)
         self.assertIn("« WUBRG »", l_dos)
 
@@ -64,10 +71,13 @@ class Etapes(unittest.TestCase):
             if isinstance(r, BaseException):
                 raise r
             return r
-        with mock.patch.object(donnees, "find_deck", return_value=self.deck), \
-                mock.patch("builtins.input", saisir), \
-                mock.patch.object(presse_papier, "copier", return_value=copie) as copier, \
-                redirect_stdout(sortie):
+
+        with (
+            mock.patch.object(donnees, "find_deck", return_value=self.deck),
+            mock.patch("builtins.input", saisir),
+            mock.patch.object(presse_papier, "copier", return_value=copie) as copier,
+            redirect_stdout(sortie),
+        ):
             code = tts.main(["Kenrith", "--commander", "Kenrith, the Returned King", *opts])
         return code, sortie.getvalue(), copier
 
@@ -85,7 +95,7 @@ class Etapes(unittest.TestCase):
             with self.subTest(type(arret).__name__):
                 code, sortie, copier = self.lancer(entrees=[arret])
                 self.assertEqual(code, 0)
-                copier.assert_called_once_with("https://dos")          # étape 1 seulement
+                copier.assert_called_once_with("https://dos")  # étape 1 seulement
                 self.assertIn("copié dans le presse-papier (xclip)", sortie)
 
     def test_presse_papier_indisponible_affiche_le_texte(self):
@@ -94,8 +104,10 @@ class Etapes(unittest.TestCase):
         self.assertIn("copie impossible (aucun outil de presse-papier), le voici :\nhttps://dos", sortie)
 
     def test_deck_introuvable_arrete(self):
-        with mock.patch.object(donnees, "find_deck", side_effect=ValueError("deck « X » : aucun")), \
-                self.assertRaises(SystemExit) as e:
+        with (
+            mock.patch.object(donnees, "find_deck", side_effect=ValueError("deck « X » : aucun")),
+            self.assertRaises(SystemExit) as e,
+        ):
             tts.main(["X"])
         self.assertIn("aucun", str(e.exception))
 

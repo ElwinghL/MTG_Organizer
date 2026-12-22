@@ -1,4 +1,5 @@
 """Chemins cliquables (OSC 8) : seulement vers un terminal, jamais dans une sortie redirigée."""
+
 import io
 import unittest
 from pathlib import Path
@@ -22,8 +23,7 @@ class Lien(unittest.TestCase):
     def test_terminal_lien_vers_le_chemin_absolu(self):
         with mock.patch("sys.stdout", FauxTerminal()):
             uri = Path("rapports/x.txt").resolve().as_uri()
-            self.assertEqual(sb.lien(Path("rapports/x.txt")),
-                             f"\033]8;;{uri}\033\\rapports/x.txt\033]8;;\033\\")
+            self.assertEqual(sb.lien(Path("rapports/x.txt")), f"\033]8;;{uri}\033\\rapports/x.txt\033]8;;\033\\")
 
 
 if __name__ == "__main__":

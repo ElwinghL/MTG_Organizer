@@ -1,6 +1,7 @@
 """Atelier : logique de l'accueil et de la fiche de deck, sans prompt_toolkit (vue : vues/atelier.py ; contrôleur :
 controleurs/atelier.py, qui lit et écrit les fichiers). Les écrans ne font qu'afficher ces sessions et leur passer
 les touches."""
+
 import argparse
 import re
 import shlex
@@ -13,8 +14,13 @@ import styles
 import synergie as syn
 
 # touche de la fiche -> (entrée lancée, libellé) ; c et m partent de la liste d'origine, les autres de decklist/
-ACTIONS = {"c": ("chaine", "chaîne complète"), "m": ("manabase", "manabase"), "e": ("equilibrage", "équilibrage"),
-           "v": ("homogeneise", "valider (impressions, decklist/, vault, presse-papier)"), "t": ("tts", "TTS")}
+ACTIONS = {
+    "c": ("chaine", "chaîne complète"),
+    "m": ("manabase", "manabase"),
+    "e": ("equilibrage", "équilibrage"),
+    "v": ("homogeneise", "valider (impressions, decklist/, vault, presse-papier)"),
+    "t": ("tts", "TTS"),
+}
 AJOUT = ("a", "ajouter des cartes")
 DEPUIS_ORIGINAUX = {"chaine", "manabase"}
 # l'atelier ouvre toujours les écrans à cocher (terrains, équilibrage), comme le faisait le menu
@@ -64,8 +70,11 @@ def completions_but(texte, ctypes, keywords):
     sorte, sep, nom = texte.lstrip().partition(" ")
     if not sep:
         return [(s, s) for s in [*fi.AVEC_NOM, *fi.SANS_NOM] if s.startswith(sorte.lower())]
-    noms = {"tribal": [(t, t) for t in ctypes], "mot-cle": [(k, k) for k in keywords],
-            "style": [(n, f"{n} · {lab}") for n, (lab, *_r) in styles.STYLES.items()]}.get(sorte.lower(), [])
+    noms = {
+        "tribal": [(t, t) for t in ctypes],
+        "mot-cle": [(k, k) for k in keywords],
+        "style": [(n, f"{n} · {lab}") for n, (lab, *_r) in styles.STYLES.items()],
+    }.get(sorte.lower(), [])
     cle = nom.strip().lower()
     hits = [(f"{sorte} {n}", lab) for n, lab in noms if cle in n.lower() or cle in lab.lower()]
     hits.sort(key=lambda h: (not h[0].split(" ", 1)[1].lower().startswith(cle), h[0]))
@@ -83,8 +92,11 @@ def commander_completions(text, cards):
         a = cards.get(first.strip())
         if a is None or not rs.allows_second(a):
             return []
-        hits = [n for n, c in cards.items() if n != first.strip() and all(w in n.lower() for w in words)
-                and rs.pair_problem(a, c) is None]
+        hits = [
+            n
+            for n, c in cards.items()
+            if n != first.strip() and all(w in n.lower() for w in words) and rs.pair_problem(a, c) is None
+        ]
     else:
         hits = [n for n, c in cards.items() if "Background" not in c["type"] and all(w in n.lower() for w in words)]
     hits.sort(key=lambda n: (not n.lower().startswith(key.strip().lower()), n))
@@ -128,14 +140,16 @@ def options_du_parseur(ap, prefixe="", sauf=()):
                 if any(isinstance(x, argparse._SubParsersAction) for x in sous._actions):
                     out += options_du_parseur(sous, nom + " ")
                     continue
-                params = [_arg(x) if not x.option_strings else f"[{x.option_strings[-1]} {_arg(x)}]".replace(" ]", "]")
-                          for x in sous._actions
-                          if x.help != argparse.SUPPRESS and "-h" not in x.option_strings]
+                params = [
+                    _arg(x) if not x.option_strings else f"[{x.option_strings[-1]} {_arg(x)}]".replace(" ]", "]")
+                    for x in sous._actions
+                    if x.help != argparse.SUPPRESS and "-h" not in x.option_strings
+                ]
                 out.append((nom, " ".join(params), choix.help or "", False))
             continue
         if not a.option_strings or a.help == argparse.SUPPRESS:
             continue
-        opt = next((o for o in a.option_strings if o.startswith("--")), a.option_strings[0])    # --libre, pas --no-lock
+        opt = next((o for o in a.option_strings if o.startswith("--")), a.option_strings[0])  # --libre, pas --no-lock
         if opt in ("-h", "--help") or opt in sauf:
             continue
         out.append((opt, _arg(a), a.help or "", isinstance(a, (argparse._AppendAction, argparse._ExtendAction))))
@@ -152,7 +166,7 @@ def pour_parseur(argv, ap):
 def commande(action, fiche, chemin, ap):
     """[entrée, deck, options...] lancée pour la touche action de la fiche ; ap : parseur de l'entrée."""
     entree = ACTIONS[action][0]
-    if entree == "homogeneise":                        # l'homogénéisation nomme son option --commandant
+    if entree == "homogeneise":  # l'homogénéisation nomme son option --commandant
         return [entree, str(chemin), "--commandant", " ; ".join(fiche["commandant"])]
     argv = pour_parseur(fi.options(fiche), ap)
     return [entree, str(chemin), *argv, *(["--interactif"] if entree in INTERACTIF else [])]
@@ -160,6 +174,7 @@ def commande(action, fiche, chemin, ap):
 
 class AccueilSession:
     """Liste des decks, puis « Nouveau deck » et « Outils » ; decks : [{"nom", "en_cours"}] triés par le contrôleur."""
+
     FIN = ("nouveau", "outils")
 
     def __init__(self, decks, choisi=None):
@@ -287,20 +302,40 @@ def contexte_synergie(opts, cmds, oracle, prefs, stem):
     syn.load_creature_types(oracle)
     syn.TRIBAL[:] = [t.strip().lower() for t in opts.tribal if t.strip()]
     banned = prefs["suggestions_bannies"].get(stem, []) + prefs["suggestions_bannies_partout"]
-    return {"cmds": cmds, "oracle": oracle, "identity": rs.identity(cmds) & set("WUBRG"),
-            "themes": eq.theme_patterns(opts), "banned": {n.lower() for n in banned},
-            "cmc": (opts.cout_min, opts.cout_max), "rule": rs.deck_rule(cmds),
-            # thèmes sans le tribal : la synergie a déjà son signal de type (comme l'équilibrage)
-            "plan": eq.theme_patterns(argparse.Namespace(**{**vars(opts), "tribal": []})), "traits": {},
-            "impulse": any(eq.EXILE_DECK_RE.search(m["text"]) for m in cmds)}
+    return {
+        "cmds": cmds,
+        "oracle": oracle,
+        "identity": rs.identity(cmds) & set("WUBRG"),
+        "themes": eq.theme_patterns(opts),
+        "banned": {n.lower() for n in banned},
+        "cmc": (opts.cout_min, opts.cout_max),
+        "rule": rs.deck_rule(cmds),
+        # thèmes sans le tribal : la synergie a déjà son signal de type (comme l'équilibrage)
+        "plan": eq.theme_patterns(argparse.Namespace(**{**vars(opts), "tribal": []})),
+        "traits": {},
+        "impulse": any(eq.EXILE_DECK_RE.search(m["text"]) for m in cmds),
+    }
 
 
 def synergie(ctx, cartes):
     """Suggestions par synergie pour le deck cartes ([(quantité, carte)]) : equilibrage.suggest_synergy."""
     keys = {c["name"].lower() for _, c in cartes} | {m["name"].lower() for m in ctx["cmds"]}
     colors = rs.mana_colors(ctx["cmds"], [c for _, c in cartes])
-    return eq.suggest_synergy(cartes, ctx["cmds"], ctx["oracle"], keys, ctx["identity"], ctx["themes"], ctx["banned"],
-                              ctx["cmc"], ctx["impulse"], ctx["rule"], colors, ctx["plan"], ctx["traits"])
+    return eq.suggest_synergy(
+        cartes,
+        ctx["cmds"],
+        ctx["oracle"],
+        keys,
+        ctx["identity"],
+        ctx["themes"],
+        ctx["banned"],
+        ctx["cmc"],
+        ctx["impulse"],
+        ctx["rule"],
+        colors,
+        ctx["plan"],
+        ctx["traits"],
+    )
 
 
 def jouables(oracle, identity):
@@ -311,7 +346,7 @@ def jouables(oracle, identity):
             continue
         vues.add(id(c))
         out.append(c)
-    return sorted(out, key=lambda c: (c.get("edhrec") or 10 ** 9, c["name"]))
+    return sorted(out, key=lambda c: (c.get("edhrec") or 10**9, c["name"]))
 
 
 # shortcut: la liste de gauche n'affiche que les MONTRES premières cartes du filtre (l'index en compte ~20 000) ;
@@ -332,8 +367,9 @@ class AjoutSession:
         self._maj()
 
     def _maj(self):
-        self.cartes = [(e["qty"], c) for e in mb.parse_lines("\n".join(self.lignes))
-                       if e["name"] and (c := self.find(e["name"]))]
+        self.cartes = [
+            (e["qty"], c) for e in mb.parse_lines("\n".join(self.lignes)) if e["name"] and (c := self.find(e["name"]))
+        ]
         self.au_deck = {c["name"] for _, c in self.cartes}
         self.droite = self._synergie(self.cartes)
         self.i["droite"] = min(self.i["droite"], max(len(self.droite) - 1, 0))

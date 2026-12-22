@@ -26,6 +26,7 @@ Options partagées avec la manabase (aussi lues par l'équilibrage) :
     --style NOM         style de jeu (aristocrats, voltron, tokens...) : ses cartes comptent dans le thème ;
                         répétable, liste dans src/styles.py
 """
+
 import argparse
 import json
 import sys
@@ -45,12 +46,19 @@ from scryfall_bulk import lien
 def chaine_parser():
     # allow_abbrev=False : une option de manabase (--sans-degats...) ne doit jamais passer pour l'abréviation
     # d'une option d'ici (--sans-equilibrage)
-    ap = argparse.ArgumentParser(prog="lanceur.py chaine", description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    ap = argparse.ArgumentParser(
+        prog="lanceur.py chaine",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+    )
     ap.add_argument("deck")
     ap.add_argument("--interactif", action="store_true")
-    ap.add_argument("--sans-equilibrage", action="store_true",
-                    help="Saute l'équilibrage (comptes par fonction, retraits / ajouts à cocher)")
+    ap.add_argument(
+        "--sans-equilibrage",
+        action="store_true",
+        help="Saute l'équilibrage (comptes par fonction, retraits / ajouts à cocher)",
+    )
     ap.add_argument("--no-homogeneise", action="store_true", help="Ne lance pas l'homogénéisation ensuite")
     ap.add_argument("--no-vault", action="store_true", help="Ne met pas à jour le vault Obsidian en fin de chaîne")
     ap.add_argument("--no-clipboard", action="store_true", help="Pas de copie dans le presse-papier")
@@ -63,15 +71,33 @@ def chaine_parser():
     ap.add_argument("--perte-vie", action="store_true", help="Synergie perte de PV")
     ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT", help="Type / mot-clé à favoriser")
     # équilibrage seulement : manabase_args ne le transmet pas, la manabase n'a pas de styles
-    ap.add_argument("--style", action="append", default=[], choices=list(styles.STYLES), metavar="NOM",
-                    help="Équilibrage : style de jeu (aristocrats, voltron, tokens... liste dans src/styles.py ; cumulable)")
-    ap.add_argument("--favoriser-type", action="append", default=[], choices=eq.CARD_TYPES, metavar="TYPE",
-                    help="Équilibrage : favorise ce type dans les ajouts (creature, instant, sorcery, artifact, "
-                         "enchantment, planeswalker, battle ; cumulable, le 1er donné en priorité ; sans effet sur "
-                         "les terrains : ce n'est pas un --mot-cle)")
-    ap.add_argument("--cout-min", type=int, metavar="N",
-                    help="Équilibrage : valeur de mana minimale des ajouts proposés (tous, ramp compris)")
-    ap.add_argument("--cout-max", type=int, metavar="N", help="Équilibrage : valeur de mana maximale des ajouts proposés")
+    ap.add_argument(
+        "--style",
+        action="append",
+        default=[],
+        choices=list(styles.STYLES),
+        metavar="NOM",
+        help="Équilibrage : style de jeu (aristocrats, voltron, tokens... liste dans src/styles.py ; cumulable)",
+    )
+    ap.add_argument(
+        "--favoriser-type",
+        action="append",
+        default=[],
+        choices=eq.CARD_TYPES,
+        metavar="TYPE",
+        help="Équilibrage : favorise ce type dans les ajouts (creature, instant, sorcery, artifact, "
+        "enchantment, planeswalker, battle ; cumulable, le 1er donné en priorité ; sans effet sur "
+        "les terrains : ce n'est pas un --mot-cle)",
+    )
+    ap.add_argument(
+        "--cout-min",
+        type=int,
+        metavar="N",
+        help="Équilibrage : valeur de mana minimale des ajouts proposés (tous, ramp compris)",
+    )
+    ap.add_argument(
+        "--cout-max", type=int, metavar="N", help="Équilibrage : valeur de mana maximale des ajouts proposés"
+    )
     return ap
 
 
@@ -136,8 +162,11 @@ def unexpected_error(what, exc):
     """Erreur que le code ne prévoit pas (KeyError...) : diagnostic lisible, puis la trace complète à joindre au
     signalement ; l'appelant reprend (menu, deck suivant). Les erreurs prévues arrêtent par sys.exit(message)."""
     import traceback
-    print(f"\n{what} : erreur inattendue, {type(exc).__name__} : {exc}\n"
-          "Trace à joindre au signalement du problème :", file=sys.stderr)
+
+    print(
+        f"\n{what} : erreur inattendue, {type(exc).__name__} : {exc}\nTrace à joindre au signalement du problème :",
+        file=sys.stderr,
+    )
     traceback.print_exception(exc)
     return f"ÉCHEC ({type(exc).__name__} : {exc})"
 
@@ -151,14 +180,15 @@ def valider(path, deck_name, cmds, no_clipboard=False, ask=input):
         rep = ""
     if rep not in ("o", "oui"):
         return False
-    homogeneisation([str(path), "--nom", deck_name] + commander_option(cmds)
-                    + (["--no-clipboard"] if no_clipboard else []))
+    homogeneisation(
+        [str(path), "--nom", deck_name] + commander_option(cmds) + (["--no-clipboard"] if no_clipboard else [])
+    )
     return True
 
 
 def afficher_manabase(res):
     """Rapport de la manabase dans la console (après chaque passage, relances de l'écran des terrains comprises)."""
-    print()                              # sépare le rapport des messages de progression
+    print()  # sépare le rapport des messages de progression
     for s, colr, ou in vt.manabase_lignes(res["report_json"]["rapport"]):
         if ou != "fichier":
             print(mb._c(colr, s) if colr else s, flush=True)
@@ -167,6 +197,7 @@ def afficher_manabase(res):
 class LandStore:
     """Écritures de l'écran des terrains (touches b, e, d, r, planchers, journal) et choix relus avant une relance :
     LandSession n'écrit rien elle-même."""
+
     ban_land = staticmethod(config.ban_land)
     exclude_land = staticmethod(config.exclude_land)
     unlock_land = staticmethod(config.unlock_land)
@@ -177,6 +208,7 @@ class LandStore:
 
     def __init__(self, stem, cmds, args):
         from journal_choix import Journal
+
         self._journal = Journal("terrains", stem, cmds, args, config.ecrire_journal)
 
     def journal(self, lignes):
@@ -188,10 +220,13 @@ def write_manabase(stem, res):
     (rapport, liste proposée)."""
     rep_dir = donnees.reports_dir()
     report = rep_dir / f"{stem}.manabase.txt"
-    report.write_text("\n".join(s for s, _, ou in vt.manabase_lignes(res["report_json"]["rapport"])
-                                 if ou != "console") + "\n", encoding="utf-8")
+    report.write_text(
+        "\n".join(s for s, _, ou in vt.manabase_lignes(res["report_json"]["rapport"]) if ou != "console") + "\n",
+        encoding="utf-8",
+    )
     (rep_dir / f"{stem}.manabase.json").write_text(
-        json.dumps(res["report_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        json.dumps(res["report_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
     prop = rep_dir / f"{stem}.manabase_proposee.txt"
     prop.write_text("\n".join(res["proposal"]) + "\n", encoding="utf-8")
     return report, prop
@@ -200,6 +235,7 @@ def write_manabase(stem, res):
 class EqStore:
     """Écritures des écrans d'équilibrage (touches b, e, c, journal) et choix relus à chaque bilan :
     EquilibrageSession n'écrit rien elle-même."""
+
     ban_suggestion_all = staticmethod(config.ban_suggestion_all)
     ban_suggestion = staticmethod(config.ban_suggestion)
     mark_core = staticmethod(config.mark_core)
@@ -208,6 +244,7 @@ class EqStore:
 
     def __init__(self, stem, cmds, opts):
         from journal_choix import Journal
+
         self._journal = Journal("equilibrage", stem, cmds, opts, config.ecrire_journal)
 
     def journal(self, ecran, lignes):
@@ -225,7 +262,8 @@ def equilibrer(path, stem, cmds, cards, alias, opts, target, interactive):
     data = s.report()
     report.write_text("\n".join(vt.equilibrage_lignes(data)) + "\n", encoding="utf-8")
     report.with_suffix(".json").write_text(
-        json.dumps(eq.report_json(data, cmds, opts), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        json.dumps(eq.report_json(data, cmds, opts), ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
     print(f"Rapport d'équilibrage : {lien(report)}")
     if not interactive:
         return None
@@ -243,7 +281,7 @@ def manabase(argv):
     """Manabase seule (ou un passage de la chaîne, --chaine : la chaîne valide elle-même)."""
     args = mb.parser().parse_args(argv)
     deck_path = Path(args.deck).resolve()
-    deck_name = args.nom or deck_path.name        # rapports, decklist/ et vault gardent le nom du deck
+    deck_name = args.nom or deck_path.name  # rapports, decklist/ et vault gardent le nom du deck
     if not deck_path.exists():
         sys.exit(f"Fichier introuvable : {deck_path}")
     donnees.download_bulk_file(force_refresh=args.refresh)
@@ -288,10 +326,11 @@ def equilibrage(argv):
         # homogénéisation validée : elle écrit decklist/ et copie elle-même la liste finale
         if a.interactif and valider(new, deck_path.name, cmds, a.no_clipboard):
             return 0
-    if not a.no_clipboard:                 # liste finale : la modifiée, sinon celle analysée
+    if not a.no_clipboard:  # liste finale : la modifiée, sinon celle analysée
         how = presse_papier.copier((new or deck_path).read_text(encoding="utf-8"))
-        print(f"Liste copiée dans le presse-papier ({how})." if how
-              else "Presse-papier indisponible : liste non copiée.")
+        print(
+            f"Liste copiée dans le presse-papier ({how})." if how else "Presse-papier indisponible : liste non copiée."
+        )
     return 0
 
 
@@ -309,8 +348,9 @@ def homogeneisation(argv):
     donnees.download_bulk_file(force_refresh=a.refresh)
     motif = donnees.art_search(a.illustration, refresh=a.refresh) if a.illustration else (None, None)
     oracle, alias = donnees.get_shared_index()
-    res = hs.homogenise(a, in_path.read_text(encoding="utf-8"), in_path.stem, oracle, alias, motif,
-                        donnees.scryfall_fuzzy_name)
+    res = hs.homogenise(
+        a, in_path.read_text(encoding="utf-8"), in_path.stem, oracle, alias, motif, donnees.scryfall_fuzzy_name
+    )
     dest = Path(a.sortie) if a.sortie else donnees.decklist_dir()
     dest.mkdir(parents=True, exist_ok=True)
     rep_dir = donnees.reports_dir()
@@ -318,21 +358,22 @@ def homogeneisation(argv):
     sets_path = rep_dir / f"{in_path.stem}.sets_choisis.txt"
     illus_path = rep_dir / f"{in_path.stem}.illustration.txt"
     path = dest / (a.nom or in_path.name)
-    deck = path.stem                     # nom du deck : le commandant y est noté, jamais sous « X.homogene »
+    deck = path.stem  # nom du deck : le commandant y est noté, jamais sous « X.homogene »
     copie = path.resolve() == in_path.resolve() and not a.ecraser
-    if copie:                            # ne jamais écraser l'entrée ; la copie va dans rapports/ : dans decklist/,
-        path = rep_dir / f"{deck}.homogene{path.suffix}"     # deck_files la prendrait pour un deck
+    if copie:  # ne jamais écraser l'entrée ; la copie va dans rapports/ : dans decklist/,
+        path = rep_dir / f"{deck}.homogene{path.suffix}"  # deck_files la prendrait pour un deck
     if not a.sans_rapports:
         sets_path.write_text(vt.sets_choisis_texte(res["rapport"]), encoding="utf-8")
         report_path.write_text(vt.homogeneisation_texte(res["rapport"]), encoding="utf-8")
         (rep_dir / f"{in_path.stem}.homogeneisation.json").write_text(
-            json.dumps(res["rapport_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            json.dumps(res["rapport_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+        )
         if res["illustration"] is not None:
             illus_path.write_text("\n".join(res["illustration"]) + "\n", encoding="utf-8")
-    if res["commandants"]:               # config/commandants.json, éditable aussi depuis la page d'aperçu
+    if res["commandants"]:  # config/commandants.json, éditable aussi depuis la page d'aperçu
         config.set_commander(deck, res["commandants"])
     text = "\n".join(res["lignes"]) + "\n"
-    donnees.ecrire_texte(path, text)              # decklist/ : jamais laissée vide ou coupée
+    donnees.ecrire_texte(path, text)  # decklist/ : jamais laissée vide ou coupée
     hs.bilan_final(res)
     if not a.sans_rapports:
         hs.info(f"Sets choisis      : {lien(sets_path)}")
@@ -343,21 +384,24 @@ def homogeneisation(argv):
     if not a.no_clipboard:
         how = presse_papier.copier(text)
         if how:
-            hs.success(f"Decklist à jour copiée dans le presse-papier ({len(res['lignes'])} "
-                       f"lignes, via {how}) : colle-la directement dans Moxfield.")
+            hs.success(
+                f"Decklist à jour copiée dans le presse-papier ({len(res['lignes'])} "
+                f"lignes, via {how}) : colle-la directement dans Moxfield."
+            )
         else:
-            hs.warn("Impossible de copier dans le presse-papier (aucun outil trouvé) : "
-                    f"ouvre {path} et copie son contenu.")
+            hs.warn(
+                f"Impossible de copier dans le presse-papier (aucun outil trouvé) : ouvre {path} et copie son contenu."
+            )
     if a.no_vault:
         return
-    if copie:                            # le deck d'entrée est inchangé ; la copie n'a pas de note dans le vault
+    if copie:  # le deck d'entrée est inchangé ; la copie n'a pas de note dans le vault
         hs.info("\nVault Obsidian inchangé : la liste d'entrée n'a pas été modifiée (--ecraser pour la remplacer).")
         return
     hs.info("\nMise à jour du vault Obsidian ...")
     try:
         vault.main([str(path), "--cartes", "--rulings"])
     except SystemExit as e:
-        if e.code not in (None, 0):       # comme avant : decklist/ est écrite, le vault seul a échoué
+        if e.code not in (None, 0):  # comme avant : decklist/ est écrite, le vault seul a échoué
             hs.warn(f"Vault Obsidian : échec ({e.code}).")
 
 
@@ -367,7 +411,7 @@ def chaine(argv):
     deck = Path(a.deck).resolve()
     if not deck.exists():
         sys.exit(f"Fichier introuvable : {deck}")
-    if not a.commander:                  # avant manabase_args : la manabase et l'homogénéisation le reçoivent
+    if not a.commander:  # avant manabase_args : la manabase et l'homogénéisation le reçoivent
         oracle, alias = donnees.get_shared_index()
         a.commander = commander_from_list(deck, _cards(oracle), alias)
     fwd = manabase_args(a, rest)
@@ -390,27 +434,41 @@ def chaine(argv):
             avant, apres = (mb.list_needs(read_entries(x), cmds, cards, alias, target) for x in (prop, new or prop))
             why = (mb.needs_change(avant, apres) if new is not None else []) + over
             if why:
-                print(f"\nCourbe changée ou deck trop long ({' ; '.join(why)}) : relance de la manabase sur "
-                      f"{(new or prop).name} ...\n", flush=True)
+                print(
+                    f"\nCourbe changée ou deck trop long ({' ; '.join(why)}) : relance de la manabase sur "
+                    f"{(new or prop).name} ...\n",
+                    flush=True,
+                )
                 manabase(["--chaine", str(new or prop), *fwd, "--nom", deck.name])
             else:
-                print(f"\nCourbe presque inchangée (MV moyenne {avant['avg_mv']:.2f} → {apres['avg_mv']:.2f}, "
-                      f"{apres['terrains']} terrains conseillés) : manabase gardée.\n", flush=True)
+                print(
+                    f"\nCourbe presque inchangée (MV moyenne {avant['avg_mv']:.2f} → {apres['avg_mv']:.2f}, "
+                    f"{apres['terrains']} terrains conseillés) : manabase gardée.\n",
+                    flush=True,
+                )
                 prop.write_text(new.read_text(encoding="utf-8"), encoding="utf-8")
     if a.no_homogeneise:
         print("Les cartes ajoutées n'ont pas de set : lance l'homogénéisation pour harmoniser les impressions.")
         return 0
     print(f"\nHomogénéisation des impressions ({prop.name}) ...\n", flush=True)
-    homogeneisation([str(prop), "--nom", deck.name] + commander_option(cmds)
-                    + (["--no-clipboard"] if a.no_clipboard else []) + (["--no-vault"] if a.no_vault else []))
+    homogeneisation(
+        [str(prop), "--nom", deck.name]
+        + commander_option(cmds)
+        + (["--no-clipboard"] if a.no_clipboard else [])
+        + (["--no-vault"] if a.no_vault else [])
+    )
     return 0
 
 
 # --- Relance de tous les decks de decklist/ ---------------------------------------------------------------------
 ROOT = Path(__file__).resolve().parents[2]
 HISTORY_FILE = ROOT / "vault" / ".historique.jsonl"
-DROP = {"--no-vault", "--no-homogeneise", "--no-clipboard",      # chaîne complète forcée
-        "--interactif", "--sans-equilibrage"                      # équilibrage : décidé par --sans-equilibrage ici
+DROP = {
+    "--no-vault",
+    "--no-homogeneise",
+    "--no-clipboard",  # chaîne complète forcée
+    "--interactif",
+    "--sans-equilibrage",  # équilibrage : décidé par --sans-equilibrage ici
 }
 RELANCE_DOC = """Relance la chaîne complète (manabase -> équilibrage -> impressions -> vault Obsidian) sur TOUS les
 decks de decklist/.
@@ -441,12 +499,13 @@ def last_manabase(hist, deck):
     """Options (liste) du dernier lancement de la chaîne ou de la manabase pour ce deck, ou None."""
     for e in reversed(hist):
         cmd = e.get("cmd", [])
-        i = next((k for k, a in enumerate(cmd) if a in _DECK_ENTRIES or a.endswith(("/chaine.py", "/manabase.py"))),
-                 None)
+        i = next(
+            (k for k, a in enumerate(cmd) if a in _DECK_ENTRIES or a.endswith(("/chaine.py", "/manabase.py"))), None
+        )
         if i is None or i + 1 >= len(cmd) or cmd[i + 1].startswith("--"):
             continue
         if Path(cmd[i + 1]).name.lower() == deck.name.lower():
-            return [a for a in cmd[i + 2:] if a not in DROP]
+            return [a for a in cmd[i + 2 :] if a not in DROP]
     return None
 
 
@@ -454,6 +513,7 @@ def merge_options(hist, extra):
     """Options de l'historique complétées par --opts de la relance : chaque option est prise avec ses valeurs (mots
     suivants sans --), et une option donnée dans --opts remplace celle de l'historique (sinon « --taille 100 » et
     « --taille 99 » donnaient « --taille 100 99 »)."""
+
     def groups(words):
         out = []
         for w in words:
@@ -462,6 +522,7 @@ def merge_options(hist, extra):
             else:
                 out[-1].append(w)
         return out
+
     extra_g = groups(extra)
     given = {g[0].split("=", 1)[0] for g in extra_g}
     return [w for g in groups(hist) if g[0].split("=", 1)[0] not in given for w in g] + [w for g in extra_g for w in g]
@@ -470,14 +531,23 @@ def merge_options(hist, extra):
 def log(cmd):
     """Historise un lancement dans vault/.historique.jsonl (lu par le vault et par la relance)."""
     import datetime
+
     try:
         HISTORY_FILE.parent.mkdir(exist_ok=True)
         with open(HISTORY_FILE, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"date": datetime.datetime.now().isoformat(timespec="seconds"),
-                                "cmd": [str(a) for a in cmd]}, ensure_ascii=False) + "\n")
-    except OSError as e:                 # le lancement continue ; seule la relance perdra ces options
-        print(f"Attention : lancement non historisé dans {HISTORY_FILE} ({e}) ; la relance ne retrouvera pas "
-              "ces options.", file=sys.stderr)
+            f.write(
+                json.dumps(
+                    {"date": datetime.datetime.now().isoformat(timespec="seconds"), "cmd": [str(a) for a in cmd]},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+    except OSError as e:  # le lancement continue ; seule la relance perdra ces options
+        print(
+            f"Attention : lancement non historisé dans {HISTORY_FILE} ({e}) ; la relance ne retrouvera pas "
+            "ces options.",
+            file=sys.stderr,
+        )
 
 
 def deck_command(deck, full, sans_equilibrage):
@@ -487,13 +557,19 @@ def deck_command(deck, full, sans_equilibrage):
 
 def relance_parser():
     """Options de l'entrée « relance » (leur aide est aussi celle du menu du lanceur)."""
-    ap = argparse.ArgumentParser(prog="lanceur.py relance", description=RELANCE_DOC,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dry", action="store_true", help="Affiche ce qui serait relancé (decks et options) sans rien exécuter")
-    ap.add_argument("--seulement", nargs="+", default=[], metavar="NOM",
-                    help="Seulement les decks dont le nom contient ce texte")
+    ap = argparse.ArgumentParser(
+        prog="lanceur.py relance", description=RELANCE_DOC, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument(
+        "--dry", action="store_true", help="Affiche ce qui serait relancé (decks et options) sans rien exécuter"
+    )
+    ap.add_argument(
+        "--seulement", nargs="+", default=[], metavar="NOM", help="Seulement les decks dont le nom contient ce texte"
+    )
     ap.add_argument("--sauf", nargs="+", default=[], metavar="NOM", help="Tous sauf ceux dont le nom contient ce texte")
-    ap.add_argument("--opts", default="", metavar='"OPTIONS"', help="Options ajoutées à tous les decks, ex. \"--sans-degats\"")
+    ap.add_argument(
+        "--opts", default="", metavar='"OPTIONS"', help='Options ajoutées à tous les decks, ex. "--sans-degats"'
+    )
     ap.add_argument("--stop", action="store_true", help="S'arrête au premier échec (sinon continue et récapitule)")
     ap.add_argument("--sans-equilibrage", action="store_true", help="Saute l'équilibrage (sinon interactif)")
     return ap
@@ -502,9 +578,10 @@ def relance_parser():
 def relance(argv):
     import shlex
     import time
+
     ap = relance_parser()
     args, i = [], 0
-    while i < len(argv):                   # --opts "--x" : valeur commençant par -- acceptée
+    while i < len(argv):  # --opts "--x" : valeur commençant par -- acceptée
         if argv[i] == "--opts" and i + 1 < len(argv):
             args.append("--opts=" + argv[i + 1])
             i += 2
@@ -531,10 +608,13 @@ def relance(argv):
     for d in decks:
         if d.stem in fiches:
             opts, tag = fiche.options(fiches[d.stem]), ""
-        else:                # deck arrivé après la migration : son dernier lancement vaut mieux que rien
+        else:  # deck arrivé après la migration : son dernier lancement vaut mieux que rien
             opts = last_manabase(hist, d)
-            tag = ("   [sans fiche : options de l'historique]" if opts is not None
-                   else "   [ni fiche ni historique : options par défaut]")
+            tag = (
+                "   [sans fiche : options de l'historique]"
+                if opts is not None
+                else "   [ni fiche ni historique : options par défaut]"
+            )
         plan.append((d, tag, merge_options(opts or [], extra)))
     print(f"{len(plan)} deck(s) à relancer (chaîne complète) :\n")
     for d, tag, full in plan:
@@ -545,20 +625,23 @@ def relance(argv):
     res, t0 = [], time.time()
     for n, (d, _opts, full) in enumerate(plan, 1):
         argv_deck = deck_command(d, full, a.sans_equilibrage)
-        print(f"\n{'=' * 78}\n[{n}/{len(plan)}] {d.stem}\n$ lanceur.py chaine {d.name} "
-              f"{' '.join(shlex.quote(x) for x in full)}\n{'=' * 78}", flush=True)
+        print(
+            f"\n{'=' * 78}\n[{n}/{len(plan)}] {d.stem}\n$ lanceur.py chaine {d.name} "
+            f"{' '.join(shlex.quote(x) for x in full)}\n{'=' * 78}",
+            flush=True,
+        )
         log(["chaine"] + [x for x in argv_deck if x != "--no-clipboard"])
         t = time.time()
         try:
             chaine(argv_deck)
             st = "ok"
-        except SystemExit as e:          # un deck en échec n'arrête pas les suivants (sauf --stop)
+        except SystemExit as e:  # un deck en échec n'arrête pas les suivants (sauf --stop)
             st = "ok" if e.code in (None, 0) else f"ÉCHEC ({e.code})"
         except KeyboardInterrupt:
             print("\nInterrompu.")
             res.append((d.stem, "interrompu", time.time() - t))
             break
-        except Exception as e:           # bug : trace affichée, le deck suivant est traité quand même
+        except Exception as e:  # bug : trace affichée, le deck suivant est traité quand même
             st = unexpected_error(d.stem, e)
         res.append((d.stem, st, time.time() - t))
         if st != "ok" and a.stop:

@@ -1,4 +1,5 @@
 """Symboles de mana (pips), symboles « durs » et besoins Karsten."""
+
 import unittest
 
 import aide  # noqa: F401  (accès à src/)

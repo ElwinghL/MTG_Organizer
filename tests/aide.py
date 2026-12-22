@@ -1,4 +1,5 @@
 """Outils communs aux tests : accès à src/ et fabrique de cartes au format de l'index Scryfall."""
+
 import importlib.util
 import sys
 import unittest
@@ -39,9 +40,19 @@ AVEC_PT = unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
 
 
 def carte(name, type_line, text, produced="", identity=None, legal=True, gc=False, edhrec=None):
-    return {"name": name, "type": type_line, "cost": "", "cmc": 0, "text": text,
-            "produced": set(produced), "identity": set(identity if identity is not None else produced),
-            "legal": legal, "gc": gc, "mdfc_land": False, "edhrec": edhrec}
+    return {
+        "name": name,
+        "type": type_line,
+        "cost": "",
+        "cmc": 0,
+        "text": text,
+        "produced": set(produced),
+        "identity": set(identity if identity is not None else produced),
+        "legal": legal,
+        "gc": gc,
+        "mdfc_land": False,
+        "edhrec": edhrec,
+    }
 
 
 def index_reel():
@@ -50,8 +61,11 @@ def index_reel():
     import unittest
 
     from controleurs import donnees
+
     idx = donnees.get_shared_index(lecture_seule=True)
     if idx is None:
-        raise unittest.SkipTest(f"index Scryfall absent ou périmé ({donnees.CACHE_FILE.parent}) : "
-                                "lancer la chaîne une fois pour le reconstruire")
+        raise unittest.SkipTest(
+            f"index Scryfall absent ou périmé ({donnees.CACHE_FILE.parent}) : "
+            "lancer la chaîne une fois pour le reconstruire"
+        )
     return idx

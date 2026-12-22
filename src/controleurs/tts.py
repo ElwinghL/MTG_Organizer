@@ -15,6 +15,7 @@ Utilisation :
     lanceur.py tts Kenrith --commander "Kenrith, the Returned King"
     lanceur.py tts Kenrith --no-clipboard    affiche au lieu de copier
 """
+
 import argparse
 import contextlib
 import io
@@ -40,25 +41,34 @@ def choose_deck(files):
 
 def steps(deck_file, explicit_commander=None):
     """[(libellé, texte à copier)] : dos, liste, puis playmat s'il existe."""
-    with contextlib.redirect_stdout(io.StringIO()):          # messages d'index : inutiles ici
+    with contextlib.redirect_stdout(io.StringIO()):  # messages d'index : inutiles ici
         oracle, alias = donnees.get_shared_index()
         links, prints = donnees.get_token_index()
     find = lambda n: vo.lookup(oracle, alias, n)
     stem = deck_file.stem
-    names, ccards = cv.deck_commander(stem, explicit_commander, cv.last_manabase_cmd(deck_file),
-                                      oracle, find)
+    names, ccards = cv.deck_commander(stem, explicit_commander, cv.last_manabase_cmd(deck_file), oracle, find)
     cards, side = cv.parse_deck(deck_file), cv.parse_deck(deck_file, side=True)
-    tokens = vo.deck_tokens(cards + side + [(1, n, None, None) for n in names], find, links, prints,
-                            forced=config.load_config().get("jetons"))
+    tokens = vo.deck_tokens(
+        cards + side + [(1, n, None, None) for n in names],
+        find,
+        links,
+        prints,
+        forced=config.load_config().get("jetons"),
+    )
     lines, custom = vo.tts_list(names, cards, find, side, tokens, stem, config.load_commanders())
     identity = vo.deck_identity(ccards, []) if ccards else None
     urls = cv.tts_urls(identity, stem, ROOT / "config")
     label = f"Liste de {stem} ({'commandant : ' + ' ; '.join(names) if names else 'commandant inconnu'})"
     if custom:
         label += f" ; cartes maison à ajouter à la main : {', '.join(custom)}"
-    out = [("Dos de carte", urls["dos"]) if urls.get("dos")
-           else ("Dos de carte : aucune URL dans config/tts.json pour ce deck ni pour l'identité "
-                 f"« {identity or '?'} »", None)]
+    out = [
+        ("Dos de carte", urls["dos"])
+        if urls.get("dos")
+        else (
+            f"Dos de carte : aucune URL dans config/tts.json pour ce deck ni pour l'identité « {identity or '?'} »",
+            None,
+        )
+    ]
     out.append((label, "\n".join(lines) + "\n"))
     if urls.get("playmat"):
         out.append(("Playmat (commande à coller dans le chat TTS)", f"playmat {urls['playmat']}"))
@@ -67,9 +77,13 @@ def steps(deck_file, explicit_commander=None):
 
 def parser():
     """Options de l'entrée « tts » (leur aide est aussi celle du menu du lanceur)."""
-    ap = argparse.ArgumentParser(prog="lanceur.py tts", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        prog="lanceur.py tts", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("deck", nargs="?", help="nom (ou début de nom) d'un deck de decklist/, ou chemin")
-    ap.add_argument("--commander", metavar="NOM", help="Commandant (sinon déduit de l'historique ou du rapport de manabase)")
+    ap.add_argument(
+        "--commander", metavar="NOM", help="Commandant (sinon déduit de l'historique ou du rapport de manabase)"
+    )
     ap.add_argument("--no-clipboard", action="store_true", help="Affiche chaque étape au lieu de la copier")
     return ap
 
@@ -95,7 +109,9 @@ def main(argv=None):
             print(f"{label} :\n{text}")
         else:
             how = presse_papier.copier(text)
-            print(f"{label} : copié dans le presse-papier ({how})." if how
-                  else f"{label} : copie impossible (aucun outil de presse-papier), le voici :\n{text}")
+            print(
+                f"{label} : copié dans le presse-papier ({how})."
+                if how
+                else f"{label} : copie impossible (aucun outil de presse-papier), le voici :\n{text}"
+            )
     return 0
-

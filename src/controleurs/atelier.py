@@ -1,5 +1,6 @@
 """Atelier : lit et écrit ce que montrent l'accueil et la fiche de deck (decklist/, originaux/, rapports/,
 config/decks.json) ; la logique est dans atelier.py, l'affichage dans vues/atelier.py."""
+
 import contextlib
 import datetime
 import io
@@ -48,8 +49,11 @@ def liste_decks():
 def chemin(nom, entree):
     """Liste lue par l'entrée : la liste d'origine pour la chaîne et la manabase, la liste finale sinon ; l'autre
     dossier si le deck n'y est pas."""
-    ordre = ([ORIGINAUX_DIRNAME, donnees.DECKLIST_DIRNAME] if entree in at.DEPUIS_ORIGINAUX
-             else [donnees.DECKLIST_DIRNAME, ORIGINAUX_DIRNAME])
+    ordre = (
+        [ORIGINAUX_DIRNAME, donnees.DECKLIST_DIRNAME]
+        if entree in at.DEPUIS_ORIGINAUX
+        else [donnees.DECKLIST_DIRNAME, ORIGINAUX_DIRNAME]
+    )
     for d in ordre:
         p = _dossier(d) / f"{nom}.txt"
         if p.exists():
@@ -60,8 +64,7 @@ def chemin(nom, entree):
 def dernier_passage(nom):
     """(date AAAA-MM-JJ, étape) du rapport JSON le plus récent du deck, ou None."""
     rap = _dossier(donnees.REPORTS_DIRNAME)
-    vus = [(p.stat().st_mtime, etape) for suf, etape in PASSAGES.items()
-           for p in [rap / f"{nom}.{suf}"] if p.exists()]
+    vus = [(p.stat().st_mtime, etape) for suf, etape in PASSAGES.items() for p in [rap / f"{nom}.{suf}"] if p.exists()]
     if not vus:
         return None
     t, etape = max(vus)
@@ -81,8 +84,7 @@ def fiche(nom, oracle, find):
     if f is not None:
         return f
     noms, cartes = vault.deck_commander(nom, None, None, oracle, find)
-    return {"commandant": [c["name"] for c in cartes] if len(cartes) == len(noms) else noms,
-            "buts": [], "options": []}
+    return {"commandant": [c["name"] for c in cartes] if len(cartes) == len(noms) else noms, "buts": [], "options": []}
 
 
 def enregistrer(nom, f):
@@ -95,7 +97,7 @@ def enregistrer(nom, f):
 def creer(nom, f):
     """Nouveau deck : originaux/<nom>.txt vide (la liste se construit dans l'atelier) et sa fiche dans decks.json."""
     p = _dossier(ORIGINAUX_DIRNAME) / f"{nom}.txt"
-    if p.exists():                  # nouveau_deck l'a vérifié ; un fichier apparu depuis ne doit pas être écrasé
+    if p.exists():  # nouveau_deck l'a vérifié ; un fichier apparu depuis ne doit pas être écrasé
         raise ValueError(f"{p} existe déjà")
     donnees.ecrire_texte(p, "")
     enregistrer(nom, f)
@@ -110,8 +112,13 @@ def ajout(nom, f, oracle, find):
     opts = ap.parse_args([str(source), *at.pour_parseur(fi.options(f), ap)])
     cmds = [c for c in map(find, f["commandant"]) if c]
     ctx = at.contexte_synergie(opts, cmds, oracle, config.load_choix(), nom)
-    return at.AjoutSession(nom, source.read_text(encoding="utf-8").splitlines(),
-                           at.jouables(oracle, ctx["identity"]), find, lambda cartes: at.synergie(ctx, cartes),
-                           opts.taille or 100 - len(cmds),
-                           lambda lignes: donnees.ecrire_texte(cible, "\n".join(lignes) + "\n"),
-                           [c["name"] for c in cmds])
+    return at.AjoutSession(
+        nom,
+        source.read_text(encoding="utf-8").splitlines(),
+        at.jouables(oracle, ctx["identity"]),
+        find,
+        lambda cartes: at.synergie(ctx, cartes),
+        opts.taille or 100 - len(cmds),
+        lambda lignes: donnees.ecrire_texte(cible, "\n".join(lignes) + "\n"),
+        [c["name"] for c in cmds],
+    )

@@ -1,5 +1,6 @@
 """Classement des terrains : entrée engagée, fetchs, ramp par type, exclusions et candidats.
 Les textes sont les textes Oracle réels des cartes citées."""
+
 import argparse
 import contextlib
 import io
@@ -9,40 +10,81 @@ from aide import carte
 
 import manabase as mb
 
-SHOCK = carte("Hallowed Fountain", "Land — Plains Island",
-              "({T}: Add {W} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.", "WU")
-TANGO = carte("Prairie Stream", "Land — Plains Island",
-              "({T}: Add {W} or {U}.)\nThis land enters tapped unless you control two or more basic lands.", "WU")
-TURBULENT = carte("Turbulent Shore", "Land — Plains Island",
-                  "({T}: Add {W} or {U}.)\nThis land enters tapped unless your opponents control eight or more lands.", "WU")
-CHECK = carte("Glacial Fortress", "Land",
-              "This land enters tapped unless you control a Plains or an Island.\n{T}: Add {W} or {U}.", "WU")
+SHOCK = carte(
+    "Hallowed Fountain",
+    "Land — Plains Island",
+    "({T}: Add {W} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+    "WU",
+)
+TANGO = carte(
+    "Prairie Stream",
+    "Land — Plains Island",
+    "({T}: Add {W} or {U}.)\nThis land enters tapped unless you control two or more basic lands.",
+    "WU",
+)
+TURBULENT = carte(
+    "Turbulent Shore",
+    "Land — Plains Island",
+    "({T}: Add {W} or {U}.)\nThis land enters tapped unless your opponents control eight or more lands.",
+    "WU",
+)
+CHECK = carte(
+    "Glacial Fortress",
+    "Land",
+    "This land enters tapped unless you control a Plains or an Island.\n{T}: Add {W} or {U}.",
+    "WU",
+)
 TRILAND = carte("Arcane Sanctum", "Land", "This land enters tapped.\n{T}: Add {W}, {U}, or {B}.", "WUB")
-DELTA = carte("Polluted Delta", "Land",
-              "{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Swamp card, "
-              "put it onto the battlefield, then shuffle.")
-WILDS = carte("Evolving Wilds", "Land",
-              "{T}, Sacrifice this land: Search your library for a basic land card, "
-              "put it onto the battlefield tapped, then shuffle.")
-VISTA = carte("Prismatic Vista", "Land",
-              "{T}, Pay 1 life, Sacrifice this land: Search your library for a basic land card, "
-              "put it onto the battlefield, then shuffle.")
-RAINBOW_VALE = carte("Rainbow Vale", "Land",
-                     "{T}: Add one mana of any color. An opponent gains control of this land "
-                     "at the beginning of the next end step.", "WUBRG")
-CITY = carte("City of Brass", "Land",
-             "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.", "WUBRG")
+DELTA = carte(
+    "Polluted Delta",
+    "Land",
+    "{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Swamp card, "
+    "put it onto the battlefield, then shuffle.",
+)
+WILDS = carte(
+    "Evolving Wilds",
+    "Land",
+    "{T}, Sacrifice this land: Search your library for a basic land card, "
+    "put it onto the battlefield tapped, then shuffle.",
+)
+VISTA = carte(
+    "Prismatic Vista",
+    "Land",
+    "{T}, Pay 1 life, Sacrifice this land: Search your library for a basic land card, "
+    "put it onto the battlefield, then shuffle.",
+)
+RAINBOW_VALE = carte(
+    "Rainbow Vale",
+    "Land",
+    "{T}: Add one mana of any color. An opponent gains control of this land at the beginning of the next end step.",
+    "WUBRG",
+)
+CITY = carte(
+    "City of Brass",
+    "Land",
+    "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
+    "WUBRG",
+)
 
-CABIN = ("({T}: Add {G}.)\nThis land enters tapped unless you control three or more other Forests.\nWhen this land "
-         "enters untapped, create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 "
-         "life.\")")
+CABIN = (
+    "({T}: Add {G}.)\nThis land enters tapped unless you control three or more other Forests.\nWhen this land "
+    "enters untapped, create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 "
+    'life.")'
+)
 
 SYN = {"fam": {}, "landfall": None, "lifeloss": None, "lifegain": None}
 
 
 def ctx():
-    return {"cmds": [], "tribal": [], "no_tribal": True, "spells": [],
-            "avail_types": set(mb.BASIC_TYPE_COLOR), "families": set(), "lifeloss_on": False}
+    return {
+        "cmds": [],
+        "tribal": [],
+        "no_tribal": True,
+        "spells": [],
+        "avail_types": set(mb.BASIC_TYPE_COLOR),
+        "families": set(),
+        "lifeloss_on": False,
+    }
 
 
 class EtatGlobal(unittest.TestCase):
@@ -118,10 +160,18 @@ class Fetchs(EtatGlobal):
 
     def test_fetch_limitee_aux_basiques(self):
         self.assertEqual((mb.fetch_spec(DELTA)["basic"], mb.fetch_spec(WILDS)["basic"]), (False, True))
-        panorama = carte("Esper Panorama", "Land", "{1}, {T}, Sacrifice Esper Panorama: Search your library for a "
-                         "basic Plains, Island, or Swamp card, put it onto the battlefield tapped, then shuffle.")
-        tout = carte("Tout", "Land", "{T}, Sacrifice Tout: Search your library for a land card, put it onto the "
-                     "battlefield tapped, then shuffle.")
+        panorama = carte(
+            "Esper Panorama",
+            "Land",
+            "{1}, {T}, Sacrifice Esper Panorama: Search your library for a "
+            "basic Plains, Island, or Swamp card, put it onto the battlefield tapped, then shuffle.",
+        )
+        tout = carte(
+            "Tout",
+            "Land",
+            "{T}, Sacrifice Tout: Search your library for a land card, put it onto the "
+            "battlefield tapped, then shuffle.",
+        )
         self.assertEqual((mb.fetch_spec(panorama)["basic"], mb.fetch_spec(tout)["basic"]), (True, False))
 
     def test_fetch_basique_non_engage(self):
@@ -151,19 +201,30 @@ class Fetchs(EtatGlobal):
 
 class RampParType(unittest.TestCase):
     def test_farseek_quatre_types(self):
-        farseek = carte("Farseek", "Sorcery", "Search your library for a Plains, Island, Swamp, or Mountain card, "
-                                              "put it onto the battlefield tapped, then shuffle.")
+        farseek = carte(
+            "Farseek",
+            "Sorcery",
+            "Search your library for a Plains, Island, Swamp, or Mountain card, "
+            "put it onto the battlefield tapped, then shuffle.",
+        )
         self.assertEqual(mb.typed_search_types(farseek), {"Plains", "Island", "Swamp", "Mountain"})
 
     def test_natures_lore_un_type(self):
-        lore = carte("Nature's Lore", "Sorcery", "Search your library for a Forest card, "
-                                                 "put that card onto the battlefield, then shuffle.")
+        lore = carte(
+            "Nature's Lore",
+            "Sorcery",
+            "Search your library for a Forest card, put that card onto the battlefield, then shuffle.",
+        )
         self.assertEqual(mb.typed_search_types(lore), {"Forest"})
 
     def test_cultivate_cherche_des_basiques_pas_des_types(self):
-        cultivate = carte("Cultivate", "Sorcery", "Search your library for up to two basic land cards, reveal those "
-                                                  "cards, put one onto the battlefield tapped and the other into your "
-                                                  "hand, then shuffle.")
+        cultivate = carte(
+            "Cultivate",
+            "Sorcery",
+            "Search your library for up to two basic land cards, reveal those "
+            "cards, put one onto the battlefield tapped and the other into your "
+            "hand, then shuffle.",
+        )
         self.assertEqual(mb.typed_search_types(cultivate), set())
         self.assertTrue(mb.basic_specific_searcher(cultivate))
 
@@ -186,10 +247,10 @@ class PlafondDesPetitsDecks(unittest.TestCase):
     """The Unluckiest Planeswalker complété à 40 cartes : la marge de +3 réduite à +1 coupait 20 terrains à 16."""
 
     def tearDown(self):
-        mb.apply_deck_scale(99)             # état global du module : les autres tests attendent 99 cartes
+        mb.apply_deck_scale(99)  # état global du module : les autres tests attendent 99 cartes
 
     def test_marge_jamais_reduite_sous_trois(self):
-        for taille, marge in ((40, 3), (60, 3), (99, 3), (400, 12)):     # 400 : la marge grandit toujours
+        for taille, marge in ((40, 3), (60, 3), (99, 3), (400, 12)):  # 400 : la marge grandit toujours
             with self.subTest(taille=taille):
                 mb.apply_deck_scale(taille)
                 self.assertEqual(mb.LAND_EXTRA, marge)
@@ -222,22 +283,36 @@ class BesoinsDeLaCourbe(unittest.TestCase):
 
 
 class JetonsTribaux(unittest.TestCase):
-    ARGOTH = carte("Argoth, Sanctum of Nature", "Land",
-                   "This land enters tapped unless you control a legendary green creature.\n{T}: Add {G}.\n"
-                   "{2}{G}{G}, {T}: Create a 2/2 green Bear creature token, then mill three cards. "
-                   "Activate only as a sorcery.\n(Melds with Titania, Voice of Gaea.)", "G")
-    COUNTRYSIDE = carte("Abundant Countryside", "Land",
-                        "{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature "
-                        "spell.\n{6}, {T}: Create a 1/1 colorless Shapeshifter creature token with changeling. "
-                        "(It's every creature type.)")
-    MIRRORPOOL = carte("Mirrorpool", "Land",
-                       "This land enters tapped.\n{T}: Add {C}.\n{4}{C}, {T}, Sacrifice this land: Create a token "
-                       "that's a copy of target creature you control.")
-    VAULT = carte("Treasure Vault", "Artifact Land",
-                  "{T}: Add {C}.\n{X}{X}, {T}, Sacrifice this land: Create X Treasure tokens.")
-    FIELD = carte("Field of the Dead", "Land",
-                  "This land enters tapped.\n{T}: Add {C}.\nWhenever this land or another land you control enters, "
-                  "if you control seven or more lands with different names, create a 2/2 black Zombie creature token.")
+    ARGOTH = carte(
+        "Argoth, Sanctum of Nature",
+        "Land",
+        "This land enters tapped unless you control a legendary green creature.\n{T}: Add {G}.\n"
+        "{2}{G}{G}, {T}: Create a 2/2 green Bear creature token, then mill three cards. "
+        "Activate only as a sorcery.\n(Melds with Titania, Voice of Gaea.)",
+        "G",
+    )
+    COUNTRYSIDE = carte(
+        "Abundant Countryside",
+        "Land",
+        "{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature "
+        "spell.\n{6}, {T}: Create a 1/1 colorless Shapeshifter creature token with changeling. "
+        "(It's every creature type.)",
+    )
+    MIRRORPOOL = carte(
+        "Mirrorpool",
+        "Land",
+        "This land enters tapped.\n{T}: Add {C}.\n{4}{C}, {T}, Sacrifice this land: Create a token "
+        "that's a copy of target creature you control.",
+    )
+    VAULT = carte(
+        "Treasure Vault", "Artifact Land", "{T}: Add {C}.\n{X}{X}, {T}, Sacrifice this land: Create X Treasure tokens."
+    )
+    FIELD = carte(
+        "Field of the Dead",
+        "Land",
+        "This land enters tapped.\n{T}: Add {C}.\nWhenever this land or another land you control enters, "
+        "if you control seven or more lands with different names, create a 2/2 black Zombie creature token.",
+    )
 
     def setUp(self):
         self._sauve = list(mb.KEYWORDS), list(mb.TRIBAL)
@@ -249,8 +324,11 @@ class JetonsTribaux(unittest.TestCase):
     def test_deck_tribal_jetons_du_type_seulement(self):
         # deck d'Ours avec --mot-cle token : un jeton Treasure ou Zombie ne sert pas le tribal
         mb.TRIBAL[:] = ["bear"]
-        hits = [c["name"] for c in (self.ARGOTH, self.COUNTRYSIDE, self.MIRRORPOOL, self.VAULT, self.FIELD)
-                if mb.keyword_hit(c)]
+        hits = [
+            c["name"]
+            for c in (self.ARGOTH, self.COUNTRYSIDE, self.MIRRORPOOL, self.VAULT, self.FIELD)
+            if mb.keyword_hit(c)
+        ]
         self.assertEqual(hits, ["Argoth, Sanctum of Nature", "Abundant Countryside", "Mirrorpool"])
 
     def test_types_cites_par_les_sorts_du_deck(self):
@@ -259,14 +337,26 @@ class JetonsTribaux(unittest.TestCase):
         sauve = set(mb.CREATURE_TYPES)
         mb.CREATURE_TYPES.update({"Fungus", "Saproling", "Human", "Beast"})
         try:
-            got = mb.cited_creature_types([
-                carte("Sporecrown Thallid", "Creature — Fungus",
-                      "Each other creature you control that's a Fungus or Saproling gets +1/+1."),
-                carte("Return of the Wildspeaker", "Instant",
-                      "Choose one —\n• Draw cards equal to the greatest power among non-Human creatures you "
-                      "control.\n• Non-Human creatures you control get +3/+3 until end of turn."),
-                carte("Beast Within", "Instant",
-                      "Destroy target permanent. Its controller creates a 3/3 green Beast creature token.")])
+            got = mb.cited_creature_types(
+                [
+                    carte(
+                        "Sporecrown Thallid",
+                        "Creature — Fungus",
+                        "Each other creature you control that's a Fungus or Saproling gets +1/+1.",
+                    ),
+                    carte(
+                        "Return of the Wildspeaker",
+                        "Instant",
+                        "Choose one —\n• Draw cards equal to the greatest power among non-Human creatures you "
+                        "control.\n• Non-Human creatures you control get +3/+3 until end of turn.",
+                    ),
+                    carte(
+                        "Beast Within",
+                        "Instant",
+                        "Destroy target permanent. Its controller creates a 3/3 green Beast creature token.",
+                    ),
+                ]
+            )
         finally:
             mb.CREATURE_TYPES.clear()
             mb.CREATURE_TYPES.update(sauve)
@@ -283,8 +373,12 @@ class Exclusions(EtatGlobal):
         self.assertTrue(mb.land_exclusion(TRILAND, ctx(), True).startswith("interdit"))
 
     def test_banni_meme_si_toujours_autorise(self):
-        bog = carte("Bojuka Bog", "Land", "This land enters tapped.\nWhen this land enters, exile target "
-                                          "player's graveyard.\n{T}: Add {B}.", "B")
+        bog = carte(
+            "Bojuka Bog",
+            "Land",
+            "This land enters tapped.\nWhen this land enters, exile target player's graveyard.\n{T}: Add {B}.",
+            "B",
+        )
         self.assertIsNone(mb.land_exclusion(bog, ctx(), True))
         mb.BANNED_LANDS.add("bojuka bog")
         self.assertIsNotNone(mb.land_exclusion(bog, ctx(), True))
@@ -301,7 +395,7 @@ class Exclusions(EtatGlobal):
         self.assertIsNone(mb.land_exclusion(WILDS, ctx(), True))
         mb.NO_BASICS[0] = True
         self.assertIsNotNone(mb.land_exclusion(WILDS, ctx(), True))
-        self.assertIsNone(mb.land_exclusion(DELTA, ctx(), True))      # fetch typé : garde son intérêt
+        self.assertIsNone(mb.land_exclusion(DELTA, ctx(), True))  # fetch typé : garde son intérêt
 
 
 class TerrainsUtilitaires(EtatGlobal):
@@ -309,44 +403,77 @@ class TerrainsUtilitaires(EtatGlobal):
 
     def test_ecartes_listes_avec_leur_raison_si_le_deck_y_repond(self):
         cabin = carte("Gingerbread Cabin", "Land — Forest", CABIN, "G", edhrec=2944)
-        arena = carte("Arena", "Land", "{3}, {T}: Tap target creature you control and target creature of an "
-                                       "opponent's. Each of those creatures deals damage equal to its power to the other.",
-                      "", edhrec=8487)
-        cradle = carte("Gaea's Cradle", "Legendary Land", "{T}: Add {G} for each creature you control.", "G",
-                       gc=True, edhrec=442)
-        mdfc = dict(carte("Turntimber Symbiosis // Turntimber, Serpentine Wood", "Sorcery", "Look at the top seven "
-                          "cards. You may put a creature card onto the battlefield with three +1/+1 counters on it.",
-                          "G", edhrec=2367), mdfc_land=True)
+        arena = carte(
+            "Arena",
+            "Land",
+            "{3}, {T}: Tap target creature you control and target creature of an "
+            "opponent's. Each of those creatures deals damage equal to its power to the other.",
+            "",
+            edhrec=8487,
+        )
+        cradle = carte(
+            "Gaea's Cradle", "Legendary Land", "{T}: Add {G} for each creature you control.", "G", gc=True, edhrec=442
+        )
+        mdfc = dict(
+            carte(
+                "Turntimber Symbiosis // Turntimber, Serpentine Wood",
+                "Sorcery",
+                "Look at the top seven "
+                "cards. You may put a creature card onto the battlefield with three +1/+1 counters on it.",
+                "G",
+                edhrec=2367,
+            ),
+            mdfc_land=True,
+        )
         tour = carte("Reliquary Tower", "Land", "You have no maximum hand size.\n{T}: Add {C}.", "", edhrec=20)
         sort = carte("Sort Vert", "Sorcery", "Draw a card.", "G", edhrec=1)
         bleu = carte("Terrain Bleu", "Land", "{T}: Add {U}.", "U", edhrec=5)
-        vale = carte("Rainbow Vale", "Land", "{T}: Add one mana of any color. An opponent gains control of Rainbow "
-                                             "Vale at the beginning of the next end phase.", "WUBRG", "", edhrec=3)
+        vale = carte(
+            "Rainbow Vale",
+            "Land",
+            "{T}: Add one mana of any color. An opponent gains control of Rainbow "
+            "Vale at the beginning of the next end phase.",
+            "WUBRG",
+            "",
+            edhrec=3,
+        )
         cards = {c["name"].lower(): c for c in (cabin, arena, cradle, mdfc, tour, sort, bleu, vale, SHOCK)}
-        deck = dict(ctx(), spells=[(carte(f"Ours {i}", "Creature — Bear", "Put a +1/+1 counter on it.", "G"), 1)
-                                   for i in range(10)])
+        deck = dict(
+            ctx(),
+            spells=[(carte(f"Ours {i}", "Creature — Bear", "Put a +1/+1 counter on it.", "G"), 1) for i in range(10)],
+        )
         out = dict(mb.utility_lands(cards, set(), {"G"}, deck, {"Forest": 20}))
         # Reliquary Tower : rien n'y répond dans le deck ; Rainbow Vale « interdit », Terrain Bleu hors identité
-        self.assertEqual(sorted(out), ["Arena", "Gaea's Cradle", "Gingerbread Cabin",
-                                       "Turntimber Symbiosis // Turntimber, Serpentine Wood"])
+        self.assertEqual(
+            sorted(out),
+            ["Arena", "Gaea's Cradle", "Gingerbread Cabin", "Turntimber Symbiosis // Turntimber, Serpentine Wood"],
+        )
         self.assertTrue(out["Gaea's Cradle"].startswith("game changer · "))
-        self.assertTrue(out["Turntimber Symbiosis // Turntimber, Serpentine Wood"].startswith("double face : sort / terrain · "))
+        self.assertTrue(
+            out["Turntimber Symbiosis // Turntimber, Serpentine Wood"].startswith("double face : sort / terrain · ")
+        )
         self.assertTrue(out["Gingerbread Cabin"].startswith("une seule couleur · Forest ×20"))
         self.assertTrue(out["Arena"].startswith("sans mana · "))
-        self.assertNotIn("Arena", dict(mb.utility_lands(cards, {"arena"}, {"G"}, deck, {"Forest": 20})))   # au deck
+        self.assertNotIn("Arena", dict(mb.utility_lands(cards, {"arena"}, {"G"}, deck, {"Forest": 20})))  # au deck
 
     def test_pertinence_pour_le_deck_avant_le_rang(self):
         # deck d'Ours : Argoth (crée des Bears) passe devant un terrain bien mieux classé sans lien avec le deck,
         # et la ligne dit pourquoi ; Gingerbread Cabin compte les Forests du deck
-        argoth = carte("Argoth, Sanctum of Nature", "Legendary Land", "{T}: Add {G}.\n{2}{G}{G}, {T}: Create a "
-                       "2/2 green Bear creature token.", "G", edhrec=3947)
+        argoth = carte(
+            "Argoth, Sanctum of Nature",
+            "Legendary Land",
+            "{T}: Add {G}.\n{2}{G}{G}, {T}: Create a 2/2 green Bear creature token.",
+            "G",
+            edhrec=3947,
+        )
         tour = carte("Reliquary Tower", "Land", "You have no maximum hand size.\n{T}: Add {C}.", "", edhrec=20)
         cabin = carte("Gingerbread Cabin", "Land — Forest", CABIN, "G", edhrec=2944)
         c = dict(ctx(), spells=[(carte(f"Ours {i}", "Creature — Bear", "", "G"), 1) for i in range(10)])
-        mb.CREATURE_TYPES.add("Bear")                  # rempli par main d'après l'index Scryfall
+        mb.CREATURE_TYPES.add("Bear")  # rempli par main d'après l'index Scryfall
         try:
-            out = mb.utility_lands({x["name"].lower(): x for x in (argoth, tour, cabin)}, set(), {"G"}, c,
-                                   {"Forest": 20})
+            out = mb.utility_lands(
+                {x["name"].lower(): x for x in (argoth, tour, cabin)}, set(), {"G"}, c, {"Forest": 20}
+            )
         finally:
             mb.CREATURE_TYPES.discard("Bear")
         # Reliquary Tower : rien n'y répond dans ce deck, absente de la section
@@ -358,29 +485,50 @@ class TerrainsUtilitaires(EtatGlobal):
         # fetch ou mana seul : le rôle de l'optimiseur, pas de cette section
         # ; une fetch à deux terrains (Blighted Woodland) est de la rampe : gardée si le deck a des basiques
         simple = carte("Terrain Vert", "Land", "{T}: Add {G}.", "G", edhrec=1)
-        blighted = carte("Blighted Woodland", "Land", "{T}: Add {C}.\n{3}{G}, {T}, Sacrifice this land: Search your "
-                         "library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.",
-                         edhrec=995)
+        blighted = carte(
+            "Blighted Woodland",
+            "Land",
+            "{T}: Add {C}.\n{3}{G}, {T}, Sacrifice this land: Search your "
+            "library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.",
+            edhrec=995,
+        )
         cards = {c["name"].lower(): c for c in (simple, WILDS, blighted)}
-        self.assertEqual([n for n, _ in mb.utility_lands(cards, set(), {"G"}, ctx(), {"Forest": 20})],
-                         ["Blighted Woodland"])
+        self.assertEqual(
+            [n for n, _ in mb.utility_lands(cards, set(), {"G"}, ctx(), {"Forest": 20})], ["Blighted Woodland"]
+        )
 
     def test_couleur_citee_hors_identite_ecartee(self):
         # « Red legendary creatures you control » : un deck vert n'en a pas, quoique le terrain soit incolore
         def band(nom, couleur):
-            return carte(nom, "Land", f"{couleur} legendary creatures you control have \"bands with other legendary "
-                         "creatures.\"", "", edhrec=9000)
-        cards = {c["name"].lower(): c for c in (band("Adventurers' Guildhouse", "Green"),
-                                                 band("Mountain Stronghold", "Red"))}
+            return carte(
+                nom,
+                "Land",
+                f'{couleur} legendary creatures you control have "bands with other legendary creatures."',
+                "",
+                edhrec=9000,
+            )
+
+        cards = {
+            c["name"].lower(): c for c in (band("Adventurers' Guildhouse", "Green"), band("Mountain Stronghold", "Red"))
+        }
         deck = dict(ctx(), spells=[(carte(f"Ours {i}", "Legendary Creature — Bear", "", "G"), 1) for i in range(10)])
-        self.assertEqual(mb.utility_lands(cards, set(), {"G"}, deck),
-                         [("Adventurers' Guildhouse", "sans mana · créatures, légendaires")])
+        self.assertEqual(
+            mb.utility_lands(cards, set(), {"G"}, deck),
+            [("Adventurers' Guildhouse", "sans mana · créatures, légendaires")],
+        )
 
     def test_type_choisi_compte_pour_un_deck_tribal(self):
         # Cavern of Souls nomme un type de créature : pour un deck tribal, devant un terrain sans lien
-        cavern = carte("Cavern of Souls", "Land", "As this land enters, choose a creature type.\n{T}: Add {C}.\n"
-                       "{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen "
-                       "type, and that spell can't be countered.", "C", "", edhrec=300)
+        cavern = carte(
+            "Cavern of Souls",
+            "Land",
+            "As this land enters, choose a creature type.\n{T}: Add {C}.\n"
+            "{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen "
+            "type, and that spell can't be countered.",
+            "C",
+            "",
+            edhrec=300,
+        )
         tour = carte("Reliquary Tower", "Land", "You have no maximum hand size.\n{T}: Add {C}.", "", edhrec=20)
         cards = {c["name"].lower(): c for c in (cavern, tour)}
         sauve = list(mb.TRIBAL)
@@ -393,8 +541,11 @@ class TerrainsUtilitaires(EtatGlobal):
 
     def test_non_human_ne_cite_pas_human(self):
         # Drannith Ruins : « target non-Human creature » exclut les Humains au lieu de les citer
-        drannith = carte("Drannith Ruins", "Land", "{T}: Add {C}.\n{2}, {T}: Put two +1/+1 counters on target "
-                         "non-Human creature that entered this turn.")
+        drannith = carte(
+            "Drannith Ruins",
+            "Land",
+            "{T}: Add {C}.\n{2}, {T}: Put two +1/+1 counters on target non-Human creature that entered this turn.",
+        )
         mb.CREATURE_TYPES.add("Human")
         try:
             self.assertEqual(mb.creature_words(drannith), set())
@@ -443,15 +594,27 @@ class RelanceSansCommandant(unittest.TestCase):
         forest = carte("Forest", "Basic Land — Forest", "({T}: Add {G}.)", "G", edhrec=1)
         ours = carte("Ours", "Creature — Bear", "", identity="G", edhrec=5)
         prefs = {k: [] for k in ("terrains_bannis", "suggestions_bannies_partout")}
-        prefs.update({k: {} for k in ("suggestions_bannies", "coeur", "terrains_exclus", "terrains_retires",
-                                      "terrains_deverrouilles", "planchers")})
+        prefs.update(
+            {
+                k: {}
+                for k in (
+                    "suggestions_bannies",
+                    "coeur",
+                    "terrains_exclus",
+                    "terrains_retires",
+                    "terrains_deverrouilles",
+                    "planchers",
+                )
+            }
+        )
         args = mb.parser().parse_args(["deck.txt", "--sims", "10", "--iterations", "10", "--restarts", "1"])
         sauve = mb.CMD_CHANGELING[0]
         self.addCleanup(mb.CMD_CHANGELING.__setitem__, 0, sauve)
-        mb.CMD_CHANGELING[0] = True                      # laissé par un commandant changelin
+        mb.CMD_CHANGELING[0] = True  # laissé par un commandant changelin
         with contextlib.redirect_stdout(io.StringIO()):
-            mb.run(args, mb.parse_lines("30 Forest\n60 Ours\n"), "deck.txt", {"forest": forest, "ours": ours}, {},
-                   prefs)
+            mb.run(
+                args, mb.parse_lines("30 Forest\n60 Ours\n"), "deck.txt", {"forest": forest, "ours": ours}, {}, prefs
+            )
         self.assertFalse(mb.CMD_CHANGELING[0])
 
 

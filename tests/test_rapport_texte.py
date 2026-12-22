@@ -1,5 +1,6 @@
 """Vue texte du rapport de manabase (vues/texte.py) : branches que les decks réels ne déclenchent pas
 (médaillons, verdict sans symbole, places restées libres) et lignes réservées à la console ou au fichier."""
+
 import unittest
 
 import aide  # noqa: F401
@@ -9,20 +10,64 @@ import vues.texte as vt
 
 
 def rapport(**k):
-    r = {"deck": "Deck", "identite": ["Blanc"], "commandant_option": None,
-         "vue": {"cartes": 99, "terrains": 36, "basiques": 10, "cailloux": 2, "leyline": 0,
-                 "medaillons": ["Pearl Medallion"], "medaillons_qte": 1, "mv_moyenne": 3.0, "ramp": 8,
-                 "terrains_conseilles": 36},
-         "couleurs": [{"nom": "Blanc", "symboles": 0, "ideal": 0, "cible": 0, "sources": 12.0, "ratio": 99,
-                       "verdict": mb.color_verdict(99, 0)}],
-         "synergies": {"familles": [], "effets": [], "mots_cles": []}, "retires": [], "remplacables": [],
-         "exclus": [{"raison": "hors identité", "terrains": 7}], "verrouilles": [],
-         "echanges": {"score_avant": 0.5, "score_apres": 0.5, "multicolores": [0, 0], "familles": [],
-                      "fetch_pv": None, "retraits": [], "ajouts": []},
-         "avant_apres": [], "basiques_finaux": None, "simulation": None,
-         "taille": {"cartes": 97, "cible": 99, "en_trop": 0, "retires": 0, "basiques_baisses": [], "manquantes": 2,
-                    "ajoutes": 0, "terrains_conseilles": 36, "marge": 3, "plafond": 39},
-         "utilitaires": {"places": 2, "ajouts": [{"nom": "Mind Stone", "mv": 2, "desc": "caillou"}]}}
+    r = {
+        "deck": "Deck",
+        "identite": ["Blanc"],
+        "commandant_option": None,
+        "vue": {
+            "cartes": 99,
+            "terrains": 36,
+            "basiques": 10,
+            "cailloux": 2,
+            "leyline": 0,
+            "medaillons": ["Pearl Medallion"],
+            "medaillons_qte": 1,
+            "mv_moyenne": 3.0,
+            "ramp": 8,
+            "terrains_conseilles": 36,
+        },
+        "couleurs": [
+            {
+                "nom": "Blanc",
+                "symboles": 0,
+                "ideal": 0,
+                "cible": 0,
+                "sources": 12.0,
+                "ratio": 99,
+                "verdict": mb.color_verdict(99, 0),
+            }
+        ],
+        "synergies": {"familles": [], "effets": [], "mots_cles": []},
+        "retires": [],
+        "remplacables": [],
+        "exclus": [{"raison": "hors identité", "terrains": 7}],
+        "verrouilles": [],
+        "echanges": {
+            "score_avant": 0.5,
+            "score_apres": 0.5,
+            "multicolores": [0, 0],
+            "familles": [],
+            "fetch_pv": None,
+            "retraits": [],
+            "ajouts": [],
+        },
+        "avant_apres": [],
+        "basiques_finaux": None,
+        "simulation": None,
+        "taille": {
+            "cartes": 97,
+            "cible": 99,
+            "en_trop": 0,
+            "retires": 0,
+            "basiques_baisses": [],
+            "manquantes": 2,
+            "ajoutes": 0,
+            "terrains_conseilles": 36,
+            "marge": 3,
+            "plafond": 39,
+        },
+        "utilitaires": {"places": 2, "ajouts": [{"nom": "Mind Stone", "mv": 2, "desc": "caillou"}]},
+    }
     r.update(k)
     return r
 
@@ -38,21 +83,28 @@ class VueTexte(unittest.TestCase):
 
     def test_couleur_sans_symbole(self):
         ligne = next(x for x in self.lignes if x[0].startswith("Blanc"))
-        self.assertEqual(ligne, ("Blanc           0      0       0     12.0  99.00  aucun symbole, sources inutiles ?",
-                                 "33", "tout"))
+        self.assertEqual(
+            ligne, ("Blanc           0      0       0     12.0  99.00  aucun symbole, sources inutiles ?", "33", "tout")
+        )
 
     def test_candidats_raison_du_zero(self):
         c = {"n": 0, "fetchs": 0, "couleurs": 1, "utilitaires": 137, "interactif": False, "ecartes": [["interdit", 2]]}
-        self.assertEqual(vt.candidats_ligne(c), "Terrains candidats à l'ajout : 0 (une seule couleur : aucun "
-                         "non-basique n'apporte plus de couleurs qu'un basique ; 137 terrains utilitaires à cocher "
-                         "dans l'écran (--interactif))")
-        c.update(couleurs=2, interactif=True)               # plusieurs couleurs : les vraies raisons, pas « mono »
-        self.assertEqual(vt.candidats_ligne(c), "Terrains candidats à l'ajout : 0 (aucun terrain d'au moins deux "
-                         "couleurs de l'identité n'est libre ; écartés surtout : interdit (2) ; 137 terrains "
-                         "utilitaires à cocher dans l'écran)")
+        self.assertEqual(
+            vt.candidats_ligne(c),
+            "Terrains candidats à l'ajout : 0 (une seule couleur : aucun "
+            "non-basique n'apporte plus de couleurs qu'un basique ; 137 terrains utilitaires à cocher "
+            "dans l'écran (--interactif))",
+        )
+        c.update(couleurs=2, interactif=True)  # plusieurs couleurs : les vraies raisons, pas « mono »
+        self.assertEqual(
+            vt.candidats_ligne(c),
+            "Terrains candidats à l'ajout : 0 (aucun terrain d'au moins deux "
+            "couleurs de l'identité n'est libre ; écartés surtout : interdit (2) ; 137 terrains "
+            "utilitaires à cocher dans l'écran)",
+        )
         c.update(n=12, fetchs=3)
         self.assertEqual(vt.candidats_ligne(c), "Terrains candidats à l'ajout : 12 (dont 3 fetchlands)")
-        self.assertNotIn("Terrains candidats", " ".join(self.fichier))      # rapport JSON d'avant : rien
+        self.assertNotIn("Terrains candidats", " ".join(self.fichier))  # rapport JSON d'avant : rien
 
     def test_places_restees_libres(self):
         self.assertIn("  1 place(s) restent libres : aucun autre utilitaire pertinent.", self.fichier)
@@ -71,10 +123,25 @@ class VueTexte(unittest.TestCase):
 class Simulation(unittest.TestCase):
     def test_ecart_arrondi_a_zero_ni_rouge_ni_negatif(self):
         # 97.1 % -> 97.08 % : affiché +0.0 pt, donc pas une baisse (vert)
-        sim = {"parties": 10, "lignes": [{"metrique": "Commandant jouable au tour 3", "avant": 0.971, "apres": 0.9708,
-                                         "plus_haut_mieux": True, "type": "pct"},
-                                        {"metrique": "Mana disponible au tour 4 (moyenne)", "avant": 3.52,
-                                         "apres": 3.511, "plus_haut_mieux": True, "type": "num"}]}
+        sim = {
+            "parties": 10,
+            "lignes": [
+                {
+                    "metrique": "Commandant jouable au tour 3",
+                    "avant": 0.971,
+                    "apres": 0.9708,
+                    "plus_haut_mieux": True,
+                    "type": "pct",
+                },
+                {
+                    "metrique": "Mana disponible au tour 4 (moyenne)",
+                    "avant": 3.52,
+                    "apres": 3.511,
+                    "plus_haut_mieux": True,
+                    "type": "num",
+                },
+            ],
+        }
         lignes = vt.manabase_lignes(rapport(simulation=sim))
         ligne = next(x for x in lignes if x[0].startswith("Commandant"))
         self.assertEqual((ligne[0].split()[-2:], ligne[1]), (["+0.0", "pt"], "32"))
@@ -84,8 +151,9 @@ class Simulation(unittest.TestCase):
 
 class Empreinte(unittest.TestCase):
     def test_memes_options_dans_un_autre_ordre(self):
-        self.assertEqual(mb.options_hash({"taille": 99, "mot_cle": ["a"]}),
-                         mb.options_hash({"mot_cle": ["a"], "taille": 99}))
+        self.assertEqual(
+            mb.options_hash({"taille": 99, "mot_cle": ["a"]}), mb.options_hash({"mot_cle": ["a"], "taille": 99})
+        )
         self.assertNotEqual(mb.options_hash({"taille": 99}), mb.options_hash({"taille": 100}))
 
 
@@ -100,34 +168,55 @@ class VueHomogeneisation(unittest.TestCase):
     def rapport(self, lignes, **sets):
         s = {"preferes": [], "nb_preferes": 0, "autorises": [["cmm", 3]], "bannis": []}
         s.update(sets)
-        return {"deck": "D", "changes": 1, "optimales": 0, "introuvables": 1, "sets": s, "couvertes": 3,
-                "cartes": 4, "lignes": lignes}
+        return {
+            "deck": "D",
+            "changes": 1,
+            "optimales": 0,
+            "introuvables": 1,
+            "sets": s,
+            "couvertes": 3,
+            "cartes": 4,
+            "lignes": lignes,
+        }
 
     def test_etats_rares(self):
-        r = self.rapport([{"etat": "non_parse", "brut": "// Commentaire"},
-                          {"etat": "personnalisee", "carte": "Chat Pelle"},
-                          {"etat": "basique_absent", "carte": "Wastes", "set": "SOS"},
-                          {"etat": "introuvable", "carte": "Xyz", "avant": ["abc", "12"]},
-                          {"etat": "optimal", "carte": "Sol Ring", "set": "CMM", "banni": True}])
-        self.assertEqual(vt.homogeneisation_texte(r).split("\n"), [
-            "Rapport — 1 changements, 0 déjà optimales, 1 introuvables", "=" * 80,
-            "[IGNORÉ - non parsé] // Commentaire",
-            "[CARTE PERSONNALISÉE - inchangée] Chat Pelle",
-            "[TERRAIN DE BASE - aucun SOS trouvé, inchangé] Wastes",
-            "[INTROUVABLE] Xyz — reste en (abc) 12",
-            "[DÉJÀ OPTIMAL] Sol Ring (CMM) [SET BANNI - aucune alternative]"])
+        r = self.rapport(
+            [
+                {"etat": "non_parse", "brut": "// Commentaire"},
+                {"etat": "personnalisee", "carte": "Chat Pelle"},
+                {"etat": "basique_absent", "carte": "Wastes", "set": "SOS"},
+                {"etat": "introuvable", "carte": "Xyz", "avant": ["abc", "12"]},
+                {"etat": "optimal", "carte": "Sol Ring", "set": "CMM", "banni": True},
+            ]
+        )
+        self.assertEqual(
+            vt.homogeneisation_texte(r).split("\n"),
+            [
+                "Rapport — 1 changements, 0 déjà optimales, 1 introuvables",
+                "=" * 80,
+                "[IGNORÉ - non parsé] // Commentaire",
+                "[CARTE PERSONNALISÉE - inchangée] Chat Pelle",
+                "[TERRAIN DE BASE - aucun SOS trouvé, inchangé] Wastes",
+                "[INTROUVABLE] Xyz — reste en (abc) 12",
+                "[DÉJÀ OPTIMAL] Sol Ring (CMM) [SET BANNI - aucune alternative]",
+            ],
+        )
 
     def test_sets_sans_preferes_ni_bannis(self):
-        self.assertEqual(vt.sets_choisis_texte(self.rapport([])),
-                         "Sets AUTORISÉS retenus pour le reste (ordre de sélection) :\n"
-                         "CMM\t(couvrait 3 carte(s) restante(s))\n\n"
-                         "Total : 0 préféré(s) + 1 autre(s) autorisé(s) + 0 banni(s)/repli, 3/4 cartes couvertes.\n")
+        self.assertEqual(
+            vt.sets_choisis_texte(self.rapport([])),
+            "Sets AUTORISÉS retenus pour le reste (ordre de sélection) :\n"
+            "CMM\t(couvrait 3 carte(s) restante(s))\n\n"
+            "Total : 0 préféré(s) + 1 autre(s) autorisé(s) + 0 banni(s)/repli, 3/4 cartes couvertes.\n",
+        )
 
     def test_sets_preferes_et_bannis(self):
         r = self.rapport([], preferes=[["sos", 2]], nb_preferes=2, bannis=[["sld", 1]])
-        self.assertEqual(vt.sets_choisis_texte(r),
-                         "Sets PRÉFÉRÉS (priorité forcée, hors calcul glouton) :\nSOS\t(2 carte(s))\n\n"
-                         "Sets AUTORISÉS retenus pour le reste (ordre de sélection) :\n"
-                         "CMM\t(couvrait 3 carte(s) restante(s))\n\n"
-                         "Sets BANNIS/repli utilisés en dernier recours :\nSLD\t(seule option pour 1 carte(s))\n\n"
-                         "Total : 2 préféré(s) + 1 autre(s) autorisé(s) + 1 banni(s)/repli, 3/4 cartes couvertes.\n")
+        self.assertEqual(
+            vt.sets_choisis_texte(r),
+            "Sets PRÉFÉRÉS (priorité forcée, hors calcul glouton) :\nSOS\t(2 carte(s))\n\n"
+            "Sets AUTORISÉS retenus pour le reste (ordre de sélection) :\n"
+            "CMM\t(couvrait 3 carte(s) restante(s))\n\n"
+            "Sets BANNIS/repli utilisés en dernier recours :\nSLD\t(seule option pour 1 carte(s))\n\n"
+            "Total : 2 préféré(s) + 1 autre(s) autorisé(s) + 1 banni(s)/repli, 3/4 cartes couvertes.\n",
+        )

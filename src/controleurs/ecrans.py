@@ -14,14 +14,33 @@ def terrains(s, pt_input=None, pt_output=None):
     s est créée par l'appelant (controleurs/deck.py)."""
     while not s.done:
         sc = s.screen()
-        s.submit(vterm.choose({}, sc["adds"], sc["cuts"], sc["total"], sc["target"], s.ban,
-                              pt_input=pt_input, pt_output=pt_output, msg=sc["msg"],
-                              title=f"Terrains · {_deck_title(s.stem)}",
-                              state=sc["state"], on_retire=s.retire, preselect=sc["preselect"],
-                              on_exclude=s.exclude, option=sc["option"], imposed=sc["imposed"],
-                              basics=sc["basics"], on_floor=s.floor, locked=sc["locked"],
-                              on_unlock=s.unlock, extras=sc["extras"], curve=sc["curve"],
-                              lands=sc["lands"]))
+        s.submit(
+            vterm.choose(
+                {},
+                sc["adds"],
+                sc["cuts"],
+                sc["total"],
+                sc["target"],
+                s.ban,
+                pt_input=pt_input,
+                pt_output=pt_output,
+                msg=sc["msg"],
+                title=f"Terrains · {_deck_title(s.stem)}",
+                state=sc["state"],
+                on_retire=s.retire,
+                preselect=sc["preselect"],
+                on_exclude=s.exclude,
+                option=sc["option"],
+                imposed=sc["imposed"],
+                basics=sc["basics"],
+                on_floor=s.floor,
+                locked=sc["locked"],
+                on_unlock=s.unlock,
+                extras=sc["extras"],
+                curve=sc["curve"],
+                lands=sc["lands"],
+            )
+        )
 
 
 def equilibrage(s):
@@ -30,9 +49,29 @@ def equilibrage(s):
     while not s.done:
         sc = s.screen()
         if sc["ecran"] == "suggestions":
-            s.submit(vterm.choose(sc["b"], sc["adds"], sc["cuts"], sc["total"], sc["target"], s.ban,
-                                  on_core=s.protect, on_exclude=s.exclude, msg=sc["msg"], curve=s.curve(),
-                                  title=f"Équilibrage · {_deck_title(s.stem)}"))
+            s.submit(
+                vterm.choose(
+                    sc["b"],
+                    sc["adds"],
+                    sc["cuts"],
+                    sc["total"],
+                    sc["target"],
+                    s.ban,
+                    on_core=s.protect,
+                    on_exclude=s.exclude,
+                    msg=sc["msg"],
+                    curve=s.curve(),
+                    title=f"Équilibrage · {_deck_title(s.stem)}",
+                )
+            )
         else:
-            s.submit_deck(vterm.choose_deck(sc["rows"], sc["core"], s.set_core, curve=s.curve(),
-                                            count=(sc["total"], sc["target"]), deck=_deck_title(s.stem)))
+            s.submit_deck(
+                vterm.choose_deck(
+                    sc["rows"],
+                    sc["core"],
+                    s.set_core,
+                    curve=s.curve(),
+                    count=(sc["total"], sc["target"]),
+                    deck=_deck_title(s.stem),
+                )
+            )

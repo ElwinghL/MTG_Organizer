@@ -1,4 +1,5 @@
 """Extension VSCodium des liens du vault (outils/vscode-liens-vault) : sa logique est testée avec node."""
+
 import shutil
 import subprocess
 import unittest

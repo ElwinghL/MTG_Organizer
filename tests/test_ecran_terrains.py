@@ -2,6 +2,7 @@
 controleurs/ecrans.terrains (changements cochés appliqués, nouvelles propositions tant que le compte est faux).
 run est remplacé par un faux : pas d'index Scryfall ni d'optimisation ; la configuration écrite
 (touches b et r) est un fichier temporaire."""
+
 import argparse
 import json
 import tempfile
@@ -17,8 +18,10 @@ from controleurs import config as cf
 from controleurs import ecrans
 
 TERRAINS = ["Island", "Plains", "Watery Grave", "Hallowed Fountain", "Steam Vents", "Sol Ring"]
-CARDS = {n.lower(): {"name": n, "type": "Artifact" if n == "Sol Ring" else "Land", "cmc": 1 if n == "Sol Ring" else 0}
-         for n in TERRAINS}
+CARDS = {
+    n.lower(): {"name": n, "type": "Artifact" if n == "Sol Ring" else "Land", "cmc": 1 if n == "Sol Ring" else 0}
+    for n in TERRAINS
+}
 
 
 def ligne(n, q=1, desc=""):
@@ -35,14 +38,28 @@ class Ecran(unittest.TestCase):
     def clavier(self, touches, imposed=(), exclus=None, basics=(), planchers=None):
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output import DummyOutput
+
         retires = []
         with create_pipe_input() as inp:
             inp.send_text(touches)
-            res = vterm.choose({}, [ligne("Watery Grave")], [ligne("Island", 2)], 99, 98, print,
-                            pt_input=inp, pt_output=DummyOutput(), title="Terrains", state="",
-                            imposed=[ligne(n) for n in imposed], on_retire=retires.append, preselect=True,
-                            on_exclude=exclus.append if exclus is not None else None, basics=basics,
-                            on_floor=(lambda n, q: planchers.append((n, q))) if planchers is not None else None)
+            res = vterm.choose(
+                {},
+                [ligne("Watery Grave")],
+                [ligne("Island", 2)],
+                99,
+                98,
+                print,
+                pt_input=inp,
+                pt_output=DummyOutput(),
+                title="Terrains",
+                state="",
+                imposed=[ligne(n) for n in imposed],
+                on_retire=retires.append,
+                preselect=True,
+                on_exclude=exclus.append if exclus is not None else None,
+                basics=basics,
+                on_floor=(lambda n, q: planchers.append((n, q))) if planchers is not None else None,
+            )
         return res, retires
 
     def test_f_cherche_par_nom_sans_declencher_les_touches(self):
@@ -60,11 +77,23 @@ class Ecran(unittest.TestCase):
         # Island cochée au retrait : absente de la courbe (terrain), l'écran s'affiche sans erreur
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output import DummyOutput
+
         with create_pipe_input() as inp:
             inp.send_text("\r")
-            res = vterm.choose({}, [ligne("Watery Grave")], [ligne("Island", 2)], 99, 98, print, pt_input=inp,
-                               pt_output=DummyOutput(), title="Terrains", state="", preselect=True,
-                               curve={"deck": [1, 2], "mv": {"Sol Ring": 1}})
+            res = vterm.choose(
+                {},
+                [ligne("Watery Grave")],
+                [ligne("Island", 2)],
+                99,
+                98,
+                print,
+                pt_input=inp,
+                pt_output=DummyOutput(),
+                title="Terrains",
+                state="",
+                preselect=True,
+                curve={"deck": [1, 2], "mv": {"Sol Ring": 1}},
+            )
         self.assertEqual(res, (["Island"], ["Watery Grave"]))
 
     def test_nombre_courant_de_terrains_en_tete(self):
@@ -74,12 +103,25 @@ class Ecran(unittest.TestCase):
         from prompt_toolkit.data_structures import Size
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output.vt100 import Vt100_Output
+
         buf = io.StringIO()
         out = Vt100_Output(buf, lambda: Size(rows=30, columns=100), term="xterm")
         with create_pipe_input() as inp:
             inp.send_text(" \r")
-            vterm.choose({}, [ligne("Watery Grave")], [ligne("Island", 2)], 99, 99, print, pt_input=inp,
-                         pt_output=out, title="Terrains", state="", preselect=True, lands=33)
+            vterm.choose(
+                {},
+                [ligne("Watery Grave")],
+                [ligne("Island", 2)],
+                99,
+                99,
+                print,
+                pt_input=inp,
+                pt_output=out,
+                title="Terrains",
+                state="",
+                preselect=True,
+                lands=33,
+            )
         ecran = buf.getvalue()
         self.assertIn("98 / 99 · 32 terrains", ecran)
         self.assertIn("100 / 99 · 34 terrains", ecran)
@@ -96,34 +138,71 @@ class Ecran(unittest.TestCase):
     def test_d_deverrouille_seulement_un_verrouille(self):
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output import DummyOutput
+
         liberes = []
         with create_pipe_input() as inp:
             # d sur Island (retrait) : refusé ; ↓ sur Evendo (verrouillé) : Espace sans effet, d le déverrouille
             inp.send_text("d\x1b[B d\r")
-            res = vterm.choose({}, [], [ligne("Island", 2)], 99, 98, print, pt_input=inp, pt_output=DummyOutput(),
-                               title="Terrains", state="", preselect=True,
-                               locked=[ligne("Evendo, Waking Haven", desc="mana payant")], on_unlock=liberes.append)
+            res = vterm.choose(
+                {},
+                [],
+                [ligne("Island", 2)],
+                99,
+                98,
+                print,
+                pt_input=inp,
+                pt_output=DummyOutput(),
+                title="Terrains",
+                state="",
+                preselect=True,
+                locked=[ligne("Evendo, Waking Haven", desc="mana payant")],
+                on_unlock=liberes.append,
+            )
         self.assertEqual((res, liberes), ((["Island"], []), ["Evendo, Waking Haven"]))
 
     def test_terrain_utilitaire_a_cocher_rendu_avec_les_ajouts(self):
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output import DummyOutput
+
         with create_pipe_input() as inp:
             # Page suivante : dernière ligne (Gingerbread Cabin), Espace la coche ; Arena reste décochée
             inp.send_text("\x1b[6~ \r")
-            res = vterm.choose({}, [ligne("Watery Grave")], [], 99, 98, print, pt_input=inp, pt_output=DummyOutput(),
-                               title="Terrains", state="", preselect=True,
-                               extras=[ligne("Arena", desc="incolore"), ligne("Gingerbread Cabin", desc="une seule couleur")])
+            res = vterm.choose(
+                {},
+                [ligne("Watery Grave")],
+                [],
+                99,
+                98,
+                print,
+                pt_input=inp,
+                pt_output=DummyOutput(),
+                title="Terrains",
+                state="",
+                preselect=True,
+                extras=[ligne("Arena", desc="incolore"), ligne("Gingerbread Cabin", desc="une seule couleur")],
+            )
         self.assertEqual(res, ([], ["Watery Grave", "Gingerbread Cabin"]))
 
     def test_ecran_ouvert_sans_proposition(self):
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output import DummyOutput
+
         forest = {"name": "Forest", "qty": 5, "deck": 5, "proposed": 5, "floor": 3}
         with create_pipe_input() as inp:
             inp.send_text("-\r")
-            res = vterm.choose({}, [], [], 99, 99, print, pt_input=inp, pt_output=DummyOutput(), title="Terrains",
-                               state="", basics=[forest])
+            res = vterm.choose(
+                {},
+                [],
+                [],
+                99,
+                99,
+                print,
+                pt_input=inp,
+                pt_output=DummyOutput(),
+                title="Terrains",
+                state="",
+                basics=[forest],
+            )
         self.assertEqual((res, forest["qty"]), (([], []), 4))
 
     def test_e_exclut_un_ajout_seulement(self):
@@ -135,11 +214,24 @@ class Ecran(unittest.TestCase):
     def test_case_en_tete_espace_la_coche_sans_toucher_aux_lignes(self):
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output import DummyOutput
+
         option = {"name": "J'accepte plus de 3 terrains", "checked": False}
         with create_pipe_input() as inp:
             inp.send_text(" \r")
-            res = vterm.choose({}, [], [ligne("Island", 2)], 99, 98, print, pt_input=inp, pt_output=DummyOutput(),
-                            title="Terrains", state="", preselect=True, option=option)
+            res = vterm.choose(
+                {},
+                [],
+                [ligne("Island", 2)],
+                99,
+                98,
+                print,
+                pt_input=inp,
+                pt_output=DummyOutput(),
+                title="Terrains",
+                state="",
+                preselect=True,
+                option=option,
+            )
         self.assertEqual((res, option["checked"]), ((["Island"], []), True))
 
     def test_tout_coche_au_depart(self):
@@ -168,9 +260,14 @@ class Reduction(unittest.TestCase):
         init = {"island": 2, "plains": 3, "command tower": 1}
         mins = dict(init)
         res = mb.trim_slots(init, mins, 2, {"island", "plains"})
-        self.assertEqual((res, init, mins), ((2, ["plains", "island"]),
-                                             {"island": 1, "plains": 2, "command tower": 1},
-                                             {"island": 1, "plains": 2, "command tower": 1}))
+        self.assertEqual(
+            (res, init, mins),
+            (
+                (2, ["plains", "island"]),
+                {"island": 1, "plains": 2, "command tower": 1},
+                {"island": 1, "plains": 2, "command tower": 1},
+            ),
+        )
 
     def test_rien_a_retirer(self):
         init, mins = {"command tower": 1}, {"command tower": 1}
@@ -179,16 +276,24 @@ class Reduction(unittest.TestCase):
 
 class GardeFou(unittest.TestCase):
     """Repli du garde-fou : terrains du deck, minimums imposés, puis ajustés au nombre de places par le score."""
-    OPTS = [{"name": n, "allowed_in": a, "max_qty": q} for n, a, q in
-            (("fetch", True, 1), ("dual", True, 1), ("urborg", True, 1), ("waste", False, 1), ("island", True, None))]
+
+    OPTS = [
+        {"name": n, "allowed_in": a, "max_qty": q}
+        for n, a, q in (
+            ("fetch", True, 1),
+            ("dual", True, 1),
+            ("urborg", True, 1),
+            ("waste", False, 1),
+            ("island", True, None),
+        )
+    ]
 
     @staticmethod
     def score(cfg):
         return 2 * cfg.get("fetch", 0) + 3 * cfg.get("dual", 0) + cfg.get("island", 0)
 
     def test_terrain_impose_prend_la_place_du_moins_utile(self):
-        res = mb.guard_start({"fetch": 1, "dual": 1, "island": 2}, {"urborg": 1, "island": 0}, 4, self.OPTS,
-                             self.score)
+        res = mb.guard_start({"fetch": 1, "dual": 1, "island": 2}, {"urborg": 1, "island": 0}, 4, self.OPTS, self.score)
         self.assertEqual(res, {"fetch": 1, "dual": 1, "island": 1, "urborg": 1})
 
     def test_terrain_refuse_retire_et_place_comblee(self):
@@ -201,8 +306,11 @@ class GardeFou(unittest.TestCase):
 
 class NombreExact(unittest.TestCase):
     """Basique réglé à l'écran (+ / -) : départ de l'optimisation ramené à ce nombre."""
-    BASIQUES = [{"name": "forest", "basic": True, "allowed_in": True, "max_qty": None},
-                {"name": "island", "basic": True, "allowed_in": True, "max_qty": None}]
+
+    BASIQUES = [
+        {"name": "forest", "basic": True, "allowed_in": True, "max_qty": None},
+        {"name": "island", "basic": True, "allowed_in": True, "max_qty": None},
+    ]
 
     def test_copie_en_trop_vers_un_autre_basique(self):
         init = {"forest": 4}
@@ -240,6 +348,7 @@ class Boucle(unittest.TestCase):
         """Écritures de l'écran : celles du contrôleur, dans la config de test (cf.CONFIG_FILE) ; le rapport des
         relances n'est pas affiché (les faux résultats de run n'en ont pas)."""
         from controleurs import deck
+
         st = deck.LandStore("Deck", [], args or argparse.Namespace())
         st.afficher = lambda res: None
         return st
@@ -251,12 +360,25 @@ class Boucle(unittest.TestCase):
             q = Counter(deck)
             q.subtract(cut_q)
             q.update(add_q)
-            return ([f"{v} {n}" for n, v in q.items() if v > 0],
-                    sum(deck.values()) - sum(cut_q.values()) + sum(add_q.values()))
-        return {"proposal": apply(cuts, adds)[0], "cuts": Counter(cuts), "adds": Counter(adds),
-                "desc": {}, "apply": apply, "total": sum(deck.values()), "state": "", "lands": 0,
-                "imposed": [(n, "imposé") for n in imposed], "land_cap": cap, "cmds": [],
-                "basics": [dict(b) for b in basics]}
+            return (
+                [f"{v} {n}" for n, v in q.items() if v > 0],
+                sum(deck.values()) - sum(cut_q.values()) + sum(add_q.values()),
+            )
+
+        return {
+            "proposal": apply(cuts, adds)[0],
+            "cuts": Counter(cuts),
+            "adds": Counter(adds),
+            "desc": {},
+            "apply": apply,
+            "total": sum(deck.values()),
+            "state": "",
+            "lands": 0,
+            "imposed": [(n, "imposé") for n in imposed],
+            "land_cap": cap,
+            "cmds": [],
+            "basics": [dict(b) for b in basics],
+        }
 
     def lancer(self, premier, reponses, suivants):
         """reponses : (retraits, ajouts) cochés, ou un callable(on_retire) ; suivants : résultats des relances."""
@@ -273,6 +395,7 @@ class Boucle(unittest.TestCase):
             self.relances.append(("".join(e["raw"] + "\n" for e in entries), dict(keep), set(refuse), trim))
             self.exacts.append(dict(basics or {}))
             return next(suivants)
+
         self.exacts = []
         vterm.choose, mb.run = choose, run
         taille = premier["total"] - sum(premier["cuts"].values()) + sum(premier["adds"].values())
@@ -281,10 +404,10 @@ class Boucle(unittest.TestCase):
         return s.res
 
     def test_liste_cochee_sans_relance(self):
-        r = self.lancer(self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}),
-                        [(["Island"], ["Watery Grave"])], [])
-        self.assertEqual((self.relances, texte(r)),
-                         ([], "2 Island\n1 Watery Grave\n"))
+        r = self.lancer(
+            self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}), [(["Island"], ["Watery Grave"])], []
+        )
+        self.assertEqual((self.relances, texte(r)), ([], "2 Island\n1 Watery Grave\n"))
 
     def test_ajout_decoche_sous_le_plafond_pas_de_relance(self):
         # la boucle suit le plafond de terrains, pas la taille du deck : la place va à l'équilibrage
@@ -292,8 +415,9 @@ class Boucle(unittest.TestCase):
         self.assertEqual((self.relances, texte(r)), ([], "2 Island\n"))
 
     def test_retrait_accepte_ne_revient_pas_en_ajout_sauf_basique(self):
-        premier = self.res({"Island": 3, "Watery Grave": 1}, {"Island": 1, "Watery Grave": 1}, {"Steam Vents": 1},
-                           cap=1)
+        premier = self.res(
+            {"Island": 3, "Watery Grave": 1}, {"Island": 1, "Watery Grave": 1}, {"Steam Vents": 1}, cap=1
+        )
         second = self.res({"Island": 2}, {"Island": 1}, {}, cap=1)
         self.lancer(premier, [(["Island", "Watery Grave"], []), (["Island"], [])], [second])
         self.assertEqual(self.relances[0][2:], ({"steam vents", "watery grave"}, 1))
@@ -314,6 +438,7 @@ class Boucle(unittest.TestCase):
         def retirer(on_retire, option, basics):
             on_retire("Watery Grave")
             return [], []
+
         self.lancer(premier, [retirer], [second])
         self.assertEqual(self.relances[0][0], "3 Island\n")
         self.assertEqual(cf.load_choix()["terrains_retires"], {"Deck": ["Watery Grave"]})
@@ -324,8 +449,9 @@ class Boucle(unittest.TestCase):
         premier = self.res({"Island": 5}, {}, {}, cap=3)
         second = self.res({"Island": 5}, {"Island": 2}, {}, cap=3)
         r = self.lancer(premier, [([], []), (["Island"], [])], [second])
-        self.assertEqual(self.options[0], {"name": "J'accepte plus de 3 terrains (plafond conseillé)",
-                                           "checked": False})
+        self.assertEqual(
+            self.options[0], {"name": "J'accepte plus de 3 terrains (plafond conseillé)", "checked": False}
+        )
         self.assertEqual([x[3] for x in self.relances], [2])
         self.assertEqual(texte(r), "3 Island\n")
 
@@ -333,53 +459,81 @@ class Boucle(unittest.TestCase):
         def accepter(on_retire, option, basics):
             option["checked"] = True
             return [], []
+
         r = self.lancer(self.res({"Island": 5}, {}, {}, cap=3), [accepter], [])
         self.assertEqual((self.relances, texte(r)), ([], "5 Island\n"))
 
     def test_sous_le_plafond_pas_de_case(self):
-        self.lancer(self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}, cap=3), [(["Island"], ["Watery Grave"])], [])
+        self.lancer(
+            self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1}, cap=3), [(["Island"], ["Watery Grave"])], []
+        )
         self.assertEqual(self.options, [None])
 
     def test_session_pilotee_sans_ecran(self):
         # ce que fera la vue web : screen() puis submit(), sans prompt_toolkit ; case cochée : pas de relance
         def run(*a, **k):
             raise AssertionError("relance inattendue")
+
         mb.run = run
-        s = mb.LandSession(argparse.Namespace(taille=5), "Deck.txt", CARDS, {}, store=self.store(),
-                           res=self.res({"Island": 5}, {}, {}, cap=3))
+        s = mb.LandSession(
+            argparse.Namespace(taille=5),
+            "Deck.txt",
+            CARDS,
+            {},
+            store=self.store(),
+            res=self.res({"Island": 5}, {}, {}, cap=3),
+        )
         sc = s.screen()
-        self.assertEqual((sc["option"], s.done), ({"name": "J'accepte plus de 3 terrains (plafond conseillé)",
-                                                  "checked": False}, False))
+        self.assertEqual(
+            (sc["option"], s.done),
+            ({"name": "J'accepte plus de 3 terrains (plafond conseillé)", "checked": False}, False),
+        )
         sc["option"]["checked"] = True
         s.submit(([], []))
         self.assertEqual((s.done, texte(s.res)), (True, "5 Island\n"))
 
     def test_choix_journalises(self):
         args = argparse.Namespace(taille=5)
-        s = mb.LandSession(args, "Deck.txt", CARDS, {}, store=self.store(args),
-                           res=self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1, "Autre Terrain": 1}))
+        s = mb.LandSession(
+            args,
+            "Deck.txt",
+            CARDS,
+            {},
+            store=self.store(args),
+            res=self.res({"Island": 3}, {"Island": 1}, {"Watery Grave": 1, "Autre Terrain": 1}),
+        )
         s.exclude("Autre Terrain")
         s.submit((["Island"], ["Watery Grave"]))
-        session, *choix = (json.loads(x) for x in
-                           (self.tmp / "journal_choix.jsonl").read_text(encoding="utf-8").splitlines())
+        session, *choix = (
+            json.loads(x) for x in (self.tmp / "journal_choix.jsonl").read_text(encoding="utf-8").splitlines()
+        )
         self.assertEqual((session["outil"], session["deck"], session["commandant"]), ("terrains", "Deck", None))
-        self.assertEqual(sorted((c["carte"], c["sens"], c["action"], c["precochee"]) for c in choix),
-                         [("Autre Terrain", "ajout", "exclue", True), ("Island", "retrait", "cochee", True),
-                          ("Watery Grave", "ajout", "cochee", True)])
+        self.assertEqual(
+            sorted((c["carte"], c["sens"], c["action"], c["precochee"]) for c in choix),
+            [
+                ("Autre Terrain", "ajout", "exclue", True),
+                ("Island", "retrait", "cochee", True),
+                ("Watery Grave", "ajout", "cochee", True),
+            ],
+        )
 
     def regler(self, nom, q):
         def reponse(on_retire, option, basics):
             next(b for b in basics if b["name"] == nom)["qty"] = q
             return [], []
+
         return reponse
 
     def test_basique_baisse_la_relance_comble_la_place(self):
         forest = {"name": "Forest", "deck": 3, "proposed": 3, "floor": 3}
         premier = self.res({"Forest": 3, "Island": 1}, {}, {}, basics=[forest])
-        second = self.res({"Forest": 2, "Island": 1}, {}, {"Watery Grave": 1}, basics=[dict(forest, deck=2, proposed=2)])
+        second = self.res(
+            {"Forest": 2, "Island": 1}, {}, {"Watery Grave": 1}, basics=[dict(forest, deck=2, proposed=2)]
+        )
         r = self.lancer(premier, [self.regler("Forest", 2), ([], ["Watery Grave"])], [second])
-        self.assertEqual((self.relances[0][0], self.relances[0][3], self.exacts), ("2 Forest\n1 Island\n", None,
-                                                                                  [{"forest": 2}]))
+        self.assertEqual(
+            (self.relances[0][0], self.relances[0][3], self.exacts), ("2 Forest\n1 Island\n", None, [{"forest": 2}])
+        )
         self.assertEqual(texte(r), "2 Forest\n1 Island\n1 Watery Grave\n")
 
     def test_basique_monte_deck_trop_long_retraits_jusqu_a_la_taille(self):
@@ -391,8 +545,9 @@ class Boucle(unittest.TestCase):
         second = self.res({"Forest": 4, "Island": 1}, {"Island": 1}, {}, basics=b4)
         troisieme = self.res({"Forest": 4, "Island": 1}, {"Island": 1}, {}, basics=b4)
         self.lancer(premier, [self.regler("Forest", 4), ([], []), None], [second, troisieme])
-        self.assertEqual([(x[0], x[3]) for x in self.relances], [("4 Forest\n1 Island\n", 1),
-                                                                 ("4 Forest\n1 Island\n", 1)])
+        self.assertEqual(
+            [(x[0], x[3]) for x in self.relances], [("4 Forest\n1 Island\n", 1), ("4 Forest\n1 Island\n", 1)]
+        )
         self.assertEqual(self.exacts, [{"forest": 4}, {"forest": 4}])
 
     def test_deck_trop_long_case_cochee_garde_les_terrains(self):
@@ -404,9 +559,12 @@ class Boucle(unittest.TestCase):
         def accepter(on_retire, option, basics):
             option["checked"] = True
             return [], []
+
         r = self.lancer(premier, [self.regler("Forest", 4), accepter], [second])
-        self.assertEqual(self.options[1], {"name": "Garder ces terrains : 5 cartes pour 4, sorts à retirer ensuite "
-                                                   "(équilibrage)", "checked": False})
+        self.assertEqual(
+            self.options[1],
+            {"name": "Garder ces terrains : 5 cartes pour 4, sorts à retirer ensuite (équilibrage)", "checked": False},
+        )
         self.assertEqual((len(self.relances), texte(r)), (1, "4 Forest\n1 Island\n"))
 
     def test_basique_non_touche_pas_de_relance(self):
@@ -421,6 +579,7 @@ class Boucle(unittest.TestCase):
         def liberer(on_retire, option, basics):
             self.session.unlock("Evendo")
             return [], []
+
         mb_session = mb.LandSession
         test = self
 
@@ -428,6 +587,7 @@ class Boucle(unittest.TestCase):
             def __init__(self, *a, **k):
                 super().__init__(*a, **k)
                 test.session = self
+
         mb.LandSession = Session
         try:
             r = self.lancer(premier, [liberer, (["Evendo"], ["Watery Grave"])], [second])
@@ -447,13 +607,20 @@ class Boucle(unittest.TestCase):
 
     def test_courbe_des_sorts_en_tete(self):
         # écran des terrains : la courbe des sorts (Sol Ring), les terrains n'y comptent pas
-        s = mb.LandSession(argparse.Namespace(taille=4), "Deck.txt", CARDS, {}, store=self.store(),
-                           res=self.res({"Island": 3, "Sol Ring": 1}, {}, {}))
+        s = mb.LandSession(
+            argparse.Namespace(taille=4),
+            "Deck.txt",
+            CARDS,
+            {},
+            store=self.store(),
+            res=self.res({"Island": 3, "Sol Ring": 1}, {}, {}),
+        )
         self.assertEqual(s.screen()["curve"], {"deck": [1], "mv": {"Sol Ring": 1}})
 
     def test_plancher_memorise_pour_ce_deck(self):
-        s = mb.LandSession(argparse.Namespace(taille=3), "Deck.txt", CARDS, {}, store=self.store(),
-                           res=self.res({"Forest": 3}, {}, {}))
+        s = mb.LandSession(
+            argparse.Namespace(taille=3), "Deck.txt", CARDS, {}, store=self.store(), res=self.res({"Forest": 3}, {}, {})
+        )
         s.floor("Forest", 2)
         self.assertEqual(cf.load_choix()["planchers"], {"Deck": {"Forest": 2}})
 

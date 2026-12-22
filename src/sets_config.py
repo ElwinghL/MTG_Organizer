@@ -30,11 +30,10 @@ ceux de Scryfall (sos, sta, plst...), insensibles à la casse ; un code inconnu 
 cache Scryfall est signalé (mais accepté).
 """
 
-
 DEFAULTS = {
     "favoris": ["sta", "sos", "soa"],
-    "interdits": ["tmc", "msc", "msh", "mar", "prm", "spg"],   # déconseillés : dernier recours
-    "bannis": [],                                               # dernier recours absolu
+    "interdits": ["tmc", "msc", "msh", "mar", "prm", "spg"],  # déconseillés : dernier recours
+    "bannis": [],  # dernier recours absolu
     "terrains": "sos",
 }
 STATES = ("favori", "neutre", "deconseille", "banni")
@@ -58,23 +57,23 @@ def normalise(data):
     for k in ("favoris", "interdits", "bannis"):
         if k in data:
             if not _textes(data[k]):
-                raise ValueError(f"« {k} » doit être une liste de codes de set, par exemple [\"sta\", \"sos\"]")
+                raise ValueError(f'« {k} » doit être une liste de codes de set, par exemple ["sta", "sos"]')
             cfg[k] = [x.lower() for x in data[k]]
     if "terrains" in data:
         if not isinstance(data["terrains"], str):
-            raise ValueError("« terrains » doit être un code de set, par exemple \"sos\"")
+            raise ValueError('« terrains » doit être un code de set, par exemple "sos"')
         cfg["terrains"] = data["terrains"].lower()
-    if "impressions" in data:                             # {carte : [set, numéro]} (apercu_prints.py)
+    if "impressions" in data:  # {carte : [set, numéro]} (apercu_prints.py)
         imp = data["impressions"]
         bad = [k for k, v in imp.items() if not _textes(v, 2)] if isinstance(imp, dict) else ["impressions"]
         if bad:
-            raise ValueError(f"« impressions » : {bad[0]} doit valoir [\"set\", \"numéro\"]")
+            raise ValueError(f'« impressions » : {bad[0]} doit valoir ["set", "numéro"]')
         cfg["impressions"] = {k.lower(): [v[0].lower(), v[1]] for k, v in imp.items()}
-    if "jetons" in data:                                  # {oracle_id du jeton : [set, numéro, nom]}
+    if "jetons" in data:  # {oracle_id du jeton : [set, numéro, nom]}
         jet = data["jetons"]
         bad = [k for k, v in jet.items() if not _textes(v, 3)] if isinstance(jet, dict) else ["jetons"]
         if bad:
-            raise ValueError(f"« jetons » : {bad[0]} doit valoir [\"set\", \"numéro\", \"nom\"]")
+            raise ValueError(f'« jetons » : {bad[0]} doit valoir ["set", "numéro", "nom"]')
         cfg["jetons"] = {k: [v[0].lower(), v[1], v[2]] for k, v in jet.items()}
     return cfg
 
@@ -139,7 +138,7 @@ def ajouter_sets(cfg, key, codes, position=None):
         for k in retraits[c]:
             cfg[k].remove(c)
         if c in cfg[key]:
-            cfg[key].remove(c)         # re-ajout = déplacement
+            cfg[key].remove(c)  # re-ajout = déplacement
         if position is None:
             cfg[key].append(c)
         else:

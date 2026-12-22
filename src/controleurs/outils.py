@@ -1,6 +1,7 @@
 """Entrées des petits outils du menu : cartes personnalisées (custom/), préférences de sets (config/sets_config.json)
 et migration des fiches de deck (config/decks.json).
 Lisent et écrivent les fichiers ; les modèles (cartes_custom, sets_config) ne font que calculer."""
+
 import argparse
 import contextlib
 import io
@@ -43,8 +44,10 @@ def known_set_codes():
 
 
 def show(cfg):
-    print(f"Fichier : {config.CONFIG_FILE}"
-          f"{'' if config.CONFIG_FILE.exists() else '  (pas encore créé : valeurs par défaut)'}")
+    print(
+        f"Fichier : {config.CONFIG_FILE}"
+        f"{'' if config.CONFIG_FILE.exists() else '  (pas encore créé : valeurs par défaut)'}"
+    )
     print("Favoris (priorité décroissante) : " + (", ".join(s.upper() for s in cfg["favoris"]) or "—"))
     print("Interdits (dernier recours)     : " + (", ".join(s.upper() for s in cfg["interdits"]) or "—"))
     print("Bannis (dernier recours absolu)  : " + (", ".join(s.upper() for s in cfg["bannis"]) or "—"))
@@ -54,17 +57,34 @@ def show(cfg):
 def sets_parser():
     """Parseur de l'entrée « sets » (son aide est aussi celle du menu du lanceur) ; les anciens mots (list, reset,
     add, remove, au pluriel...) restent acceptés."""
-    ap = argparse.ArgumentParser(prog="lanceur.py sets", description=sc.__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        prog="lanceur.py sets", description=sc.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = ap.add_subparsers(dest="cmd", metavar="COMMANDE", required=True)
     sub.add_parser("liste", aliases=["list"], help="Affiche la configuration actuelle")
     for nom, pluriel, aide, ajout, retrait in (
-            ("favori", "favoris", "sets privilégiés (le premier gagne)",
-             "Ajoute des sets favoris (1er = prioritaire)", "Retire des sets des favoris"),
-            ("interdit", "interdits", "sets déconseillés (dernier recours)",
-             "Ajoute des sets déconseillés (dernier recours)", "Retire des sets des déconseillés"),
-            ("banni", "bannis", "sets en dernier recours absolu",
-             "Bannit des sets (dernier recours absolu)", "Retire des sets des bannis")):
+        (
+            "favori",
+            "favoris",
+            "sets privilégiés (le premier gagne)",
+            "Ajoute des sets favoris (1er = prioritaire)",
+            "Retire des sets des favoris",
+        ),
+        (
+            "interdit",
+            "interdits",
+            "sets déconseillés (dernier recours)",
+            "Ajoute des sets déconseillés (dernier recours)",
+            "Retire des sets des déconseillés",
+        ),
+        (
+            "banni",
+            "bannis",
+            "sets en dernier recours absolu",
+            "Bannit des sets (dernier recours absolu)",
+            "Retire des sets des bannis",
+        ),
+    ):
         p = sub.add_parser(nom, aliases=[pluriel], help=aide)
         p.set_defaults(cle=pluriel)
         actions = p.add_subparsers(dest="action", metavar="ACTION", required=True)
@@ -84,7 +104,7 @@ def sets(argv=None):
     if not argv or argv[0] == "aide":
         print(sc.__doc__)
         return 0
-    a = sets_parser().parse_args([w.lower() for w in argv[:2]] + argv[2:])   # commande et action, sans casse
+    a = sets_parser().parse_args([w.lower() for w in argv[:2]] + argv[2:])  # commande et action, sans casse
     cfg = config.load_config()
     if a.cmd in ("liste", "list"):
         show(cfg)
@@ -113,7 +133,11 @@ def sets(argv=None):
         else:
             cfg, retires = sc.retirer_sets(cfg, a.cle, codes)
             for c in codes:
-                print(f"  {c.upper()} retiré des {a.cle}." if c in retires else f"  {c.upper()} n'était pas dans les {a.cle}.")
+                print(
+                    f"  {c.upper()} retiré des {a.cle}."
+                    if c in retires
+                    else f"  {c.upper()} n'était pas dans les {a.cle}."
+                )
         config.save_config(cfg)
         print()
         show(cfg)
@@ -124,9 +148,10 @@ def fiches_parser():
     ap = argparse.ArgumentParser(
         prog="lanceur.py fiches",
         description="Crée la fiche (config/decks.json) de chaque deck de decklist/ qui n'en a pas encore, d'après "
-                    "les options de la chaîne mémorisées par le menu (config/lanceur.json), sinon le dernier "
-                    "lancement de l'historique ; commandant complété depuis l'index (sinon rapports/ ou "
-                    "config/commandants.json). Une fiche existante n'est jamais remplacée.")
+        "les options de la chaîne mémorisées par le menu (config/lanceur.json), sinon le dernier "
+        "lancement de l'historique ; commandant complété depuis l'index (sinon rapports/ ou "
+        "config/commandants.json). Une fiche existante n'est jamais remplacée.",
+    )
     ap.add_argument("--dry", action="store_true", help="Affiche les fiches sans rien écrire")
     return ap
 
@@ -145,7 +170,7 @@ def fiches(argv=None):
     decks = config.load_decks()
     memo = config.memo_decks()
     hist = deck.load_history()
-    with contextlib.redirect_stdout(io.StringIO()):          # messages d'index : inutiles ici
+    with contextlib.redirect_stdout(io.StringIO()):  # messages d'index : inutiles ici
         oracle, alias = donnees.get_shared_index()
     find = lambda n: vo.lookup(oracle, alias, n)
     nouvelles, erreurs = {}, 0
@@ -166,6 +191,8 @@ def fiches(argv=None):
         print(f"  {deck_file.stem} : {shlex.join(fiche.options(f))}")
     if nouvelles and not a.dry:
         config.save_decks({**decks, **nouvelles})
-    print(f"{len(nouvelles)} fiche(s) {'à créer' if a.dry else 'créée(s)'} dans {config.DECKS_FILE}, "
-          f"{len(decks)} déjà présente(s), {erreurs} refusée(s).")
+    print(
+        f"{len(nouvelles)} fiche(s) {'à créer' if a.dry else 'créée(s)'} dans {config.DECKS_FILE}, "
+        f"{len(decks)} déjà présente(s), {erreurs} refusée(s)."
+    )
     return 1 if erreurs else 0

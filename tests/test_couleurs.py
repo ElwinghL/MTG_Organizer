@@ -5,6 +5,7 @@ légales, hors Game Changers et dans l'identité couleur du deck, pour les 32 id
 Deux niveaux :
   - cartes fabriquées : tous les terrains bi/tri/quadri/penta et un caillou par couleur ;
   - index Scryfall réel (scryfall_data/) : sauté s'il n'a pas été téléchargé."""
+
 import itertools
 import unittest
 
@@ -17,8 +18,15 @@ SYN = {"fam": {}, "landfall": None, "lifeloss": None, "lifegain": None}
 
 
 def ctx():
-    return {"cmds": [], "tribal": [], "no_tribal": True, "spells": [],
-            "avail_types": set(mb.BASIC_TYPE_COLOR), "families": set(), "lifeloss_on": False}
+    return {
+        "cmds": [],
+        "tribal": [],
+        "no_tribal": True,
+        "spells": [],
+        "avail_types": set(mb.BASIC_TYPE_COLOR),
+        "families": set(),
+        "lifeloss_on": False,
+    }
 
 
 def terrain_de(cols, **kw):
@@ -54,8 +62,11 @@ class AvecIdentite(unittest.TestCase):
             self.assertFalse(c["gc"], c["name"])
             self.assertLessEqual(set(c["identity"]), set(ident), c["name"])
         for c in terrains:
-            self.assertGreaterEqual(len(mb.land_colors(c, set(ident))), 2,
-                                    f"{c['name']} : un terrain ajouté doit apporter 2 couleurs du deck")
+            self.assertGreaterEqual(
+                len(mb.land_colors(c, set(ident))),
+                2,
+                f"{c['name']} : un terrain ajouté doit apporter 2 couleurs du deck",
+            )
         for c in utilitaires:
             self.assertFalse(mb.is_land(c), c["name"])
 

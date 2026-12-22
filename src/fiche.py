@@ -6,6 +6,7 @@ Forme : {"commandant": ["Nom Scryfall", ...], "buts": [{"sorte": ..., "nom": ...
 - buts : ce que le deck cherche à faire ; tribal, mot-cle et style ont un nom, landfall, gain-vie et perte-vie non ;
 - options : les autres options de la chaîne (manabase, équilibrage), en argv, sans les options d'un seul lancement
   (EXECUTION)."""
+
 import manabase as mb
 import regles_speciales as rs
 import styles
@@ -72,8 +73,9 @@ def valider(fiche, find):
     # un Background n'est pas une créature : seul le second d'un couple peut l'être (comme mb.commander_in_list)
     for c in cs[:1] if len(cs) == 2 else cs:
         if not mb.can_command(c):
-            raise ValueError(f"{c['name']} ne peut pas être commandant (ni créature légendaire, ni « can be your "
-                             "commander »)")
+            raise ValueError(
+                f"{c['name']} ne peut pas être commandant (ni créature légendaire, ni « can be your commander »)"
+            )
     why = rs.pair_problem(*cs) if len(cs) == 2 else None
     if why:
         raise ValueError(why)
@@ -94,5 +96,4 @@ def valider(fiche, find):
         raise ValueError("options : une liste de mots (argv)")
     hors = sorted({o.split("=", 1)[0] for o in opts} & (EXECUTION | set(_OPTION_BUT) | {"--commander"}))
     if hors:
-        raise ValueError(f"options : {', '.join(hors)} n'y ont pas leur place (commandant, buts, ou un seul "
-                         "lancement)")
+        raise ValueError(f"options : {', '.join(hors)} n'y ont pas leur place (commandant, buts, ou un seul lancement)")

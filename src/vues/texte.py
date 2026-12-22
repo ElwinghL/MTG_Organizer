@@ -4,9 +4,11 @@ où : "tout" (console et fichier rapport), "console" (notes grises), "fichier" (
 calcul de règle ici : verdicts, plafonds et totaux viennent du cœur."""
 
 VERDICT_COLOR = {"OK": "32", "SOUS-ALIMENTÉE": "31;1", "sur-alimentée": "33"}
-EFFECT_LABELS = {"landfall": "Landfall -> fetchlands et karoos favorisés",
-                 "lifeloss": "Perte de PV -> terrains qui font perdre des PV favorisés",
-                 "lifegain": "Gain de PV -> terrains qui font gagner des PV favorisés"}
+EFFECT_LABELS = {
+    "landfall": "Landfall -> fetchlands et karoos favorisés",
+    "lifeloss": "Perte de PV -> terrains qui font perdre des PV favorisés",
+    "lifegain": "Gain de PV -> terrains qui font gagner des PV favorisés",
+}
 MUTED = "90"
 
 
@@ -16,15 +18,19 @@ def candidats_ligne(c):
     if c["n"]:
         return f"Terrains candidats à l'ajout : {c['n']} (dont {c['fetchs']} fetchlands)"
     if c["couleurs"] <= 1:
-        why = ("identité incolore : aucun terrain n'apporte de couleur" if not c["couleurs"] else
-               "une seule couleur : aucun non-basique n'apporte plus de couleurs qu'un basique")
+        why = (
+            "identité incolore : aucun terrain n'apporte de couleur"
+            if not c["couleurs"]
+            else "une seule couleur : aucun non-basique n'apporte plus de couleurs qu'un basique"
+        )
     else:
         why = "aucun terrain d'au moins deux couleurs de l'identité n'est libre"
         if c["ecartes"]:
             why += " ; écartés surtout : " + ", ".join(f"{r} ({n})" for r, n in c["ecartes"])
     if c["utilitaires"]:
-        why += (f" ; {c['utilitaires']} terrains utilitaires à cocher dans l'écran"
-                + ("" if c["interactif"] else " (--interactif)"))
+        why += f" ; {c['utilitaires']} terrains utilitaires à cocher dans l'écran" + (
+            "" if c["interactif"] else " (--interactif)"
+        )
     return f"Terrains candidats à l'ajout : 0 ({why})"
 
 
@@ -44,40 +50,58 @@ def manabase_lignes(r):
 
     cmd = r["commandant_option"]
     out(f"Mana base — {r['deck']}", "1;35")
-    out(f"Identité couleur : {' '.join(r['identite']) or 'aucune'}"
-        f"{'  (commandant : ' + cmd + ')' if cmd else '  (déduite des cartes du deck)'}")
+    out(
+        f"Identité couleur : {' '.join(r['identite']) or 'aucune'}"
+        f"{'  (commandant : ' + cmd + ')' if cmd else '  (déduite des cartes du deck)'}"
+    )
 
     v = r["vue"]
     title("Vue d'ensemble")
     out(f"Cartes : {v['cartes']}")
     out(f"Terrains : {v['terrains']}  (dont {v['basiques']} basiques, {v['terrains'] - v['basiques']} non-basiques)")
-    out(f"Utilitaires de mana : {v['cailloux']} cailloux / créatures"
+    out(
+        f"Utilitaires de mana : {v['cailloux']} cailloux / créatures"
         f"{', Leyline of the Guildpact ×' + str(v['leyline']) if v['leyline'] else ''}"
-        f"{', médaillons ×' + str(v['medaillons_qte']) + ' (' + ', '.join(v['medaillons']) + ')' if v['medaillons'] else ''}")
+        f"{', médaillons ×' + str(v['medaillons_qte']) + ' (' + ', '.join(v['medaillons']) + ')' if v['medaillons'] else ''}"
+    )
     out(f"Valeur de mana moyenne des sorts : {v['mv_moyenne']:.2f}")
     out(f"Ramp / pioche à bas coût (MV ≤ 3) : {v['ramp']}")
-    out(f"Nombre de terrains conseillé : ~{v['terrains_conseilles']} (tu en joues {v['terrains']})",
-        "32" if abs(v["terrains"] - v["terrains_conseilles"]) <= 1 else "33")
-    if r.get("candidats"):               # absent des rapports JSON écrits avant
+    out(
+        f"Nombre de terrains conseillé : ~{v['terrains_conseilles']} (tu en joues {v['terrains']})",
+        "32" if abs(v["terrains"] - v["terrains_conseilles"]) <= 1 else "33",
+    )
+    if r.get("candidats"):  # absent des rapports JSON écrits avant
         out(candidats_ligne(r["candidats"]))
 
     title("Couleurs : besoin vs sources")
     out(f"{'Couleur':<8}{'Symboles':>9}{'Idéal':>7}{'Cible*':>8}{'Sources':>9}{'Ratio':>7}  Verdict")
     for c in r["couleurs"]:
-        out(f"{c['nom']:<8}{c['symboles']:>9.0f}{c['ideal']:>7.0f}{c['cible']:>8.0f}{c['sources']:>9.1f}"
-            f"{c['ratio']:>7.2f}  {c['verdict']}", verdict_color(c["verdict"]))
-    out("* Cible = exigence Karsten (moyenne des 3 cartes les plus gourmandes), réduite au budget de mana réel.",
-        MUTED, "console")
+        out(
+            f"{c['nom']:<8}{c['symboles']:>9.0f}{c['ideal']:>7.0f}{c['cible']:>8.0f}{c['sources']:>9.1f}"
+            f"{c['ratio']:>7.2f}  {c['verdict']}",
+            verdict_color(c["verdict"]),
+        )
+    out(
+        "* Cible = exigence Karsten (moyenne des 3 cartes les plus gourmandes), réduite au budget de mana réel.",
+        MUTED,
+        "console",
+    )
 
     s = r["synergies"]
     title("Synergies retenues pour l'optimisation")
     for f in s["familles"]:
-        out(f"  Famille {f['nom'].capitalize()} : {'forcée (--' + f['nom'] + ')' if f['forcee'] else 'détectée'} "
+        out(
+            f"  Famille {f['nom'].capitalize()} : {'forcée (--' + f['nom'] + ')' if f['forcee'] else 'détectée'} "
             f"({f['cartes']} carte(s) qui la citent, {f['terrains']} terrain(s) déjà au deck) "
-            f"-> bonus ×{f['bonus']:.2f}", "32")
+            f"-> bonus ×{f['bonus']:.2f}",
+            "32",
+        )
     for e in s["effets"]:
-        out(f"  {EFFECT_LABELS[e['effet']]} : {'forcé' if e['force'] else 'détecté'} "
-            f"({e['cartes']} carte(s)) -> bonus ×{e['bonus']:.2f}", "32")
+        out(
+            f"  {EFFECT_LABELS[e['effet']]} : {'forcé' if e['force'] else 'détecté'} "
+            f"({e['cartes']} carte(s)) -> bonus ×{e['bonus']:.2f}",
+            "32",
+        )
     if s["mots_cles"]:
         out(f"  Mots-clés : {', '.join(s['mots_cles'])} -> terrains qui les citent autorisés et favorisés", "32")
     if not (s["familles"] or s["effets"] or s["mots_cles"]):
@@ -86,14 +110,17 @@ def manabase_lignes(r):
         out(f"  déjà dans le deck, RETIRÉ : {d['nom']} ×{d['qte']}  ({d['raison']})", "33")
     for d in r["remplacables"]:
         why = " (--libre)" if d["libre"] else " (déverrouillé pour ce deck)" if d.get("deverrouille") else " (Thriving)"
-        out(f"  déjà dans le deck, remplaçable{why} : {d['nom']}"
-            f"  ({d['raison']})")
+        out(f"  déjà dans le deck, remplaçable{why} : {d['nom']}  ({d['raison']})")
 
     if r["exclus"] or r["verrouilles"]:
         title("Terrains exclus de l'optimisation")
-        if r["exclus"]:                    # détail par raison : rapport seulement, trop long en console
-            out(f"  {sum(e['terrains'] for e in r['exclus'])} terrain(s) jamais proposé(s) "
-                "(détail par raison dans le rapport).", MUTED, "console")
+        if r["exclus"]:  # détail par raison : rapport seulement, trop long en console
+            out(
+                f"  {sum(e['terrains'] for e in r['exclus'])} terrain(s) jamais proposé(s) "
+                "(détail par raison dans le rapport).",
+                MUTED,
+                "console",
+            )
         for e in r["exclus"]:
             out(f"  {e['terrains']:>3} terrain(s) jamais proposé(s) : {e['raison']}", ou="fichier")
         for d in r["verrouilles"]:
@@ -101,15 +128,20 @@ def manabase_lignes(r):
 
     x = r["echanges"]
     title("Échanges proposés")
-    out(f"Score exact (probabilité pondérée de jouer les sorts à la courbe) : "
-        f"{x['score_avant']:.1%} → {x['score_apres']:.1%}", "32" if x["score_apres"] >= x["score_avant"] else "33")
+    out(
+        f"Score exact (probabilité pondérée de jouer les sorts à la courbe) : "
+        f"{x['score_avant']:.1%} → {x['score_apres']:.1%}",
+        "32" if x["score_apres"] >= x["score_avant"] else "33",
+    )
     out(f"Terrains multicolores : {x['multicolores'][0]} → {x['multicolores'][1]}")
     for f in x["familles"]:
         out(f"Terrains {f['nom'].capitalize()} : {f['avant']} → {f['apres']}")
     if x["fetch_pv"]:
         fp = x["fetch_pv"]
-        out(f"Fetchlands : {fp['fetch'][0]} → {fp['fetch'][1]} ; terrains qui font perdre des PV : "
-            f"{fp['pv'][0]} → {fp['pv'][1]}")
+        out(
+            f"Fetchlands : {fp['fetch'][0]} → {fp['fetch'][1]} ; terrains qui font perdre des PV : "
+            f"{fp['pv'][0]} → {fp['pv'][1]}"
+        )
     for c in x["retraits"]:
         out(f"  - {c['qte']} {c['nom']}", "31")
     for c in x["ajouts"]:
@@ -119,27 +151,41 @@ def manabase_lignes(r):
     out("")
     out("Avant → après (sources par couleur) :")
     for c in r["avant_apres"]:
-        out(f"  {c['nom']:<6} {c['avant']:5.1f} → {c['apres']:5.1f}   (cible {c['cible']:.0f})  {c['verdict']}",
-            verdict_color(c["verdict"]))
+        out(
+            f"  {c['nom']:<6} {c['avant']:5.1f} → {c['apres']:5.1f}   (cible {c['cible']:.0f})  {c['verdict']}",
+            verdict_color(c["verdict"]),
+        )
 
     t = r["taille"]
     title(f"Taille du deck : {t['cartes']} / {t['cible']}")
     if t["en_trop"]:
         out(f"{t['en_trop']} terrain(s) au-dessus du plafond : {t['retires']} retiré(s) ci-dessus.", "33")
         if t["basiques_baisses"]:
-            out("  Basiques retirés sous leur minimum pour faire de la place : "
-                + ", ".join(f"{b['nom']} −{b['qte']}" for b in t["basiques_baisses"]), "33")
+            out(
+                "  Basiques retirés sous leur minimum pour faire de la place : "
+                + ", ".join(f"{b['nom']} −{b['qte']}" for b in t["basiques_baisses"]),
+                "33",
+            )
         if t["retires"] < t["en_trop"]:
-            out(f"  {t['en_trop'] - t['retires']} terrain(s) restent en trop : plus aucun basique, les autres "
-                "terrains sont gardés ou imposés.", "31")
+            out(
+                f"  {t['en_trop'] - t['retires']} terrain(s) restent en trop : plus aucun basique, les autres "
+                "terrains sont gardés ou imposés.",
+                "31",
+            )
     else:
-        out(f"Il manquait {t['manquantes']} carte(s) : {t['ajoutes']} terrain(s) ajouté(s) ci-dessus."
-            if t["manquantes"] else "Le deck est complet, aucun terrain ajouté.",
-            "33" if t["manquantes"] else "32")
+        out(
+            f"Il manquait {t['manquantes']} carte(s) : {t['ajoutes']} terrain(s) ajouté(s) ci-dessus."
+            if t["manquantes"]
+            else "Le deck est complet, aucun terrain ajouté.",
+            "33" if t["manquantes"] else "32",
+        )
     if t["manquantes"] > t["ajoutes"]:
-        out(f"  Plafond atteint : terrains conseillés ({t['terrains_conseilles']}) + {t['marge']} = {t['plafond']} "
+        out(
+            f"  Plafond atteint : terrains conseillés ({t['terrains_conseilles']}) + {t['marge']} = {t['plafond']} "
             f"au maximum. Il reste {t['manquantes'] - t['ajoutes']} place(s) : "
-            f"utilitaires de mana proposés ci-dessous (plafond levé avec la synergie landfall).", "33")
+            f"utilitaires de mana proposés ci-dessous (plafond levé avec la synergie landfall).",
+            "33",
+        )
 
     u = r["utilitaires"]
     if u:
@@ -157,8 +203,9 @@ def manabase_lignes(r):
 
     sim = r["simulation"]
     if sim:
-        title(f"Validation par simulation ({sim['parties']} parties, main de 7, "
-              "mulligan gratuit, pioche dès le tour 1)")
+        title(
+            f"Validation par simulation ({sim['parties']} parties, main de 7, mulligan gratuit, pioche dès le tour 1)"
+        )
         out(f"{'Métrique':<42}{'Avant':>9}{'Après':>9}{'Écart':>9}")
         for m in sim["lignes"]:
             b, a, pct = m["avant"], m["apres"], m["type"] == "pct"
@@ -172,20 +219,48 @@ def manabase_lignes(r):
     return L
 
 
-CATEGORIE_LABELS = {"terrains": "Terrains", "ramp": "Ramp", "pioche": "Pioche", "removal": "Removal ciblé",
-                    "mass": "Mass removal", "protection": "Protection", "tutor": "Tutor", "recursion": "Recursion",
-                    "selection": "Sélection", "impulse": "Impulse draw", "jetons": "Jetons",
-                    "compteurs": "Compteurs +1", "clones": "Clones", "reduction": "Réduc. de coût",
-                    "gratuit": "Lancement grat.", "anthem": "Anthem", "mots": "Mots-clés donnés",
-                    "copie": "Copie de sort", "blink": "Blink", "tour": "Tour supp.", "combat": "Combat supp.",
-                    "drain": "Drain", "vie": "Gain de vie", "aristocrates": "Aristocrates", "mill": "Mill",
-                    "selfmill": "Self-mill", "exilcim": "Exil cimetière", "stax": "Stax",
-                    "voltron": "Équip. et Auras", "vol": "Vol de contrôle", "doubleurs": "Doubleurs",
-                    "spells": "Spellslinger", "imblocable": "Imblocable", "fling": "Fling",
-                    "attaque": "Attaque forcée", "utilitaire": "Utilitaire", "coeur": "Cœur du deck"}
+CATEGORIE_LABELS = {
+    "terrains": "Terrains",
+    "ramp": "Ramp",
+    "pioche": "Pioche",
+    "removal": "Removal ciblé",
+    "mass": "Mass removal",
+    "protection": "Protection",
+    "tutor": "Tutor",
+    "recursion": "Recursion",
+    "selection": "Sélection",
+    "impulse": "Impulse draw",
+    "jetons": "Jetons",
+    "compteurs": "Compteurs +1",
+    "clones": "Clones",
+    "reduction": "Réduc. de coût",
+    "gratuit": "Lancement grat.",
+    "anthem": "Anthem",
+    "mots": "Mots-clés donnés",
+    "copie": "Copie de sort",
+    "blink": "Blink",
+    "tour": "Tour supp.",
+    "combat": "Combat supp.",
+    "drain": "Drain",
+    "vie": "Gain de vie",
+    "aristocrates": "Aristocrates",
+    "mill": "Mill",
+    "selfmill": "Self-mill",
+    "exilcim": "Exil cimetière",
+    "stax": "Stax",
+    "voltron": "Équip. et Auras",
+    "vol": "Vol de contrôle",
+    "doubleurs": "Doubleurs",
+    "spells": "Spellslinger",
+    "imblocable": "Imblocable",
+    "fling": "Fling",
+    "attaque": "Attaque forcée",
+    "utilitaire": "Utilitaire",
+    "coeur": "Cœur du deck",
+}
 
 
-SALT_SHOWN = 1.0     # saltiness EDHREC (MTGJSON) affichée à partir de là : ~2 % des cartes, médiane 0.13
+SALT_SHOWN = 1.0  # saltiness EDHREC (MTGJSON) affichée à partir de là : ~2 % des cartes, médiane 0.13
 
 
 def fonctions(p):
@@ -194,12 +269,19 @@ def fonctions(p):
     if "desc" in p:
         return p["desc"]
     # « Pioche* » : ce n'est pas forcément soi qui pioche (cas listés dans la docstring de roles.py)
-    labels = [CATEGORIE_LABELS[k] + (" asymétrique" if k == "mass" and p.get("asym") else "")
-              + ("*" if k == "pioche" and p.get("star") else "") for k in p["cats"]]
+    labels = [
+        CATEGORIE_LABELS[k]
+        + (" asymétrique" if k == "mass" and p.get("asym") else "")
+        + ("*" if k == "pioche" and p.get("star") else "")
+        for k in p["cats"]
+    ]
     salt = p.get("salt")
-    return (", ".join(labels) + (" · " + ", ".join(p["fav"]) if p.get("fav") else "")
-            + (" · synergie : " + ", ".join(p["syn"]) if p.get("syn") else "")
-            + (f" · sel {salt:.1f}" if salt is not None and salt >= SALT_SHOWN else ""))
+    return (
+        ", ".join(labels)
+        + (" · " + ", ".join(p["fav"]) if p.get("fav") else "")
+        + (" · synergie : " + ", ".join(p["syn"]) if p.get("syn") else "")
+        + (f" · sel {salt:.1f}" if salt is not None and salt >= SALT_SHOWN else "")
+    )
 
 
 def ligne_proposition(p):
@@ -214,10 +296,15 @@ def equilibrage_lignes(r):
             rng = "sans fourchette" + (" (aucune option de thème)" if c["sans_theme"] else "")
         else:
             rng = f"{c['min']}-{c['max']}" if c["max"] is not None else f"≥ {c['min']}"
-        flag = (f"  ⚠ manque {c['manque']}" if c["manque"] else "") + (f"  ⚠ excédent {c['excedent']}"
-                                                                        if c["excedent"] else "")
+        flag = (f"  ⚠ manque {c['manque']}" if c["manque"] else "") + (
+            f"  ⚠ excédent {c['excedent']}" if c["excedent"] else ""
+        )
         L.append(f"  {CATEGORIE_LABELS[c['cle']]:<16} {c['n']:>3}   ({rng}){flag}")
-    L += ["", "Cartes qui synergisent (synergie, puis rang EDHREC)", "---------------------------------------------------"]
+    L += [
+        "",
+        "Cartes qui synergisent (synergie, puis rang EDHREC)",
+        "---------------------------------------------------",
+    ]
     L += [ligne_proposition(p) for p in r["ajouts"] if p.get("syn")] or ["  aucune"]
     L += ["", "Ajouts proposés (rang EDHREC)", "-----------------------------"]
     L += [ligne_proposition(p) for p in r["ajouts"] if not p.get("syn")] or ["  aucun"]
@@ -233,8 +320,10 @@ def equilibrage_lignes(r):
 def sets_total(r):
     """Ligne « Total » des sets (fichier sets_choisis.txt et note du vault)."""
     s = r["sets"]
-    return (f"{s['nb_preferes']} préféré(s) + {len(s['autorises'])} autre(s) autorisé(s) + "
-            f"{len(s['bannis'])} banni(s)/repli, {r['couvertes']}/{r['cartes']} cartes couvertes.")
+    return (
+        f"{s['nb_preferes']} préféré(s) + {len(s['autorises'])} autre(s) autorisé(s) + "
+        f"{len(s['bannis'])} banni(s)/repli, {r['couvertes']}/{r['cartes']} cartes couvertes."
+    )
 
 
 def sets_choisis_texte(r):
@@ -261,18 +350,25 @@ HOMOGENEISATION_LIGNE = {
     "personnalisee": lambda e: f"[CARTE PERSONNALISÉE - inchangée] {e['carte']}",
     "basique_absent": lambda e: f"[TERRAIN DE BASE - aucun {e['set']} trouvé, inchangé] {e['carte']}",
     "basique_deja": lambda e: f"[TERRAIN DE BASE - déjà {e['set']}] {e['carte']}",
-    "basique_change": lambda e: (f"[TERRAIN DE BASE → {e['apres'][0]}] {e['carte']} : ({e['avant'][0]}) "
-                                 f"{e['avant'][1]} → ({e['apres'][0]}) {e['apres'][1]}"),
+    "basique_change": lambda e: (
+        f"[TERRAIN DE BASE → {e['apres'][0]}] {e['carte']} : ({e['avant'][0]}) "
+        f"{e['avant'][1]} → ({e['apres'][0]}) {e['apres'][1]}"
+    ),
     "sans_cadre": lambda e: f"[AUCUNE IMPRESSION ACCEPTABLE - cadre futuriste exclu] {e['carte']} — ligne sans set",
     "introuvable": lambda e: f"[INTROUVABLE] {e['carte']} — reste en ({e['avant'][0]}) {e['avant'][1]}",
     "change_meme_set": lambda e: f"[CHANGÉ - même set] {e['carte']} : {_avant_apres(e)}",
-    "optimal": lambda e: f"[DÉJÀ OPTIMAL] {e['carte']} ({e['set']})" + (" [SET BANNI - aucune alternative]"
-                                                                        if e["banni"] else ""),
+    "optimal": lambda e: (
+        f"[DÉJÀ OPTIMAL] {e['carte']} ({e['set']})" + (" [SET BANNI - aucune alternative]" if e["banni"] else "")
+    ),
     "change": lambda e: f"[CHANGÉ] {e['carte']} : {_avant_apres(e)}",
 }
 
 
 def homogeneisation_texte(r):
     """Rapport d'homogénéisation -> texte de rapports/<entrée>.rapport.txt (sans fin de ligne finale, comme avant)."""
-    return (f"Rapport — {r['changes']} changements, {r['optimales']} déjà optimales, {r['introuvables']} introuvables\n"
-            + "=" * 80 + "\n" + "\n".join(HOMOGENEISATION_LIGNE[e["etat"]](e) for e in r["lignes"]))
+    return (
+        f"Rapport — {r['changes']} changements, {r['optimales']} déjà optimales, {r['introuvables']} introuvables\n"
+        + "=" * 80
+        + "\n"
+        + "\n".join(HOMOGENEISATION_LIGNE[e["etat"]](e) for e in r["lignes"])
+    )

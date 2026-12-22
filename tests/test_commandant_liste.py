@@ -1,4 +1,5 @@
 """Commandant écrit dans la liste (dernier bloc), utilisé faute de --commander : exports Moxfield et autres."""
+
 import contextlib
 import io
 import tempfile
@@ -13,8 +14,12 @@ from controleurs import deck as ctrl
 
 WINOTA = carte("Winota, Joiner of Forces", "Legendary Creature — Human Warrior", "", identity="RW")
 ESIKA = carte("Esika's Chariot", "Legendary Artifact — Vehicle", "", identity="G")
-TEFERI = carte("Teferi, Temporal Archmage", "Legendary Planeswalker — Teferi",
-               "Teferi, Temporal Archmage can be your commander.", identity="U")
+TEFERI = carte(
+    "Teferi, Temporal Archmage",
+    "Legendary Planeswalker — Teferi",
+    "Teferi, Temporal Archmage can be your commander.",
+    identity="U",
+)
 OURS = carte("Ours", "Creature — Bear", "", identity="G")
 # Partenaires fabriqués : seul le texte de capacité compte pour le couple
 THRASIOS = carte("Thrasios", "Legendary Creature — Merfolk", "Partner (You can have two commanders.)", identity="GU")
@@ -32,24 +37,27 @@ def detecte(texte):
 class CommandantDansLaListe(unittest.TestCase):
     def test_dernier_bloc_meme_apres_sideboard(self):
         # export de la liste Winota : le commandant suit le bloc SIDEBOARD:
-        self.assertEqual(detecte("1 Ours\n\nSIDEBOARD:\n1 Ours\n\n1 Winota, Joiner of Forces\n"),
-                         "Winota, Joiner of Forces")
+        self.assertEqual(
+            detecte("1 Ours\n\nSIDEBOARD:\n1 Ours\n\n1 Winota, Joiner of Forces\n"), "Winota, Joiner of Forces"
+        )
         self.assertEqual(detecte("1 Ours\n\n1 Teferi, Temporal Archmage"), "Teferi, Temporal Archmage")
 
     def test_pas_de_bloc_commandant(self):
-        for texte in ("1 Ours\n1 Winota, Joiner of Forces\n",          # un seul bloc : rien à déduire
-                      "1 Winota, Joiner of Forces\n\n1 Ours\n",         # dernier bloc : pas un commandant
-                      "1 Ours\n\n1 Esika's Chariot\n",                 # légendaire, mais pas une créature
-                      "1 Ours\n\n2 Winota, Joiner of Forces\n",        # deux exemplaires
-                      "1 Ours\n\n1 Winota, Joiner of Forces\n1 Ours\n",  # deux cartes, l'Ours ne commande pas
-                      "1 Ours\n\n1 Thrasios\n1 Winota, Joiner of Forces\n",  # couple non permis
-                      ""):
+        for texte in (
+            "1 Ours\n1 Winota, Joiner of Forces\n",  # un seul bloc : rien à déduire
+            "1 Winota, Joiner of Forces\n\n1 Ours\n",  # dernier bloc : pas un commandant
+            "1 Ours\n\n1 Esika's Chariot\n",  # légendaire, mais pas une créature
+            "1 Ours\n\n2 Winota, Joiner of Forces\n",  # deux exemplaires
+            "1 Ours\n\n1 Winota, Joiner of Forces\n1 Ours\n",  # deux cartes, l'Ours ne commande pas
+            "1 Ours\n\n1 Thrasios\n1 Winota, Joiner of Forces\n",  # couple non permis
+            "",
+        ):
             with self.subTest(texte=texte):
                 self.assertIsNone(detecte(texte))
 
     def test_bloc_de_deux_partenaires(self):
         self.assertEqual(detecte("1 Ours\n\n1 Thrasios\n1 Tymna\n"), "Thrasios ; Tymna")
-        self.assertEqual(detecte("1 Ours\n\n1 Chef\n1 Passé\n"), "Chef ; Passé")      # le Background en second
+        self.assertEqual(detecte("1 Ours\n\n1 Chef\n1 Passé\n"), "Chef ; Passé")  # le Background en second
 
     def test_controleur_annonce_la_deduction(self):
         with tempfile.TemporaryDirectory() as d:
@@ -92,6 +100,7 @@ class AutocompletionDuLanceur(unittest.TestCase):
 
     def setUp(self):
         import importlib.util
+
         spec = importlib.util.spec_from_file_location("lanceur", Path(__file__).resolve().parent.parent / "lanceur.py")
         self.la = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.la)
@@ -103,7 +112,7 @@ class AutocompletionDuLanceur(unittest.TestCase):
         cc = lambda t: self.la.commander_completions(t, self.cards)
         self.assertEqual(cc("Win"), [('"Winota, Joiner of Forces"', "Winota, Joiner of Forces")])
         self.assertEqual(cc("Thra"), [('"Thrasios"', "Thrasios"), ('"Thrasios ; ', "Thrasios ; (second commandant)")])
-        self.assertEqual(cc("Pas"), [])                                   # un Background n'est pas premier
+        self.assertEqual(cc("Pas"), [])  # un Background n'est pas premier
         self.assertEqual([s for _, s in cc("Thrasios ; ")], ["Tymna"])
         self.assertEqual([s for _, s in cc("Chef ; ")], ["Passé"])
         self.assertEqual(cc("Winota, Joiner of Forces ; "), [])

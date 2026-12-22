@@ -14,13 +14,13 @@ def valider(data):
     """ValueError avec un message lisible si data n'a pas la structure attendue ; un fichier invalide arrête les
     scripts au lieu d'être réécrit."""
     if not isinstance(data, dict):
-        raise ValueError("attendu un objet {\"<deck>\": {\"<Carte>\": [\"commentaire\", ...]}}")
+        raise ValueError('attendu un objet {"<deck>": {"<Carte>": ["commentaire", ...]}}')
     for deck, cartes in data.items():
         if not isinstance(cartes, dict):
-            raise ValueError(f"deck « {deck} » : attendu un objet {{\"<Carte>\": [...]}}")
+            raise ValueError(f'deck « {deck} » : attendu un objet {{"<Carte>": [...]}}')
         vus = set()
         for carte, textes in cartes.items():
-            if carte.lower() in vus:              # deux clés au même nom (casse) : laquelle afficher ?
+            if carte.lower() in vus:  # deux clés au même nom (casse) : laquelle afficher ?
                 raise ValueError(f"deck « {deck} » : carte « {carte} » en double (casse différente)")
             vus.add(carte.lower())
             if not isinstance(textes, list) or not all(isinstance(t, str) and t.strip() for t in textes):

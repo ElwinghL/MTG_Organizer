@@ -51,10 +51,10 @@ BULK_INFO_URL = "https://api.scryfall.com/bulk-data"
 CACHE_NAME = "scryfall_default_cards.jsonl.gz"
 HEADERS = {"User-Agent": "DeckTools/1.0", "Accept": "application/json"}
 
-DATA_DIRNAME = "scryfall_data"      # données Scryfall
-REPORTS_DIRNAME = "rapports"        # fichiers texte secondaires
-CUSTOM_DIRNAME = "custom"           # cartes personnalisées (.txt), ajoutées à l'index
-DECKLIST_DIRNAME = "decklist"       # listes finales (celles copiées dans le presse-papier)
+DATA_DIRNAME = "scryfall_data"  # données Scryfall
+REPORTS_DIRNAME = "rapports"  # fichiers texte secondaires
+CUSTOM_DIRNAME = "custom"  # cartes personnalisées (.txt), ajoutées à l'index
+DECKLIST_DIRNAME = "decklist"  # listes finales (celles copiées dans le presse-papier)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -87,8 +87,9 @@ def find_deck(arg, files=None):
     a = arg.lower().removesuffix(".txt")
     found = [p for p in files if p.stem.lower() == a] or [p for p in files if p.stem.lower().startswith(a)]
     if len(found) != 1:
-        raise ValueError(f"deck « {arg} » : " + (", ".join(p.stem for p in found) if found else "aucun")
-                         + ". Précise le nom.")
+        raise ValueError(
+            f"deck « {arg} » : " + (", ".join(p.stem for p in found) if found else "aucun") + ". Précise le nom."
+        )
     return found[0]
 
 
@@ -106,11 +107,13 @@ def get_bulk_info():
             url = entry.get("jsonl_download_uri") or entry.get("download_uri")
             if not url:
                 raise RuntimeError(
-                    "Ni 'jsonl_download_uri' ni 'download_uri' pour "
-                    "default_cards. Champs : " + ", ".join(entry.keys()))
-            return {"url": url,
-                    "size": entry.get("size") or entry.get("compressed_size") or 0,
-                    "updated_at": entry.get("updated_at")}
+                    "Ni 'jsonl_download_uri' ni 'download_uri' pour default_cards. Champs : " + ", ".join(entry.keys())
+                )
+            return {
+                "url": url,
+                "size": entry.get("size") or entry.get("compressed_size") or 0,
+                "updated_at": entry.get("updated_at"),
+            }
     raise RuntimeError("'default_cards' introuvable dans bulk-data.")
 
 
@@ -130,20 +133,29 @@ def download_bulk_file(force_refresh=False, force=False):
     ensure_complement(refresh=force_refresh, force=force)
     if CACHE_FILE.exists() and not force_refresh and not force:
         age_days = (time.time() - CACHE_FILE.stat().st_mtime) / 86400
-        print(_c("36", f"Cache Scryfall : {CACHE_FILE} "
-                       f"({CACHE_FILE.stat().st_size / 1e6:.0f} Mo, "
-                       f"vieux de {age_days:.0f} j). "
-                       f"--refresh pour mettre à jour.\n"), flush=True)
+        print(
+            _c(
+                "36",
+                f"Cache Scryfall : {CACHE_FILE} "
+                f"({CACHE_FILE.stat().st_size / 1e6:.0f} Mo, "
+                f"vieux de {age_days:.0f} j). "
+                f"--refresh pour mettre à jour.\n",
+            ),
+            flush=True,
+        )
         return
 
     print(_c("36", "Interrogation de Scryfall (version du bulk data)..."), flush=True)
     meta = get_bulk_info()
     url, expected = meta["url"], meta["size"]
 
-    if (CACHE_FILE.exists() and not force and meta["updated_at"]
-            and _read_meta().get("updated_at") == meta["updated_at"]):
-        print(_c("32", f"Déjà à jour (version Scryfall du {meta['updated_at']}). "
-                       f"Aucun téléchargement.\n"), flush=True)
+    if (
+        CACHE_FILE.exists()
+        and not force
+        and meta["updated_at"]
+        and _read_meta().get("updated_at") == meta["updated_at"]
+    ):
+        print(_c("32", f"Déjà à jour (version Scryfall du {meta['updated_at']}). Aucun téléchargement.\n"), flush=True)
         return
 
     print(_c("36", f"Téléchargement de {expected / 1e6:.0f} Mo ..."), flush=True)
@@ -151,8 +163,7 @@ def download_bulk_file(force_refresh=False, force=False):
     tmp = CACHE_FILE.with_suffix(CACHE_FILE.suffix + ".part")
     start, done = time.time(), 0
     try:
-        with urlopen(Request(url, headers=HEADERS), timeout=60) as resp, \
-                open(tmp, "wb") as out:
+        with urlopen(Request(url, headers=HEADERS), timeout=60) as resp, open(tmp, "wb") as out:
             while True:
                 chunk = resp.read(1024 * 1024)
                 if not chunk:
@@ -161,17 +172,19 @@ def download_bulk_file(force_refresh=False, force=False):
                 done += len(chunk)
                 speed = done / max(time.time() - start, 0.01) / 1e6
                 pct = f"{done / expected * 100:5.1f}%" if expected else ""
-                print(f"\r  {done / 1e6:6.1f} Mo / {expected / 1e6:.0f} Mo "
-                      f"({pct}) — {speed:.1f} Mo/s", end="", flush=True)
+                print(
+                    f"\r  {done / 1e6:6.1f} Mo / {expected / 1e6:.0f} Mo ({pct}) — {speed:.1f} Mo/s", end="", flush=True
+                )
             # connexion fermée trop tôt : http.client rend b"" sans erreur, resp.length compte les octets manquants
             if resp.length:
-                raise OSError(f"téléchargement tronqué ({resp.length} octets manquants) : cache inchangé, relance --refresh")
+                raise OSError(
+                    f"téléchargement tronqué ({resp.length} octets manquants) : cache inchangé, relance --refresh"
+                )
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
     tmp.replace(CACHE_FILE)  # remplacement atomique : pas de cache à moitié écrit
-    META_FILE.write_text(json.dumps({"updated_at": meta["updated_at"],
-                                     "size": meta["size"]}), encoding="utf-8")
+    META_FILE.write_text(json.dumps({"updated_at": meta["updated_at"], "size": meta["size"]}), encoding="utf-8")
     print(_c("32", "\nTéléchargement terminé.\n"), flush=True)
 
 
@@ -189,7 +202,7 @@ def art_search(word, refresh=False):
         cache = json.loads(ART_CACHE_FILE.read_text(encoding="utf-8"))
     except FileNotFoundError:
         cache = {}
-    except ValueError as e:         # ne jamais écraser un cache mal édité
+    except ValueError as e:  # ne jamais écraser un cache mal édité
         sys.exit(f"{ART_CACHE_FILE} invalide ({e}) : corrige ou supprime le fichier puis relance.")
     if key in cache and not refresh:
         e = cache[key]
@@ -203,17 +216,19 @@ def art_search(word, refresh=False):
                 with urlopen(Request(url, headers=HEADERS), timeout=30) as r:
                     page = json.loads(r.read().decode("utf-8"))
             except HTTPError as e:
-                if e.code == 404:   # Scryfall répond 404 quand la recherche ne trouve rien
+                if e.code == 404:  # Scryfall répond 404 quand la recherche ne trouve rien
                     break
                 raise
             prints += [[c["name"], c["set"], c["collector_number"]] for c in page.get("data", [])]
             url = page.get("next_page") if page.get("has_more") else None
             if url:
-                time.sleep(0.1)     # limite de l'API Scryfall
+                time.sleep(0.1)  # limite de l'API Scryfall
     except (OSError, ValueError) as e:
-        sys.exit(f"Recherche Scryfall art:{key} impossible ({e.__class__.__name__}: {e}) ; "
-                 + ("cache inchangé" if key in cache else "aucun résultat en cache")
-                 + " : vérifie la connexion puis relance.")
+        sys.exit(
+            f"Recherche Scryfall art:{key} impossible ({e.__class__.__name__}: {e}) ; "
+            + ("cache inchangé" if key in cache else "aucun résultat en cache")
+            + " : vérifie la connexion puis relance."
+        )
     cache[key] = {"date": time.strftime("%Y-%m-%d"), "prints": prints}
     ART_CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
     ART_CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -257,13 +272,21 @@ def download_comp_rules():
             COMP_RULES_FILE.parent.mkdir(parents=True, exist_ok=True)
             COMP_RULES_FILE.write_bytes(raw)
             COMP_RULES_META.write_text(json.dumps({"url": url}), encoding="utf-8")
-    except (OSError, RuntimeError) as e:          # OSError couvre les erreurs réseau d'urllib
+    except (OSError, RuntimeError) as e:  # OSError couvre les erreurs réseau d'urllib
         if not COMP_RULES_FILE.exists():
-            print(_c("33", f"⚠ Règles complètes indisponibles ({e.__class__.__name__}: {e}) : "
-                           "notes de mots-clés sans texte de règle."), flush=True)
+            print(
+                _c(
+                    "33",
+                    f"⚠ Règles complètes indisponibles ({e.__class__.__name__}: {e}) : "
+                    "notes de mots-clés sans texte de règle.",
+                ),
+                flush=True,
+            )
             return None
-        print(_c("33", f"⚠ Règles complètes non vérifiées ({e.__class__.__name__}: {e}) : copie en cache utilisée."),
-              flush=True)
+        print(
+            _c("33", f"⚠ Règles complètes non vérifiées ({e.__class__.__name__}: {e}) : copie en cache utilisée."),
+            flush=True,
+        )
     return COMP_RULES_FILE.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
 
 
@@ -276,48 +299,69 @@ def download_rulings(force=False):
         with urlopen(req, timeout=20) as resp:
             entries = json.loads(resp.read().decode("utf-8"))["data"]
         meta = next(e for e in entries if e["type"] == "rulings")
-        fresh = (RULINGS_FILE.exists() and not force and
-                 json.loads(RULINGS_META.read_text(encoding="utf-8")).get("updated_at")
-                 == meta.get("updated_at")) if RULINGS_META.exists() else False
+        fresh = (
+            (
+                RULINGS_FILE.exists()
+                and not force
+                and json.loads(RULINGS_META.read_text(encoding="utf-8")).get("updated_at") == meta.get("updated_at")
+            )
+            if RULINGS_META.exists()
+            else False
+        )
         if not fresh:
             print(_c("36", "Téléchargement des rulings (fichier bulk unique)..."), flush=True)
             uri = meta.get("jsonl_download_uri") or meta.get("download_uri")
             if not uri:
-                raise RuntimeError("pas d'URL de téléchargement pour « rulings » (champs : "
-                                   + ", ".join(meta.keys()) + ")")
+                raise RuntimeError(
+                    "pas d'URL de téléchargement pour « rulings » (champs : " + ", ".join(meta.keys()) + ")"
+                )
             with urlopen(Request(uri, headers=HEADERS), timeout=120) as resp:
                 raw = resp.read()
             if raw[:2] == b"\x1f\x8b":
                 raw = gzip.decompress(raw)
-            ecrire_texte(RULINGS_FILE, raw.decode("utf-8"))      # .part puis os.replace : jamais de fichier coupé
+            ecrire_texte(RULINGS_FILE, raw.decode("utf-8"))  # .part puis os.replace : jamais de fichier coupé
             ecrire_texte(RULINGS_META, json.dumps({"updated_at": meta.get("updated_at")}))
     except Exception as e:
         if not RULINGS_FILE.exists():
-            print(_c("33", f"⚠ Bulk des rulings indisponible ({e.__class__.__name__}: {e}) : "
-                           f"repli sur l'API carte par carte (lent)."), flush=True)
+            print(
+                _c(
+                    "33",
+                    f"⚠ Bulk des rulings indisponible ({e.__class__.__name__}: {e}) : "
+                    f"repli sur l'API carte par carte (lent).",
+                ),
+                flush=True,
+            )
             return None
     try:
         out = {}
         txt = RULINGS_FILE.read_text(encoding="utf-8").strip()
         # fichier JSON classique ([...]) ou JSON Lines (un objet par ligne)
-        rows = json.loads(txt) if txt.startswith("[") else [
-            json.loads(ln.rstrip(",")) for ln in txt.splitlines()
-            if ln.strip() and ln.strip() not in ("[", "]")]
+        rows = (
+            json.loads(txt)
+            if txt.startswith("[")
+            else [json.loads(ln.rstrip(",")) for ln in txt.splitlines() if ln.strip() and ln.strip() not in ("[", "]")]
+        )
         for r in rows:
-            out.setdefault(r["oracle_id"], []).append(
-                {"date": r["published_at"], "text": r["comment"]})
+            out.setdefault(r["oracle_id"], []).append({"date": r["published_at"], "text": r["comment"]})
         for v in out.values():
             v.sort(key=lambda x: x["date"])
         return out
     except Exception as e:
-        print(_c("33", f"⚠ Rulings illisibles dans {RULINGS_FILE} ({e.__class__.__name__}: {e}) : "
-                       f"repli sur l'API carte par carte (lent) ; supprime ce fichier pour le retélécharger."), flush=True)
+        print(
+            _c(
+                "33",
+                f"⚠ Rulings illisibles dans {RULINGS_FILE} ({e.__class__.__name__}: {e}) : "
+                f"repli sur l'API carte par carte (lent) ; supprime ce fichier pour le retélécharger.",
+            ),
+            flush=True,
+        )
         return None
 
 
 # ---------------------------------------------------------------------------
 # Cache d'index (mutualisé : chaque outil y range l'index qu'il construit)
 # ---------------------------------------------------------------------------
+
 
 def lire_historique(path):
     """Lancements historisés d'un fichier .historique.jsonl (un objet JSON par ligne), lus par la chaîne et le vault.
@@ -384,12 +428,12 @@ def load_index(name, signature, lecture_seule=False):
             blob = pickle.load(f)
         fresh = blob.get("bulk") == _bulk_fingerprint() and blob.get("sig") == signature
         return blob["data"] if fresh else None
-    except Exception as e:         # pickle lève des types variés (UnpicklingError, EOFError, ...) sur un fichier abîmé
+    except Exception as e:  # pickle lève des types variés (UnpicklingError, EOFError, ...) sur un fichier abîmé
         if lecture_seule:
-            raise RuntimeError(f"{path} illisible ({type(e).__name__}: {e}) : relance la chaîne pour le "
-                               "reconstruire") from e
-        print(_c("33", f"Cache d'index {path.name} illisible ({type(e).__name__}: {e}) : reconstruction."),
-              flush=True)
+            raise RuntimeError(
+                f"{path} illisible ({type(e).__name__}: {e}) : relance la chaîne pour le reconstruire"
+            ) from e
+        print(_c("33", f"Cache d'index {path.name} illisible ({type(e).__name__}: {e}) : reconstruction."), flush=True)
         return None
 
 
@@ -398,8 +442,9 @@ def save_index(name, signature, data):
     tmp = path.with_suffix(path.suffix + ".part")
     try:
         with open(tmp, "wb") as f:
-            pickle.dump({"bulk": _bulk_fingerprint(), "sig": signature, "data": data},
-                        f, protocol=pickle.HIGHEST_PROTOCOL)
+            pickle.dump(
+                {"bulk": _bulk_fingerprint(), "sig": signature, "data": data}, f, protocol=pickle.HIGHEST_PROTOCOL
+            )
         tmp.replace(path)
     except Exception as e:  # le cache d'index est facultatif
         print(_c("33", f"(cache d'index non écrit : {e})"), flush=True)
@@ -423,13 +468,19 @@ def bulk_cards(path=None):
 # Index PARTAGÉ : le fichier bulk n'est lu qu'ici, converti par scryfall_bulk
 # ---------------------------------------------------------------------------
 
+
 def _shared_raw():
-    print(_c("36", f"Indexation de {CACHE_FILE} (une seule fois pour tous les "
-                   f"scripts, 10-30 s)..."), flush=True)
+    print(_c("36", f"Indexation de {CACHE_FILE} (une seule fois pour tous les scripts, 10-30 s)..."), flush=True)
     t0 = time.time()
     oracle, alias = sb.build_shared(bulk_cards())
-    print(_c("90", f"  {len(oracle)} cartes, {sum(len(i['prints']) for i in oracle.values())} impressions "
-                   f"({time.time() - t0:.0f} s)."), flush=True)
+    print(
+        _c(
+            "90",
+            f"  {len(oracle)} cartes, {sum(len(i['prints']) for i in oracle.values())} impressions "
+            f"({time.time() - t0:.0f} s).",
+        ),
+        flush=True,
+    )
     return oracle, alias
 
 
@@ -465,9 +516,13 @@ _INDEX = {}
 def _index_key(sig):
     """Tout ce dont dépend l'index rendu : bulk, code, complément MTGJSON et fichiers de custom/."""
     custom = ROOT / CUSTOM_DIRNAME
-    return (str(CACHE_FILE), _bulk_fingerprint(), sig,
-            COMPLEMENT_FILE.stat().st_mtime_ns if COMPLEMENT_FILE.exists() else None,
-            tuple((p.name, p.stat().st_mtime_ns) for p in sorted(custom.glob("*.txt"))) if custom.is_dir() else ())
+    return (
+        str(CACHE_FILE),
+        _bulk_fingerprint(),
+        sig,
+        COMPLEMENT_FILE.stat().st_mtime_ns if COMPLEMENT_FILE.exists() else None,
+        tuple((p.name, p.stat().st_mtime_ns) for p in sorted(custom.glob("*.txt"))) if custom.is_dir() else (),
+    )
 
 
 def get_shared_index(force=False, lecture_seule=False):
@@ -491,24 +546,36 @@ def get_shared_index(force=False, lecture_seule=False):
     if data is None and lecture_seule:
         return None
     if data is not None:
-        print(_c("32", "Index Scryfall rechargé depuis le cache partagé "
-                       "(bulk inchangé) : indexation sautée.\n"), flush=True)
+        print(
+            _c("32", "Index Scryfall rechargé depuis le cache partagé (bulk inchangé) : indexation sautée.\n"),
+            flush=True,
+        )
     else:
         data = _shared_raw()
         save_index("shared", sig, data)
     complement = load_complement()
     if complement is None:
-        print(_c("33", "Complément MTGJSON absent : saltiness et decks officiels non affichés "
-                       "(--refresh pour le construire)."), flush=True)
+        print(
+            _c(
+                "33",
+                "Complément MTGJSON absent : saltiness et decks officiels non affichés (--refresh pour le construire).",
+            ),
+            flush=True,
+        )
     else:
         mtgjson.merge(data[0], complement)
     cards, errors = load_custom_cards()
     for e in errors:
         print(_c("33", f"  Carte personnalisée ignorée : {e}"), flush=True)
     if cards:
-        print(_c("36", f"  {len(cards)} carte(s) personnalisée(s) chargée(s) depuis "
-                       f"{CUSTOM_DIRNAME}/ : {', '.join(i['name'] for i in cards.values())}\n"),
-              flush=True)
+        print(
+            _c(
+                "36",
+                f"  {len(cards)} carte(s) personnalisée(s) chargée(s) depuis "
+                f"{CUSTOM_DIRNAME}/ : {', '.join(i['name'] for i in cards.values())}\n",
+            ),
+            flush=True,
+        )
     oracle, alias = sb.add_custom_cards(data, cards)
     _INDEX.clear()
     _INDEX[key] = (oracle, alias)
@@ -585,11 +652,10 @@ def ensure_complement(refresh=False, force=False):
     if current is not None and current["version"] == version and not force:
         print(_c("32", f"MTGJSON déjà à jour ({version})."), flush=True)
         return
-    print(_c("36", f"MTGJSON {version} : téléchargement d'AtomicCards et des decks Commander officiels..."),
-          flush=True)
+    print(_c("36", f"MTGJSON {version} : téléchargement d'AtomicCards et des decks Commander officiels..."), flush=True)
     atomic = _mtgjson_get_json("AtomicCards.json.xz")["data"]
     metas = [d for d in _mtgjson_get_json("DeckList.json")["data"] if d["type"] == DECK_TYPE]
-    with ThreadPoolExecutor(max_workers=8) as pool:      # 206 petits fichiers (~135 Ko)
+    with ThreadPoolExecutor(max_workers=8) as pool:  # 206 petits fichiers (~135 Ko)
         decks = list(pool.map(lambda m: (m, _mtgjson_get_json(f"decks/{m['fileName']}.json.xz")["data"]), metas))
     cartes = mtgjson.build_complement(atomic, decks)
     tmp = COMPLEMENT_FILE.with_suffix(".json.part")
@@ -603,6 +669,7 @@ def ensure_complement(refresh=False, force=False):
 # Diagnostic et entrée « Données Scryfall »
 # ---------------------------------------------------------------------------
 
+
 def diagnostic():
     """Vérifie, sans rien télécharger, que tout ce que le projet utilise chez Scryfall répond.
     Renvoie True si tout est OK."""
@@ -613,8 +680,12 @@ def diagnostic():
         t0 = time.time()
         try:
             detail = fn()
-            print(_c("32", "  OK    ") + f"{label} ({(time.time() - t0) * 1000:.0f} ms)"
-                  + (f" : {detail}" if detail else ""), flush=True)
+            print(
+                _c("32", "  OK    ")
+                + f"{label} ({(time.time() - t0) * 1000:.0f} ms)"
+                + (f" : {detail}" if detail else ""),
+                flush=True,
+            )
             return True
         except Exception as e:
             ok = False
@@ -652,8 +723,7 @@ def diagnostic():
         if not CACHE_FILE.exists():
             print(_c("33", "  INFO  ") + "pas de cache local : lance « Données Scryfall »")
         elif local != bulk["default_cards"].get("updated_at"):
-            print(_c("33", "  INFO  ") + f"cache local du {local} : une version plus récente "
-                  "existe (--refresh)")
+            print(_c("33", "  INFO  ") + f"cache local du {local} : une version plus récente existe (--refresh)")
 
     card = {}
 
@@ -670,21 +740,35 @@ def diagnostic():
 
     if check("Recherche par nom et format des cartes (cards/named)", card_format):
         check("Rulings d'une carte (repli API)", card_rulings)
-    print(_c("32" if ok else "31", "Scryfall disponible." if ok else
-             "Scryfall indisponible ou modifié : voir les échecs ci-dessus."), flush=True)
+    print(
+        _c(
+            "32" if ok else "31",
+            "Scryfall disponible." if ok else "Scryfall indisponible ou modifié : voir les échecs ci-dessus.",
+        ),
+        flush=True,
+    )
     return ok
 
 
 def scryfall_parser():
     """Options de l'entrée « scryfall » (leur aide est aussi celle du menu du lanceur)."""
     import argparse
-    ap = argparse.ArgumentParser(prog="lanceur.py scryfall",
-                                 description="Télécharge / met à jour le fichier Scryfall puis prépare l'index partagé.")
+
+    ap = argparse.ArgumentParser(
+        prog="lanceur.py scryfall",
+        description="Télécharge / met à jour le fichier Scryfall puis prépare l'index partagé.",
+    )
     ap.add_argument("--info", action="store_true", help="Affiche l'emplacement et l'âge du cache")
-    ap.add_argument("--diagnostic", action="store_true",
-                    help="Vérifie que l'API Scryfall répond et que son format n'a pas changé (rien n'est téléchargé)")
-    ap.add_argument("--refresh", action="store_true",
-                    help="Retélécharge seulement si Scryfall ou MTGJSON a une version plus récente")
+    ap.add_argument(
+        "--diagnostic",
+        action="store_true",
+        help="Vérifie que l'API Scryfall répond et que son format n'a pas changé (rien n'est téléchargé)",
+    )
+    ap.add_argument(
+        "--refresh",
+        action="store_true",
+        help="Retélécharge seulement si Scryfall ou MTGJSON a une version plus récente",
+    )
     ap.add_argument("--force", action="store_true", help="Retélécharge sans condition")
     ap.add_argument("--sans-index", action="store_true", help="Ne prépare pas l'index partagé (téléchargement seul)")
     return ap
@@ -698,8 +782,7 @@ def main(argv):
     if a.info:
         if CACHE_FILE.exists():
             age = (time.time() - CACHE_FILE.stat().st_mtime) / 86400
-            print(f"{CACHE_FILE} — {CACHE_FILE.stat().st_size / 1e6:.0f} Mo, "
-                  f"vieux de {age:.0f} jour(s)")
+            print(f"{CACHE_FILE} — {CACHE_FILE.stat().st_size / 1e6:.0f} Mo, vieux de {age:.0f} jour(s)")
             m = _read_meta()
             if m:
                 print(f"Version Scryfall : {m.get('updated_at')}")
@@ -716,5 +799,10 @@ def main(argv):
             t0 = time.time()
             oracle, _alias = get_shared_index()
             n = sum(len(v["prints"]) for v in oracle.values())
-            print(_c("32", f"Index prêt : {len(oracle)} cartes, {n} impressions "
-                           f"({time.time() - t0:.0f} s). Les autres scripts sont prêts."))
+            print(
+                _c(
+                    "32",
+                    f"Index prêt : {len(oracle)} cartes, {n} impressions "
+                    f"({time.time() - t0:.0f} s). Les autres scripts sont prêts.",
+                )
+            )

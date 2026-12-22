@@ -16,6 +16,7 @@ Les impressions (sets favoris, interdits, bannis, impressions et jetons choisis)
 Le fichier se trouve à côté de sets_config.json (même dossier config/), lu et écrit par controleurs/config.py ;
 ce module travaille sur le dict des choix.
 """
+
 ALL_DECKS = ("terrains_bannis", "suggestions_bannies_partout")
 PER_DECK = ("suggestions_bannies", "coeur", "terrains_exclus", "terrains_retires", "terrains_deverrouilles")
 KEYS = ALL_DECKS + PER_DECK + ("planchers",)
@@ -26,7 +27,7 @@ def _textes(v):
 
 
 def _planchers(v):
-    return isinstance(v, dict) and all(type(n) is int for n in v.values())     # bool exclu (True vaut 1)
+    return isinstance(v, dict) and all(type(n) is int for n in v.values())  # bool exclu (True vaut 1)
 
 
 def normalise(data):
@@ -41,26 +42,28 @@ def normalise(data):
     for k in ALL_DECKS:
         if k in data:
             if not _textes(data[k]):
-                raise ValueError(f"« {k} » doit être une liste de noms de cartes : [\"Carte\", ...]")
+                raise ValueError(f'« {k} » doit être une liste de noms de cartes : ["Carte", ...]')
             c[k] = list(data[k])
-    if data.get("suggestions_bannies") == []:             # ancien format, vide : rien à ranger
+    if data.get("suggestions_bannies") == []:  # ancien format, vide : rien à ranger
         data = {k: v for k, v in data.items() if k != "suggestions_bannies"}
     if isinstance(data.get("suggestions_bannies"), list):
-        raise ValueError("« suggestions_bannies » est par deck : {\"<deck>\": [\"Carte\", ...]} ; "
-                         "range ces noms sous les decks voulus")
+        raise ValueError(
+            '« suggestions_bannies » est par deck : {"<deck>": ["Carte", ...]} ; range ces noms sous les decks voulus'
+        )
     for k in PER_DECK:
         if k in data:
             v = data[k]
             bad = [d for d, x in v.items() if not _textes(x)] if isinstance(v, dict) else [k]
             if bad:
-                raise ValueError(f"« {k} » : {bad[0]} doit valoir une liste de noms de cartes "
-                                 f"({{\"<deck>\": [\"Carte\", ...]}})")
+                raise ValueError(
+                    f'« {k} » : {bad[0]} doit valoir une liste de noms de cartes ({{"<deck>": ["Carte", ...]}})'
+                )
             c[k] = {d: list(x) for d, x in v.items()}
     if "planchers" in data:
         v = data["planchers"]
         bad = [d for d, x in v.items() if not _planchers(x)] if isinstance(v, dict) else ["planchers"]
         if bad:
-            raise ValueError(f"« planchers » : {bad[0]} doit valoir {{\"<basique>\": nombre entier}}")
+            raise ValueError(f'« planchers » : {bad[0]} doit valoir {{"<basique>": nombre entier}}')
         c["planchers"] = {d: dict(x) for d, x in v.items()}
     return c
 

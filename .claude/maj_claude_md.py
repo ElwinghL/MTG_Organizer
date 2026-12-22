@@ -12,6 +12,7 @@ Utilisation :
     python3 .claude/maj_claude_md.py            montre le diff, demande
     python3 .claude/maj_claude_md.py --oui      écrit sans demander (après relecture du diff)
 """
+
 import argparse
 import difflib
 import sys
@@ -21,8 +22,10 @@ ROOT = Path(__file__).resolve().parent.parent
 AMONT = ROOT / ".claude" / "regles_generiques.md"
 REGLES = ROOT / ".claude" / "regles_projet.md"
 CIBLE = ROOT / "CLAUDE.md"
-ENTETE = ("<!-- Généré par .claude/maj_claude_md.py depuis .claude/regles_generiques.md et "
-          ".claude/regles_projet.md : modifier ces sources, pas ce fichier. -->\n\n")
+ENTETE = (
+    "<!-- Généré par .claude/maj_claude_md.py depuis .claude/regles_generiques.md et "
+    ".claude/regles_projet.md : modifier ces sources, pas ce fichier. -->\n\n"
+)
 
 
 def compose(amont, regles):
@@ -44,8 +47,11 @@ def main(argv=None):
     if nouveau == actuel:
         print("CLAUDE.md est déjà à jour.")
         return 0
-    sys.stdout.writelines(difflib.unified_diff(actuel.splitlines(True), nouveau.splitlines(True),
-                                               "CLAUDE.md (actuel)", "CLAUDE.md (nouveau)"))
+    sys.stdout.writelines(
+        difflib.unified_diff(
+            actuel.splitlines(True), nouveau.splitlines(True), "CLAUDE.md (actuel)", "CLAUDE.md (nouveau)"
+        )
+    )
     if not a.oui:
         try:
             rep = input("\nÉcrire ce CLAUDE.md ? (o/N) ").strip().lower()

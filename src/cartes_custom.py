@@ -25,17 +25,28 @@ Une image du même nom (Chat Pelle.png) peut rester à côté : elle est simplem
 Utilisation en ligne de commande :
     lanceur.py cartes-custom            liste et vérifie les cartes du dossier custom/
 """
+
 import re
 
 COLORS = "WUBRG"
 _FIELDS = {
-    "nom": "name", "name": "name",
-    "cout": "cost", "coût": "cost", "cost": "cost",
+    "nom": "name",
+    "name": "name",
+    "cout": "cost",
+    "coût": "cost",
+    "cost": "cost",
     "type": "type",
-    "fe": "pt", "f/e": "pt", "pt": "pt", "force/endurance": "pt",
-    "identite": "identity", "identité": "identity", "identity": "identity",
-    "produit": "produced", "produced": "produced",
-    "texte": "text", "text": "text",
+    "fe": "pt",
+    "f/e": "pt",
+    "pt": "pt",
+    "force/endurance": "pt",
+    "identite": "identity",
+    "identité": "identity",
+    "identity": "identity",
+    "produit": "produced",
+    "produced": "produced",
+    "texte": "text",
+    "text": "text",
 }
 
 
@@ -89,13 +100,22 @@ def parse_card(raw):
     produced = {ch for ch in fields.get("produced", "").upper() if ch in COLORS + "C"}
     if not produced and "Land" in ctype:
         for m in re.finditer(r"\{T\}[^:\n]*:\s*Add ([^.\n]*)", text):
-            produced |= set(re.findall(r"\{([WUBRGC])\}", m.group(1).upper()))   # symboles seuls : pas le R de « or »
+            produced |= set(re.findall(r"\{([WUBRGC])\}", m.group(1).upper()))  # symboles seuls : pas le R de « or »
             if re.search(r"any (?:one )?color", m.group(1)):
                 produced |= set(COLORS)
     info = {
-        "name": name, "type": ctype, "cost": cost, "cmc": _cmc(cost), "text": text,
-        "produced": produced, "identity": ident, "legal": True, "gc": False,
-        "mdfc_land": False, "prints": [], "custom": True,
+        "name": name,
+        "type": ctype,
+        "cost": cost,
+        "cmc": _cmc(cost),
+        "text": text,
+        "produced": produced,
+        "identity": ident,
+        "legal": True,
+        "gc": False,
+        "mdfc_land": False,
+        "prints": [],
+        "custom": True,
         "pt": fields.get("pt", ""),
     }
     return name.lower(), info

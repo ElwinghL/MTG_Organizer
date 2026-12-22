@@ -1,5 +1,6 @@
 """Page d'aperçu des impressions (apercu_prints.py) et choix du deck (scryfall_bulk.find_deck).
 Tout se passe dans des dossiers temporaires : ni decklist/ ni config/ ne sont touchés."""
+
 import http.client
 import json
 import tempfile
@@ -16,9 +17,11 @@ from controleurs import apercu as ca
 from controleurs import config, donnees
 from controleurs import vault as cv
 
-CARTES = {"sol ring": {"name": "Sol Ring", "type": "Artifact", "prints": []},
-          "fire // ice": {"name": "Fire // Ice", "type": "Instant", "prints": []},
-          "island": {"name": "Island", "type": "Basic Land — Island", "prints": []}}
+CARTES = {
+    "sol ring": {"name": "Sol Ring", "type": "Artifact", "prints": []},
+    "fire // ice": {"name": "Fire // Ice", "type": "Instant", "prints": []},
+    "island": {"name": "Island", "type": "Basic Land — Island", "prints": []},
+}
 
 
 def find(n):
@@ -56,11 +59,14 @@ class ReecritureDeLaDecklist(unittest.TestCase):
         self._d.cleanup()
 
     def test_toutes_les_lignes_de_la_carte_changent_le_reste_non(self):
-        self.deck.write_text("1 Sol Ring (CMM) 1\n1 Fire / Ice (MH2) 1 *F*\n\nSIDEBOARD:\n2 Fire / Ice\n",
-                             encoding="utf-8")
+        self.deck.write_text(
+            "1 Sol Ring (CMM) 1\n1 Fire / Ice (MH2) 1 *F*\n\nSIDEBOARD:\n2 Fire / Ice\n", encoding="utf-8"
+        )
         self.assertEqual(ca.rewrite_line(self.deck, "fire // ice", "mh2", "290", find), 2)
-        self.assertEqual(self.deck.read_text(encoding="utf-8"),
-                         "1 Sol Ring (CMM) 1\n1 Fire / Ice (MH2) 290 *F*\n\nSIDEBOARD:\n2 Fire / Ice (MH2) 290\n")
+        self.assertEqual(
+            self.deck.read_text(encoding="utf-8"),
+            "1 Sol Ring (CMM) 1\n1 Fire / Ice (MH2) 290 *F*\n\nSIDEBOARD:\n2 Fire / Ice (MH2) 290\n",
+        )
 
     def test_sans_saut_de_ligne_final_conserve(self):
         self.deck.write_text("1 Sol Ring (CMM) 1", encoding="utf-8")
@@ -78,17 +84,25 @@ class CartesDuDeck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "deck.txt"
             p.write_text("1 Sol Ring (CMM) 1\n\nSIDEBOARD:\n1 Sol Ring (TDC) 106\n1 Fire / Ice\n", encoding="utf-8")
-            self.assertEqual([(q, n, s) for q, n, s, _nm, _c in ca.deck_cards(p, find)],
-                             [(1, "Sol Ring", "CMM"), (1, "Fire / Ice", None)])
+            self.assertEqual(
+                [(q, n, s) for q, n, s, _nm, _c in ca.deck_cards(p, find)],
+                [(1, "Sol Ring", "CMM"), (1, "Fire / Ice", None)],
+            )
 
 
 class ImpressionsDUnJeton(unittest.TestCase):
     def test_groupees_par_set(self):
-        prints = {"k": {"name": "Treasure", "prints": [("tkhm", "19"), ("tsnc", "17"), ("tkhm", "20")],
-                        "img": {("tkhm", "19"): "u"}}}
+        prints = {
+            "k": {
+                "name": "Treasure",
+                "prints": [("tkhm", "19"), ("tsnc", "17"), ("tkhm", "20")],
+                "img": {("tkhm", "19"): "u"},
+            }
+        }
         sets = ap.token_prints("k", prints)
-        self.assertEqual([(s["code"], [p["num"] for p in s["prints"]]) for s in sets],
-                         [("tkhm", ["19", "20"]), ("tsnc", ["17"])])
+        self.assertEqual(
+            [(s["code"], [p["num"] for p in s["prints"]]) for s in sets], [("tkhm", ["19", "20"]), ("tsnc", ["17"])]
+        )
         self.assertEqual(sets[0]["prints"][0]["img"], "u")
 
 
@@ -119,23 +133,44 @@ if __name__ == "__main__":
 
 class PageDuDeckTriee(unittest.TestCase):
     def test_commandant_types_sideboard_puis_jetons(self):
-        cartes = [(1, "Island", None, None, find("Island")), (1, "Fire / Ice", None, None, find("Fire / Ice")),
-                  (1, "Krav", None, None, {"name": "Krav", "type": "Creature"}),
-                  (1, "Sol Ring", None, None, find("Sol Ring")),
-                  (1, "Kenrith", None, None, {"name": "Kenrith", "type": "Legendary Creature"})]
-        page = ap.deck_page(Path("d.txt"), cartes, {}, {}, commanders=["kenrith"], side={"krav"},
-                            tokens=[("k", "Treasure", "tcmm", "9")], tprints={"k": {"img": {}}})
-        self.assertEqual([(s["titre"], [c["name"] for c in s["cartes"]]) for s in page["sections"]],
-                         [("Commandant", ["Kenrith"]), ("Artefacts", ["Sol Ring"]), ("Éphémères", ["Fire / Ice"]),
-                          ("Terrains", ["Island"]), ("Sideboard", ["Krav"])])
+        cartes = [
+            (1, "Island", None, None, find("Island")),
+            (1, "Fire / Ice", None, None, find("Fire / Ice")),
+            (1, "Krav", None, None, {"name": "Krav", "type": "Creature"}),
+            (1, "Sol Ring", None, None, find("Sol Ring")),
+            (1, "Kenrith", None, None, {"name": "Kenrith", "type": "Legendary Creature"}),
+        ]
+        page = ap.deck_page(
+            Path("d.txt"),
+            cartes,
+            {},
+            {},
+            commanders=["kenrith"],
+            side={"krav"},
+            tokens=[("k", "Treasure", "tcmm", "9")],
+            tprints={"k": {"img": {}}},
+        )
+        self.assertEqual(
+            [(s["titre"], [c["name"] for c in s["cartes"]]) for s in page["sections"]],
+            [
+                ("Commandant", ["Kenrith"]),
+                ("Artefacts", ["Sol Ring"]),
+                ("Éphémères", ["Fire / Ice"]),
+                ("Terrains", ["Island"]),
+                ("Sideboard", ["Krav"]),
+            ],
+        )
         self.assertEqual([(j["key"], j["name"], j["origine"]) for j in page["jetons"]], [("k", "Treasure", "algo")])
-        json.dumps(page)                                   # servi tel quel par /api/deck
+        json.dumps(page)  # servi tel quel par /api/deck
 
     def test_image_du_commandant_maison(self):
-        cartes = [(1, "Chat", None, None, {"name": "Chat", "type": "Legendary Creature", "custom": True}),
-                  (1, "Island", None, None, find("Island"))]
-        page = ap.deck_page(Path("d.txt"), cartes, {}, {}, commanders=["chat"],
-                            commander_imgs={"chat": "/img_commandant?deck=d"})
+        cartes = [
+            (1, "Chat", None, None, {"name": "Chat", "type": "Legendary Creature", "custom": True}),
+            (1, "Island", None, None, find("Island")),
+        ]
+        page = ap.deck_page(
+            Path("d.txt"), cartes, {}, {}, commanders=["chat"], commander_imgs={"chat": "/img_commandant?deck=d"}
+        )
         chat = page["sections"][0]["cartes"][0]
         self.assertEqual((chat["img"], chat["hors"]), ("/img_commandant?deck=d", "carte personnalisée"))
         self.assertEqual(page["sections"][1]["cartes"][0]["hors"], None)
@@ -143,14 +178,18 @@ class PageDuDeckTriee(unittest.TestCase):
 
 class ModeJetons(unittest.TestCase):
     def test_force_ou_le_plus_choisi(self):
-        tokens = {"a": {"name": "Treasure", "decks": {"X": ("tcmm", "9"), "Y": ("tcmm", "9"), "Z": ("tafr", "1")}},
-                  "b": {"name": "Bear", "decks": {"X": ("tm19", "2")}}}
+        tokens = {
+            "a": {"name": "Treasure", "decks": {"X": ("tcmm", "9"), "Y": ("tcmm", "9"), "Z": ("tafr", "1")}},
+            "b": {"name": "Bear", "decks": {"X": ("tm19", "2")}},
+        }
         prints = {"a": {"img": {("tcmm", "9"): "u9", ("tsnc", "3"): "u3"}}, "b": {"img": {}}}
         out = ap.tokens_page(tokens, prints, {"jetons": {"b": ["tsnc", "3", "Bear"]}})
-        bear, tres = out                                   # triés par nom
+        bear, tres = out  # triés par nom
         self.assertEqual((bear["origine"], bear["set"], bear["variantes"]), ("choisi", "tsnc", 0))
-        self.assertEqual((tres["origine"], tres["set"], tres["img"], tres["variantes"], tres["decks"]),
-                         ("algo", "tcmm", "u9", 2, ["X", "Y", "Z"]))
+        self.assertEqual(
+            (tres["origine"], tres["set"], tres["img"], tres["variantes"], tres["decks"]),
+            ("algo", "tcmm", "u9", 2, ["X", "Y", "Z"]),
+        )
 
 
 class FichiersStatiques(unittest.TestCase):
@@ -166,6 +205,7 @@ class FichiersStatiques(unittest.TestCase):
 
 class Serveur(unittest.TestCase):
     """Vrai serveur sur 127.0.0.1 (port libre) ; config, deck et commandant redirigés vers un dossier temporaire."""
+
     SOL = {"name": "Sol Ring", "type": "Artifact", "prints": [{"set": "sld", "num": "1494"}]}
     TPRINTS = {"k": {"name": "Treasure", "prints": [("tkhm", "19")], "img": {("tkhm", "19"): "u"}}}
 
@@ -174,9 +214,11 @@ class Serveur(unittest.TestCase):
         d = Path(self._d.name)
         self.deck, self.cfg = d / "Deck.txt", d / "sets_config.json"
         self.deck.write_text("1 Sol Ring (CMM) 1 *F*\n", encoding="utf-8")
-        for p in (mock.patch.object(config, "CONFIG_FILE", self.cfg),
-                  mock.patch.object(donnees, "deck_files", lambda: [self.deck]),
-                  mock.patch.object(cv, "deck_commander", lambda *a: ([], []))):
+        for p in (
+            mock.patch.object(config, "CONFIG_FILE", self.cfg),
+            mock.patch.object(donnees, "deck_files", lambda: [self.deck]),
+            mock.patch.object(cv, "deck_commander", lambda *a: ([], [])),
+        ):
             p.start()
             self.addCleanup(p.stop)
         find = {"sol ring": self.SOL}.get
@@ -239,23 +281,26 @@ class Serveur(unittest.TestCase):
         self.assertEqual(json.loads(self.cfg.read_text(encoding="utf-8"))["jetons"]["k"], ["tkhm", "19", "Treasure"])
 
     def test_impression_ecrit_le_deck_puis_la_config(self):
-        self.assertEqual(self.post("/api/print", {"deck": "Deck", "card": "Sol Ring", "set": "sld", "num": "7"})[0],
-                         400)
+        self.assertEqual(
+            self.post("/api/print", {"deck": "Deck", "card": "Sol Ring", "set": "sld", "num": "7"})[0], 400
+        )
         statut, corps = self.post("/api/print", {"deck": "Deck", "card": "Sol Ring", "set": "SLD", "num": "1494"})
         self.assertEqual((statut, json.loads(corps)["lines"]), (200, 1))
         self.assertEqual(self.deck.read_text(encoding="utf-8"), "1 Sol Ring (SLD) 1494 *F*\n")
-        self.assertEqual(json.loads(self.cfg.read_text(encoding="utf-8"))["impressions"]["sol ring"],
-                         ["sld", "1494"])
+        self.assertEqual(json.loads(self.cfg.read_text(encoding="utf-8"))["impressions"]["sol ring"], ["sld", "1494"])
 
     def test_impression_d_un_partenaire_garde_l_autre(self):
         cmd = Path(self._d.name) / "commandants.json"
         cmd.write_text(json.dumps({"Deck": [["Sol Ring", "CMM", "1"], ["Krav", "BBD", "4"]]}), encoding="utf-8")
-        with mock.patch.object(config, "COMMANDERS_FILE", cmd), \
-                mock.patch.object(cv, "deck_commander", lambda *a: (["Sol Ring", "Krav"], [self.SOL])):
+        with (
+            mock.patch.object(config, "COMMANDERS_FILE", cmd),
+            mock.patch.object(cv, "deck_commander", lambda *a: (["Sol Ring", "Krav"], [self.SOL])),
+        ):
             statut, corps = self.post("/api/print", {"deck": "Deck", "card": "Sol Ring", "set": "SLD", "num": "1494"})
         self.assertEqual((statut, json.loads(corps)["commandant"]), (200, True))
-        self.assertEqual(json.loads(cmd.read_text(encoding="utf-8"))["Deck"],
-                         [["Sol Ring", "SLD", "1494"], ["Krav", "BBD", "4"]])
+        self.assertEqual(
+            json.loads(cmd.read_text(encoding="utf-8"))["Deck"], [["Sol Ring", "SLD", "1494"], ["Krav", "BBD", "4"]]
+        )
 
     def test_deck_non_ecrit_preference_non_enregistree(self):
         with mock.patch.object(donnees, "ecrire_texte", side_effect=OSError("disque plein")):

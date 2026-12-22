@@ -1,4 +1,5 @@
 """Cartes maison (custom/*.txt) : lecture d'un fichier, puis chargement d'un dossier par l'index partagé."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -27,17 +28,17 @@ class LectureDUneCarte(unittest.TestCase):
         self.assertEqual(cle, "fatal shockwave")
         self.assertEqual((c["cost"], c["cmc"], c["identity"], c["type"]), ("{R}", 1, {"R"}, "Legendary Sorcery"))
         self.assertTrue(c["custom"])
-        self.assertEqual(len(c["text"].splitlines()), 3)            # tout ce qui suit « Texte: », sur plusieurs lignes
+        self.assertEqual(len(c["text"].splitlines()), 3)  # tout ce qui suit « Texte: », sur plusieurs lignes
         self.assertTrue(mb.can_command(c))
         self.assertIn("Construction : commandant hors créature légendaire", rs.rules_broken(c))
 
     def test_alias_anglais_et_texte_sur_la_ligne_du_champ(self):
         _, c = cc.parse_card("Name: Ours\nCost: {X}{2}{G}{G}\nType: Creature — Bear\nPT: 2/2\nText: Trample\nVigilance")
-        self.assertEqual((c["cmc"], c["pt"], c["text"]), (4, "2/2", "Trample\nVigilance"))   # X compte 0
+        self.assertEqual((c["cmc"], c["pt"], c["text"]), (4, "2/2", "Trample\nVigilance"))  # X compte 0
 
     def test_lignes_et_champs_inconnus_ignores(self):
         _, c = cc.parse_card("# brouillon\nNom: A\nType: Artifact\nRareté: mythique\nTexte:\nTap: draw.")
-        self.assertEqual(c["text"], "Tap: draw.")                   # après « Texte: », plus aucun champ n'est lu
+        self.assertEqual(c["text"], "Tap: draw.")  # après « Texte: », plus aucun champ n'est lu
 
     def test_nom_et_type_obligatoires(self):
         for raw in ("Type: Artifact", "Nom: Sans type", ""):
@@ -56,7 +57,7 @@ class LectureDUneCarte(unittest.TestCase):
         _, c = cc.parse_card("Nom: T\nType: Land\nTexte:\n{T}: Add {C}.\n{T}, Pay 1 life: Add {R} or {G}.")
         self.assertEqual(c["produced"], {"C", "R", "G"})
         _, c = cc.parse_card("Nom: T\nType: Land\nTexte:\n{T}: Add {G} or {U}.")
-        self.assertEqual(c["produced"], {"G", "U"})                   # avant : le R de « or » s'ajoutait
+        self.assertEqual(c["produced"], {"G", "U"})  # avant : le R de « or » s'ajoutait
         _, c = cc.parse_card("Nom: T\nType: Land\nTexte:\n{T}: Add one mana of any color.")
         self.assertEqual(c["produced"], set("WUBRG"))
 
@@ -74,7 +75,7 @@ class DossierCustom(unittest.TestCase):
         self.dir = Path(d.name)
 
     def test_modeles_ignores_erreurs_listees(self):
-        (self.dir / "Fatal Shockwave.txt").write_text(FATAL_SHOCKWAVE, encoding="utf-8-sig")   # BOM du Bloc-notes
+        (self.dir / "Fatal Shockwave.txt").write_text(FATAL_SHOCKWAVE, encoding="utf-8-sig")  # BOM du Bloc-notes
         (self.dir / "_modele.txt").write_text("Nom: Modèle\nType: Creature", encoding="utf-8")
         (self.dir / "Casse.txt").write_text("Nom: Sans type", encoding="utf-8")
         (self.dir / "image.png").write_bytes(b"\x89PNG")

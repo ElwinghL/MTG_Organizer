@@ -27,6 +27,7 @@ ordre de priorité, dans l'historique du lanceur (vault/.historique.jsonl), dans
 options du lanceur (config/lanceur.json) et, à défaut, le commandant est lu dans le rapport
 de manabase (rapports/<deck>.manabase.json).
 """
+
 import re
 import sys
 from collections import Counter
@@ -100,9 +101,13 @@ def deck_tokens(entries, find, links, prints, forced=None):
 
 def lookup(oracle, alias, n):
     """Carte de l'index d'après un nom de decklist (alias, « A / B » de Moxfield, face avant seule)."""
-    k = re.sub(r"\s+/{1,2}\s+", " // ", n.lower().strip())     # « A / B » (Moxfield) -> « A // B »
-    return (oracle.get(k) or oracle.get(alias.get(k, "")) or oracle.get(k.split(" // ")[0])
-            or oracle.get(alias.get(k.split(" // ")[0], "")))
+    k = re.sub(r"\s+/{1,2}\s+", " // ", n.lower().strip())  # « A / B » (Moxfield) -> « A // B »
+    return (
+        oracle.get(k)
+        or oracle.get(alias.get(k, ""))
+        or oracle.get(k.split(" // ")[0])
+        or oracle.get(alias.get(k.split(" // ")[0], ""))
+    )
 
 
 def deck_identity(ccards, cards):
@@ -116,7 +121,7 @@ def commander_entry(stem, commander, table):
     """(1, nom, set, num) du commandant absent de la decklist : impression notée dans table (config/commandants.json :
     homogénéisation de la chaîne avec --commander, ou choix sur la page d'aperçu), sinon sans impression."""
     norm = lambda n: n.strip().lower().replace(" // ", " / ")
-    for name, st, num in table.get(stem, []):       # un commandant, ou deux partenaires
+    for name, st, num in table.get(stem, []):  # un commandant, ou deux partenaires
         if norm(name) == norm(commander):
             return (1, name, st or None, num or None)
     return (1, commander, None, None)
@@ -144,21 +149,30 @@ def tts_list(commanders, cards, find, side=(), tokens=(), stem=None, table=None)
     is_cmd = lambda e: e[1].lower() in lows
     lines = []
     if commanders:
-        cmd = [next((e for e in cards if e[1].lower() == n.lower()), None) or commander_entry(stem, n, table or {})
-               for n in commanders]
+        cmd = [
+            next((e for e in cards if e[1].lower() == n.lower()), None) or commander_entry(stem, n, table or {})
+            for n in commanders
+        ]
         lines += ["Commander"] + tts_lines(cmd) + ["", "Deck"]
-    by_type = lambda es: sorted(es, key=lambda e: type_rank(find(e[1])))   # stable : ordre du fichier par type
+    by_type = lambda es: sorted(es, key=lambda e: type_rank(find(e[1])))  # stable : ordre du fichier par type
     lines += tts_lines(by_type([e for e in cards if not is_cmd(e)]))
     if side or tokens:
         lines += ["", "Sideboard"] + tts_lines(by_type(side))
-    if tokens:                                    # « // » : ligne ignorée par l'importeur
+    if tokens:  # « // » : ligne ignorée par l'importeur
         lines += ["// Jetons"] + list(tokens)
     return lines, custom
 
 
-SORT_ORDER = [("Planeswalker", "Planeswalkers"), ("Battle", "Batailles"), ("Creature", "Créatures"),
-              ("Artifact", "Artefacts"), ("Enchantment", "Enchantements"), ("Instant", "Éphémères"),
-              ("Sorcery", "Rituels"), ("Land", "Terrains")]
+SORT_ORDER = [
+    ("Planeswalker", "Planeswalkers"),
+    ("Battle", "Batailles"),
+    ("Creature", "Créatures"),
+    ("Artifact", "Artefacts"),
+    ("Enchantment", "Enchantements"),
+    ("Instant", "Éphémères"),
+    ("Sorcery", "Rituels"),
+    ("Land", "Terrains"),
+]
 
 
 def type_rank(c):
@@ -172,8 +186,7 @@ def type_rank(c):
 
 def main_type(c):
     t = c["type"].split("—")[0]
-    for k in ["Land", "Creature", "Planeswalker", "Battle", "Instant", "Sorcery",
-              "Artifact", "Enchantment"]:
+    for k in ["Land", "Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment"]:
         if k in t:
             return k
     return "Autre"
@@ -190,7 +203,9 @@ def creature_tags(c):
     return [t.lower().replace(" ", "-") for t in creature_types(c)]
 
 
-REPORT_RE = re.compile(r"\.(manabase(_proposee)?|rapport|sets_choisis)(\.|$)|manabase_proposee|\.rapport\.|\.sets_choisis\.")
+REPORT_RE = re.compile(
+    r"\.(manabase(_proposee)?|rapport|sets_choisis)(\.|$)|manabase_proposee|\.rapport\.|\.sets_choisis\."
+)
 
 
 def is_report(path):
@@ -223,7 +238,7 @@ def print_arts(by_deck, pindex):
         for ill, url in pindex[pr][3] if pr in pindex else ():
             if (ill or url) not in seen:
                 seen.add(ill or url)
-                out.append(f"![|300]({url})")   # largeur fixe : plusieurs illustrations sur une ligne
+                out.append(f"![|300]({url})")  # largeur fixe : plusieurs illustrations sur une ligne
     return out
 
 
@@ -232,7 +247,7 @@ def split_cmd(cmd):
     depuis la refonte du lanceur, [python, chemin/script.py, deck, options...] avant (« chaine.py » -> « chaine »)."""
     i = next((k for k, a in enumerate(cmd) if a.endswith(".py")), 0)
     script = Path(cmd[i]).name.removesuffix(".py")
-    toks = cmd[i + 1:]
+    toks = cmd[i + 1 :]
     opts, i = [], 0
     while i < len(toks):
         t = toks[i]
@@ -244,7 +259,6 @@ def split_cmd(cmd):
             opts.append((t, ""))
         i += 1
     return script, opts
-
 
 
 def group_cards(cards, find, commanders):
@@ -276,13 +290,19 @@ def deck_keywords(groups, all_kw):
     return deck_kw
 
 
-WIN_RE = re.compile(r"you win the game|each opponent loses|target opponent loses|loses? the game|"
-                    r"deals? (?:\d+|x) damage to each opponent", re.I)
+WIN_RE = re.compile(
+    r"you win the game|each opponent loses|target opponent loses|loses? the game|"
+    r"deals? (?:\d+|x) damage to each opponent",
+    re.I,
+)
 
 
-ARCHETYPES = {          # clé: (motif sur le texte des cartes, seuil de cartes pour retenir l'archétype)
+ARCHETYPES = {  # clé: (motif sur le texte des cartes, seuil de cartes pour retenir l'archétype)
     "mutation": (r"\bmutate\b|\bmutates\b|\bmutated\b", 4),
-    "landfall": (r"[Ll]andfall|whenever (?:a|one or more|another) (?:nonbasic |basic )?lands? (?:you control )?enters?", 5),
+    "landfall": (
+        r"[Ll]andfall|whenever (?:a|one or more|another) (?:nonbasic |basic )?lands? (?:you control )?enters?",
+        5,
+    ),
     "gates": (r"\bGates?\b", 5),
     "dévotion": (r"\bdevotion\b", 3),
     "jetons": (r"create[sd]? (?:a|an|\w+) [^.]*\btokens?\b", 7),
@@ -312,51 +332,144 @@ def detect_archetypes(allc, ccards, deck_kw):
         if len(names) + bonus >= thr:
             res.append((k, len(names) + bonus, names))
     # types : Shrines, enchantements
-    shr = sorted({n for q, n, c in allc if re.search(r"\bShrine\b", c["type"].split("—")[-1] if "—" in c["type"] else "")})
+    shr = sorted(
+        {n for q, n, c in allc if re.search(r"\bShrine\b", c["type"].split("—")[-1] if "—" in c["type"] else "")}
+    )
     shr += [c["name"] for c in ccards if "Shrine" in c["type"]]
     if len(shr) >= 4:
         res.append(("shrines", len(shr) + 3, shr))
     volt = voltron_pieces(allc)
-    cmd_volt = any(re.search(r"equipped|enchanted creature|\bAura\b|\bEquipment\b|commander damage|\bequip\b", c["text"])
-                   for c in ccards)
+    cmd_volt = any(
+        re.search(r"equipped|enchanted creature|\bAura\b|\bEquipment\b|commander damage|\bequip\b", c["text"])
+        for c in ccards
+    )
     if len(volt) >= 7 or (cmd_volt and len(volt) >= 4):
         res.append(("voltron", len(volt) + (3 if cmd_volt else 0), volt))
     ench = sorted({n for q, n, c in allc if "Enchantment" in c["type"] and "Land" not in c["type"]})
     if len(ench) >= 18 and not any(k == "shrines" for k, _, _ in res):
         res.append(("enchantements", len(ench), ench))
     res = sorted(res, key=lambda r: -r[1])
-    if res:                                   # archétypes génériques : gardés seulement s'ils pèsent ou si le commandant les soutient
+    if res:  # archétypes génériques : gardés seulement s'ils pèsent ou si le commandant les soutient
         top = res[0][1]
         generic = {"cimetière", "gain de vie", "jetons", "pioche", "landfall"}
+
         def keep(r):
             k, n, _ = r
             if k not in generic or n >= 0.7 * top:
                 return True
             return any(re.search(ARCHETYPES[k][0], c["text"]) for c in ccards)
+
         res = [r for r in res if keep(r)]
     return res
 
 
-KNOWN_FINISHERS = {       # catégorie : cartes qui concluent une partie (ordre = force décroissante)
-    "go-wide / jetons": ["Craterhoof Behemoth", "End-Raze Forerunners", "Overwhelming Stampede", "Triumph of the Hordes", "Overrun",
-        "Tyvar Kell", "Finale of Devastation", "Rhythm of the Wild", "Shalai, Voice of Plenty", "Rally the Ancestors", "Hellkite Charger",
-        "Coat of Arms", "Door of Destinies", "Mirror Entity", "Adeline, Resplendent Cathar",
-        "Anthem of Rakdos", "Cathars' Crusade"],
-    "drain / dégâts de masse": ["Exsanguinate", "Torment of Hailfire", "Gray Merchant of Asphodel", "Comet Storm", "Banefire", "Fireball",
-        "Crater's Claws", "Terror of the Peaks", "Purphoros, God of the Forge", "Impact Tremors", "Rite of the Raging Storm",
-        "Rolling Earthquake", "Bloodthirsty Blade", "Vengeful Bloodwitch", "Aetherflux Reservoir", "Fault Line",
-        "Stensian Sanguinist", "Leech Collector"],
-    "victoire alternative": ["Thassa's Oracle", "Laboratory Maniac", "Jace, Wielder of Mysteries", "Approach of the Second Sun",
-        "Revel in Riches", "Mayael's Aria", "Felidar Sovereign", "Test of Endurance", "Coalition Victory", "Door to Nothingness",
-        "Epic Struggle", "Barren Glory", "Helix Pinnacle", "Hellkite Tyrant", "Maze's End", "Battle of Wits", "Biovisionary",
-        "Simic Ascendancy", "Mortal Combat", "Last Stand", "Chance Encounter", "Near-Death Experience", "Lich's Mastery"],
-    "mill": ["Maddening Cacophony", "Traumatize", "Fraying Sanity", "Fractured Sanity", "Persistent Petitioners", "Mind Funeral",
-        "Increasing Confusion", "Psychic Corrosion", "Teferi's Tutelage", "Altar of the Brood", "Mindcrank", "Hedron Crab", "Archive Trap"],
-    "combat supplémentaire": ["Aggravated Assault", "Relentless Assault", "Waves of Aggression", "Moraug, Fury of Akoum", "Najeela, the Blade-Blossom",
-        "Hellkite Charger", "Combat Celebrant", "Seize the Day", "World at War", "Karlach, Raging Tiefling"],
-    "voltron": ["Embercleave", "Colossus Hammer", "Sword of Feast and Famine", "Sword of Fire and Ice", "Sword of Body and Mind",
-        "Blightsteel Colossus", "Shadowspear", "Rancor", "Helm of the Host", "Hammer of Nazahn", "Bonesplitter", "Ethereal Armor",
-        "Sigarda's Aid", ],
+KNOWN_FINISHERS = {  # catégorie : cartes qui concluent une partie (ordre = force décroissante)
+    "go-wide / jetons": [
+        "Craterhoof Behemoth",
+        "End-Raze Forerunners",
+        "Overwhelming Stampede",
+        "Triumph of the Hordes",
+        "Overrun",
+        "Tyvar Kell",
+        "Finale of Devastation",
+        "Rhythm of the Wild",
+        "Shalai, Voice of Plenty",
+        "Rally the Ancestors",
+        "Hellkite Charger",
+        "Coat of Arms",
+        "Door of Destinies",
+        "Mirror Entity",
+        "Adeline, Resplendent Cathar",
+        "Anthem of Rakdos",
+        "Cathars' Crusade",
+    ],
+    "drain / dégâts de masse": [
+        "Exsanguinate",
+        "Torment of Hailfire",
+        "Gray Merchant of Asphodel",
+        "Comet Storm",
+        "Banefire",
+        "Fireball",
+        "Crater's Claws",
+        "Terror of the Peaks",
+        "Purphoros, God of the Forge",
+        "Impact Tremors",
+        "Rite of the Raging Storm",
+        "Rolling Earthquake",
+        "Bloodthirsty Blade",
+        "Vengeful Bloodwitch",
+        "Aetherflux Reservoir",
+        "Fault Line",
+        "Stensian Sanguinist",
+        "Leech Collector",
+    ],
+    "victoire alternative": [
+        "Thassa's Oracle",
+        "Laboratory Maniac",
+        "Jace, Wielder of Mysteries",
+        "Approach of the Second Sun",
+        "Revel in Riches",
+        "Mayael's Aria",
+        "Felidar Sovereign",
+        "Test of Endurance",
+        "Coalition Victory",
+        "Door to Nothingness",
+        "Epic Struggle",
+        "Barren Glory",
+        "Helix Pinnacle",
+        "Hellkite Tyrant",
+        "Maze's End",
+        "Battle of Wits",
+        "Biovisionary",
+        "Simic Ascendancy",
+        "Mortal Combat",
+        "Last Stand",
+        "Chance Encounter",
+        "Near-Death Experience",
+        "Lich's Mastery",
+    ],
+    "mill": [
+        "Maddening Cacophony",
+        "Traumatize",
+        "Fraying Sanity",
+        "Fractured Sanity",
+        "Persistent Petitioners",
+        "Mind Funeral",
+        "Increasing Confusion",
+        "Psychic Corrosion",
+        "Teferi's Tutelage",
+        "Altar of the Brood",
+        "Mindcrank",
+        "Hedron Crab",
+        "Archive Trap",
+    ],
+    "combat supplémentaire": [
+        "Aggravated Assault",
+        "Relentless Assault",
+        "Waves of Aggression",
+        "Moraug, Fury of Akoum",
+        "Najeela, the Blade-Blossom",
+        "Hellkite Charger",
+        "Combat Celebrant",
+        "Seize the Day",
+        "World at War",
+        "Karlach, Raging Tiefling",
+    ],
+    "voltron": [
+        "Embercleave",
+        "Colossus Hammer",
+        "Sword of Feast and Famine",
+        "Sword of Fire and Ice",
+        "Sword of Body and Mind",
+        "Blightsteel Colossus",
+        "Shadowspear",
+        "Rancor",
+        "Helm of the Host",
+        "Hammer of Nazahn",
+        "Bonesplitter",
+        "Ethereal Armor",
+        "Sigarda's Aid",
+    ],
 }
 FINISHER_TAGS = {}
 
@@ -376,16 +489,32 @@ def known_finishers(allc, ccards):
 
 WIN_GROUPS = [
     ("Victoire directe (« vous gagnez la partie »)", r"you win the game", True),
-    ("Les adversaires perdent la partie", r"(?:target (?:player|opponent)|each opponent|that player) loses the game|loses the game", False),
-    ("Dégâts / pertes de vie de masse", r"deals? (?:\d+|x|twice x|that much) damage to each (?:opponent|creature|player)|deals? damage to each opponent|"
+    (
+        "Les adversaires perdent la partie",
+        r"(?:target (?:player|opponent)|each opponent|that player) loses the game|loses the game",
+        False,
+    ),
+    (
+        "Dégâts / pertes de vie de masse",
+        r"deals? (?:\d+|x|twice x|that much) damage to each (?:opponent|creature|player)|deals? damage to each opponent|"
         r"each opponent loses (?:\d+|x|life equal)|damage equal to (?:the )?(?:total |that creature's |number of )?(?:power|[A-Za-z]+s you control)|double (?:the damage|all damage)|"
-        r"(?:an )?additional combat phase|doubles? the (?:amount of )?(?:damage|life)", False),
-    ("Mill massif (vider la bibliothèque)", r"(?:each opponent|target (?:player|opponent)|enchanted player) mills? (?:\w+ cards|half|x)|mills? (?:twelve|\w+) cards.*target player|"
-        r"whenever you draw a card, (?:each )?(?:opponent|target opponent) mills", False),
-    ("Boost de masse / finisseurs (go-wide, jetons)", r"creatures you control (?:each )?(?:get|gain|have) (?:\+|trample|double strike|haste|menace|flying|"
+        r"(?:an )?additional combat phase|doubles? the (?:amount of )?(?:damage|life)",
+        False,
+    ),
+    (
+        "Mill massif (vider la bibliothèque)",
+        r"(?:each opponent|target (?:player|opponent)|enchanted player) mills? (?:\w+ cards|half|x)|mills? (?:twelve|\w+) cards.*target player|"
+        r"whenever you draw a card, (?:each )?(?:opponent|target opponent) mills",
+        False,
+    ),
+    (
+        "Boost de masse / finisseurs (go-wide, jetons)",
+        r"creatures you control (?:each )?(?:get|gain|have) (?:\+|trample|double strike|haste|menace|flying|"
         r"can't be blocked|\w+ and (?:trample|haste))|put (?:a|an additional|\w+) \+1/\+1 counters? on each creature you control|"
         r"for each creature you control|double the power|each creature you control (?:gets|gains|assigns)|"
-        r"creatures you control have base power|target creature gets \+x/\+x[^.]*for each", False),
+        r"creatures you control have base power|target creature gets \+x/\+x[^.]*for each",
+        False,
+    ),
 ]
 
 
@@ -394,8 +523,13 @@ def win_groups(allc, ccards, exclude=()):
     Seule la famille « vous gagnez la partie » inclut les terrains."""
     seen, out = set(exclude) | {c["name"] for c in ccards}, []
     for label, pat, with_lands in WIN_GROUPS:
-        ns = sorted({n for q, n, c in allc if n not in seen and (with_lands or "Land" not in c["type"])
-                     and re.search(pat, c["text"], re.I)})
+        ns = sorted(
+            {
+                n
+                for q, n, c in allc
+                if n not in seen and (with_lands or "Land" not in c["type"]) and re.search(pat, c["text"], re.I)
+            }
+        )
         seen |= set(ns)
         if ns:
             out.append((label, ns))
@@ -413,10 +547,17 @@ def voltron_pieces(allc):
         s = 0
         for m in re.finditer(r"\+(\d+)/\+(\d+)", txt):
             s += int(m.group(1)) + int(m.group(2)) * 0.5
-        s += 4 * bool(re.search(r"double strike", txt)) + 2 * bool(re.search(r"can't be blocked|menace|flying|trample", txt))
+        s += 4 * bool(re.search(r"double strike", txt)) + 2 * bool(
+            re.search(r"can't be blocked|menace|flying|trample", txt)
+        )
         s += 2 * bool(re.search(r"additional combat|untap", txt))
-        s += 3 * bool(re.search(r"equipped creature (?:gets|has) [^.]*(?:for each|equal to)|enchanted creature gets [^.]*(?:for each|equal to)", txt))
-        if s == 0:                   # protection / célérité seule (Greaves, Boots, Darksteel Plate) : pas une pièce voltron
+        s += 3 * bool(
+            re.search(
+                r"equipped creature (?:gets|has) [^.]*(?:for each|equal to)|enchanted creature gets [^.]*(?:for each|equal to)",
+                txt,
+            )
+        )
+        if s == 0:  # protection / célérité seule (Greaves, Boots, Darksteel Plate) : pas une pièce voltron
             continue
         s += 2 * bool(re.search(r"hexproof|indestructible|shroud|protection from", txt))
         res.append((s, n))
@@ -438,10 +579,10 @@ def keyword_rule(cr, name):
     son entrée du glossaire, sinon la règle 207.2c s'il est un mot de capacité ; None si rien."""
     m = re.search(rf"^70[12]\.\d+\. {re.escape(name)}$", cr, re.M | re.I)
     if m:
-        nxt = re.compile(r"^\d{3}\.(?:\d+\.)? ", re.M).search(cr, m.end())   # règle suivante
-        return [p.strip() for p in cr[m.end():nxt.start() if nxt else None].split("\n\n") if p.strip()]
+        nxt = re.compile(r"^\d{3}\.(?:\d+\.)? ", re.M).search(cr, m.end())  # règle suivante
+        return [p.strip() for p in cr[m.end() : nxt.start() if nxt else None].split("\n\n") if p.strip()]
     if "\nGlossary\n" in cr:
-        for block in cr[cr.rindex("\nGlossary\n"):].split("\n\n")[1:]:    # le 1er « Glossary » est le sommaire
+        for block in cr[cr.rindex("\nGlossary\n") :].split("\n\n")[1:]:  # le 1er « Glossary » est le sommaire
             head, _, rest = block.strip().partition("\n")
             if head.lower() == name.lower() and rest:
                 return rest.split("\n")
@@ -452,12 +593,22 @@ def keyword_rule(cr, name):
 
 
 # Obsidian colore un nœud avec le PREMIER groupe qui correspond (code d'abord).
-GRAPH_GROUPS = [("tag:#code", 0x4A90D9), ("tag:#deck", 0xF1C40F), ("tag:#keyword", 0x3F51B5),
-                ("tag:#creature-type", 0x00E5FF), ("tag:#creature", 0x27AE60), ("tag:#planeswalker", 0x9B59B6),
-                ("tag:#instant", 0x48C9B0), ("tag:#sorcery", 0xC0392B),
-                ("tag:#artifact", 0xCDDC39), ("tag:#enchantment", 0xF5A0C8),
-                ("tag:#battle", 0xA0522D), ("tag:#land", 0xC8A165),
-                ("tag:#other", 0x666666), ("tag:#report", 0xE67E22)]
+GRAPH_GROUPS = [
+    ("tag:#code", 0x4A90D9),
+    ("tag:#deck", 0xF1C40F),
+    ("tag:#keyword", 0x3F51B5),
+    ("tag:#creature-type", 0x00E5FF),
+    ("tag:#creature", 0x27AE60),
+    ("tag:#planeswalker", 0x9B59B6),
+    ("tag:#instant", 0x48C9B0),
+    ("tag:#sorcery", 0xC0392B),
+    ("tag:#artifact", 0xCDDC39),
+    ("tag:#enchantment", 0xF5A0C8),
+    ("tag:#battle", 0xA0522D),
+    ("tag:#land", 0xC8A165),
+    ("tag:#other", 0x666666),
+    ("tag:#report", 0xE67E22),
+]
 
 
 CARD_REF = re.compile(r"\[\[Cartes/([^\]|#]+)(?:\|[^\]]*)?\]\]")
@@ -490,18 +641,28 @@ def resolve_card_refs(by_card, find):
 def graph_colors(cfg):
     """Groupes de couleur du graphe Obsidian (.obsidian/graph.json) : code d'un côté, decks et cartes de
     l'autre. Garde les autres réglages et groupes de l'utilisateur."""
-    ours = {q for q, _ in GRAPH_GROUPS} | {"tag:#mtg"}   # tag:#mtg : ancien groupe de ce script, retiré
-    cfg["colorGroups"] = ([{"query": q, "color": {"a": 1, "rgb": c}} for q, c in GRAPH_GROUPS]
-                          + [g for g in cfg.get("colorGroups", []) if g.get("query") not in ours])
+    ours = {q for q, _ in GRAPH_GROUPS} | {"tag:#mtg"}  # tag:#mtg : ancien groupe de ce script, retiré
+    cfg["colorGroups"] = [{"query": q, "color": {"a": 1, "rgb": c}} for q, c in GRAPH_GROUPS] + [
+        g for g in cfg.get("colorGroups", []) if g.get("query") not in ours
+    ]
     return cfg
 
 
 def graph_startup(cfg):
     """Obsidian rouvre la disposition de .obsidian/workspace.json : la zone principale y devient un seul
     onglet, la vue graphique globale (panneaux latéraux gardés), pour que le vault s'ouvre sur le graphe."""
-    leaf = "6d7467677261706b"     # identifiants fixes au format d'Obsidian (16 chiffres hexadécimaux)
-    cfg["main"] = {"id": "6d74676d61696e30", "type": "split", "direction": "vertical", "children": [
-        {"id": "6d74677461627330", "type": "tabs", "children": [
-            {"id": leaf, "type": "leaf", "state": {"type": "graph", "state": {}}}]}]}
+    leaf = "6d7467677261706b"  # identifiants fixes au format d'Obsidian (16 chiffres hexadécimaux)
+    cfg["main"] = {
+        "id": "6d74676d61696e30",
+        "type": "split",
+        "direction": "vertical",
+        "children": [
+            {
+                "id": "6d74677461627330",
+                "type": "tabs",
+                "children": [{"id": leaf, "type": "leaf", "state": {"type": "graph", "state": {}}}],
+            }
+        ],
+    }
     cfg["active"] = leaf
     return cfg

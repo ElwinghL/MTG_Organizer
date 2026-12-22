@@ -2,6 +2,7 @@
 commandants...) ou de jeu (signalées dans le vault). Cœur sans I/O : la règle elle-même est le texte officiel
 Scryfall de la carte (c["text"]) ; les tables disent seulement ce que le code en fait.
 Les decks servent entre amis : une carte hors règles n'est jamais refusée, seulement signalée (avertissements)."""
+
 import re
 
 NUMBERS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
@@ -118,10 +119,16 @@ GAME_RULES = {
     "The Flavormancer": "Types de cartes",
 }
 
-COPIES_RE = re.compile(r"\b(?:A|Your) deck (?:can|may) (?:have|contain) (any number|up to (\w+)) "
-                       r"(?:of )?(?:cards named|this card)", re.I)
-TWO_COMMANDERS_RE = re.compile(r"^(?:Partner\b|Legendary partner|Choose a Background|Doctor's companion|"
-                               r"Friends forever|Precious\b)", re.M)
+COPIES_RE = re.compile(
+    r"\b(?:A|Your) deck (?:can|may) (?:have|contain) (any number|up to (\w+)) "
+    r"(?:of )?(?:cards named|this card)",
+    re.I,
+)
+TWO_COMMANDERS_RE = re.compile(
+    r"^(?:Partner\b|Legendary partner|Choose a Background|Doctor's companion|"
+    r"Friends forever|Precious\b)",
+    re.M,
+)
 COMPANION_RE = re.compile(r"^Companion —", re.M)
 BASICS_RE = re.compile(r"any basic land cards|your deck can have any basic land", re.I)
 ANY_LAND_RE = re.compile(r"can have any land cards", re.I)
@@ -134,12 +141,15 @@ def rule_of(cmd):
         return None
     if cmd["name"] in RULEBREAKERS:
         allow = RULEBREAKERS[cmd["name"]]
-    elif "Rulebreaker" in cmd["text"]:      # carte parue après la table : règle illisible, deck accepté tel quel
+    elif "Rulebreaker" in cmd["text"]:  # carte parue après la table : règle illisible, deck accepté tel quel
         allow = None
     else:
         return None
-    return {"autorise": allow, "basiques": bool(BASICS_RE.search(cmd["text"])),
-            "terrains": bool(ANY_LAND_RE.search(cmd["text"]))}
+    return {
+        "autorise": allow,
+        "basiques": bool(BASICS_RE.search(cmd["text"])),
+        "terrains": bool(ANY_LAND_RE.search(cmd["text"])),
+    }
 
 
 def deck_rule(cmds):
@@ -160,8 +170,10 @@ def pair_problem(a, b):
     """Pourquoi a et b ne peuvent pas commander ensemble (texte), ou None : Partner (ou Partner—groupe identique),
     Partner with l'autre, Friends forever, Choose a Background avec un Background, Doctor's companion avec un
     Doctor."""
+
     def has(c, s):
         return re.search(rf"^{s}\b", c["text"], re.M)
+
     pa, pb = PARTNER_RE.search(a["text"]), PARTNER_RE.search(b["text"])
     if pa and pb and pa["groupe"] == pb["groupe"]:
         return None
@@ -181,9 +193,12 @@ def pair_problem(a, b):
 def allows_second(c):
     """Le commandant c peut-il en avoir un second (mêmes mots-clés que pair_problem) ? Sert à l'autocomplétion
     du lanceur, qui ne propose « ; » qu'après un tel commandant (décision de l'utilisateur)."""
-    return bool(PARTNER_RE.search(c["text"]) or PARTNER_WITH_RE.search(c["text"])
-                or re.search(r"^(?:Friends forever|Choose a Background|Doctor's companion)\b", c["text"], re.M)
-                or _sub(c, "Doctor"))
+    return bool(
+        PARTNER_RE.search(c["text"])
+        or PARTNER_WITH_RE.search(c["text"])
+        or re.search(r"^(?:Friends forever|Choose a Background|Doctor's companion)\b", c["text"], re.M)
+        or _sub(c, "Doctor")
+    )
 
 
 def allowed_off_identity(rule, c):
@@ -232,8 +247,11 @@ def rules_broken(c):
     """Règles que la carte brise, d'après le texte officiel et GAME_RULES (vault) : [libellé]."""
     out = []
     if c["name"] in RULEBREAKERS:
-        out.append("Construction : taille du deck" if "deck size" in c["text"]
-                   else "Construction : cartes hors de l'identité du commandant")
+        out.append(
+            "Construction : taille du deck"
+            if "deck size" in c["text"]
+            else "Construction : cartes hors de l'identité du commandant"
+        )
     if max_copies(c) > 1 and "Basic" not in _types(c):
         out.append("Construction : plusieurs exemplaires")
     if TWO_COMMANDERS_RE.search(c["text"]):
