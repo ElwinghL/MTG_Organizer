@@ -67,7 +67,7 @@ def prefs_vides():
 
 
 def opts_eq():
-    return argparse.Namespace(tribal=[], landfall=False, gain_vie=False, perte_vie=False, mot_cle=[],
+    return argparse.Namespace(tribal=[], landfall=False, gain_vie=False, perte_vie=False, mot_cle=[], style=[],
                               favoriser_type=[], cout_min=None, cout_max=None)
 
 

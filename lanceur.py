@@ -506,8 +506,9 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
                 yield Completion(c, start_position=-len(word), display_meta=meta)
 
     from equilibrage import CARD_TYPES
+    from styles import STYLES
     value_lists = {"--tribal": ctypes, "--favoriser-type": CARD_TYPES,
-                   "--mot-cle": sorted(set(CARD_TYPES) | set(keywords))}
+                   "--mot-cle": sorted(set(CARD_TYPES) | set(keywords)), "--style": list(STYLES)}
 
     class ArgsCompleter(Completer):
         def get_completions(self, document, complete_event):
@@ -525,8 +526,11 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
                     if cur()["entree"] in ("chaine", "manabase", "equilibrage") else None)
             if vals:
                 raw, hits = vals
+                # libellé français du style à côté de son nom anglais
+                style = re.search(r'--style\s+"?[^"\s]*$', before)
                 for v in hits:
-                    yield Completion(f'"{v}"' if " " in v else v, start_position=-len(raw), display=v)
+                    yield Completion(f'"{v}"' if " " in v else v, start_position=-len(raw), display=v,
+                                     display_meta=STYLES[v][0] if style else "")
                 return
             word = re.search(r"(\S*)$", before).group(1)
             if word and not word.startswith("-"):

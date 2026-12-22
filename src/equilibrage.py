@@ -5,7 +5,7 @@ equilibrage.py — compte les cartes d'un deck Commander par fonction et propose
 Catégories et fourchettes (cartes hors commandant), pour 99 cartes, multipliées par taille / 99 (--taille) :
   terrains 36-40 (rapport seulement : manabase.py s'en charge), ramp 10-12, pioche 10-12,
   removal ciblé 5-8, mass removal 1-3, utilitaire au moins 4 (cartes du thème donné par les options :
-  --tribal, --landfall, --gain-vie, --perte-vie, --mot-cle ; sans thème, pas de
+  --tribal, --landfall, --gain-vie, --perte-vie, --mot-cle, --style ; sans thème, pas de
   fourchette), cœur au moins 25 (cartes sans aucune de ces fonctions). Thème et cœur n'ont pas de maximum.
 Une carte compte dans chacune de ses fonctions. Un commandant qui pioche abaisse la pioche de 1.
 Avec --landfall, une fetch compte aussi dans l'utilitaire (deux déclencheurs pour une pose de terrain).
@@ -39,6 +39,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import regles_speciales as rs  # noqa: E402
+import styles  # noqa: E402
 import synergie as syn  # noqa: E402
 from manabase import LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, fetch_spec, find_card, is_land, options_hash, parse_lines  # noqa: E402
 from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
@@ -98,7 +99,7 @@ def theme_patterns(opts):
     # ni aux terrains de la manabase : « artifact » y remplaçait 20 Islands par des terrains-artefacts)
     for m in opts.mot_cle:
         pats.append(re.compile(rf"\b{re.escape(m)}\b", re.I))
-    return pats
+    return pats + styles.patterns(opts.style)
 
 
 def is_land_card(c):
@@ -114,7 +115,7 @@ def categories(c, themes, impulse_draw=False):
     cats = {ROLE_CAT[r] for r in card_roles(c) if r in ROLE_CAT}
     if impulse_draw and "impulse" in cats:
         cats = (cats - {"impulse"}) | {"pioche"}
-    if any(p.search(c["text"]) for p in themes):
+    if styles.theme_hit(c, themes):
         cats.add("utilitaire")
     if not cats - set(FREE):
         cats.add("coeur")
@@ -594,6 +595,8 @@ def parser():
     ap.add_argument("--gain-vie", action="store_true", help="Thème : gain de PV")
     ap.add_argument("--perte-vie", action="store_true", help="Thème : perte de PV")
     ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT", help="Thème : cartes dont le texte cite ce mot")
+    ap.add_argument("--style", action="append", default=[], choices=list(styles.STYLES), metavar="NOM",
+                    help="Thème : style de jeu (aristocrats, voltron, tokens... liste dans src/styles.py ; cumulable)")
     ap.add_argument("--favoriser-type", action="append", default=[], choices=CARD_TYPES, metavar="TYPE",
                     help="Favorise ce type dans les ajouts (cumulable, le 1er donné en priorité ; ce n'est pas un "
                          "--mot-cle : sans effet sur le thème)")
