@@ -195,8 +195,11 @@ def optimize(opts, fixed_k, groups, N, init, min_counts, orig,
     for o in opts:
         w = STATUS_WEIGHT[o["status"]] * o.get("mult", 1.0)
         contrib[o["name"]] = dict.fromkeys(o["colors"], w)
+        # fetch : pas de bonus multicolore, elle ne pose qu'un terrain d'une couleur (comme land_bonus) ; avec les
+        # couleurs de ses cibles typées, Flood Plain passait devant Evolving Wilds chez Worf (décision de
+        # l'utilisateur : se méfier de ces fetchs)
         mval[o["name"]] = (o.get("bonus", 0.0)
-                           + multi_bonus * min(2, max(0, len(o["colors"]) - 1)) * w)
+                           + (0.0 if o.get("fetch") else multi_bonus * min(2, max(0, len(o["colors"]) - 1)) * w))
 
     counts = {n: q for n, q in init.items() if q > 0}
     pool = [o["name"] for o in opts if o["allowed_in"]]

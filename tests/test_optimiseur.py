@@ -153,6 +153,18 @@ class FetchsEtSymbolesMultiples(unittest.TestCase):
         self.assertGreater(libre.get("Fetch", 0), 8)
         self.assertLessEqual(borne.get("Fetch", 0), 16 - borne.get("Fetch", 0))
 
+    def test_pas_de_bonus_multicolore_pour_une_fetch(self):
+        # deck blanc : une fetch à 3 couleurs (cibles typées) ne passe pas devant les Plains grâce au bonus
+        # multicolore, elle ne pose qu'un terrain
+        w = mo.build_groups([{"pips": ["W"], "cmc": 2, "weight": 1.0}])
+        opts = [{"name": "Plains", "colors": frozenset("W"), "status": "untapped", "max_qty": None,
+                 "allowed_in": True, "basic": True, "bonus": 0.0},
+                {"name": "Fetch", "colors": frozenset("WBR"), "status": "untapped", "max_qty": None, "mult": 0.95,
+                 "allowed_in": True, "basic": False, "fetch": True, "bonus": 0.0}]
+        cfg, _, _, _ = mo.optimize(opts, {}, w, 40, {"Plains": 10}, {}, {"Plains": 10}, iters=2000, seed=1,
+                                   multi_bonus=0.5)
+        self.assertEqual(cfg, {"Plains": 10})
+
     def test_une_fetch_partagee_entre_les_couleurs_d_un_sort(self):
         ub = mo.build_groups([{"pips": ["U", "B"], "cmc": 2, "weight": 1.0}])[0]
         u = mo.build_groups([{"pips": ["U"], "cmc": 2, "weight": 1.0}])[0]
