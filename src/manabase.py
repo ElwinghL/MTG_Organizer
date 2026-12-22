@@ -2494,7 +2494,7 @@ class LandSession:
     Usage : tant que not done, afficher screen(), puis submit(coches) ; res = dernier résultat de run,
     res["proposal"] = liste choisie (lignes)."""
 
-    def __init__(self, args, deck_name, cards, alias, res, store):
+    def __init__(self, args, deck_name, cards, alias, res, store) -> None:
         self.args, self.deck_name, self.cards, self.alias, self.res = args, deck_name, cards, alias, res
         self.store = store
         self.stem = Path(deck_name).stem

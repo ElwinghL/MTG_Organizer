@@ -124,7 +124,7 @@ class CartesFabriquees(AvecIdentite):
 
 class IndexReel(AvecIdentite):
     @classmethod
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
         cls.cards, _ = index_reel()
 
     def test_trente_deux_identites(self):

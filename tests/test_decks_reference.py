@@ -117,7 +117,7 @@ class DecksDeReference(unittest.TestCase):
     signaux = []
 
     @classmethod
-    def tearDownClass(cls):
+    def tearDownClass(cls) -> None:
         print(
             "\nDecks de référence (retraits proposés, signal à examiner) :", *cls.signaux, sep="\n  ", file=sys.stderr
         )

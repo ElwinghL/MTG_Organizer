@@ -134,7 +134,7 @@ class Recettes(unittest.TestCase):
 
 class IndexReel(unittest.TestCase):
     @classmethod
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
         cls.oracle, cls.alias = index_reel()
 
     def test_temoins(self):

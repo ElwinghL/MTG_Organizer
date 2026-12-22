@@ -21,7 +21,7 @@ class Journal:
     """Une session d'écran (un deck, un outil) ; la ligne session n'est écrite qu'au premier choix : un
     lancement sans écran ne laisse rien. ecrire(lignes) : ajout au fichier (controleurs/config.ecrire_journal)."""
 
-    def __init__(self, outil, deck, cmds, opts, ecrire):
+    def __init__(self, outil, deck, cmds, opts, ecrire) -> None:
         self.outil, self.deck, self.cmds, self.opts = outil, deck, cmds, opts
         self._write = ecrire
         self.id = None

@@ -658,7 +658,7 @@ class EquilibrageSession:
     Usage : tant que not done, afficher screen() puis submit(coches) ou submit_deck(marquées) selon
     screen()["ecran"] ; result() = lignes de la liste modifiée, ou None."""
 
-    def __init__(self, lines, stem, cmds, oracle, alias, opts, target, store):
+    def __init__(self, lines, stem, cmds, oracle, alias, opts, target, store) -> None:
         self.stem, self.cmds, self.oracle, self.alias = stem, cmds, oracle, alias
         self.opts, self.target, self.store = opts, target, store
         self.work = list(lines)  # liste analysée, puis modifiée par chaque écran validé

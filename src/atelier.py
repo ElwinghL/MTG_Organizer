@@ -194,7 +194,7 @@ class AccueilSession:
 
     FIN = ("nouveau", "outils")
 
-    def __init__(self, decks, choisi=None):
+    def __init__(self, decks, choisi=None) -> None:
         self.decks = decks
         noms = [d["nom"] for d in decks]
         self.i = noms.index(choisi) if choisi in noms else 0
@@ -237,7 +237,7 @@ class FicheSession:
     """Fiche d'un deck en cours d'édition. Chaque changement est validé (fiche.valider) puis enregistré par
     enregistrer(fiche) ; refusé, la fiche reste telle quelle et message dit pourquoi."""
 
-    def __init__(self, nom, fiche, find, enregistrer):
+    def __init__(self, nom, fiche, find, enregistrer) -> None:
         self.nom, self.fiche, self.find, self.enregistrer = nom, fiche, find, enregistrer
         self.message = ""
 
@@ -376,7 +376,7 @@ class AjoutSession:
     synergie avec le deck, recalculée après chaque ajout ou retrait. lignes : la liste du deck ; find(nom) -> carte ;
     synergie(cartes) -> [{"name", "syn", ...}] ; enregistrer(lignes) après chaque changement."""
 
-    def __init__(self, nom, lignes, candidats, find, synergie, taille, enregistrer, commandants=()):
+    def __init__(self, nom, lignes, candidats, find, synergie, taille, enregistrer, commandants=()) -> None:
         self.nom, self.lignes, self.candidats, self.find = nom, list(lignes), candidats, find
         self.commandants = commandants
         self._synergie, self.taille, self.enregistrer = synergie, taille, enregistrer

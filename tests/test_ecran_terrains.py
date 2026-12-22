@@ -289,7 +289,7 @@ class GardeFou(unittest.TestCase):
     ]
 
     @staticmethod
-    def score(cfg):
+    def score(cfg) -> int:
         return 2 * cfg.get("fetch", 0) + 3 * cfg.get("dual", 0) + cfg.get("island", 0)
 
     def test_terrain_impose_prend_la_place_du_moins_utile(self):
@@ -584,7 +584,7 @@ class Boucle(unittest.TestCase):
         test = self
 
         class Session(mb_session):
-            def __init__(self, *a, **k):
+            def __init__(self, *a, **k) -> None:
                 super().__init__(*a, **k)
                 test.session = self
 

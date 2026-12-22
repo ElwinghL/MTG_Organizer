@@ -22,7 +22,7 @@ ignore = [
     # --- À corriger (transition) : une famille quitte cette liste dans le commit qui la corrige, la CI reste verte.
     # Comptes au 2026-12-23 (main 3f6ed87). D : avec « Documentation du code » ; T201 : avec « Messages des modèles
     # rendus à la vue ».
-    "ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",  # 3245
+    "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",                       # 3230
     "ARG001", "ARG002", "ARG005",                                           # 160
     "BLE001",                                                               # 12
     "C901",                                                                 # 42

@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Self
 from urllib.error import HTTPError
 
 import aide
@@ -14,10 +15,10 @@ from controleurs import donnees
 
 
 class FausseReponse(io.BytesIO):
-    def __enter__(self):
+    def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *a):
+    def __exit__(self, *a) -> bool:
         return False
 
 

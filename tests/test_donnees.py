@@ -8,6 +8,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Self
 
 import aide
 
@@ -127,16 +128,16 @@ class TelechargementTronque(unittest.TestCase):
     """Connexion fermée avant la fin : le cache et sa méta restent ceux d'avant, --refresh pourra réessayer."""
 
     class Reponse:
-        def __init__(self, morceaux, manquants):
+        def __init__(self, morceaux, manquants) -> None:
             self.morceaux, self.length = list(morceaux), manquants
 
         def read(self, n):
             return self.morceaux.pop(0) if self.morceaux else b""
 
-        def __enter__(self):
+        def __enter__(self) -> Self:
             return self
 
-        def __exit__(self, *exc):
+        def __exit__(self, *exc) -> bool:
             return False
 
     def setUp(self):

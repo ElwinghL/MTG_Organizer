@@ -231,7 +231,7 @@ class LandStore:
     prefs = staticmethod(config.load_choix)
     afficher = staticmethod(afficher_manabase)
 
-    def __init__(self, stem, cmds, args):
+    def __init__(self, stem, cmds, args) -> None:
         from journal_choix import Journal
 
         self._journal = Journal("terrains", stem, cmds, args, config.ecrire_journal)
@@ -267,7 +267,7 @@ class EqStore:
     unmark_core = staticmethod(config.unmark_core)
     prefs = staticmethod(config.load_choix)
 
-    def __init__(self, stem, cmds, opts):
+    def __init__(self, stem, cmds, opts) -> None:
         from journal_choix import Journal
 
         self._journal = Journal("equilibrage", stem, cmds, opts, config.ecrire_journal)
@@ -276,7 +276,7 @@ class EqStore:
         self._journal.choix(ecran, lignes)
 
     @staticmethod
-    def memoriser_categories(stem, sans):
+    def memoriser_categories(stem, sans) -> str | None:
         """Catégories désactivées à l'écran : écrites dans la fiche du deck (config/decks.json), relues par
         l'atelier et la relance ; rend un message si le deck n'a pas de fiche."""
         import fiche
