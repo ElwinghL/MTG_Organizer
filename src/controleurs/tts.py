@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 tts.py — prépare l'import d'un deck dans Tabletop Simulator, une étape à la fois :
 

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 equilibrage.py — compte les cartes d'un deck Commander par fonction et propose des retraits / ajouts.
 

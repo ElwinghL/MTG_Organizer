@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 cartes_custom.py — cartes personnalisées (hors Scryfall).
 

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 manabase.py — optimise la mana base d'un deck Commander, et rien d'autre.
 
