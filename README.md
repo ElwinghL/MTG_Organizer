@@ -42,7 +42,7 @@ Les scripts de `src/` n'utilisent que la bibliothèque standard. Chaque entrée 
 | `decklist/` | decks modifiés par les outils : la version de référence, lue par le vault |
 | `rapports/` | rapports générés (base de mana, sets choisis, aperçu des impressions) |
 | `scryfall_data/` | données Scryfall : cartes, rulings, index et caches |
-| `config/` | préférences : sets favoris / interdits / bannis et impressions choisies (`sets_config.json`), choix de cartes : terrains et suggestions bannis, cœur, exclus, planchers (`choix_cartes.json`, déplacés automatiquement depuis `sets_config.json` au premier lancement), mémoire du lanceur (`lanceur.json`), notes de présentation des decks (`presentations/`), commandant et son impression par deck (`commandants.json` ; un 4e élément optionnel, ex. `"custom/Chat_Plot_de_Paille.png"`, donne l'image d'un commandant maison dans la page d'aperçu ; deux partenaires, `--commander "A ; B"`, s'y notent en deux entrées `[[carte, set, numéro], [carte, set, numéro]]`, pas encore lues par le vault, l'export TTS ni la page d'aperçu), dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`) |
+| `config/` | préférences : sets favoris / interdits / bannis et impressions choisies (`sets_config.json`), choix de cartes : terrains et suggestions bannis, cœur, exclus, planchers (`choix_cartes.json`, déplacés automatiquement depuis `sets_config.json` au premier lancement), mémoire du lanceur (`lanceur.json`), notes de présentation des decks (`presentations/`), commandant et son impression par deck (`commandants.json` ; un 4e élément optionnel, ex. `"custom/Chat_Plot_de_Paille.png"`, donne l'image d'un commandant maison dans la page d'aperçu ; deux partenaires, `--commander "A ; B"`, s'y notent en deux entrées `[[carte, set, numéro], [carte, set, numéro]]`, pas encore lues par le vault, l'export TTS ni la page d'aperçu), dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`), fiche de chaque deck (`decks.json`, entrée `fiches`) |
 | `custom/` | cartes maison (une par `.txt`, modèle : `custom/_modele.txt`) |
 | `vault/` | vault Obsidian généré (`./obsidian.sh` l'ouvre) |
 | `src/` | les scripts ; `lanceur.py` est à la racine |
@@ -237,6 +237,7 @@ Le dossier est lu en place : une modification de l'extension s'applique au recha
 | `sets` | Sets favoris / déconseillés / bannis, set des basiques (`liste`, `favori ajouter CODE`, `interdit ajouter CODE`, `banni ajouter CODE`, `terrains CODE`, `reinitialiser`) |
 | `scryfall` | Télécharge / met à jour les données (`--info`, `--refresh`, `--force`, `--diagnostic`) |
 | `cartes-custom` | Liste et vérifie `custom/` |
+| `fiches` | Crée une fois `config/decks.json`, la fiche de chaque deck de `decklist/` (commandant, buts : tribal, mot-clé, style, landfall, gain / perte de vie ; autres options), d'après les options mémorisées par le menu, sinon l'historique ; `--dry` affiche sans écrire. Une fiche existante n'est jamais remplacée. Rien ne lit encore ce fichier : l'atelier s'en servira |
 
 Modules sans entrée : `src/manabase_optim.py` (moteur d'optimisation de la manabase), `.claude/maj_claude_md.py` (régénère `CLAUDE.md`, voir plus bas).
 

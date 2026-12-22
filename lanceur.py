@@ -123,6 +123,13 @@ SCRIPTS = [
         "deck": False,
     },
     {
+        "entree": "fiches",
+        "label": "Fiches de deck (migration)",
+        "desc": "Crée une fois config/decks.json : la fiche de chaque deck (commandant, buts, options) d'après "
+                "les options mémorisées par ce menu ; --dry affiche sans écrire. Une fiche existante reste.",
+        "deck": False,
+    },
+    {
         "entree": "apercu",
         "label": "Aperçu des impressions",
         "desc": "Page locale (serveur, Ctrl+C pour arrêter) : les cartes d'un deck de decklist/ dans leur "

@@ -1,5 +1,6 @@
 """Préférences de l'utilisateur dans config/ : sets_config.json (sets, impressions, jetons), choix_cartes.json (choix de
-cartes), commandants.json (impression du commandant de chaque deck) et journal_choix.jsonl. Seul code qui lit ou
+cartes), commandants.json (impression du commandant de chaque deck), decks.json (fiche de chaque deck, fiche.py) et
+journal_choix.jsonl. Seul code qui lit ou
 écrit ces fichiers ; les modèles sets_config, choix_cartes et journal_choix travaillent sur les données.
 
 Un JSON invalide arrête les scripts : repartir des valeurs par défaut écraserait les choix à la sauvegarde suivante."""
@@ -12,6 +13,7 @@ from controleurs.donnees import ROOT, ecrire_texte
 
 CONFIG_FILE = ROOT / "config" / "sets_config.json"
 COMMANDERS_FILE = ROOT / "config" / "commandants.json"
+DECKS_FILE = ROOT / "config" / "decks.json"
 JOURNAL_FILE = "journal_choix.jsonl"              # dans config/, à côté de sets_config.json
 
 
@@ -91,6 +93,25 @@ def set_commander(stem, prints):
     new = [[n, (s or "").upper(), num or ""] + images.get(norm(n), []) for n, s, num in prints]
     data[stem] = new[0] if len(new) == 1 else new
     _write(COMMANDERS_FILE, data)
+
+
+# ---------------------------------------------------------------------------
+# decks.json (format : docstring de fiche.py)
+# ---------------------------------------------------------------------------
+
+def load_decks():
+    """{deck sans .txt : fiche} ; vide si le fichier est absent (JSON invalide : arrêt, comme les autres)."""
+    return _read(DECKS_FILE)
+
+
+def save_decks(decks):
+    _write(DECKS_FILE, decks)
+
+
+def memo_decks():
+    """Options mémorisées par le menu pour chaque deck (config/lanceur.json, clé memo_decks), lues pour la
+    migration vers decks.json : {"<deck>.txt": {entrée : ligne d'options}}."""
+    return _read(ROOT / "config" / "lanceur.json").get("memo_decks", {})
 
 
 # ---------------------------------------------------------------------------

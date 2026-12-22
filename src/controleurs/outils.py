@@ -1,11 +1,17 @@
-"""Entrées des petits outils du menu : cartes personnalisées (custom/) et préférences de sets (config/sets_config.json).
+"""Entrées des petits outils du menu : cartes personnalisées (custom/), préférences de sets (config/sets_config.json)
+et migration des fiches de deck (config/decks.json).
 Lisent et écrivent les fichiers ; les modèles (cartes_custom, sets_config) ne font que calculer."""
 import argparse
+import contextlib
+import io
+import shlex
 import sys
 
+import fiche
 import sets_config as sc
+import vault_obsidian as vo
 from cartes_custom import COLORS
-from controleurs import config, donnees
+from controleurs import config, deck, donnees, vault
 
 
 def cartes_custom(argv=()):
@@ -112,3 +118,54 @@ def sets(argv=None):
         print()
         show(cfg)
     return 0
+
+
+def fiches_parser():
+    ap = argparse.ArgumentParser(
+        prog="lanceur.py fiches",
+        description="Crée la fiche (config/decks.json) de chaque deck de decklist/ qui n'en a pas encore, d'après "
+                    "les options de la chaîne mémorisées par le menu (config/lanceur.json), sinon le dernier "
+                    "lancement de l'historique ; commandant complété depuis l'index (sinon rapports/ ou "
+                    "config/commandants.json). Une fiche existante n'est jamais remplacée.")
+    ap.add_argument("--dry", action="store_true", help="Affiche les fiches sans rien écrire")
+    return ap
+
+
+def options_retenues(deck_file, memo, hist):
+    """argv de la chaîne retenu pour ce deck : mémoire du menu (entrée chaine), sinon historique, sinon rien."""
+    ligne = memo.get(deck_file.name, {}).get("chaine")
+    if ligne is not None:
+        return shlex.split(ligne)
+    return deck.last_manabase(hist, deck_file) or []
+
+
+def fiches(argv=None):
+    """Entrée « fiches » : migration, une fois, vers config/decks.json (voir fiches_parser)."""
+    a = fiches_parser().parse_args(list(sys.argv[1:] if argv is None else argv))
+    decks = config.load_decks()
+    memo = config.memo_decks()
+    hist = deck.load_history()
+    with contextlib.redirect_stdout(io.StringIO()):          # messages d'index : inutiles ici
+        oracle, alias = donnees.get_shared_index()
+    find = lambda n: vo.lookup(oracle, alias, n)
+    nouvelles, erreurs = {}, 0
+    for deck_file in sorted((config.ROOT / "decklist").glob("*.txt")):
+        if deck_file.stem in decks:
+            continue
+        f = fiche.depuis_argv(options_retenues(deck_file, memo, hist))
+        noms, cartes = vault.deck_commander(deck_file.stem, " ; ".join(f["commandant"]) or None, None, oracle, find)
+        # nom Scryfall exact (casse comprise) quand tout est trouvé ; sinon valider dit lequel manque
+        f["commandant"] = [c["name"] for c in cartes] if len(cartes) == len(noms) else noms
+        try:
+            fiche.valider(f, find)
+        except ValueError as e:
+            print(f"  {deck_file.stem} : fiche refusée ({e})")
+            erreurs += 1
+            continue
+        nouvelles[deck_file.stem] = f
+        print(f"  {deck_file.stem} : {shlex.join(fiche.options(f))}")
+    if nouvelles and not a.dry:
+        config.save_decks({**decks, **nouvelles})
+    print(f"{len(nouvelles)} fiche(s) {'à créer' if a.dry else 'créée(s)'} dans {config.DECKS_FILE}, "
+          f"{len(decks)} déjà présente(s), {erreurs} refusée(s).")
+    return 1 if erreurs else 0
