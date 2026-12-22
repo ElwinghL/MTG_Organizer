@@ -123,6 +123,7 @@ NO_PAIN = [False]           # --sans-degats : exclut les terrains qui infligent 
 NO_BASICS = [False]         # mode sans terrains de base (ramp par type : Farseek, Nature's Lore...)
 TYPED_TARGETS = [set()]     # types de base cherchés PAR TYPE (« Forest card ») par les sorts du deck
 TYPED_SEARCHERS = [0]       # nb de sorts qui cherchent par type (et non « basic land »)
+TYPED_REACH = [{}]          # type de base -> couleurs des terrains du deck qui le portent (cibles des fetchs typées)
 TYPED_LAND_BONUS = 0.100    # par type de base porté par un terrain (duals, triomes, shocks...)
 BASIC_SEARCHERS = [0]       # nb de sorts du deck qui cherchent des terrains de base
 COLORLESS_5C_MALUS = 0.500  # terrain incolore dans un deck à 5 couleurs
@@ -556,6 +557,9 @@ def land_colors(c, identity):
     fs = fetch_spec(c)
     if fs:
         cols = cols | (set(fs["colors"]) & identity)
+        if fs["typed"]:     # Windswept Heath va chercher Scrubland : noir compris, pas seulement W et G
+            for t in fs["types"]:
+                cols |= TYPED_REACH[0].get(t, set()) & identity
     return cols
 
 
@@ -803,7 +807,11 @@ def build_library(lands_dict, rocks, identity, size):
     for c, q in lands_dict.values():
         for _ in range(q):
             fs = fetch_spec(c)
-            lib.append(("L", frozenset(land_colors(c, identity)),
+            # fetch typée : couleurs imprimées ; la simulation trouve sa cible par les types (dernier champ), et
+            # les couleurs atteignables (TYPED_REACH) lui feraient poser la fetch plus tôt, engagée 30 % du temps
+            cols = (produced_colors(c, identity) | (fs["colors"] & identity) if fs and fs["typed"]
+                    else land_colors(c, identity))
+            lib.append(("L", frozenset(cols),
                         "untapped" if is_basic(c) else land_status(c), source_amount(c),
                         "basic" if is_basic(c) else "fetch" if fs else "other", bool(fs and fs["basic"]),
                         frozenset(land_basic_types(c)), fs["types"] if fs and fs["typed"] else None))
@@ -1554,6 +1562,14 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     mn = mana_needs(spells, identity)
     pip_total, needs, avg_mv, n_ramp, rec_lands = (mn[k] for k in ("pip_total", "needs", "avg_mv", "n_ramp",
                                                                    "terrains"))
+    # shortcut: cibles des fetchs typées lues dans le deck d'origine, pas dans la configuration essayée par
+    # l'optimisation ; à revoir si elle retire des doubles typés que des fetchs gardées comptaient
+    TYPED_REACH[0] = {}
+    reach = {}
+    for c, _q in lands.values():
+        for t in land_basic_types(c):
+            reach.setdefault(t, set()).update(land_colors(c, identity))
+    TYPED_REACH[0] = reach
     src = count_sources(lands, rocks, mdfcs, identity)
     ideal, tgt = targets(needs, src)
 
