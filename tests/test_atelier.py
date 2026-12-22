@@ -69,14 +69,90 @@ class Commande(unittest.TestCase):
 
 
 class Accueil(unittest.TestCase):
-    def test_selection_tourne_et_finit_sur_outils(self):
+    def test_selection_tourne_nouveau_deck_puis_outils(self):
         s = at.AccueilSession([{"nom": "A", "en_cours": False}, {"nom": "B", "en_cours": True}], choisi="B")
         self.assertEqual(s.choix(), ("deck", "B"))
+        s.bouger(1)
+        self.assertEqual(s.choix(), ("nouveau", None))
         s.bouger(1)
         self.assertEqual(s.choix(), ("outils", None))
         s.bouger(1)
         self.assertEqual(s.choix(), ("deck", "A"))
-        self.assertEqual(at.AccueilSession([], "X").choix(), ("outils", None))
+        s.aller("outils")
+        self.assertEqual(s.choix(), ("outils", None))
+        self.assertEqual(at.AccueilSession([], "X").choix(), ("nouveau", None))
+
+
+class NouveauDeck(unittest.TestCase):
+    def test_nom_et_commandant_verifies(self):
+        self.assertEqual(at.nouveau_deck(" Goby Merfolk ", '"grandmother goby"', ["Autre"], find),
+                         ("Goby Merfolk", goby()))
+        for nom, cmd, motif in (("../x", "Grandmother Goby", "nom"), ("", "Grandmother Goby", "nom"),
+                                ("autre", "Grandmother Goby", "existe déjà"),
+                                ("Ours", "Grizzly Bears", "ne peut pas être commandant")):
+            with self.assertRaisesRegex(ValueError, motif):
+                at.nouveau_deck(nom, cmd, ["Autre"], find)
+
+
+class Quantites(unittest.TestCase):
+    LIGNES = ["1 Sol Ring (CMM) 400", "2 Forest", "", "SIDEBOARD:", "1 Grizzly Bears"]
+
+    def test_ligne_changee_retiree_ou_ajoutee_avant_le_sideboard(self):
+        self.assertEqual(at.changer_quantite(self.LIGNES, "Forest", 1)[1], "3 Forest")
+        self.assertEqual(at.changer_quantite(self.LIGNES, "Sol Ring", -1), self.LIGNES[1:])
+        self.assertEqual(at.changer_quantite(self.LIGNES, "Fire // Ice", 1),
+                         ["1 Sol Ring (CMM) 400", "2 Forest", "1 Fire / Ice", "", "SIDEBOARD:", "1 Grizzly Bears"])
+        # export avec le commandant en dernier bloc : l'ajout reste hors de son bloc
+        export = ["1 Sol Ring", "", "1 Grandmother Goby"]
+        self.assertEqual(at.changer_quantite(export, "Forest", 1, ["Grandmother Goby"]),
+                         ["1 Sol Ring", "1 Forest", "", "1 Grandmother Goby"])
+        self.assertEqual(at.changer_quantite(["1 Fire / Ice"], "Fire // Ice", -1), [])
+        self.assertEqual(at.changer_quantite(["1 Forest"], "Absente", -1), ["1 Forest"])
+        self.assertEqual(at.changer_quantite([], "Sol Ring", 1), ["1 Sol Ring"])
+
+
+class Ajout(unittest.TestCase):
+    def setUp(self):
+        self.ecrites, self.appels = [], []
+
+        def synergie(cartes):
+            self.appels.append([c["name"] for _, c in cartes])
+            return [{"name": "Wrath of God", "syn": ["thème du deck"]}]
+        cands = at.jouables(CARTES, {"G"})
+        self.s = at.AjoutSession("G", ["1 Sol Ring"], cands, find, synergie, 99, self.ecrites.append)
+
+    def test_jouables_tries_par_rang(self):
+        cartes = {"a": {**carte("A", "Sorcery", ""), "edhrec": 5}, "b": {**carte("B", "Sorcery", ""), "edhrec": 1},
+                  "c": carte("C", "Sorcery", ""), "d": {**carte("D", "Sorcery", "", identity="U")},
+                  "e": {**carte("E", "Sorcery", ""), "legal": False}}
+        cartes["b2"] = cartes["b"]                          # face avant d'une carte double : une seule fois
+        self.assertEqual([c["name"] for c in at.jouables(cartes, {"G"})], ["B", "A", "C"])
+
+    def test_filtre_ajout_retrait_et_synergie_recalculee(self):
+        self.s.taper("for")
+        self.assertEqual([c["name"] for c in self.s.gauche()], ["Forest"])
+        self.assertTrue(self.s.ajouter())
+        self.assertTrue(self.s.ajouter())                   # basique : plusieurs exemplaires
+        self.assertEqual(self.ecrites[-1], ["1 Sol Ring", "2 Forest"])
+        self.assertEqual(self.s.compte(), 3)
+        self.assertEqual(self.appels[-1], ["Sol Ring", "Forest"])
+        self.assertTrue(self.s.retirer())
+        self.assertEqual(self.s.lignes, ["1 Sol Ring", "1 Forest"])
+        self.s.taper("sol")
+        self.assertFalse(self.s.ajouter())
+        self.assertIn("déjà dans le deck", self.s.message)
+        self.s.changer_de_liste()
+        self.assertEqual(self.s.choisie(), "Wrath of God")
+        self.assertFalse(self.s.retirer())
+        self.assertIn("n'est pas dans le deck", self.s.message)
+        self.assertTrue(self.s.ajouter())
+        self.assertEqual(self.s.mvs(), [1, 4])
+        self.s.bouger(5)
+        self.assertEqual(self.s.i["droite"], 0)
+        self.s.taper("zzz")
+        self.s.changer_de_liste()
+        self.assertIsNone(self.s.choisie())
+        self.assertFalse(self.s.ajouter())
 
 
 class Fiche(unittest.TestCase):
@@ -163,6 +239,23 @@ class Dossiers(unittest.TestCase):
         self.assertEqual(json.loads(self.decks.read_text(encoding="utf-8")),
                          {"Final": goby(), "en_cours": goby(options=["--gate"])})
 
+    def test_creation_puis_ajout_ecrit_dans_originaux(self):
+        ca.creer("Neuf", goby())
+        self.assertEqual((self.racine / "originaux" / "Neuf.txt").read_text(encoding="utf-8"), "")
+        self.assertEqual(json.loads(self.decks.read_text(encoding="utf-8")), {"Neuf": goby()})
+        with self.assertRaisesRegex(ValueError, "existe déjà"):
+            ca.creer("Neuf", goby())
+        with mock.patch.object(config, "load_choix", return_value={"suggestions_bannies": {},
+                                                                    "suggestions_bannies_partout": []}), \
+                mock.patch.object(at, "synergie", return_value=[]):
+            s = ca.ajout("Final", goby(options=["--taille", "60"]), CARTES, find)   # decklist/ seulement
+            self.assertEqual(s.taille, 60)
+            s.taper("wrath")
+            s.ajouter()
+        self.assertEqual((self.racine / "originaux" / "Final.txt").read_text(encoding="utf-8"),
+                         "1 Sol Ring\n2 Forest\n1 Wrath of God\n# decklist\n")
+        self.assertTrue((self.racine / "decklist" / "Final.txt").read_text(encoding="utf-8").endswith("# decklist\n"))
+
     def test_migration_seulement_sans_decks_json(self):
         with mock.patch.object(outils, "fiches") as fiches, redirect_stdout(io.StringIO()):
             self.assertTrue(ca.migrer_si_absent())
@@ -190,6 +283,20 @@ class Ecrans(unittest.TestCase):
         self.assertEqual(self.piloter("accueil", "o", at.AccueilSession(decks), infos), ("outils", None))
         self.assertIsNone(self.piloter("accueil", "\x1b", at.AccueilSession(decks), infos))
 
+    def test_nouveau(self):
+        aides = {"commandants": {"Grandmother Goby": CARTES["grandmother goby"]}}
+        self.assertEqual(self.piloter("nouveau", "Goby\rGrandmother Goby\r\x1b", aides, "refus"),
+                         ("Goby", "Grandmother Goby"))
+        self.assertIsNone(self.piloter("nouveau", "\x1b", aides))
+
+    def test_ajout_au_clavier(self):
+        ecrites = []
+        s = at.AjoutSession("G", [], at.jouables(CARTES, {"G"}), find, lambda cartes: [], 99, ecrites.append)
+        # lettres : filtre ; Entrée ajoute ; Tab puis lettres : sans effet sur le filtre (liste de droite)
+        self.piloter("ajout", "wrath\r\tx\x1b", s)
+        self.assertEqual(ecrites, [["1 Wrath of God"]])
+        self.assertEqual(s.filtre, "wrath")
+
     def test_fiche_but_ajoute_puis_action(self):
         ecrites = []
         s = at.FicheSession("G", goby(options=["--gate"]), find, ecrites.append)
@@ -205,6 +312,27 @@ class Ecrans(unittest.TestCase):
 
 
 class BoucleDuLanceur(unittest.TestCase):
+    def test_nouveau_deck_refuse_puis_cree_et_ajout_ouvert(self):
+        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+        la = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(la)
+        from vues import atelier as va
+        messages, crees = [], []
+        saisies = iter([("A", "Grandmother Goby"), ("Neuf", "Grandmother Goby")])
+        with mock.patch.object(va, "nouveau", side_effect=lambda aides, m: messages.append(m) or next(saisies)), \
+                mock.patch.object(ca, "creer", side_effect=lambda nom, f: crees.append((nom, f))):
+            self.assertEqual(la.nouveau_deck(["A"], {}, find), "Neuf")
+        self.assertEqual(messages, ["", "le deck A existe déjà"])
+        self.assertEqual(crees, [("Neuf", goby())])
+        with mock.patch.object(ca, "fiche", return_value=goby()), \
+                mock.patch.object(ca, "resume", return_value={"mvs": []}), \
+                mock.patch.object(ca, "ajout", return_value="session") as ajout, \
+                mock.patch.object(va, "ajout") as ecran, \
+                mock.patch.object(va, "fiche", return_value=None), redirect_stdout(io.StringIO()):
+            self.assertTrue(la.fiche_deck("Neuf", CARTES, find, {}, ajouter=True))
+        ajout.assert_called_once()
+        ecran.assert_called_once_with("session")
+
     def test_accueil_fiche_action_puis_quitter(self):
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)

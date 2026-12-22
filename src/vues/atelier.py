@@ -28,12 +28,17 @@ def accueil(session, infos, pt_input=None, pt_output=None):
         for k, d in enumerate(session.decks):
             ligne = f" {d['nom']}{' *' if d['en_cours'] else ''}\n"
             out.append(("class:sel" if k == session.i else "", ligne))
+        n = len(session.decks)
+        out.append(("class:sel" if session.i == n else "class:label", " + Nouveau deck\n"))
         out.append(("class:desc", " " + "─" * 30 + "\n"))
-        out.append(("class:sel" if session.i == len(session.decks) else "class:label", " Outils ▸\n"))
+        out.append(("class:sel" if session.i == n + 1 else "class:label", " Outils ▸\n"))
         return FormattedText(out)
 
     def droite():
         kind, nom = session.choix()
+        if kind == "nouveau":
+            return FormattedText([("class:h1", " Nouveau deck\n"),
+                                  ("", " Un nom et un commandant, puis l'ajout de cartes.\n")])
         if kind == "outils":
             return FormattedText([("class:h1", " Outils\n"),
                                   ("", " Données Scryfall, sets, cartes personnalisées, vault, relance de tous les "
@@ -55,11 +60,12 @@ def accueil(session, infos, pt_input=None, pt_output=None):
         res["choix"] = session.choix()
         e.app.exit()
 
-    @kb.add("o")
-    def _(e):
-        session.i = len(session.decks)
-        res["choix"] = session.choix()
-        e.app.exit()
+    for touche, quoi in (("o", "outils"), ("n", "nouveau")):
+        @kb.add(touche)
+        def _(e, quoi=quoi):
+            session.aller(quoi)
+            res["choix"] = session.choix()
+            e.app.exit()
 
     @kb.add("escape", eager=True)
     @kb.add("c-c")
@@ -71,7 +77,7 @@ def accueil(session, infos, pt_input=None, pt_output=None):
                           width=Dimension(weight=4)),
                     Frame(Window(FormattedTextControl(droite), wrap_lines=True), width=Dimension(weight=5))])
     pied = Window(FormattedTextControl(FormattedText([
-        ("class:foot", " ↑↓ choisir · Entrée ouvrir · o outils · Échap quitter · * en cours (pas encore dans "
+        ("class:foot", " ↑↓ choisir · Entrée ouvrir · n nouveau deck · o outils · Échap quitter · * en cours (pas encore dans "
                        "decklist/) ")])), height=1)
     Application(layout=Layout(HSplit([corps, pied])), key_bindings=kb, style=Style.from_dict(STYLE),
                 full_screen=True, input=pt_input, output=pt_output).run()
@@ -145,7 +151,7 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
                               for k, b in enumerate(bs)])
 
     def actions_texte():
-        out = [("class:h2", " Actions\n")]
+        out = [("class:h2", " Actions\n"), ("class:opt", f"   {at.AJOUT[0]} "), ("", f"{at.AJOUT[1]}\n")]
         for t, (_e, lab) in at.ACTIONS.items():
             out += [("class:opt", f"   {t} "), ("", f"{lab}\n")]
         if session.message:
@@ -246,7 +252,7 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
     def _(e):
         session.retirer_but(sel["but"])
 
-    for touche in at.ACTIONS:
+    for touche in [at.AJOUT[0], *at.ACTIONS]:
         @kb.add(touche, filter=has_focus(actions_win))
         def _(e, touche=touche):
             res["action"] = touche
@@ -264,3 +270,179 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
     Application(layout=Layout(racine, focused_element=actions_win), key_bindings=kb,
                 style=Style.from_dict(STYLE), full_screen=True, input=pt_input, output=pt_output).run()
     return res["action"]
+
+
+def nouveau(aides, message="", pt_input=None, pt_output=None):
+    """Formulaire du nouveau deck : (nom, commandant tapé) ou None (Échap). message : refus précédent."""
+    from prompt_toolkit import Application
+    from prompt_toolkit.completion import Completer, Completion
+    from prompt_toolkit.filters import has_focus
+    from prompt_toolkit.formatted_text import FormattedText
+    from prompt_toolkit.key_binding import KeyBindings
+    from prompt_toolkit.layout import Float, FloatContainer, HSplit, Layout, VSplit, Window
+    from prompt_toolkit.layout.controls import FormattedTextControl
+    from prompt_toolkit.layout.menus import CompletionsMenu
+    from prompt_toolkit.styles import Style
+    from prompt_toolkit.widgets import TextArea
+
+    res = {"r": None}
+
+    class Commandants(Completer):
+        def get_completions(self, document, complete_event):
+            texte = document.text_before_cursor
+            for inseré, vu in at.commander_completions(texte.strip("\"'"), aides["commandants"]):
+                yield Completion(inseré, start_position=-len(texte), display=vu)
+
+    nom_box = TextArea(height=1, multiline=False, wrap_lines=False, prompt="  ", style="class:input")
+    cmd_box = TextArea(height=1, multiline=False, wrap_lines=False, completer=Commandants(),
+                       complete_while_typing=True, prompt="  ", style="class:input")
+    kb = KeyBindings()
+
+    @kb.add("enter", filter=has_focus(nom_box))
+    @kb.add("tab", filter=has_focus(nom_box))
+    def _(e):
+        e.app.layout.focus(cmd_box)
+
+    @kb.add("tab", filter=has_focus(cmd_box))
+    def _(e):
+        b = cmd_box.buffer
+        if b.complete_state:
+            b.complete_next()
+        else:
+            b.start_completion(select_first=True)
+
+    @kb.add("s-tab")
+    def _(e):
+        e.app.layout.focus(nom_box)
+
+    @kb.add("enter", filter=has_focus(cmd_box))
+    def _(e):
+        b = cmd_box.buffer
+        if b.complete_state and b.complete_state.current_completion:
+            b.complete_state = None             # valide la complétion choisie
+            return
+        res["r"] = (nom_box.text, cmd_box.text)
+        e.app.exit()
+
+    @kb.add("escape", eager=True)
+    @kb.add("c-c")
+    def _(e):
+        e.app.exit()
+
+    corps = HSplit([
+        Window(FormattedTextControl(FormattedText([("class:h1", " Nouveau deck\n")])), height=1),
+        VSplit([Window(FormattedTextControl(" Nom "), width=14), nom_box]),
+        VSplit([Window(FormattedTextControl(" Commandant "), width=14), cmd_box]),
+        Window(FormattedTextControl(FormattedText([("class:warn", f" {message}" if message else "")])), height=1),
+        Window(),
+        Window(FormattedTextControl(FormattedText([
+            ("class:foot", " Entrée valider · Tab complétion (commandant, « A ; B » pour deux partenaires) · "
+                           "Échap accueil ")])), height=1)])
+    racine = FloatContainer(content=corps, floats=[Float(xcursor=True, ycursor=True,
+                                                         content=CompletionsMenu(max_height=10, scroll_offset=1))])
+    Application(layout=Layout(racine, focused_element=nom_box), key_bindings=kb, style=Style.from_dict(STYLE),
+                full_screen=True, input=pt_input, output=pt_output).run()
+    return res["r"]
+
+
+def ajout(session, pt_input=None, pt_output=None):
+    """Ajout de cartes (atelier.AjoutSession) : lettres = filtre par nom (liste de gauche), ↑↓ choisir, Tab changer
+    de liste, Entrée ajouter, Suppr retirer, Échap retour à la fiche."""
+    from prompt_toolkit import Application
+    from prompt_toolkit.data_structures import Point
+    from prompt_toolkit.formatted_text import FormattedText
+    from prompt_toolkit.key_binding import KeyBindings
+    from prompt_toolkit.keys import Keys
+    from prompt_toolkit.layout import Dimension, HSplit, Layout, VSplit, Window
+    from prompt_toolkit.layout.controls import FormattedTextControl
+    from prompt_toolkit.styles import Style
+    from prompt_toolkit.widgets import Frame
+
+    def tete():
+        return FormattedText([("class:h1", f" {session.nom} · Ajouter des cartes"),
+                              ("", f"   {session.compte()} / {session.taille}   "),
+                              ("class:label", f"filtre : {session.filtre}▏")])
+
+    def gauche():
+        actif = session.cote == "gauche"
+        out = []
+        for k, c in enumerate(session.gauche()):
+            rang = f"#{c['edhrec']}" if c.get("edhrec") else ""
+            marque = "✔" if c["name"] in session.au_deck else " "
+            ligne = f" {marque} {c['name'][:34]:<34} {rang:>7}  {c['type'].split(' — ')[0][:18]}\n"
+            out.append(("class:sel" if actif and k == session.i["gauche"] else "", ligne))
+        return FormattedText(out or [("class:desc", " (aucune carte)\n")])
+
+    def droite():
+        actif = session.cote == "droite"
+        out = []
+        for k, s in enumerate(session.droite):
+            ligne = f" {s['name'][:30]:<30} {', '.join(s['syn'])[:60]}\n"
+            out.append(("class:sel" if actif and k == session.i["droite"] else "", ligne))
+        return FormattedText(out or [("class:desc", " (aucune synergie trouvée)\n")])
+
+    def bas():
+        mvs = session.mvs()
+        return FormattedText(curve_lines(mvs, mvs) + [("class:warn" if "déjà" in session.message or "n'est pas"
+                                                       in session.message else "class:desc", f" {session.message}\n")])
+
+    kb = KeyBindings()
+
+    @kb.add("up")
+    def _(e):
+        session.bouger(-1)
+
+    @kb.add("down")
+    def _(e):
+        session.bouger(1)
+
+    @kb.add("pageup")
+    def _(e):
+        session.bouger(-15)
+
+    @kb.add("pagedown")
+    def _(e):
+        session.bouger(15)
+
+    @kb.add("tab")
+    def _(e):
+        session.changer_de_liste()
+
+    @kb.add("enter")
+    def _(e):
+        session.ajouter()
+
+    @kb.add("delete")
+    def _(e):
+        session.retirer()
+
+    @kb.add("backspace")
+    def _(e):
+        session.taper(session.filtre[:-1])
+
+    @kb.add(Keys.Any)
+    def _(e):
+        ch = e.data
+        if ch.isprintable() and session.cote == "gauche":
+            session.taper(session.filtre + ch)
+
+    @kb.add("escape", eager=True)
+    @kb.add("c-c")
+    def _(e):
+        e.app.exit()
+
+    def curseur(cote):
+        return lambda: Point(0, session.i[cote])
+
+    corps = HSplit([
+        Window(FormattedTextControl(tete), height=1),
+        VSplit([Frame(Window(FormattedTextControl(gauche, show_cursor=False, get_cursor_position=curseur("gauche"))),
+                      title="Cartes jouables (rang EDHREC)", width=Dimension(weight=5)),
+                Frame(Window(FormattedTextControl(droite, show_cursor=False, get_cursor_position=curseur("droite"))),
+                      title="Synergie (mise à jour à chaque ajout)", width=Dimension(weight=5))]),
+        Window(FormattedTextControl(bas), dont_extend_height=True),
+        Window(FormattedTextControl(FormattedText([
+            ("class:foot", " lettres : filtre · ↑↓ choisir · Tab changer de liste · Entrée ajouter · Suppr retirer · "
+                           "Échap fiche ")])), height=1)])
+    Application(layout=Layout(corps), key_bindings=kb, style=Style.from_dict(STYLE), full_screen=True,
+                input=pt_input, output=pt_output).run()

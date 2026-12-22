@@ -5,14 +5,17 @@ import argparse
 import re
 import shlex
 
+import equilibrage as eq
 import fiche as fi
 import manabase as mb
 import regles_speciales as rs
 import styles
+import synergie as syn
 
 # touche de la fiche -> (entrée lancée, libellé) ; c et m partent de la liste d'origine, les autres de decklist/
 ACTIONS = {"c": ("chaine", "chaîne complète"), "m": ("manabase", "manabase"), "e": ("equilibrage", "équilibrage"),
            "v": ("homogeneise", "valider (impressions, decklist/, vault, presse-papier)"), "t": ("tts", "TTS")}
+AJOUT = ("a", "ajouter des cartes")
 DEPUIS_ORIGINAUX = {"chaine", "manabase"}
 # l'atelier ouvre toujours les écrans à cocher (terrains, équilibrage), comme le faisait le menu
 INTERACTIF = {"chaine", "manabase", "equilibrage"}
@@ -156,7 +159,8 @@ def commande(action, fiche, chemin, ap):
 
 
 class AccueilSession:
-    """Liste des decks puis « Outils » ; decks : [{"nom", "en_cours", ...}] triés par le contrôleur."""
+    """Liste des decks, puis « Nouveau deck » et « Outils » ; decks : [{"nom", "en_cours"}] triés par le contrôleur."""
+    FIN = ("nouveau", "outils")
 
     def __init__(self, decks, choisi=None):
         self.decks = decks
@@ -164,14 +168,37 @@ class AccueilSession:
         self.i = noms.index(choisi) if choisi in noms else 0
 
     def taille(self):
-        return len(self.decks) + 1                      # + Outils
+        return len(self.decks) + len(self.FIN)
 
     def bouger(self, pas):
         self.i = (self.i + pas) % self.taille()
 
+    def aller(self, quoi):
+        self.i = len(self.decks) + self.FIN.index(quoi)
+
     def choix(self):
-        """("deck", nom) ou ("outils", None)."""
-        return ("deck", self.decks[self.i]["nom"]) if self.i < len(self.decks) else ("outils", None)
+        """("deck", nom), ("nouveau", None) ou ("outils", None)."""
+        if self.i < len(self.decks):
+            return "deck", self.decks[self.i]["nom"]
+        return self.FIN[self.i - len(self.decks)], None
+
+
+NOM_RE = re.compile(r"\w[\w' -]*")
+
+
+def nouveau_deck(nom, commandant, existants, find):
+    """(nom, fiche) d'un deck à créer ; ValueError si le nom n'est pas un nom de fichier simple, s'il est déjà pris
+    (decklist/ ou originaux/, sans casse) ou si le commandant est refusé (fiche.valider)."""
+    nom = nom.strip()
+    if not NOM_RE.fullmatch(nom):
+        raise ValueError("nom : lettres, chiffres, espaces, - ' et _ seulement")
+    if nom.lower() in {n.lower() for n in existants}:
+        raise ValueError(f"le deck {nom} existe déjà")
+    noms = [n.strip().strip("\"'") for n in commandant.split(";") if n.strip().strip("\"'")]
+    cartes = [find(n) for n in noms]
+    f = {"commandant": [c["name"] if c else n for n, c in zip(noms, cartes, strict=True)], "buts": [], "options": []}
+    fi.valider(f, find)
+    return nom, f
 
 
 class FicheSession:
@@ -222,3 +249,146 @@ class FicheSession:
             self.message = f"options : {e}"
             return False
         return self._changer(options=argv)
+
+
+def changer_quantite(lignes, nom, delta, commandants=()):
+    """Lignes de la liste avec delta exemplaire(s) de nom (nom Scryfall) : la ligne existante change de quantité
+    (son set et son numéro restent), disparaît à 0 ; une carte absente est ajoutée après la dernière carte de la
+    liste principale qui n'est pas un commandant (avant SIDEBOARD:, hors du bloc du commandant que
+    manabase.commander_in_list lit en fin de liste). Les autres lignes, vides comprises, ne bougent pas."""
+    out, side, apres = list(lignes), False, 0
+    for i, raw in enumerate(lignes):
+        side = side or raw.strip().rstrip(":").lower() in ("sideboard", "maybeboard")
+        m = None if side else mb.LINE_RE.match(raw)
+        if not m:
+            continue
+        if _meme_nom(m["name"].strip(), nom):
+            q = int(m["qty"]) + delta
+            if q > 0:
+                out[i] = mb._set_qty(raw, q)
+            else:
+                del out[i]
+            return out
+        if not any(_meme_nom(m["name"].strip(), c) for c in commandants):
+            apres = i + 1
+    if delta > 0:
+        out.insert(apres, f"{delta} {nom.replace(' // ', ' / ')}")
+    return out
+
+
+def _meme_nom(a, b):
+    norm = lambda n: re.sub(r"\s+/{1,2}\s+", " // ", n.strip().lower())
+    return norm(a) == norm(b) or norm(a).split(" // ")[0] == norm(b).split(" // ")[0]
+
+
+def contexte_synergie(opts, cmds, oracle, prefs, stem):
+    """Ce que l'ajout de cartes garde d'une carte ajoutée à l'autre pour la synergie (equilibrage.suggest_synergy) :
+    opts : options de l'équilibrage (equilibrage.parser) tirées de la fiche ; prefs : choix de cartes (bannis)."""
+    syn.load_creature_types(oracle)
+    syn.TRIBAL[:] = [t.strip().lower() for t in opts.tribal if t.strip()]
+    banned = prefs["suggestions_bannies"].get(stem, []) + prefs["suggestions_bannies_partout"]
+    return {"cmds": cmds, "oracle": oracle, "identity": rs.identity(cmds) & set("WUBRG"),
+            "themes": eq.theme_patterns(opts), "banned": {n.lower() for n in banned},
+            "cmc": (opts.cout_min, opts.cout_max), "rule": rs.deck_rule(cmds),
+            # thèmes sans le tribal : la synergie a déjà son signal de type (comme l'équilibrage)
+            "plan": eq.theme_patterns(argparse.Namespace(**{**vars(opts), "tribal": []})), "traits": {},
+            "impulse": any(eq.EXILE_DECK_RE.search(m["text"]) for m in cmds)}
+
+
+def synergie(ctx, cartes):
+    """Suggestions par synergie pour le deck cartes ([(quantité, carte)]) : equilibrage.suggest_synergy."""
+    keys = {c["name"].lower() for _, c in cartes} | {m["name"].lower() for m in ctx["cmds"]}
+    colors = rs.mana_colors(ctx["cmds"], [c for _, c in cartes])
+    return eq.suggest_synergy(cartes, ctx["cmds"], ctx["oracle"], keys, ctx["identity"], ctx["themes"], ctx["banned"],
+                              ctx["cmc"], ctx["impulse"], ctx["rule"], colors, ctx["plan"], ctx["traits"])
+
+
+def jouables(oracle, identity):
+    """Cartes légales dans l'identité, une fois chacune, triées par rang EDHREC (sans rang : à la fin, par nom)."""
+    vues, out = set(), []
+    for c in oracle.values():
+        if id(c) in vues or not c.get("legal") or not c["type"] or not set(c["identity"]) <= identity:
+            continue
+        vues.add(id(c))
+        out.append(c)
+    return sorted(out, key=lambda c: (c.get("edhrec") or 10 ** 9, c["name"]))
+
+
+# shortcut: la liste de gauche n'affiche que les MONTRES premières cartes du filtre (l'index en compte ~20 000) ;
+# taper quelques lettres du nom suffit à atteindre les autres. Un défilement paresseux lèverait la limite.
+MONTRES = 300
+
+
+class AjoutSession:
+    """Ajout de cartes : à gauche les cartes jouables (rang EDHREC, filtre par nom, ✔ celles du deck), à droite la
+    synergie avec le deck, recalculée après chaque ajout ou retrait. lignes : la liste du deck ; find(nom) -> carte ;
+    synergie(cartes) -> [{"name", "syn", ...}] ; enregistrer(lignes) après chaque changement."""
+
+    def __init__(self, nom, lignes, candidats, find, synergie, taille, enregistrer, commandants=()):
+        self.nom, self.lignes, self.candidats, self.find = nom, list(lignes), candidats, find
+        self.commandants = commandants
+        self._synergie, self.taille, self.enregistrer = synergie, taille, enregistrer
+        self.filtre, self.cote, self.i, self.message = "", "gauche", {"gauche": 0, "droite": 0}, ""
+        self._maj()
+
+    def _maj(self):
+        self.cartes = [(e["qty"], c) for e in mb.parse_lines("\n".join(self.lignes))
+                       if e["name"] and (c := self.find(e["name"]))]
+        self.au_deck = {c["name"] for _, c in self.cartes}
+        self.droite = self._synergie(self.cartes)
+        self.i["droite"] = min(self.i["droite"], max(len(self.droite) - 1, 0))
+
+    def compte(self):
+        return sum(e["qty"] for e in mb.parse_lines("\n".join(self.lignes)) if e["name"])
+
+    def mvs(self):
+        return [c["cmc"] for q, c in self.cartes if not eq.is_land_card(c) for _ in range(q)]
+
+    def gauche(self):
+        f = self.filtre.lower()
+        return [c for c in self.candidats if f in c["name"].lower()][:MONTRES]
+
+    def liste(self):
+        return self.gauche() if self.cote == "gauche" else self.droite
+
+    def taper(self, texte):
+        self.filtre = texte
+        self.i["gauche"] = 0
+
+    def bouger(self, pas):
+        n = len(self.liste())
+        self.i[self.cote] = min(max(self.i[self.cote] + pas, 0), max(n - 1, 0))
+
+    def changer_de_liste(self):
+        self.cote = "droite" if self.cote == "gauche" else "gauche"
+
+    def choisie(self):
+        """Nom de la carte sous le curseur, ou None (liste vide)."""
+        lst = self.liste()
+        if not lst:
+            return None
+        x = lst[self.i[self.cote]]
+        return x["name"]
+
+    def _changer(self, delta):
+        nom = self.choisie()
+        if nom is None:
+            return False
+        c = self.find(nom)
+        if delta > 0 and nom in self.au_deck and not mb.is_basic(c):
+            self.message = f"{nom} est déjà dans le deck (un seul exemplaire hors basiques)"
+            return False
+        if delta < 0 and nom not in self.au_deck:
+            self.message = f"{nom} n'est pas dans le deck"
+            return False
+        self.lignes = changer_quantite(self.lignes, nom, delta, self.commandants)
+        self.enregistrer(self.lignes)
+        self.message = f"{'ajoutée' if delta > 0 else 'retirée'} : {nom}"
+        self._maj()
+        return True
+
+    def ajouter(self):
+        return self._changer(1)
+
+    def retirer(self):
+        return self._changer(-1)

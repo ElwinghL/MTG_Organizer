@@ -559,11 +559,11 @@ def infos_deck(nom, oracle, find, cache):
 
 
 def atelier():
-    """Accueil (decks, Outils) puis fiche du deck choisi ; chaque action revient à la fiche, Échap remonte."""
+    """Accueil (decks, nouveau deck, Outils) puis fiche du deck choisi ; chaque action revient à la fiche, Échap
+    remonte."""
     import atelier as at
     import fiche as fi
     from controleurs import atelier as ca
-    from controleurs.entrees import PARSEURS
     from vues import atelier as va
     ca.migrer_si_absent()
     print("Chargement de l'index (noms de cartes)...", flush=True)
@@ -577,7 +577,8 @@ def atelier():
     outils, choisi = {}, None
     while True:
         cache = {}
-        choix = va.accueil(at.AccueilSession(ca.liste_decks(), choisi),
+        decks = ca.liste_decks()
+        choix = va.accueil(at.AccueilSession(decks, choisi),
                            lambda nom, cache=cache: infos_deck(nom, oracle, find, cache))
         if choix is None:
             return
@@ -588,20 +589,60 @@ def atelier():
             if cmd and not lancer(cmd):
                 return
             continue
-        choisi = nom
-        session = at.FicheSession(nom, ca.fiche(nom, oracle, find), find, lambda f, nom=nom: ca.enregistrer(nom, f))
-        while True:
-            action = va.fiche(session, ca.resume(nom, find)["mvs"], aides)
-            if action is None:
-                break
-            entree = at.ACTIONS[action][0]
-            try:
-                cmd = at.commande(action, session.fiche, ca.chemin(nom, entree), PARSEURS[entree]())
-            except ValueError as e:
-                session.message = str(e)
+        ajouter = False
+        if kind == "nouveau":
+            nom = nouveau_deck([d["nom"] for d in decks], aides, find)
+            if nom is None:
                 continue
-            if not lancer(cmd):
-                return
+            ajouter = True                # un deck neuf commence par ses cartes
+        choisi = nom
+        if not fiche_deck(nom, oracle, find, aides, ajouter):
+            return
+
+
+def nouveau_deck(existants, aides, find):
+    """Formulaire du nouveau deck jusqu'à un nom et un commandant acceptés (deck créé, nom rendu) ou Échap (None)."""
+    import atelier as at
+    from controleurs import atelier as ca
+    from vues import atelier as va
+    message = ""
+    while True:
+        saisie = va.nouveau(aides, message)
+        if saisie is None:
+            return None
+        try:
+            nom, f = at.nouveau_deck(*saisie, existants, find)
+            ca.creer(nom, f)
+            return nom
+        except ValueError as e:
+            message = str(e)
+
+
+def fiche_deck(nom, oracle, find, aides, ajouter=False):
+    """Fiche du deck et ses actions (ajout de cartes compris) ; rend False si l'utilisateur quitte l'atelier."""
+    import atelier as at
+    from controleurs import atelier as ca
+    from controleurs.entrees import PARSEURS
+    from vues import atelier as va
+    session = at.FicheSession(nom, ca.fiche(nom, oracle, find), find, lambda f: ca.enregistrer(nom, f))
+    while True:
+        action = at.AJOUT[0] if ajouter else va.fiche(session, ca.resume(nom, find)["mvs"], aides)
+        ajouter = False
+        if action is None:
+            return True
+        if action == at.AJOUT[0]:
+            print("Préparation de l'ajout de cartes (synergie)...", flush=True)
+            va.ajout(ca.ajout(nom, session.fiche, oracle, find))
+            continue
+        entree = at.ACTIONS[action][0]
+        try:
+            cmd = at.commande(action, session.fiche, ca.chemin(nom, entree), PARSEURS[entree]())
+        except ValueError as e:
+            session.message = str(e)
+            continue
+        if not lancer(cmd):
+            return False
+
 
 if __name__ == "__main__":
     main()

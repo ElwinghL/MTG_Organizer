@@ -5,6 +5,8 @@ import datetime
 import io
 
 import atelier as at
+import equilibrage as eq
+import fiche as fi
 import manabase as mb
 import vault_obsidian as vo
 from controleurs import config, donnees, outils, vault
@@ -88,3 +90,28 @@ def enregistrer(nom, f):
     decks = config.load_decks()
     decks[nom] = f
     config.save_decks(decks)
+
+
+def creer(nom, f):
+    """Nouveau deck : originaux/<nom>.txt vide (la liste se construit dans l'atelier) et sa fiche dans decks.json."""
+    p = _dossier(ORIGINAUX_DIRNAME) / f"{nom}.txt"
+    if p.exists():                  # nouveau_deck l'a vérifié ; un fichier apparu depuis ne doit pas être écrasé
+        raise ValueError(f"{p} existe déjà")
+    donnees.ecrire_texte(p, "")
+    enregistrer(nom, f)
+
+
+def ajout(nom, f, oracle, find):
+    """atelier.AjoutSession du deck : liste lue dans originaux/ (sinon decklist/), toujours réécrite dans
+    originaux/<nom>.txt (le deck en construction ; decklist/ reste le résultat de la chaîne)."""
+    source = chemin(nom, "chaine")
+    cible = _dossier(ORIGINAUX_DIRNAME) / f"{nom}.txt"
+    ap = eq.parser()
+    opts = ap.parse_args([str(source), *at.pour_parseur(fi.options(f), ap)])
+    cmds = [c for c in map(find, f["commandant"]) if c]
+    ctx = at.contexte_synergie(opts, cmds, oracle, config.load_choix(), nom)
+    return at.AjoutSession(nom, source.read_text(encoding="utf-8").splitlines(),
+                           at.jouables(oracle, ctx["identity"]), find, lambda cartes: at.synergie(ctx, cartes),
+                           opts.taille or 100 - len(cmds),
+                           lambda lignes: donnees.ecrire_texte(cible, "\n".join(lignes) + "\n"),
+                           [c["name"] for c in cmds])
