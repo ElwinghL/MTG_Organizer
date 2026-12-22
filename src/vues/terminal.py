@@ -42,10 +42,13 @@ def total_after(total, cuts_sel, adds_sel):
 def _state_line(b):
     parts = []
     for k, v in b.items():
-        if v["min"] is None:
+        if v["min"] is None and v["max"] is None:
             continue
-        rng = f"{v['min']}-{v['max']}" if v["max"] is not None else f"≥{v['min']}"
-        bad = v["n"] < v["min"] or (v["max"] is not None and v["n"] > v["max"])
+        if v["min"] is None:  # balayages des brackets 4 et 5 : aucun minimum
+            rng = f"≤{v['max']}"
+        else:
+            rng = f"{v['min']}-{v['max']}" if v["max"] is not None else f"≥{v['min']}"
+        bad = (v["min"] is not None and v["n"] < v["min"]) or (v["max"] is not None and v["n"] > v["max"])
         parts.append(f"{LABELS[k]} {v['n']}/{rng}{' ⚠' if bad else ''}")
     return "  ".join(parts)
 

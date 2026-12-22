@@ -91,6 +91,15 @@ RANGES = {
     "utilitaire": (4, None),
     "coeur": (25, None),
 }
+# Brackets 4 et 5 (--bracket, décision de l'utilisateur) : fourchettes mesurées le 2026-12-22 sur 3 decks de tournoi
+# (Winota snowball stax, Kraum + Tymna en deux versions, tests/decks_reference/) : minimum = plus petit compte
+# observé, maximum = plus grand compte avec une marge. Avec les fourchettes de RANGES, la pioche voulue (4 chez
+# Winota, déclencheurs du commandant) faisait retirer Path to Exile, et le ramp rapide de Kraum + Tymna passait en
+# excédent. Balayage sans minimum (None) : aucun de ces decks n'en joue. Terrains : affichage, la manabase les compte.
+# shortcut: bracket 4 = bracket 5, faute de deck de bracket 4 mesuré ; à séparer quand les decks de référence en
+# auront un
+RANGES_HAUT = {**RANGES, "terrains": (25, 34), "ramp": (8, 18), "pioche": (4, 12), "removal": (4, 8), "mass": (None, 3)}
+BRACKETS_HAUTS = (4, 5)
 # Planchers quand il faut faire de la place pour des ajouts : leurs cartes, spécifiques au deck, ont un rang
 # EDHREC global médiocre et partiraient en premier ; les fonctions descendent jusqu'à leur minimum
 ROOM_FLOOR = {"utilitaire": 12, "coeur": 30}
@@ -199,21 +208,22 @@ def _counted(c, cmds):
     return not c.get("custom") and all(c["name"] != m["name"] for m in cmds)
 
 
-def bilan(deck, cmds, themes, size=99, impulse_draw=False):
+def bilan(deck, cmds, themes, size=99, impulse_draw=False, bracket=None):
     """{catégorie: {"n", "min", "max", "floor", "cartes"}} ; deck : [(qté, carte)]. Cartes maison et
     commandants (liste, partenaires compris) hors comptes. Sans thème, utilitaire sans bornes ; thème et cœur sans maximum.
     Fourchettes et planchers (ROOM_FLOOR) calés sur 99 cartes, multipliés par size / 99 (--taille),
-    jamais sous 1."""
+    jamais sous 1 ; une borne None (pas de minimum ou de maximum) reste None. bracket (--bracket, None = défaut) :
+    RANGES_HAUT en bracket 4 ou 5, RANGES sinon."""
 
     def sc(x):
         return None if x is None else max(1, round(x * size / 99))
 
     b = {
         k: {"n": 0, "min": sc(lo), "max": sc(hi), "floor": sc(ROOM_FLOOR.get(k)), "cartes": []}
-        for k, (lo, hi) in RANGES.items()
+        for k, (lo, hi) in (RANGES_HAUT if bracket in BRACKETS_HAUTS else RANGES).items()
     }
     draw = sum("Pioche" in card_roles(m) for m in cmds)  # chaque commandant qui pioche : une source de plus
-    b["pioche"]["min"] -= draw
+    b["pioche"]["min"] -= draw  # jamais None : la pioche a ses deux bornes dans RANGES et RANGES_HAUT
     b["pioche"]["max"] -= draw
     if not themes:
         b["utilitaire"]["min"] = None
@@ -535,7 +545,7 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
     impulse = any(EXILE_DECK_RE.search(m["text"]) for m in cmds)
     if impulse:
         notes.append("Impulse draw compté en Pioche : le commandant joue des cartes hors de la main.")
-    b = bilan(deck, cmds, themes, target, impulse)
+    b = bilan(deck, cmds, themes, target, impulse, opts.bracket)
     keys = {c["name"].lower() for _, c in deck} | {m["name"].lower() for m in cmds}
     # places libres (celles des sorts retirés d'office comprises) : servent avant tout retrait « pour faire de la place »
     free = max(0, target - total + len(starved))
@@ -873,6 +883,14 @@ def parser():
         "--cout-min", type=int, metavar="N", help="Valeur de mana minimale des ajouts proposés (tous, ramp compris)"
     )
     ap.add_argument("--cout-max", type=int, metavar="N", help="Valeur de mana maximale des ajouts proposés")
+    ap.add_argument(
+        "--bracket",
+        type=int,
+        choices=range(1, 6),
+        metavar="N",
+        help="Bracket du deck (1 à 5) : fourchettes des fonctions plus larges en 4 et 5 ; sans lui, celles des "
+        "brackets 2-3",
+    )
     ap.add_argument("--taille", type=int, default=99, metavar="N", help="Taille du deck sans commandant (défaut 99)")
     ap.add_argument("--no-clipboard", action="store_true", help="Ne copie pas la liste finale dans le presse-papier")
     ap.add_argument(

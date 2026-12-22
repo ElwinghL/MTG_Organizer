@@ -46,6 +46,10 @@ SYNERGIE_FAIBLE = {
     "kraum-tymna-bluefarm-20250614.txt": ("Dust Elemental", "Hope Against Hope", "Leyline Dowser"),
     "sauron-hosts-of-mordor-20241031.txt": ("The Immortal Weapons", "Dredging Claw"),
 }
+# bracket passé à l'équilibrage (--bracket) : les trois decks de tournoi ; les precons gardent le défaut
+BRACKET = dict.fromkeys(
+    ("winota-snowball-stax-20261130.txt", "kraum-tymna.txt", "kraum-tymna-bluefarm-20250614.txt"), 5
+)
 # écart toléré entre le nombre de terrains proposé par la manabase et celui du deck
 ECART_TERRAINS = 3
 # simulation réduite : mêmes calculs, plus rapides ; graine fixe pour des résultats stables
@@ -87,8 +91,9 @@ def prefs_vides():
     return p
 
 
-def opts_eq():
+def opts_eq(bracket=None):
     return argparse.Namespace(
+        bracket=bracket,
         tribal=[],
         landfall=False,
         gain_vie=False,
@@ -136,13 +141,22 @@ class DecksDeReference(unittest.TestCase):
 
         total = sum(q for q, c in deck if all(c is not m for m in cmds))
         _, ajouts, retraits, _, _, _ = eq.analyse(
-            entries, cmds, cards, alias, opts_eq(), total, prefs_vides(), path.stem
+            entries, cmds, cards, alias, opts_eq(BRACKET.get(fichier)), total, prefs_vides(), path.stem
         )
         for a in ajouts:
             c = eq.find_card(cards, alias, a["name"])
             self.assertLessEqual(set(c["identity"]), identite, f"équilibrage : {a['name']} hors identité")
             self.assertFalse(c["gc"], f"équilibrage : {a['name']} est un Game Changer")
             self.assertFalse(mb.is_land(c), f"équilibrage : terrain {a['name']} proposé")
+        if fichier in BRACKET:
+            # mesuré avec les fourchettes des brackets 2-3 : Path to Exile retiré chez Winota (pioche voulue à 4),
+            # ramp non Game Changer de Kraum + Tymna retiré en excédent (16 pour 12)
+            noms = {r["name"] for r in retraits}
+            self.assertNotIn("Path to Exile", noms)
+            ramp = [r["name"] for r in retraits if "ramp" in r["cats"]]
+            self.assertFalse(ramp, f"équilibrage : ramp retiré {ramp}")
+            # garde-fou de régression : fourchettes tirées de ces decks, ils ne déclenchent aucun retrait
+            self.assertFalse(retraits, f"équilibrage : retraits en bracket {BRACKET[fichier]} {sorted(noms)}")
         faibles = [a["name"] for a in ajouts if "syn" in a and a["name"] in SYNERGIE_FAIBLE.get(fichier, ())]
         self.assertFalse(faibles, f"synergie : cartes faibles proposées {faibles}")
         # mesuré avant la règle : Lion's Eye Diamond et les Mox de Kraum, Game Changers, partaient en excédent de ramp

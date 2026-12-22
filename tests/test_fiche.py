@@ -120,6 +120,17 @@ class Validation(unittest.TestCase):
         self.refus(bonne(options=["--interactif"]), "--interactif")
         self.refus(bonne(options="--gate"), "liste de mots")
 
+    def test_bracket_garde_par_la_fiche_jusqu_a_l_equilibrage(self):
+        import atelier
+        import equilibrage as eq
+
+        f = fiche.depuis_argv(["--commander", "Grandmother Goby", "--bracket", "5", "--gate"])
+        self.assertEqual(f["options"], ["--bracket", "5", "--gate"])
+        self.assertEqual(
+            atelier.pour_parseur(fiche.options(f), eq.parser()), ["--commander", "Grandmother Goby", "--bracket", "5"]
+        )
+        self.assertEqual(deck.chaine_parser().parse_known_args(["d.txt", *fiche.options(f)])[0].bracket, 5)
+
 
 class Migration(unittest.TestCase):
     def setUp(self):

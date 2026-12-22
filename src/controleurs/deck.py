@@ -23,6 +23,7 @@ Options partagées avec la manabase (aussi lues par l'équilibrage) :
                         enchantment, planeswalker, battle ; répétable, le premier donné est le plus
                         favorisé) ; ne vaut pas --mot-cle : sans effet sur les terrains ni sur le thème
     --cout-min N / --cout-max N  valeur de mana min / max des ajouts proposés (tous, ramp compris)
+    --bracket N         bracket du deck (1 à 5) : fourchettes des fonctions plus larges en 4 et 5
     --style NOM         style de jeu (aristocrats, voltron, tokens...) : ses cartes comptent dans le thème ;
                         répétable, liste dans src/styles.py
 """
@@ -97,6 +98,13 @@ def chaine_parser():
     )
     ap.add_argument(
         "--cout-max", type=int, metavar="N", help="Équilibrage : valeur de mana maximale des ajouts proposés"
+    )
+    ap.add_argument(
+        "--bracket",
+        type=int,
+        choices=range(1, 6),
+        metavar="N",
+        help="Équilibrage : bracket du deck (1 à 5), fourchettes des fonctions plus larges en 4 et 5",
     )
     return ap
 

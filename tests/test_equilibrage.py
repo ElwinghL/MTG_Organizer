@@ -41,6 +41,7 @@ def opts(**kw):
         "favoriser_type": [],
         "cout_min": None,
         "cout_max": None,
+        "bracket": None,
     }
     return argparse.Namespace(**{**base, **kw})
 
@@ -175,6 +176,24 @@ class Bilan(unittest.TestCase):
         b = eq.bilan([(36, TERRAIN), (2, carte("Ours", "Creature — Bear", ""))], [], [])
         self.assertEqual((b["terrains"]["n"], b["coeur"]["n"], b["coeur"]["max"]), (36, 2, None))
         self.assertEqual((b["utilitaire"]["min"], b["utilitaire"]["max"]), (None, None))  # sans thème
+
+    def test_sans_bracket_ou_bracket_1_a_3_fourchettes_actuelles(self):
+        bornes = lambda b: {k: (b[k]["min"], b[k]["max"]) for k in ("terrains", "ramp", "pioche", "removal", "mass")}
+        self.assertEqual(bornes(eq.bilan([], [], [])), {k: eq.RANGES[k] for k in bornes(eq.bilan([], [], []))})
+        for br in (1, 2, 3):
+            self.assertEqual(bornes(eq.bilan([], [], [], bracket=br)), bornes(eq.bilan([], [], [])))
+
+    def test_bracket_haut_fourchettes_hautes_balayage_sans_minimum(self):
+        for br in (4, 5):
+            b = eq.bilan([], [], [], bracket=br)
+            self.assertEqual((b["ramp"]["min"], b["ramp"]["max"], b["pioche"]["min"]), (8, 18, 4))
+            # None, pas remonté à 1 comme une borne chiffrée : aucun balayage manquant
+            self.assertEqual((b["mass"]["min"], b["mass"]["max"]), (None, 3))
+            self.assertNotIn("mass", eq._deficits(b))
+        b = eq.bilan([(4, carte("Balayage", "Sorcery", "Destroy all creatures."))], [], [], bracket=5)
+        lignes = vt.equilibrage_lignes(eq.report_data("D", b, [], [], [], 4, 99))
+        self.assertTrue(any("≤ 3" in ligne and "excédent 1" in ligne for ligne in lignes), lignes)
+        self.assertIn("/≤3 ⚠", vterm._state_line(b))
 
 
 BIDENT = (
