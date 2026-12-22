@@ -569,7 +569,7 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, wins, deck_kw
     mw = re.search(
         r"if you control (\w+) (Gates?)[^.]*devotion to each of the five colors is (\w+) or greater[^.]*you win the game",
         ct,
-        re.S,
+        re.DOTALL,
     )
     if mw and mw.group(1).lower() in NUM_WORDS:
         win.append(
@@ -605,7 +605,9 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, wins, deck_kw
                 n
                 for q, n, c in allc
                 if re.search(
-                    r"mills? (?:ten|eleven|twelve|\w+teen|twenty|half|x)\b|half (?:their|your) library", c["text"], re.I
+                    r"mills? (?:ten|eleven|twelve|\w+teen|twenty|half|x)\b|half (?:their|your) library",
+                    c["text"],
+                    re.IGNORECASE,
                 )
             }
         )
@@ -692,9 +694,9 @@ def presentation_block(stem, ccards, groups, deck_kw, raw=None):
     total_gc = sum(q for q, n, c in allc if c.get("gc"))
     manual, replace = None, False
     if raw is not None:
-        fm = re.match(r"\A---\n(.*?)\n---\s*", raw, flags=re.S)
-        replace = bool(fm and re.search(r"^mode:\s*remplace", fm.group(1), re.M))
-        manual = re.sub(r"\A---.*?---\s*", "", raw, flags=re.S).strip()
+        fm = re.match(r"\A---\n(.*?)\n---\s*", raw, flags=re.DOTALL)
+        replace = bool(fm and re.search(r"^mode:\s*remplace", fm.group(1), re.MULTILINE))
+        manual = re.sub(r"\A---.*?---\s*", "", raw, flags=re.DOTALL).strip()
     if manual and replace:  # texte rédigé : remplace le texte généré
         L += [manual, ""]
     else:

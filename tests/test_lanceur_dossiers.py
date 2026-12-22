@@ -89,7 +89,7 @@ class EntreesDuLanceur(unittest.TestCase):
         fautifs = [
             p.name
             for p in (RACINE / "src").glob("*.py")
-            if re.search(r"^\s*(import vues|from vues)\b", p.read_text(encoding="utf-8"), re.M)
+            if re.search(r"^\s*(import vues|from vues)\b", p.read_text(encoding="utf-8"), re.MULTILINE)
         ]
         self.assertEqual(fautifs, [])
 

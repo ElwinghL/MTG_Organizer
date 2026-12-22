@@ -139,7 +139,7 @@ class Effets(unittest.TestCase):
 class TableComplete(unittest.TestCase):
     def test_chaque_rulebreaker_de_l_oracle_est_dans_la_table(self):
         oracle, _alias = index_reel()
-        noms = {c["name"] for c in oracle.values() if re.search(r"^Rulebreaker", c["text"], re.M)}
+        noms = {c["name"] for c in oracle.values() if re.search(r"^Rulebreaker", c["text"], re.MULTILINE)}
         self.assertEqual(noms - set(rs.RULEBREAKERS), set())
         for n in list(rs.RULEBREAKERS) + list(rs.GAME_RULES):
             self.assertIn(n.lower(), oracle, n)

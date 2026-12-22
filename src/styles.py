@@ -251,7 +251,7 @@ def patterns(names):
     out = []
     for n in names:
         _, text, card = STYLES[n]
-        out += [re.compile(p, re.I | re.M) for p in text] + [OnCard(re.compile(p)) for p in card]
+        out += [re.compile(p, re.IGNORECASE | re.MULTILINE) for p in text] + [OnCard(re.compile(p)) for p in card]
     return out
 
 

@@ -122,16 +122,16 @@ GAME_RULES = {
 COPIES_RE = re.compile(
     r"\b(?:A|Your) deck (?:can|may) (?:have|contain) (any number|up to (\w+)) "
     r"(?:of )?(?:cards named|this card)",
-    re.I,
+    re.IGNORECASE,
 )
 TWO_COMMANDERS_RE = re.compile(
     r"^(?:Partner\b|Legendary partner|Choose a Background|Doctor's companion|"
     r"Friends forever|Precious\b)",
-    re.M,
+    re.MULTILINE,
 )
-COMPANION_RE = re.compile(r"^Companion —", re.M)
-BASICS_RE = re.compile(r"any basic land cards|your deck can have any basic land", re.I)
-ANY_LAND_RE = re.compile(r"can have any land cards", re.I)
+COMPANION_RE = re.compile(r"^Companion —", re.MULTILINE)
+BASICS_RE = re.compile(r"any basic land cards|your deck can have any basic land", re.IGNORECASE)
+ANY_LAND_RE = re.compile(r"can have any land cards", re.IGNORECASE)
 
 
 def rule_of(cmd):
@@ -162,8 +162,8 @@ def identity(cmds):
     return set().union(*(c["identity"] for c in cmds)) & set("WUBRG")
 
 
-PARTNER_RE = re.compile(r"^Partner(?:—(?P<groupe>[^(\n]+?))?(?: \(|$)", re.M)
-PARTNER_WITH_RE = re.compile(r"^Partner with (?P<nom>[^(\n]+?)(?: \(|$)", re.M)
+PARTNER_RE = re.compile(r"^Partner(?:—(?P<groupe>[^(\n]+?))?(?: \(|$)", re.MULTILINE)
+PARTNER_WITH_RE = re.compile(r"^Partner with (?P<nom>[^(\n]+?)(?: \(|$)", re.MULTILINE)
 
 
 def pair_problem(a, b):
@@ -172,7 +172,7 @@ def pair_problem(a, b):
     Doctor."""
 
     def has(c, s):
-        return re.search(rf"^{s}\b", c["text"], re.M)
+        return re.search(rf"^{s}\b", c["text"], re.MULTILINE)
 
     pa, pb = PARTNER_RE.search(a["text"]), PARTNER_RE.search(b["text"])
     if pa and pb and pa["groupe"] == pb["groupe"]:
@@ -196,7 +196,7 @@ def allows_second(c):
     return bool(
         PARTNER_RE.search(c["text"])
         or PARTNER_WITH_RE.search(c["text"])
-        or re.search(r"^(?:Friends forever|Choose a Background|Doctor's companion)\b", c["text"], re.M)
+        or re.search(r"^(?:Friends forever|Choose a Background|Doctor's companion)\b", c["text"], re.MULTILINE)
         or _sub(c, "Doctor")
     )
 

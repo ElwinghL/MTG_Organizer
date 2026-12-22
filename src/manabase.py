@@ -174,18 +174,18 @@ def leaves_board_for_nothing(c, text):
     library), les créateurs de jetons, les taxes d'arrivée (« sacrifice it unless you pay /
     return / tap ») et les sacrifices OPTIONNELS en coût d'une capacité (Horizon Canopy...)."""
     t = text.replace(c["name"], "~").replace(c["name"].split(",")[0], "~")
-    t = re.sub(r"\bthis land\b|\bthis permanent\b", "~", t, flags=re.I)
-    if re.search(r"search your library|\bcreate\b", t, re.I):
+    t = re.sub(r"\bthis land\b|\bthis permanent\b", "~", t, flags=re.IGNORECASE)
+    if re.search(r"search your library|\bcreate\b", t, re.IGNORECASE):
         return False
-    if re.search(r"\bvanishing\b|\bcumulative upkeep\b|\bsacrifice it unless you pay its upkeep", t, re.I):
+    if re.search(r"\bvanishing\b|\bcumulative upkeep\b|\bsacrifice it unless you pay its upkeep", t, re.IGNORECASE):
         return True
-    if re.search(r"\bno [a-z]+ counters on ~[^.]*sacrifice (?:it|~)", t, re.I):  # épuisement
+    if re.search(r"\bno [a-z]+ counters on ~[^.]*sacrifice (?:it|~)", t, re.IGNORECASE):  # épuisement
         return True
     for line in t.split("\n"):
         eff = line.split(":", 1)[1] if ":" in line else line  # le coût d'une capacité est un choix
-        if re.search(r"return ~ to (?:its owner's|your) hand", eff, re.I):  # Undiscovered Paradise
+        if re.search(r"return ~ to (?:its owner's|your) hand", eff, re.IGNORECASE):  # Undiscovered Paradise
             return True
-        if re.search(r"beginning of [^.]*?,\s*(?:if [^,]*,\s*)?sacrifice ~", line, re.I):  # Thran Quarry
+        if re.search(r"beginning of [^.]*?,\s*(?:if [^,]*,\s*)?sacrifice ~", line, re.IGNORECASE):  # Thran Quarry
             return True
     return False
 
@@ -220,9 +220,11 @@ LANDFALL_RE = re.compile(
     r"(?:you control )?(?:enters?|are put)|[Ww]henever you (?:play|put) a land"
 )
 LIFELOSS_RE = re.compile(
-    r"\b(?:whenever|if|each time)\b[^.\n]*\blos(?:e|es|t) life\b|life (?:you|they|that player) lost", re.I
+    r"\b(?:whenever|if|each time)\b[^.\n]*\blos(?:e|es|t) life\b|life (?:you|they|that player) lost", re.IGNORECASE
 )
-LIFEGAIN_RE = re.compile(r"\b(?:whenever|if|each time)\b[^.\n]*\bgain(?:s|ed)? life\b|life you(?:'ve)? gained", re.I)
+LIFEGAIN_RE = re.compile(
+    r"\b(?:whenever|if|each time)\b[^.\n]*\bgain(?:s|ed)? life\b|life you(?:'ve)? gained", re.IGNORECASE
+)
 
 CARD_TYPE_WORDS = {
     "Artifact",
@@ -494,8 +496,8 @@ def karsten_need(p, cmc):
 def tapped_status(c):
     status = "untapped"
     for s in re.split(r"(?<=[.\n])\s*", c["text"]):
-        if re.search(r"enters?( the battlefield)? tapped", s, re.I):
-            if re.search(r"unless|if you|as long as|you may|pay|reveal", s, re.I):
+        if re.search(r"enters?( the battlefield)? tapped", s, re.IGNORECASE):
+            if re.search(r"unless|if you|as long as|you may|pay|reveal", s, re.IGNORECASE):
                 status = "conditional" if status == "untapped" else status
             else:
                 return "tapped"
@@ -533,7 +535,7 @@ def is_mana_rock(c):
     )
 
 
-MEDALLION_RE = re.compile(r"spells you cast that are ([a-z]+) cost \{1\} less", re.I)
+MEDALLION_RE = re.compile(r"spells you cast that are ([a-z]+) cost \{1\} less", re.IGNORECASE)
 _COLOR_WORD = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
 
 
@@ -555,11 +557,11 @@ def is_cheap_ramp_or_draw(c):
     if is_mana_rock(c) or medallion_color(c):
         return True
     t = c["text"]
-    if re.search(r"search your library for[^.]*\bland\b", t, re.I) and re.search(r"battlefield|hand", t):
+    if re.search(r"search your library for[^.]*\bland\b", t, re.IGNORECASE) and re.search(r"battlefield|hand", t):
         return True
-    if re.search(r"put[^.]*land card[^.]*onto the battlefield", t, re.I):
+    if re.search(r"put[^.]*land card[^.]*onto the battlefield", t, re.IGNORECASE):
         return True
-    return bool(re.search(r"draw (a|two|three|\d+) cards?", t, re.I))
+    return bool(re.search(r"draw (a|two|three|\d+) cards?", t, re.IGNORECASE))
 
 
 # --- fetchlands -------------------------------------------------------------
@@ -629,7 +631,9 @@ def land_status(c):
     if (
         st == "conditional"
         and NO_BASICS[0]
-        and re.search(r"enters?( the battlefield)? tapped unless you control [^.]*\bbasic lands?\b", c["text"], re.I)
+        and re.search(
+            r"enters?( the battlefield)? tapped unless you control [^.]*\bbasic lands?\b", c["text"], re.IGNORECASE
+        )
     ):
         return "tapped"
     fs = fetch_spec(c)
@@ -651,18 +655,22 @@ def source_mult(c):
 
 def is_bounce(c):
     return bool(
-        re.search(r"return (?:a|an|another) (?:non-\w+ )?land you control to its owner's hand", c["text"], re.I)
+        re.search(
+            r"return (?:a|an|another) (?:non-\w+ )?land you control to its owner's hand", c["text"], re.IGNORECASE
+        )
     )
 
 
 def loses_life(c):
     return bool(
-        re.search(r"deals? \d+ damage to you|pay \d+ life|(?:you )?lose \d+ life", _strip_reminder(c["text"]), re.I)
+        re.search(
+            r"deals? \d+ damage to you|pay \d+ life|(?:you )?lose \d+ life", _strip_reminder(c["text"]), re.IGNORECASE
+        )
     )
 
 
 def gains_life(c):
-    return bool(re.search(r"you gain \d+ life", _strip_reminder(c["text"]), re.I))
+    return bool(re.search(r"you gain \d+ life", _strip_reminder(c["text"]), re.IGNORECASE))
 
 
 _FAMILY_CACHE = {}
@@ -713,16 +721,16 @@ def keyword_hit(c):
         r"|at (?:sorcery|instant) speed",
         " ",
         text,
-        flags=re.I,
+        flags=re.IGNORECASE,
     )
-    hits = [k for k in KEYWORDS if re.search(rf"\b{re.escape(k)}(?:s|es|ed)?\b", text, re.I)]
+    hits = [k for k in KEYWORDS if re.search(rf"\b{re.escape(k)}(?:s|es|ed)?\b", text, re.IGNORECASE)]
     if "token" in hits and TRIBAL:
         # deck tribal : seul un jeton du type (ou changelin, ou copie d'une créature du deck) le sert ; Treasure,
         # Zombie de Field of the Dead... ne sont que du bruit
         tribal = "|".join(re.escape(t) for t in TRIBAL)
         if not any(
-            re.search(rf"\b(?:{tribal})s?\b|\bchangeling\b|\bcopy of [^.]*\bcreature you control", s, re.I)
-            for s in re.findall(r"\bcreate\b[^.]*\btokens?\b[^.]*", text, re.I)
+            re.search(rf"\b(?:{tribal})s?\b|\bchangeling\b|\bcopy of [^.]*\bcreature you control", s, re.IGNORECASE)
+            for s in re.findall(r"\bcreate\b[^.]*\btokens?\b[^.]*", text, re.IGNORECASE)
         ):
             hits.remove("token")
     return hits
@@ -737,7 +745,7 @@ def is_pure_fixing(c):
         if not line or (line.startswith("(") and line.endswith(")")):
             continue
         if re.match(r"^\{T\}(, Pay \d+ life)?: Add ", line):
-            if re.search(r"spend this mana only", line, re.I):
+            if re.search(r"spend this mana only", line, re.IGNORECASE):
                 return False
             if re.search(
                 r"\bamong\b|graveyard|\bexiled\b|\bthat\b|\bfor each\b|"
@@ -746,15 +754,15 @@ def is_pure_fixing(c):
             ):
                 return False  # mana conditionnel (cartes, permanents...)
             continue
-        if re.search(r"enters( the battlefield)? tapped", line, re.I):
+        if re.search(r"enters( the battlefield)? tapped", line, re.IGNORECASE):
             continue
-        if re.search(r"enters.*(you gain \d+ life|scry \d+|surveil \d+)", line, re.I):
+        if re.search(r"enters.*(you gain \d+ life|scry \d+|surveil \d+)", line, re.IGNORECASE):
             continue
-        if re.search(r"you may pay \d+ life", line, re.I):
+        if re.search(r"you may pay \d+ life", line, re.IGNORECASE):
             continue
-        if re.match(r"^(basic )?(land)?(type)?cycling\b", line, re.I):
+        if re.match(r"^(basic )?(land)?(type)?cycling\b", line, re.IGNORECASE):
             continue
-        if re.search(r"return a (?:non-\w+ )?land you control to its owner's hand", line, re.I):
+        if re.search(r"return a (?:non-\w+ )?land you control to its owner's hand", line, re.IGNORECASE):
             continue
         return False
     return True
@@ -942,7 +950,7 @@ def count_matching(word, deck_spells):
         elif word in TYPE_WORDS:
             ok = word.lower() in typ.lower()
         else:
-            ok = bool(re.search(rf"\b{re.escape(word)}\b", t, re.I))
+            ok = bool(re.search(rf"\b{re.escape(word)}\b", t, re.IGNORECASE))
         if ok:
             n += q
     return n
@@ -960,7 +968,7 @@ EFFECT_SIGS = {
 def effect_sigs(text):
     """Familles d'effets d'un texte (hors capacités de mana et recherche de terrain)."""
     t = "\n".join(ln for ln in _strip_reminder(text).split("\n") if not re.search(r"\bAdd \{", ln))
-    return {k for k, rx in EFFECT_SIGS.items() if re.search(rx, t, re.I)}
+    return {k for k, rx in EFFECT_SIGS.items() if re.search(rx, t, re.IGNORECASE)}
 
 
 def copies_commander_effect(c, cmds):
@@ -993,7 +1001,9 @@ def deals_damage_to_you(c, text):
     Les shocklands / fastlands (payer 2 vies à l'entrée) ne sont pas concernés."""
     return bool(
         re.search(
-            r"deals? \d+ damage to you|you lose \d+ life|deals? \d+ damage to (?:its|that) controller", text, re.I
+            r"deals? \d+ damage to you|you lose \d+ life|deals? \d+ damage to (?:its|that) controller",
+            text,
+            re.IGNORECASE,
         )
     )
 
@@ -1020,11 +1030,11 @@ def land_exclusion(c, ctx, proposal):
         return f"change tous les terrains en {m.group(1)} mais le deck n'a pas cette couleur"
     if proposal and copies_commander_effect(c, ctx["cmds"]):
         return "refait en moins bien l'effet du commandant sans diversité de couleurs"
-    if name in EXCLUDED_LAND_NAMES or re.search(r"opponent gains control of", text, re.I):
+    if name in EXCLUDED_LAND_NAMES or re.search(r"opponent gains control of", text, re.IGNORECASE):
         return "interdit : donne le terrain à l'adversaire (type Rainbow Vale)"
     if leaves_board_for_nothing(c, text):
         return "interdit : quitte le champ de bataille sans rien créer ni chercher (type Undiscovered Paradise)"
-    if re.search(r"(?:doesn't|does not) untap during your (?:next )?untap step", text, re.I):
+    if re.search(r"(?:doesn't|does not) untap during your (?:next )?untap step", text, re.IGNORECASE):
         return "interdit : ne se dégage pas à la prochaine étape de dégagement (type Rootwater Depths)"
     if proposal and NO_BASICS[0] and searches_basic_only(c):
         return "cherche des terrains de base alors que le deck n'en joue pas (mode sans basiques)"
@@ -1035,12 +1045,12 @@ def land_exclusion(c, ctx, proposal):
         return f"famille {fam.capitalize()} inactive (utilise --{fam})"
     if fam_on and fam == "gate":  # famille Gate active : tout terrain de type Gate est accepté
         return None  # (Cliffgate, Baldur's Gate, Heap Gate...) : ils comptent pour la victoire
-    if pays_mana_to_produce(c) or re.search(r"unless any player pays", text, re.I):
+    if pays_mana_to_produce(c) or re.search(r"unless any player pays", text, re.IGNORECASE):
         return "effet type Shimmering Grotto (mana payant / filtre)"
     if (
-        re.search(r"doesn't untap during your untap step", text, re.I)
-        or re.search(r"(exile|discard)s? (a|an|two|\d+) cards?\b[^.]*\bhand", text, re.I)
-        or re.search(r"discard (a|an|two|\d+) cards?", text, re.I)
+        re.search(r"doesn't untap during your untap step", text, re.IGNORECASE)
+        or re.search(r"(exile|discard)s? (a|an|two|\d+) cards?\b[^.]*\bhand", text, re.IGNORECASE)
+        or re.search(r"discard (a|an|two|\d+) cards?", text, re.IGNORECASE)
     ):
         return "coût en cartes / ne se dégage pas (type Forsaken City)"
     if (
@@ -1049,14 +1059,15 @@ def land_exclusion(c, ctx, proposal):
         and (
             re.search(r"\bCreate\b", text)
             or any(
-                re.search(r"\bsacrifice\b", ln, re.I) and "Search your library" not in ln for ln in text.splitlines()
+                re.search(r"\bsacrifice\b", ln, re.IGNORECASE) and "Search your library" not in ln
+                for ln in text.splitlines()
             )
         )
     ):
         return "terrain gadget : jeton / sacrifice (type Artificial Anomaly, Glimmervoid)"
     if re.search(r"\b(Disguise|Morph|Megamorph|Manifest|Cloak)\b|turned face up|face down", text):
         return "terrain face cachée / disguise (type Branch of Vitu-Ghazi)"
-    if re.search(r"choose a colou?r|the chosen colou?r", text, re.I):
+    if re.search(r"choose a colou?r|the chosen colou?r", text, re.IGNORECASE):
         return "choix d'une seule couleur (Thriving, Mirage Mesa...)"
     body = text.replace(c["name"], " ")
     referenced = set(re.findall(r"\b(Plains|Island|Swamp|Mountain|Forest)\b", body))
@@ -1075,10 +1086,10 @@ def land_exclusion(c, ctx, proposal):
     # Mana restreint : types de créature / mots-clés du deck
     tribal_types = ctx["tribal"]
     no_tribal = ctx.get("no_tribal", False)
-    generic_tribal = bool(re.search(r"creature type|chosen (creature )?type", text, re.I))
+    generic_tribal = bool(re.search(r"creature type|chosen (creature )?type", text, re.IGNORECASE))
     named_types, words, unknown = [], [], False
     for line in text.splitlines():
-        mm = re.search(r"spend this mana only (?:to cast|on|for)\s+(.*)", line, re.I)
+        mm = re.search(r"spend this mana only (?:to cast|on|for)\s+(.*)", line, re.IGNORECASE)
         if not mm:
             continue
         clause = mm.group(1)
@@ -1087,11 +1098,11 @@ def land_exclusion(c, ctx, proposal):
             for w in re.findall(r"(?:an? |the )?([A-Z][A-Za-z']+)", clause)
             if w.lower() not in TYPE_WORDS and w not in CARD_TYPE_WORDS and w.lower() not in ("spend",)
         ]
-        mk = re.search(r"\bwith ([a-z]+)", clause, re.I)
+        mk = re.search(r"\bwith ([a-z]+)", clause, re.IGNORECASE)
         found = []
         if mk and mk.group(1).lower() not in ("mana", "x"):
             found.append(mk.group(1).lower())
-        found += [w for w in TYPE_WORDS if re.search(rf"\b{w}\b", clause, re.I)]
+        found += [w for w in TYPE_WORDS if re.search(rf"\b{w}\b", clause, re.IGNORECASE)]
         if "{x}" in clause.lower() or "mana value" in clause.lower() or not (found or named_types or generic_tribal):
             unknown = True
         words += found
@@ -1183,13 +1194,13 @@ CMD_CHANGELING = [False]  # commandant changelin : Path of Ancestry fait scry à
 _TYPE_ALT = r"(?:Plains|Island|Swamp|Mountain|Forest)"
 _TYPED_SEARCH_RE = re.compile(
     rf"search your library for (?:a|an|up to \w+) ((?:{_TYPE_ALT})(?:(?:, | or |, or ){_TYPE_ALT})*)(?: or [a-z]+)? cards?",
-    re.I,
+    re.IGNORECASE,
 )
 
 
 def basic_specific_searcher(c):
     """Sort qui cherche explicitement des « basic land » (Cultivate, Kodama's Reach...)."""
-    return bool(re.search(r"search your library for[^.]*\bbasic\b", c["text"], re.I))
+    return bool(re.search(r"search your library for[^.]*\bbasic\b", c["text"], re.IGNORECASE))
 
 
 def typed_search_types(c):
@@ -1206,7 +1217,9 @@ def searches_basic_only(c):
     inutile dans un deck sans basiques."""
     if not fetch_spec(c):
         return False
-    return bool(re.search(r"\bbasic\b", _strip_reminder(c["text"]), re.I))  # « basic land », « basic Island... »
+    return bool(
+        re.search(r"\bbasic\b", _strip_reminder(c["text"]), re.IGNORECASE)
+    )  # « basic land », « basic Island... »
 
 
 def land_basic_types(c):
@@ -1224,7 +1237,7 @@ def basics_searched(c):
     """Basiques qu'un sort de ramp va chercher dans la bibliothèque (Cultivate : 2, Rampant Growth : 1)."""
     if not basic_specific_searcher(c):
         return 0
-    m = re.search(r"search your library for (?:up to )?(two|three)\b", c["text"], re.I)
+    m = re.search(r"search your library for (?:up to )?(two|three)\b", c["text"], re.IGNORECASE)
     return _SEARCH_COUNT[m.group(1).lower()] if m else 1
 
 
@@ -1318,7 +1331,7 @@ def land_bonus(c, syn):
     if loses_life(c):
         if syn["lifeloss"]:
             b += LIFELOSS_BONUS * syn["lifeloss"]["scale"]
-        elif re.search(r"you may pay \d+ life", c["text"], re.I) and not deals_damage_to_you(c, c["text"]):
+        elif re.search(r"you may pay \d+ life", c["text"], re.IGNORECASE) and not deals_damage_to_you(c, c["text"]):
             pass  # shock : perte de PV optionnelle et unique, pas de malus
         elif len(land_colors(c, IDENTITY)) > MAX_COLORS_HURTING:
             b -= LIFELOSS_MALUS_3C  # autorisé, mais la perte de PV n'est pas voulue
@@ -1402,7 +1415,7 @@ def propose_utilities(
         if c["gc"] and not allow_gc:
             continue
         t = c["text"]
-        if re.search(r"\{E\}|\benergy\b", t, re.I) and not any(
+        if re.search(r"\{E\}|\benergy\b", t, re.IGNORECASE) and not any(
             "energy" in k.lower() or "énergie" in k.lower() for k in keywords
         ):
             continue  # cartes à énergie (Solar Transformer...) : seulement avec --mot-cle energy
@@ -1421,7 +1434,7 @@ def propose_utilities(
             continue
         if c["cmc"] > 3 or re.search(r"Equipment|Vehicle|Aura|Snow", c["type"]):
             continue
-        if not re.search(r"^\{T\}: Add", t, re.M) or re.search(
+        if not re.search(r"^\{T\}: Add", t, re.MULTILINE) or re.search(
             r"tap an untapped|tap another|\{\d\}, \{T\}|Tap (?:an|two|three)", t
         ):
             continue
@@ -1431,14 +1444,14 @@ def propose_utilities(
             r"enters? with|counter on|charge counter|tapped\b[^.]*unless|"
             r"target|exile|discard|opponent|\bamong\b|if you control|metalcraft|\bunless\b|activate only|if you(?:.ve)? ",
             t,
-            re.I,
+            re.IGNORECASE,
         ):
             continue
         cols = set(produced_colors(c, identity))
         if not cols and "C" not in c["produced"]:
             continue
-        any_col = bool(re.search(r"any color|any one color|one mana of any", t, re.I)) or len(cols) >= 2
-        tapped = bool(re.search(r"enters? (?:the battlefield )?tapped", t, re.I))
+        any_col = bool(re.search(r"any color|any one color|one mana of any", t, re.IGNORECASE)) or len(cols) >= 2
+        tapped = bool(re.search(r"enters? (?:the battlefield )?tapped", t, re.IGNORECASE))
         score = (
             (1.0 + 0.4 * min(len(cols), n_col) if any_col else 0.2 + 0.2 * len(cols))
             + 0.3 * (3 - c["cmc"])
@@ -1488,7 +1501,7 @@ def candidate_lands(cards, in_deck, identity, ctx, syn, allow_gc, no_type_dep, l
 
 # couleur des permanents du deck que le terrain demande ; pas « a 2/2 green Bear creature token » (il le crée)
 COLOR_CITED_RE = re.compile(
-    r"\b(white|blue|black|red|green)(?: legendary)? (?:creatures?|permanents?)\b(?! token)", re.I
+    r"\b(white|blue|black|red|green)(?: legendary)? (?:creatures?|permanents?)\b(?! token)", re.IGNORECASE
 )
 
 
@@ -1516,7 +1529,7 @@ def utility_lands(cards, skip, legal, ctx, basic_counts=None):
             continue
         # fetch d'un terrain ou mana seul : chiffré par l'optimiseur, pas un effet ; une fetch de deux terrains
         # ([[Cartes/Blighted Woodland]]) est de la rampe : gardée
-        ramp = bool(re.search(r"search your library for (?:up to )?(?:two|three|\d+)", c["text"], re.I))
+        ramp = bool(re.search(r"search your library for (?:up to )?(?:two|three|\d+)", c["text"], re.IGNORECASE))
         if not c.get("mdfc_land") and is_fixing(c) and not ramp:
             continue
         r = None if c.get("mdfc_land") else land_exclusion(c, ctx, True) or proposal_rejection(c, ctx)
@@ -1688,7 +1701,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         identity = rs.mana_colors(cmds, [c for _, c in deck])
         legal_ids = rs.land_identity(cmds)
         CMD_IDENTITY[0] = rs.identity(cmds)
-        CMD_CHANGELING[0] = any(re.search(r"^\s*Changeling\b", m["text"], re.I | re.M) for m in cmds)
+        CMD_CHANGELING[0] = any(re.search(r"^\s*Changeling\b", m["text"], re.IGNORECASE | re.MULTILINE) for m in cmds)
     else:
         identity = set()
         for _, c in deck:
@@ -2155,7 +2168,9 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         q
         for c, q in spells
         if re.search(
-            r"search your library for[^.]*\b(basic land|Plains|Island|Swamp|Mountain|Forest)\b", c["text"], re.I
+            r"search your library for[^.]*\b(basic land|Plains|Island|Swamp|Mountain|Forest)\b",
+            c["text"],
+            re.IGNORECASE,
         )
     )
     n_lands_total = sum(q for c, q in locked.values()) + n_slots

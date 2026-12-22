@@ -141,7 +141,7 @@ ROLE_CAT = {
 EXILE_DECK_RE = re.compile(
     r"from exile|exiled with|other than (?:your|their) hand"
     r"|(?:cast|play) [^.]*from (?:your graveyard|the top of your library)",
-    re.I,
+    re.IGNORECASE,
 )
 SUGGESTED = ("ramp", "pioche", "removal", "mass", "utilitaire")  # catégories où l'on propose des ajouts
 # --sans-categorie (écran des catégories) : catégories à fourchette qu'un deck peut ignorer (un deck stax sans
@@ -153,7 +153,7 @@ ALTERNATIVES = 2  # suggestions en plus du manque, pour laisser le choix
 ASYM_RE = re.compile(
     r"you don't control|your opponents control|an opponent controls"
     r"|\bnon-?(?!land\b|token\b)[\w-]+ creatures?|aren't of the chosen type",
-    re.I,
+    re.IGNORECASE,
 )
 ASYM_FACTOR = 2  # rang EDHREC divisé par 2 pour un balayage asymétrique (ajouts)
 CARD_TYPES = ("creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle")
@@ -169,14 +169,14 @@ HORS_LISTE = 4
 
 def theme_patterns(opts):
     """Motifs des cartes « utilitaires » d'après les options de thème de la manabase."""
-    pats = [re.compile(rf"\b{re.escape(t)}s?\b", re.I) for t in opts.tribal]
+    pats = [re.compile(rf"\b{re.escape(t)}s?\b", re.IGNORECASE) for t in opts.tribal]
     if opts.tribal:
-        pats.append(re.compile(r"of the chosen type", re.I))
+        pats.append(re.compile(r"of the chosen type", re.IGNORECASE))
     if opts.landfall:
         pats += [
             LANDFALL_RE,
-            re.compile(r"play (?:an|two|\w+) additional lands?", re.I),
-            re.compile(r"play lands? from your graveyard", re.I),
+            re.compile(r"play (?:an|two|\w+) additional lands?", re.IGNORECASE),
+            re.compile(r"play lands? from your graveyard", re.IGNORECASE),
         ]
     if opts.gain_vie:
         pats.append(LIFEGAIN_RE)
@@ -185,7 +185,7 @@ def theme_patterns(opts):
     # --favoriser-type n'est pas un mot-clé : il ne touche qu'au classement des ajouts (pas au thème,
     # ni aux terrains de la manabase : « artifact » y remplaçait 20 Islands par des terrains-artefacts)
     for m in opts.mot_cle:
-        pats.append(re.compile(rf"\b{re.escape(m)}\b", re.I))
+        pats.append(re.compile(rf"\b{re.escape(m)}\b", re.IGNORECASE))
     return pats + styles.patterns(opts.style)
 
 
@@ -254,7 +254,8 @@ def _asym(c, cats):
     """Balayage asymétrique : l'épargne est dans la phrase même du balayage (The Meathook Massacre, symétrique,
     parle des créatures adverses dans une autre phrase)."""
     return "mass" in cats and any(
-        re.search(ROLE_PATTERNS["Balayage"], ph, re.I) and ASYM_RE.search(ph) for ph in re.split(r"[.\n]", c["text"])
+        re.search(ROLE_PATTERNS["Balayage"], ph, re.IGNORECASE) and ASYM_RE.search(ph)
+        for ph in re.split(r"[.\n]", c["text"])
     )
 
 

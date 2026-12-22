@@ -142,7 +142,7 @@ def profile(spells, cmds=()):
     citers = Counter(t for s, _ in sp for t in cited_creature_types([s]))
 
     def share(rx, field):
-        return sum(q for s, q in sp if re.search(rx, s[field], re.I)) / n
+        return sum(q for s, q in sp if re.search(rx, s[field], re.IGNORECASE)) / n
 
     ctext = "\n".join(m["text"] for m in cmds)
     shares = Counter()
@@ -154,8 +154,8 @@ def profile(spells, cmds=()):
         "n": n,
         "asks": {lb: share(drx, f) for lb, _, drx, f, _ in SIGNALS},  # le deck a ce que la carte demande
         "gives": {lb: share(crx, "text") for lb, crx, _, _, _ in SIGNALS},  # le texte du deck demande ce motif
-        "cmd_does": {lb: f == "text" and bool(re.search(drx, ctext, re.I)) for lb, _, drx, f, _ in SIGNALS},
-        "cmd_asks": {lb: bool(re.search(crx, ctext, re.I)) for lb, crx, _, _, _ in SIGNALS},
+        "cmd_does": {lb: f == "text" and bool(re.search(drx, ctext, re.IGNORECASE)) for lb, _, drx, f, _ in SIGNALS},
+        "cmd_asks": {lb: bool(re.search(crx, ctext, re.IGNORECASE)) for lb, crx, _, _, _ in SIGNALS},
         "types": [(_types(s), q) for s, q in sp],
         "type_share": {t: k / n for t, k in shares.items()},  # part de chaque type (minuscules), commandants exclus
         "cited": {t for t, k in citers.items() if k >= MIN_CITERS},
@@ -170,11 +170,11 @@ def traits(c, themes=()):
         "t": t,
         "words": creature_words(c),
         # « creature type » seulement : « the chosen type » de Thran Portal est un type de terrain
-        "chosen": bool(re.search(r"\bcreature type\b", t, re.I)),
+        "chosen": bool(re.search(r"\bcreature type\b", t, re.IGNORECASE)),
         "theme": styles.theme_hit(c, themes, t),
         "own": {x.lower() for x in creature_subtypes(c["type"])},
-        "asks": {lb for lb, crx, _, _, _ in SIGNALS if re.search(crx, t, re.I)},
-        "gives": {lb for lb, _, drx, f, _ in SIGNALS if re.search(drx, c[f], re.I)},
+        "asks": {lb for lb, crx, _, _, _ in SIGNALS if re.search(crx, t, re.IGNORECASE)},
+        "gives": {lb for lb, _, drx, f, _ in SIGNALS if re.search(drx, c[f], re.IGNORECASE)},
         "rank": c.get("edhrec"),
     }
 
@@ -221,7 +221,7 @@ def score(tr, prof, basic_counts=None, two_way=False):
             score += BASIC_WEIGHT * min(1.0, k / 10)
             why.append(f"{b} ×{k}")
     k = sum((basic_counts or {}).values())
-    if k and re.search(r"\bbasic lands?\b", t, re.I):  # Blighted Woodland : cherche des basiques
+    if k and re.search(r"\bbasic lands?\b", t, re.IGNORECASE):  # Blighted Woodland : cherche des basiques
         score += BASIC_WEIGHT * min(1.0, k / 10)
         why.append(f"basiques ×{k}")
     floor = MIN_SHARE if two_way else 0.0

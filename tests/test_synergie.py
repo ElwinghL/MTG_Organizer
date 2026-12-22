@@ -89,7 +89,7 @@ class Pertinence(AvecTypes):
 
         prof = syn.profile([(ours(i), 1) for i in range(10)])
         devot = carte("Dévot", "Sorcery", "Draw cards equal to your devotion to green.", "G")
-        plan = [re.compile(r"\bdevotion\b", re.I), re.compile(r"\bgreen\b", re.I)]
+        plan = [re.compile(r"\bdevotion\b", re.IGNORECASE), re.compile(r"\bgreen\b", re.IGNORECASE)]
         self.assertEqual(syn.relevance(devot, prof, themes=plan)[1].count("thème du deck"), 1)
         self.assertNotIn("thème du deck", syn.relevance(devot, prof)[1])
 

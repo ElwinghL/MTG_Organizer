@@ -152,7 +152,7 @@ def build_shared(cards):
 def add_custom_cards(data, cards):
     """Ajoute les cartes personnalisées (lues par controleurs/donnees.py) à l'index (oracle, alias)."""
     oracle, alias = data
-    changelings = [i for i in cards.values() if re.search(r"^\s*Changeling\b", i["text"], re.I | re.M)]
+    changelings = [i for i in cards.values() if re.search(r"^\s*Changeling\b", i["text"], re.IGNORECASE | re.MULTILINE)]
     if changelings:  # changelin : tous les types de créature à la fois
         all_types = set()
         for ci in oracle.values():
