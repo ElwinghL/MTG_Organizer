@@ -22,8 +22,8 @@ class Copier(unittest.TestCase):
     def copier(self, outils, codes, texte="Lórien"):
         """outils : commandes présentes ; codes : code de retour de chacune (absente : 0)."""
 
-        def lancer(cmd, input=None, **_):
-            self.appels.append((cmd[0], input, _.get("env", {}).get("LC_ALL")))
+        def lancer(cmd, **kw):
+            self.appels.append((cmd[0], kw.get("input"), kw.get("env", {}).get("LC_ALL")))
             return subprocess.CompletedProcess(cmd, codes.get(cmd[0], 0))
 
         with (
