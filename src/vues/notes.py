@@ -651,7 +651,7 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, wins, deck_kw
         "### Type de jeu",
         "",
         "- " + " · ".join(style),
-        f"- **Game Changers** : {total_gc if total_gc else 'aucun'}"
+        f"- **Game Changers** : {total_gc or 'aucun'}"
         + (" (compatible avec un bracket 2)" if not total_gc else " (bracket 3 ou plus)"),
         "",
     ]
