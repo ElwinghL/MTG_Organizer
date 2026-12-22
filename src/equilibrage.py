@@ -147,6 +147,9 @@ EXILE_DECK_RE = re.compile(
     re.I,
 )
 SUGGESTED = ("ramp", "pioche", "removal", "mass", "utilitaire")  # catégories où l'on propose des ajouts
+# --sans-categorie (écran des catégories) : catégories à fourchette qu'un deck peut ignorer (un deck stax sans
+# pioche, un deck sans balayage) ; terrains : la manabase les règle
+DESACTIVABLES = (*SUGGESTED, "coeur")
 ALTERNATIVES = 2  # suggestions en plus du manque, pour laisser le choix
 # Balayage qui épargne son propre camp : « you don't control », « non-Dragon creatures »... (pas « nonland »
 # ni « nontoken », qui touchent tout le monde)
@@ -208,18 +211,19 @@ def _counted(c, cmds):
     return not c.get("custom") and all(c["name"] != m["name"] for m in cmds)
 
 
-def bilan(deck, cmds, themes, size=99, impulse_draw=False, bracket=None):
+def bilan(deck, cmds, themes, size=99, impulse_draw=False, bracket=None, sans=()):
     """{catégorie: {"n", "min", "max", "floor", "cartes"}} ; deck : [(qté, carte)]. Cartes maison et
     commandants (liste, partenaires compris) hors comptes. Sans thème, utilitaire sans bornes ; thème et cœur sans maximum.
     Fourchettes et planchers (ROOM_FLOOR) calés sur 99 cartes, multipliés par size / 99 (--taille),
     jamais sous 1 ; une borne None (pas de minimum ou de maximum) reste None. bracket (--bracket, None = défaut) :
-    RANGES_HAUT en bracket 4 ou 5, RANGES sinon."""
+    RANGES_HAUT en bracket 4 ou 5, RANGES sinon. sans (--sans-categorie) : catégories désactivées, sans bornes ni
+    plancher (« off ») ; « bornes » garde leur fourchette pour l'écran des catégories."""
 
     def sc(x):
         return None if x is None else max(1, round(x * size / 99))
 
     b = {
-        k: {"n": 0, "min": sc(lo), "max": sc(hi), "floor": sc(ROOM_FLOOR.get(k)), "cartes": []}
+        k: {"n": 0, "min": sc(lo), "max": sc(hi), "floor": sc(ROOM_FLOOR.get(k)), "cartes": [], "off": k in sans}
         for k, (lo, hi) in (RANGES_HAUT if bracket in BRACKETS_HAUTS else RANGES).items()
     }
     draw = sum("Pioche" in card_roles(m) for m in cmds)  # chaque commandant qui pioche : une source de plus
@@ -227,6 +231,10 @@ def bilan(deck, cmds, themes, size=99, impulse_draw=False, bracket=None):
     b["pioche"]["max"] -= draw
     if not themes:
         b["utilitaire"]["min"] = None
+    for v in b.values():
+        v["bornes"] = (v["min"], v["max"])
+        if v["off"]:
+            v["min"] = v["max"] = v["floor"] = None
     for q, c in deck:
         if not _counted(c, cmds):
             continue
@@ -545,7 +553,7 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
     impulse = any(EXILE_DECK_RE.search(m["text"]) for m in cmds)
     if impulse:
         notes.append("Impulse draw compté en Pioche : le commandant joue des cartes hors de la main.")
-    b = bilan(deck, cmds, themes, target, impulse, opts.bracket)
+    b = bilan(deck, cmds, themes, target, impulse, opts.bracket, opts.sans_categorie)
     keys = {c["name"].lower() for _, c in deck} | {m["name"].lower() for m in cmds}
     # places libres (celles des sorts retirés d'office comprises) : servent avant tout retrait « pour faire de la place »
     free = max(0, target - total + len(starved))
@@ -599,6 +607,7 @@ def report_data(stem, b, adds, cuts, notes, total, target):
                 "min": v["min"],
                 "max": v["max"],
                 "sans_theme": k == "utilitaire" and v["min"] is None,
+                "desactivee": v["off"],
                 "manque": max(0, v["min"] - v["n"]) if v["min"] is not None else 0,
                 "excedent": max(0, v["n"] - v["max"]) if v["max"] is not None else 0,
                 "cartes": sorted(v["cartes"]),
@@ -675,6 +684,25 @@ class EquilibrageSession:
     def _resolve(self, n):
         c = find_card(self.oracle, self.alias, n)
         return c["name"].lower() if c else None
+
+    def categories(self):
+        """Lignes de l'écran des catégories : [{"cle", "n", "min", "max", "actif"}], fourchette d'origine même
+        pour une catégorie désactivée."""
+        return [
+            {"cle": k, "n": self.b[k]["n"], "min": lo, "max": hi, "actif": not self.b[k]["off"]}
+            for k in DESACTIVABLES
+            for lo, hi in [self.b[k]["bornes"]]
+        ]
+
+    def set_categories(self, sans):
+        """Catégories désactivées choisies à l'écran : bilan refait, choix mémorisé (fiche du deck) ; rend le
+        message du store (None : rien à signaler)."""
+        sans = sorted(sans)
+        if sans == sorted(self.opts.sans_categorie):
+            return None
+        self.opts.sans_categorie = sans
+        self._redo()
+        return self.store.memoriser_categories(self.stem, sans)
 
     def report(self):
         return report_data(self.stem, self.b, self.adds, self.cuts, self.notes, self.total, self.target)
@@ -890,6 +918,15 @@ def parser():
         metavar="N",
         help="Bracket du deck (1 à 5) : fourchettes des fonctions plus larges en 4 et 5 ; sans lui, celles des "
         "brackets 2-3",
+    )
+    ap.add_argument(
+        "--sans-categorie",
+        action="append",
+        default=[],
+        choices=DESACTIVABLES,
+        metavar="CAT",
+        help="Catégorie ignorée : ni ajout pour un manque, ni retrait pour un excédent (cumulable ; réglée par "
+        "l'écran des catégories, mémorisée dans la fiche du deck)",
     )
     ap.add_argument("--taille", type=int, default=99, metavar="N", help="Taille du deck sans commandant (défaut 99)")
     ap.add_argument("--no-clipboard", action="store_true", help="Ne copie pas la liste finale dans le presse-papier")

@@ -519,6 +519,69 @@ def choose(
     return st["result"]
 
 
+def choose_categories(rows, pt_input=None, pt_output=None, deck="", msg=""):
+    """Écran des catégories, avant les suggestions de l'équilibrage : rows = EquilibrageSession.categories().
+    Espace active / désactive la catégorie choisie ; Entrée rend la liste des clés désactivées, Échap None (choix
+    inchangé). msg : remarque affichée en bas (deck sans fiche...)."""
+    _a, _g, KeyBindings, *_ = _pt()
+    off = {r["cle"] for r in rows if not r["actif"]}
+    st = {"i": 0, "result": None}
+
+    def rng(lo, hi):
+        if lo is None and hi is None:
+            return "sans fourchette"
+        if lo is None:
+            return f"≤{hi}"
+        return f"{lo}-{hi}" if hi is not None else f"≥{lo}"
+
+    def text():
+        out = []
+        for i, r in enumerate(rows):
+            line = f"  [{' ' if r['cle'] in off else 'x'}] {LABELS[r['cle']]:<16} {r['n']:>3}   ({rng(r['min'], r['max'])})\n"
+            out.append(("reverse" if i == st["i"] else "", line))
+        return out
+
+    def header():
+        return [("bold", f"Catégories de l'équilibrage{' · ' + deck if deck else ''}\n\n")]
+
+    def footer():
+        out = [
+            (
+                "",
+                "↑↓ naviguer  Espace prise en compte oui/non (une catégorie décochée : ni ajout ni retrait pour elle)  "
+                "Entrée valider et passer aux suggestions  Échap garder le choix actuel",
+            )
+        ]
+        return out + ([("fg:ansired", "\n" + msg)] if msg else [])
+
+    kb = KeyBindings()
+
+    @kb.add("up")
+    def _(e):
+        st["i"] = max(0, st["i"] - 1)
+
+    @kb.add("down")
+    def _(e):
+        st["i"] = min(len(rows) - 1, st["i"] + 1)
+
+    @kb.add("space")
+    def _(e):
+        off.symmetric_difference_update({rows[st["i"]]["cle"]})
+
+    @kb.add("enter")
+    def _(e):
+        st["result"] = sorted(off)
+        e.app.exit()
+
+    @kb.add("escape")
+    @kb.add("c-c")
+    def _(e):
+        e.app.exit()
+
+    _run(text, footer, kb, pt_input, pt_output, header)
+    return st["result"]
+
+
 def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=None, curve=None, count=None, deck=""):
     """Écran 2, tout le deck par catégorie : noms marqués pour retrait (Entrée) ; None si Échap.
     rows : [(catégorie, {"name", "cats", "rank"})], une ligne par catégorie où la carte compte ; la marquer

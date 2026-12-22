@@ -109,6 +109,7 @@ def opts_eq(bracket=None):
         favoriser_type=[],
         cout_min=None,
         cout_max=None,
+        sans_categorie=[],
     )
 
 

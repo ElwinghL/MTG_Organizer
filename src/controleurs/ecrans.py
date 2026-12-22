@@ -43,6 +43,16 @@ def terrains(s, pt_input=None, pt_output=None):
         )
 
 
+def categories(s):
+    """Écran des catégories (--interactif), avant le rapport et les suggestions : le choix refait le bilan et va
+    dans la fiche du deck (s.set_categories)."""
+    sans = vterm.choose_categories(s.categories(), deck=_deck_title(s.stem))
+    if sans is not None:
+        msg = s.set_categories(sans)
+        if msg:
+            print(msg)
+
+
 def equilibrage(s):
     """Les deux écrans d'équilibrage (--interactif) jusqu'à s.done ; liste choisie : s.result().
     s est créée par l'appelant (controleurs/deck.py, equilibrer)."""

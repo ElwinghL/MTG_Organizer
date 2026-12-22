@@ -292,7 +292,9 @@ def equilibrage_lignes(r):
     """Rapport d'équilibrage (equilibrage.report_data) -> lignes du fichier rapports/<deck>.equilibrage.txt."""
     L = [f"Équilibrage — {r['deck']}", f"Cartes : {r['cartes']} (cible {r['cible']})", "", "Catégories", "----------"]
     for c in r["categories"]:
-        if c["min"] is None and c["max"] is None:
+        if c.get("desactivee"):
+            rng = "désactivée"
+        elif c["min"] is None and c["max"] is None:
             rng = "sans fourchette" + (" (aucune option de thème)" if c["sans_theme"] else "")
         elif c["min"] is None:  # balayages des brackets 4 et 5 : aucun minimum
             rng = f"≤ {c['max']}"

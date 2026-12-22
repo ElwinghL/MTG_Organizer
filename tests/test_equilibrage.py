@@ -12,6 +12,7 @@ from aide import AVEC_PT, carte
 import equilibrage as eq
 import manabase as mb
 import roles
+import synergie as syn
 import vault_obsidian as vo
 import vues.terminal as vterm
 import vues.texte as vt
@@ -22,6 +23,21 @@ from controleurs import deck as ctrl
 def analyser(f, cmds, oracle, alias, o, target, stem=None):
     """eq.analyse sur un fichier, choix de cartes relus comme le fait le contrôleur."""
     return eq.analyse(ctrl.read_entries(f), cmds, oracle, alias, o, target, cf.load_choix(), stem)
+
+
+# eq.analyse charge syn.CREATURE_TYPES depuis les petits index de ces tests (« Bear »), et load_creature_types ne
+# recharge pas un ensemble rempli : sans remise à l'état d'avant, un module de tests lancé après (decks de référence)
+# tournait avec ces types-là
+_TYPES_AVANT = set()
+
+
+def setUpModule():
+    _TYPES_AVANT.update(syn.CREATURE_TYPES)
+
+
+def tearDownModule():
+    syn.CREATURE_TYPES.clear()
+    syn.CREATURE_TYPES.update(_TYPES_AVANT)
 
 
 def nouvelle_session(path, stem, cmds, oracle, alias, o, target):
@@ -42,6 +58,7 @@ def opts(**kw):
         "cout_min": None,
         "cout_max": None,
         "bracket": None,
+        "sans_categorie": [],
     }
     return argparse.Namespace(**{**base, **kw})
 
@@ -926,6 +943,9 @@ class Chaine(unittest.TestCase):
 
         self.addCleanup(setattr, donnees, "reports_dir", donnees.reports_dir)
         donnees.reports_dir = lambda: self.tmp
+        # écran des catégories : Échap (choix inchangé) sauf test qui le remplace (lancer, categories=)
+        self.addCleanup(setattr, vterm, "choose_categories", vterm.choose_categories)
+        vterm.choose_categories = lambda *a, **k: None
         self.liste = self.tmp / "X.manabase_proposee.txt"
         self.liste.write_text("1 Chef\n1 Ours\n1 Forest\n", encoding="utf-8")
         self.cmd = carte("Chef", "Legendary Creature — Human", "", "G", edhrec=50)
@@ -939,11 +959,13 @@ class Chaine(unittest.TestCase):
     def tearDown(self):
         cf.CONFIG_FILE = self.vrai
 
-    def lancer(self, interactive, choix=None, deck=None):
-        """choix / deck : réponses successives des écrans 1 et 2 (testés à part : Ecran, EcranDeck)."""
+    def lancer(self, interactive, choix=None, deck=None, categories=None):
+        """choix / deck : réponses successives des écrans 1 et 2 (testés à part : Ecran, EcranDeck) ; categories :
+        réponse de l'écran des catégories (None : Échap, choix inchangé)."""
         if choix is not None:
             seq1, seq2 = iter(choix if isinstance(choix, list) else [choix]), iter(deck or [[]])
-            for nom, seq in (("choose", seq1), ("choose_deck", seq2)):
+            seq0 = iter([categories])
+            for nom, seq in (("choose_categories", seq0), ("choose", seq1), ("choose_deck", seq2)):
                 self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
                 setattr(vterm, nom, lambda *a, _s=seq, **k: next(_s))
         return ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, interactive)

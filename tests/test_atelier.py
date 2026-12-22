@@ -404,6 +404,38 @@ class BoucleDuLanceur(unittest.TestCase):
         ajout.assert_called_once()
         ecran.assert_called_once_with("session")
 
+    def test_fiche_relue_apres_une_action(self):
+        # l'écran des catégories (touche e) écrit --sans-categorie dans decks.json : la fiche en mémoire est relue,
+        # sinon le changement de but suivant enregistrait l'ancienne fiche et effaçait ce choix
+        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+        la = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(la)
+        from vues import atelier as va
+
+        ecrite = goby(options=["--sans-categorie", "ramp"])
+        enregistrees = []
+
+        affichages = []
+
+        def ecran(session, mvs, aides):
+            affichages.append(session.fiche)
+            if len(affichages) == 1:
+                return "e"
+            session.ajouter_but("landfall")  # deuxième affichage, après l'action ; puis retour à l'accueil
+            return None
+
+        with (
+            mock.patch.object(ca, "fiche", side_effect=[goby(), ecrite]),
+            mock.patch.object(ca, "enregistrer", side_effect=lambda nom, f: enregistrees.append(f)),
+            mock.patch.object(ca, "resume", return_value={"mvs": []}),
+            mock.patch.object(ca, "chemin", return_value=Path("decklist/G.txt")),
+            mock.patch.object(va, "fiche", side_effect=ecran),
+            mock.patch.object(la, "lancer", return_value=True),
+        ):
+            self.assertTrue(la.fiche_deck("G", CARTES, find, {}))
+        self.assertEqual(affichages[1], ecrite)
+        self.assertEqual(enregistrees, [{**ecrite, "buts": [{"sorte": "landfall"}]}])
+
     def test_accueil_fiche_action_puis_quitter(self):
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)

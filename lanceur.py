@@ -714,6 +714,9 @@ def fiche_deck(nom, oracle, find, aides, ajouter=False):
             continue
         if not lancer(cmd):
             return False
+        # l'action a pu écrire la fiche (écran des catégories de l'équilibrage : --sans-categorie) : relue, sinon
+        # la commande suivante reprendrait les anciennes options et le prochain changement les effacerait
+        session.fiche = ca.fiche(nom, oracle, find)
 
 
 if __name__ == "__main__":

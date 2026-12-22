@@ -37,6 +37,13 @@ def options(fiche):
     return out + list(fiche["options"])
 
 
+def avec_sans_categories(fiche, sans):
+    """Fiche dont les options ne gardent, des --sans-categorie, que celles de sans (écran des catégories de
+    l'équilibrage)."""
+    garde = [w for g in _groupes(fiche["options"]) if g[0] != "--sans-categorie" for w in g]
+    return {**fiche, "options": garde + [w for c in sans for w in ("--sans-categorie", c)]}
+
+
 def depuis_argv(argv):
     """Fiche tirée d'une ligne de commande de la chaîne (migration depuis le menu ou l'historique). Les noms du
     commandant restent tels que donnés (« Arzakon ») : le contrôleur les complète avec l'index. Un but répété

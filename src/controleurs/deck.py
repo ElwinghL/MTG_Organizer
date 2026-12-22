@@ -26,6 +26,8 @@ Options partagées avec la manabase (aussi lues par l'équilibrage) :
     --bracket N         bracket du deck (1 à 5) : fourchettes des fonctions plus larges en 4 et 5
     --style NOM         style de jeu (aristocrats, voltron, tokens...) : ses cartes comptent dans le thème ;
                         répétable, liste dans src/styles.py
+    --sans-categorie CAT  catégorie ignorée (ramp, pioche, removal, mass, utilitaire, coeur ; répétable) ;
+                        réglée par l'écran des catégories (--interactif), mémorisée dans la fiche du deck
 """
 
 import argparse
@@ -105,6 +107,15 @@ def chaine_parser():
         choices=range(1, 6),
         metavar="N",
         help="Équilibrage : bracket du deck (1 à 5), fourchettes des fonctions plus larges en 4 et 5",
+    )
+    ap.add_argument(
+        "--sans-categorie",
+        action="append",
+        default=[],
+        choices=eq.DESACTIVABLES,
+        metavar="CAT",
+        help="Équilibrage : catégorie ignorée (ramp, pioche, removal, mass, utilitaire, coeur ; cumulable ; "
+        "réglée par l'écran des catégories, mémorisée dans la fiche du deck)",
     )
     return ap
 
@@ -258,13 +269,28 @@ class EqStore:
     def journal(self, ecran, lignes):
         self._journal.choix(ecran, lignes)
 
+    @staticmethod
+    def memoriser_categories(stem, sans):
+        """Catégories désactivées à l'écran : écrites dans la fiche du deck (config/decks.json), relues par
+        l'atelier et la relance ; rend un message si le deck n'a pas de fiche."""
+        import fiche
+
+        decks = config.load_decks()
+        if stem not in decks:
+            return f"{stem} n'a pas de fiche (config/decks.json) : catégories valables pour ce lancement seulement."
+        decks[stem] = fiche.avec_sans_categories(decks[stem], sans)
+        config.save_decks(decks)
+        return None
+
 
 def equilibrer(path, stem, cmds, cards, alias, opts, target, interactive):
-    """Étape d'équilibrage (entrée equilibrage et chaîne) : rapport dans rapports/, puis, si interactive, les deux
-    écrans. Rend rapports/<deck>.equilibrage_propose.txt s'il y a eu des changements, sinon None. Ne relance rien :
+    """Étape d'équilibrage (entrée equilibrage et chaîne) : si interactive, écran des catégories ; rapport dans
+    rapports/, puis, si interactive, les deux écrans de cartes. Rend rapports/<deck>.equilibrage_propose.txt s'il y a eu des changements, sinon None. Ne relance rien :
     la relance de la manabase est l'affaire de la chaîne."""
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     s = eq.EquilibrageSession(lines, stem, cmds, cards, alias, opts, target, EqStore(stem, cmds, opts))
+    if interactive:  # avant le rapport : il suit les catégories choisies
+        ecrans.categories(s)
     rep_dir = donnees.reports_dir()
     report = rep_dir / f"{stem}.equilibrage.txt"
     data = s.report()
