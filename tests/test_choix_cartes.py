@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import aide  # noqa: F401
+import aide
 
 import sets_config as sc
 from controleurs import config as cf

@@ -6,7 +6,7 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-import aide  # noqa: F401  (ajoute src/ au chemin)
+import aide
 
 import homogeneise_sets as hs
 import manabase as mb

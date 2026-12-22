@@ -3,7 +3,7 @@
 
 import unittest
 
-import aide  # noqa: F401
+import aide
 
 import manabase as mb
 import vues.texte as vt

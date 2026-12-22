@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from urllib.error import HTTPError
 
-import aide  # noqa: F401
+import aide
 
 import homogeneise_sets as hs
 from controleurs import donnees

@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent
 # Les scripts sont dans <racine>/src (sinon, à côté du lanceur).
 HERE = ROOT / "src" if (ROOT / "src").is_dir() else ROOT
 sys.path.insert(0, str(HERE))  # scryfall_bulk, equilibrage... importés par le menu
-from atelier import commander_completions, option_values, options_du_parseur  # noqa: E402  (après sys.path)
+from atelier import commander_completions, option_values, options_du_parseur
 
 # ---------------------------------------------------------------------------
 # Entrées du menu ; leurs options et leurs aides sont lues dans le parseur argparse de chaque entrée

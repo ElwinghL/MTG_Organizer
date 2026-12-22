@@ -8,7 +8,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-import aide  # noqa: F401
+import aide
 
 from controleurs import config, donnees
 from controleurs import vault as cv

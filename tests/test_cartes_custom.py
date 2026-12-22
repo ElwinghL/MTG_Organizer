@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import aide  # noqa: F401  (src/ dans le chemin)
+import aide
 
 import cartes_custom as cc
 import manabase as mb

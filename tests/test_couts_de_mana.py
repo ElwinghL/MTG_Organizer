@@ -2,7 +2,7 @@
 
 import unittest
 
-import aide  # noqa: F401  (accès à src/)
+import aide
 
 import manabase as mb
 

@@ -1,4 +1,5 @@
-# ruff check : règles choisies ci-dessous ; les « # noqa » sont respectés.
+# ruff check : toutes les règles (décision de l'utilisateur), sauf celles ignorées ci-dessous avec leur raison.
+# # noqa interdits : ruff check tourne avec --ignore-noqa ; exception par per-file-ignores, avec sa raison.
 # ruff format : bloquant en CI (ruff format --check), comme ruff check.
 # Exclusions : celles par défaut de ruff, et .gitignore (.venv, données utilisateur) : rien à ajouter.
 line-length = 120
@@ -6,29 +7,63 @@ line-length = 120
 target-version = "py313"
 
 [lint]
-select = [
-    "F",     # pyflakes
-    "E", "W",  # pycodestyle
-    "I",     # imports triés (corrigé par --fix)
-    "B",     # bugbear : bugs probables (variable de boucle capturée, zip sans strict...)
-    "UP",    # syntaxe dépassée pour target-version
-    "SIM",   # simplifications
-    "C4",    # compréhensions inutiles
-    "PERF",  # boucles lentes
-    "RUF",   # règles propres à ruff
-]
+select = ["ALL"]
 ignore = [
+    # --- Ignorées pour de bon ---
     "E501",    # ligne longue : ruff format coupe le code ; restent des chaînes longues (messages, regex), voulues
     "E731",    # norm = lambda ... : idiome local du projet, plus lisible qu'un def de deux lignes
     "RUF001", "RUF002", "RUF003",  # typographie française voulue (« », ’, –) dans chaînes, docstrings, commentaires
     "RUF005",  # [a] + b : style du projet (listes de lignes L += [...] + [...])
+    "COM812",  # virgule finale : en conflit avec ruff format (avertissement de ruff)
+    "D203",    # paire exclusive avec D211 (pas de ligne vide avant la docstring d'une classe) : D211 gardée
+    "D213",    # paire exclusive avec D212 (résumé sur la première ligne) : D212 gardée, style du projet
+    "PT",      # règles de pytest : le projet utilise unittest (self.assert*, assertRaises)
+
+    # --- À corriger (transition) : une famille quitte cette liste dans le commit qui la corrige, la CI reste verte.
+    # Comptes au 2026-12-23 (main 3f6ed87). D : avec « Documentation du code » ; T201 : avec « Messages des modèles
+    # rendus à la vue ».
+    "A002",                                                                 # 1
+    "ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",  # 3245
+    "ARG001", "ARG002", "ARG005",                                           # 160
+    "BLE001",                                                               # 12
+    "C901",                                                                 # 42
+    "CPY001",                                                               # 79
+    "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D205", "D209", "D212", "D400", "D401", "D403", "D415",  # 1710
+    "DTZ005", "DTZ011", "DTZ012",                                           # 5
+    "EM101", "EM102",                                                       # 51
+    "EXE001",                                                               # 8
+    "FBT002", "FBT003",                                                     # 101
+    "FLY002",                                                               # 1
+    "FURB110", "FURB167", "FURB171",                                        # 108
+    "ICN001",                                                               # 4
+    "INP001",                                                               # 40
+    "ISC004",                                                               # 19
+    "N803", "N806", "N818",                                                 # 150
+    "PIE808", "PIE810",                                                     # 3
+    "PLC0415", "PLC2401",                                                   # 257
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004",       # 196
+    "PLW0108", "PLW0603", "PLW1510", "PLW2901",                             # 30
+    "PTH105", "PTH108", "PTH109", "PTH123", "PTH207",                       # 15
+    "PYI024",                                                               # 1
+    "RET503",                                                               # 2
+    "S112", "S301", "S310", "S311", "S324", "S603", "S606", "S607",         # 37
+    "SLF001",                                                               # 43
+    "T201",                                                                 # 141
+    "TRY003", "TRY004", "TRY300", "TRY301",                                 # 66
 ]
+
+[lint.pyflakes]
+# import aide des tests : importé pour son effet (src/ dans le chemin d'import, dossiers de test), jamais utilisé
+allowed-unused-imports = ["aide"]
 
 [lint.per-file-ignores]
 "tests/*" = [
     "RUF012",  # attributs de classe de test (données de test partagées, jamais modifiés)
     "RUF059",  # tuples déballés pour la lisibilité des assertions
     "E402",    # import aide (chemin de src/) avant les modules testés
+]
+"lanceur.py" = [
+    "E402",    # point d'entrée : src/ entre dans sys.path avant l'import de atelier (rien à importer avant)
 ]
 
 [format]

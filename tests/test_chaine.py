@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import aide  # noqa: F401  (met src/ dans sys.path)
+import aide
 
 from controleurs import config, donnees
 from controleurs import deck as chaine

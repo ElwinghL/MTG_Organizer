@@ -2,5 +2,5 @@
 # Planchers = versions testées. coverage et ruff : vérification du code, couverture des tests (CI comprise).
 prompt_toolkit>=3.0.53
 coverage>=7.18.0
-# ruff est épinglé : son formatage change d'une version à l'autre.
+# ruff est épinglé : son formatage et ses règles (select = ALL dans ruff.toml) changent d'une version à l'autre.
 ruff==0.17.8

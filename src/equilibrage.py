@@ -34,16 +34,12 @@ import argparse
 import re
 import sys
 from collections import Counter
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-
-import regles_speciales as rs  # noqa: E402
-import styles  # noqa: E402
-import synergie as syn  # noqa: E402
-from manabase import LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, fetch_spec, find_card, is_land, options_hash, parse_lines  # noqa: E402
-from roles import ROLE_PATTERNS, card_roles, draw_by_others  # noqa: E402
+import regles_speciales as rs
+import styles
+import synergie as syn
+from manabase import LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, fetch_spec, find_card, is_land, options_hash, parse_lines
+from roles import ROLE_PATTERNS, card_roles, draw_by_others
 
 # Catégories sans fourchette (FREE) : affichées et comptées comme des fonctions (une carte qui pioche et force
 # l'attaque n'est plus à fonction unique, donc plus proposée au retrait), mais ni ajout ni retrait pour les remplir ;

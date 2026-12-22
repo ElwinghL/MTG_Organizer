@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import aide  # noqa: F401  (src/ dans le chemin d'import)
+import aide
 
 import scryfall_bulk as sb
 

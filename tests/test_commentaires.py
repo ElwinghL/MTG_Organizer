@@ -2,7 +2,7 @@
 
 import unittest
 
-import aide  # noqa: F401
+import aide
 
 import commentaires as cm
 

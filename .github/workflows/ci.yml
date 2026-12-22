@@ -51,8 +51,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: ruff check (bloquant, un avertissement fait échouer la CI)
         run: |
-          ruff check --output-format github src lanceur.py tests
-          n=$(ruff check --exit-zero --output-format json src lanceur.py tests | jq length)
+          ruff check --ignore-noqa --output-format github src lanceur.py tests
+          n=$(ruff check --ignore-noqa --exit-zero --output-format json src lanceur.py tests | jq length)
           mkdir badges
           jq -n --argjson n "$n" '{schemaVersion: 1, label: "ruff",
                message: (if $n == 0 then "propre" else "\($n) avertissement\(if $n > 1 then "s" else "" end)" end),
@@ -63,7 +63,7 @@ jobs:
         with:
           name: badge-ruff
           path: badges/
-      - run: ruff check --exit-zero --output-format json src lanceur.py tests > ruff.json
+      - run: ruff check --ignore-noqa --exit-zero --output-format json src lanceur.py tests > ruff.json
       - uses: actions/upload-artifact@v7
         with:
           name: rapport-ruff

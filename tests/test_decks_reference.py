@@ -17,7 +17,7 @@ import sys
 import unittest
 from pathlib import Path
 
-import aide  # noqa: F401
+import aide
 
 import choix_cartes as cc
 import equilibrage as eq

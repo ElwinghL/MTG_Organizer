@@ -6,7 +6,7 @@ import sys
 import unittest
 from unittest import mock
 
-import aide  # noqa: F401  (src/ dans le chemin)
+import aide
 
 from controleurs import presse_papier as pp
 

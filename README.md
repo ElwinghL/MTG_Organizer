@@ -281,7 +281,7 @@ Il teste chaque accès sans rien télécharger, vérifie que les champs de carte
 Outils de développement (`coverage`, `ruff`) : installés dans `.venv/` par le script d'installation (`requirements.txt`).
 - Tests : `python3 -m unittest discover -s tests -t tests` (hors ligne, bibliothèque standard).
 - Couverture : `.venv/bin/coverage run -m unittest discover -s tests -t tests`, puis `.venv/bin/coverage report` (ou `coverage html`, rapport dans htmlcov/).
-- Propreté : `.venv/bin/ruff check src lanceur.py tests` ; formatage : `.venv/bin/ruff format src lanceur.py tests`.
+- Propreté : `.venv/bin/ruff check --ignore-noqa src lanceur.py tests` (les `# noqa` sont interdits et sans effet) ; formatage : `.venv/bin/ruff format src lanceur.py tests`.
 
 La CI GitHub (Actions) lance ces trois vérifications à chaque push ; les badges ci-dessus en donnent l'état sur main. Sur main, elle publie aussi la documentation du projet dans la branche `doc` (voir `Projet/` dans [Vault Obsidian](#vault-obsidian)).
 

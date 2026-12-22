@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import aide  # noqa: F401
+import aide
 
 import apercu_prints as ap
 import homogeneise_sets as hs
