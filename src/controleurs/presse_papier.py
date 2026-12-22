@@ -50,10 +50,10 @@ def copier(text):
             if shutil.which(cmd[0]):
                 attempts.append((tool, lambda c=cmd: subprocess.run(c, input=data, timeout=10).returncode == 0))
 
-    def tk():
-        import tkinter
+    def par_tkinter():
+        import tkinter as tk
 
-        root = tkinter.Tk()
+        root = tk.Tk()
         root.withdraw()
         root.clipboard_clear()
         root.clipboard_append(text)
@@ -61,7 +61,7 @@ def copier(text):
         root.destroy()
         return True
 
-    attempts.append(("tkinter", tk))
+    attempts.append(("tkinter", par_tkinter))
 
     for name, fn in attempts:
         try:

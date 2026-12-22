@@ -4,7 +4,7 @@ vault le recopie dans vault/Projet/. Lit le source et les rapports JSON de cover
 ni données de l'utilisateur."""
 
 import argparse
-import datetime
+import datetime as dt
 import json
 import sys
 from pathlib import Path
@@ -20,7 +20,7 @@ def parser():
     ap.add_argument("--coverage", required=True, metavar="JSON", help="Rapport de « coverage json »")
     ap.add_argument("--ruff", required=True, metavar="JSON", help="Rapport de « ruff check --output-format json »")
     ap.add_argument("--commit", required=True, metavar="SHA", help="Commit documenté")
-    ap.add_argument("--date", default=datetime.date.today().isoformat(), help="Date du relevé (défaut : aujourd'hui)")
+    ap.add_argument("--date", default=dt.date.today().isoformat(), help="Date du relevé (défaut : aujourd'hui)")
     return ap
 
 

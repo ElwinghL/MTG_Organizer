@@ -2,7 +2,7 @@
 config/decks.json) ; la logique est dans atelier.py, l'affichage dans vues/atelier.py."""
 
 import contextlib
-import datetime
+import datetime as dt
 import io
 
 import atelier as at
@@ -68,7 +68,7 @@ def dernier_passage(nom):
     if not vus:
         return None
     t, etape = max(vus)
-    return datetime.date.fromtimestamp(t).isoformat(), etape
+    return dt.date.fromtimestamp(t).isoformat(), etape
 
 
 def resume(nom, find):

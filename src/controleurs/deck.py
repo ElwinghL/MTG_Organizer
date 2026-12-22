@@ -570,14 +570,14 @@ def merge_options(hist, extra):
 
 def log(cmd):
     """Historise un lancement dans vault/.historique.jsonl (lu par le vault et par la relance)."""
-    import datetime
+    import datetime as dt
 
     try:
         HISTORY_FILE.parent.mkdir(exist_ok=True)
         with open(HISTORY_FILE, "a", encoding="utf-8") as f:
             f.write(
                 json.dumps(
-                    {"date": datetime.datetime.now().isoformat(timespec="seconds"), "cmd": [str(a) for a in cmd]},
+                    {"date": dt.datetime.now().isoformat(timespec="seconds"), "cmd": [str(a) for a in cmd]},
                     ensure_ascii=False,
                 )
                 + "\n"
