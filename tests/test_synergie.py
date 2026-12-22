@@ -55,10 +55,34 @@ class Pertinence(AvecTypes):
         syn.CREATURE_TYPES.add("Human")
         cite = carte("Cite", "Creature — Bear", "Other Humans you control get +1/+1.", "G")
         humain = carte("Humain", "Creature — Human", "", "G")
-        un = syn.profile([(cite, 1)] + [(ours(i), 1) for i in range(9)])
-        deux = syn.profile([(cite, 1), (dict(cite, name="Cite Bis"), 1)] + [(ours(i), 1) for i in range(8)])
+        humains = [(dict(humain, name=f"Humain {i}"), 1) for i in range(2)]  # au-dessus de TYPE_SHARE
+        un = syn.profile([(cite, 1)] + humains + [(ours(i), 1) for i in range(7)])
+        deux = syn.profile([(cite, 1), (dict(cite, name="Cite Bis"), 1)] + humains + [(ours(i), 1) for i in range(6)])
         self.assertNotIn("human", syn.relevance(humain, un, two_way=True)[1])
         self.assertIn("human", syn.relevance(humain, deux, two_way=True)[1])
+
+    def test_type_non_declare_compte_selon_sa_part_hors_commandant(self):
+        # Kraum + Tymna : Tymna, Human comptée CMD_WEIGHT fois, faisait des Humains un type du deck
+        syn.TRIBAL[:] = []
+        syn.CREATURE_TYPES.add("Human")
+        chef = carte("Chef Humain", "Legendary Creature — Human", "", "W")
+        renfort = carte("Renfort", "Sorcery", "Create two 1/1 white Human creature tokens.", "W")
+        humain = carte("Humain", "Creature — Human", "", "W")
+        seul = syn.profile([(ours(i), 1) for i in range(10)], [chef])
+        self.assertNotIn("Human", syn.relevance(renfort, seul, two_way=True)[1])
+        humains = [(dict(humain, name=f"Humain {i}"), 1) for i in range(2)]  # 2 / 15 (chef compris) : au-dessus
+        avec = syn.profile(humains + [(ours(i), 1) for i in range(8)], [chef])
+        self.assertIn("Human", syn.relevance(renfort, avec, two_way=True)[1])
+        self.assertIn("Human", syn.relevance(renfort, seul)[1])  # terrains de la manabase : inchangé
+
+    def test_signaux_generiques_seul_le_meilleur_compte(self):
+        # Dust Elemental chez Kraum + Tymna : créatures, artefacts, éphémères, évasion additionnés
+        prof = syn.profile([(ours(i), 1) for i in range(10)])
+        nue = carte("Nue", "Creature — Elemental", "", "G")
+        evasive = carte("Évasive", "Creature — Elemental", "Creatures you control can't be blocked.", "G")
+        score, why = syn.relevance(evasive, prof, two_way=True)
+        self.assertIn("évasion", why)
+        self.assertEqual(score, syn.relevance(nue, prof, two_way=True)[0])
 
     def test_theme_declare_un_seul_bonus(self):
         import re

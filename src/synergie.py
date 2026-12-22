@@ -116,6 +116,13 @@ BASIC_WEIGHT = 3  # type de basique du deck cité (Gingerbread Cabin et ses Fore
 # sorts (two_way) : un signal ne compte que si cette part du deck y répond ; sinon une mention isolée
 # (« artifact » dans un seul sort) s'additionne aux autres et une carte quelconque remonte
 MIN_SHARE = 0.15
+# sorts (two_way) : un type de créature non déclaré (--tribal) ne compte que porté par cette part du deck, commandant
+# exclu : Tymna, Human comptée CMD_WEIGHT fois, faisait de Kraum + Tymna un deck d'Humains (Hope Against Hope proposée)
+TYPE_SHARE = 0.10
+# signaux lus sur le type du deck (créatures, artefacts...) : presque tout deck y répond ; additionnés, ils faisaient
+# remonter une carte qui les coche tous sans rien de propre au deck (Dust Elemental chez Kraum + Tymna). Sorts
+# (two_way) : seul le meilleur d'entre eux compte
+GENERIC = {lb for lb, _, _, f, _ in SIGNALS if f == "type"}
 
 
 MIN_CITERS = 2  # type cité par une seule carte (Riders of Gavony : « Human creatures ») : pas un thème
@@ -138,6 +145,10 @@ def profile(spells, cmds=()):
         return sum(q for s, q in sp if re.search(rx, s[field], re.I)) / n
 
     ctext = "\n".join(m["text"] for m in cmds)
+    shares = Counter()
+    for s, q in sp[: len(sp) - len(cmds)]:
+        for t in _types(s):
+            shares[t.lower()] += q
     return {
         "spells": sp,
         "n": n,
@@ -146,6 +157,7 @@ def profile(spells, cmds=()):
         "cmd_does": {lb: f == "text" and bool(re.search(drx, ctext, re.I)) for lb, _, drx, f, _ in SIGNALS},
         "cmd_asks": {lb: bool(re.search(crx, ctext, re.I)) for lb, crx, _, _, _ in SIGNALS},
         "types": [(_types(s), q) for s, q in sp],
+        "type_share": {t: k / n for t, k in shares.items()},  # part de chaque type (minuscules), commandants exclus
         "cited": {t for t, k in citers.items() if k >= MIN_CITERS},
     }
 
@@ -180,6 +192,8 @@ def score(tr, prof, basic_counts=None, two_way=False):
     t = tr["t"]
     score, why = 0.0, []
     types = tr["words"]
+    if two_way:
+        types = {x for x in types if x.lower() in TRIBAL or prof["type_share"].get(x.lower(), 0) >= TYPE_SHARE}
     if types:
         k = sum(q for ts, q in prof["types"] if ts & types)
         if k:
@@ -196,11 +210,11 @@ def score(tr, prof, basic_counts=None, two_way=False):
         if own & set(TRIBAL):
             score += TYPE_WEIGHT  # une Bear dans le deck d'Ayula (--tribal Bear)
             why.append(", ".join(sorted(own & set(TRIBAL))))
-        elif own & prof["cited"]:
+        elif cited := {x for x in own & prof["cited"] if prof["type_share"].get(x, 0) >= TYPE_SHARE}:
             # type que le deck cite sans être son tribal (Humans de Sigarda) : pèse selon les cartes de ce type
-            k = sum(q for ts, q in prof["types"] if {x.lower() for x in ts} & own & prof["cited"])
+            k = sum(q for ts, q in prof["types"] if {x.lower() for x in ts} & cited)
             score += TYPE_WEIGHT * min(1.0, 3 * k / prof["n"])
-            why.append(", ".join(sorted(own & prof["cited"])))
+            why.append(", ".join(sorted(cited)))
     # basiques : seulement pour les terrains de la manabase (quelques centaines), le motif dépend du deck
     for b, k in (basic_counts or {}).items():
         if k and re.search(rf"\b{b}s?\b", t):
@@ -211,6 +225,7 @@ def score(tr, prof, basic_counts=None, two_way=False):
         score += BASIC_WEIGHT * min(1.0, k / 10)
         why.append(f"basiques ×{k}")
     floor = MIN_SHARE if two_way else 0.0
+    generic = 0.0
     for label, _, _, _, w in SIGNALS:
         best = 0.0
         if label in tr["asks"] and prof["asks"][label] > floor:
@@ -220,10 +235,14 @@ def score(tr, prof, basic_counts=None, two_way=False):
             back = w * min(1.0, 3 * prof["gives"][label]) + (w if prof["cmd_asks"][label] else 0)
             if back > best:
                 best, by_cmd = back, prof["cmd_asks"][label]
-        if best:
+        if best and two_way and label in GENERIC:
+            generic = max(generic, best)
+            why.append(label + (" (commandant)" if by_cmd else ""))
+        elif best:
             score += best
             # un effet du commandant (combat, marqueurs), pas son type : tout commandant est une créature
             why.append(label + (" (commandant)" if by_cmd else ""))
+    score += generic
     rank = tr["rank"]
     score += max(0.0, 1 - math.log10(rank) / 4) if rank else 0.0
     return score, why

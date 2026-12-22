@@ -39,6 +39,13 @@ DECKS = (
     ("worf-klingon-fury-20261129.txt", "Worf, Defiant Commander"),
     ("zimone-quandrix-unlimited-20261129.txt", "Zimone, Infinite Analyst"),
 )
+# « Cartes qui synergisent » faibles mesurées avant la règle des types et des signaux génériques (synergie.py)
+SYNERGIE_FAIBLE = {
+    "winota-snowball-stax-20261130.txt": ("Tenth District Hero", "Apothecary White", "Devout Chaplain"),
+    "kraum-tymna.txt": ("Hope Against Hope", "Rally for the Throne", "Leyline Dowser", "Iron Lad, Young Avenger"),
+    "kraum-tymna-bluefarm-20250614.txt": ("Dust Elemental", "Hope Against Hope", "Leyline Dowser"),
+    "sauron-hosts-of-mordor-20241031.txt": ("The Immortal Weapons", "Dredging Claw"),
+}
 # écart toléré entre le nombre de terrains proposé par la manabase et celui du deck
 ECART_TERRAINS = 3
 # simulation réduite : mêmes calculs, plus rapides ; graine fixe pour des résultats stables
@@ -136,6 +143,8 @@ class DecksDeReference(unittest.TestCase):
             self.assertLessEqual(set(c["identity"]), identite, f"équilibrage : {a['name']} hors identité")
             self.assertFalse(c["gc"], f"équilibrage : {a['name']} est un Game Changer")
             self.assertFalse(mb.is_land(c), f"équilibrage : terrain {a['name']} proposé")
+        faibles = [a["name"] for a in ajouts if "syn" in a and a["name"] in SYNERGIE_FAIBLE.get(fichier, ())]
+        self.assertFalse(faibles, f"synergie : cartes faibles proposées {faibles}")
         # mesuré avant la règle : Lion's Eye Diamond et les Mox de Kraum, Game Changers, partaient en excédent de ramp
         gc = [r["name"] for r in retraits if (c := eq.find_card(cards, alias, r["name"])) and c["gc"]]
         self.assertFalse(gc, f"équilibrage : Game Changers du deck retirés {gc}")
