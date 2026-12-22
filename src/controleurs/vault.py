@@ -64,7 +64,7 @@ def deck_commander(stem, explicit, cmd_mana, oracle, find):
         if ccard is None:  # nom partiel (« Arzakon » -> « Arzakon, Primal Genius »)
             cl = name.lower()
             cand = sorted(
-                (k for k in oracle if k.startswith(cl + ",") or k.startswith(cl + " //") or k.startswith(cl + " ")),
+                (k for k in oracle if k.startswith((cl + ",", cl + " //", cl + " "))),
                 key=len,
             )
             ccard = oracle[cand[0]] if cand else None

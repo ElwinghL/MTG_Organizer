@@ -28,7 +28,7 @@ class Hypergeometrique(unittest.TestCase):
         self.assertAlmostEqual(mo.hyper_sf(99, 17, 7, 1), attendu)
 
     def test_plus_de_sources_jamais_pire(self):
-        valeurs = [mo.hyper_sf(99, k, 10, 2) for k in range(0, 40)]
+        valeurs = [mo.hyper_sf(99, k, 10, 2) for k in range(40)]
         self.assertEqual(valeurs, sorted(valeurs))
 
 
