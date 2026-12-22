@@ -118,7 +118,8 @@ MULTI_5C_BONUS = 0.150      # par couleur utile au-delà de la 1re, terrain mult
 MULTI_5C_BASEFREE = 2.0     # multiplicateur max quand aucun sort ne cherche de basiques
 FORCE_BILANDS = set()       # --biland NOM... : terrains imposés, exemptés de --bilands-engages
 BANNED_LANDS = set()        # « terrains_bannis » de config/choix_cartes.json : jamais gardés ni proposés
-BI_ENGAGES = [None]         # --bilands-engages : seuil de prix (USD) au-dessus duquel un bi-land qui entre non engagé est exclu
+# --bilands-engages : seuil de prix (USD) au-dessus duquel un bi-land qui entre non engagé est exclu
+BI_ENGAGES = [None]
 NO_PAIN = [False]           # --sans-degats : exclut les terrains qui infligent des dégâts / font perdre de la vie
 NO_BASICS = [False]         # mode sans terrains de base (ramp par type : Farseek, Nature's Lore...)
 TYPED_TARGETS = [set()]     # types de base cherchés PAR TYPE (« Forest card ») par les sorts du deck

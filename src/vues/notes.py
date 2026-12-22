@@ -38,9 +38,10 @@ TYPE_FR = {"Commandant": "Commandant", "Creature": "Créatures", "Planeswalker":
            "Autre": "Autres"}
 
 
+# tag ASCII des notes de carte et de type (couleur dans le graphe)
 TYPE_TAG = {"Creature": "creature", "Planeswalker": "planeswalker", "Instant": "instant", "Sorcery": "sorcery",
             "Artifact": "artifact", "Enchantment": "enchantment", "Battle": "battle", "Land": "land",
-            "Autre": "other"}   # tag ASCII des notes de carte et de type (couleur dans le graphe)
+            "Autre": "other"}
 
 
 def tts_block(identity, commanders, cards, find, urls, moxfield=None, stem=None, side=(), tokens=(), table=None):

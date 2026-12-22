@@ -374,8 +374,9 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
     notes.extend(f"suggestions_bannies : « {n} » ne correspond à aucune carte (faute de frappe ?)"
                  for n in banned if find_card(oracle, alias, n) is None)
     themes = theme_patterns(opts)
+    # cœur : jamais retiré
     starved = [(c, ts) for c, ts in starved_searchers(deck)
-               if c["name"].lower() not in {n.lower() for n in core}]          # cœur : jamais retiré
+               if c["name"].lower() not in {n.lower() for n in core}]
     gone = {c["name"] for c, _ in starved}
     deck = [(q, c) for q, c in deck if c["name"] not in gone]       # hors bilan : leur place sert aux ajouts
     impulse = any(EXILE_DECK_RE.search(m["text"]) for m in cmds)

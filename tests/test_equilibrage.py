@@ -413,8 +413,9 @@ class Retraits(unittest.TestCase):
 
     def test_theme_garde_son_maximum_pour_faire_de_la_place(self):
         th = eq.theme_patterns(opts(landfall=True))
+        # utilitaire 14, max 12
         lf = [carte(f"L{i}", "Creature — Elemental", "Landfall — Whenever a land you control enters, gain 1 life.",
-                    edhrec=5000 + i) for i in range(14)]   # utilitaire 14, max 12
+                    edhrec=5000 + i) for i in range(14)]
         deck = [(1, c) for c in lf]
         cuts = eq.suggest_cuts(eq.bilan(deck, [], th), deck, [], th, 6)
         self.assertEqual([c["name"] for c in cuts], ["L13", "L12"])   # excédent seulement
@@ -945,8 +946,9 @@ class Chaine(unittest.TestCase):
         ctrl.valider = lambda path, nom, *a: valides.append((path.name, nom)) and False
         self.assertEqual(ctrl.equilibrage([str(deck), "--commander", "Chef", "--taille", "2", "--interactif"]), 0)
         self.assertEqual(valides, [("Deck.equilibrage_propose.txt", "Deck.txt")])
+        # ajouts en fin de liste
         self.assertEqual((self.tmp / "Deck.equilibrage_propose.txt").read_text(encoding="utf-8"),
-                         "1 Forest\n1 Pioche Verte\n")                    # ajouts en fin de liste
+                         "1 Forest\n1 Pioche Verte\n")
         self.assertEqual(deck.read_text(encoding="utf-8"), "1 Ours\n1 Forest\n")    # decklist intacte
         self.assertEqual(copies, ["1 Forest\n1 Pioche Verte\n"])            # liste finale copiée
         ctrl.equilibrage([str(deck), "--commander", "Chef", "--taille", "2", "--no-clipboard"])

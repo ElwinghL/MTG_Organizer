@@ -80,8 +80,9 @@ def tts_urls(identity, stem, config_dir):
     p = Path(config_dir) / "tts.json"
     try:
         conf = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+        # le deck prime sur l'identité
         return {**{k: v for k, v in conf.get(identity or "", {}).items() if v},
-                **{k: v for k, v in conf.get(stem or "", {}).items() if v}}   # le deck prime sur l'identité
+                **{k: v for k, v in conf.get(stem or "", {}).items() if v}}
     except (ValueError, OSError) as e:
         print(f"  config/tts.json illisible ({e.__class__.__name__}: {e}) : section TTS sans images.")
         return {}
@@ -287,8 +288,9 @@ def code_notes(paths, tests=()):
     for m, (p, tree) in trees.items():
         rel = p.relative_to(ROOT) if p.is_relative_to(ROOT) else p
         doc = ast.get_docstring(tree) or "(pas de docstring)"
+        # bloc de code : un [[...]] du docstring ne crée pas de lien
         L = ["---", "tags: [code, module]", f'fichier: "{rel}"', "---", "", f"# {m}", "", f"`{rel}`", "",
-             "```text", doc, "```", ""]                     # bloc de code : un [[...]] du docstring ne crée pas de lien
+             "```text", doc, "```", ""]
         deps = sorted((imported(tree) & trees.keys()) - {m})
         if deps:
             L += ["## Utilise", ""] + [f"- [[Code/{d}|{d}]]" for d in deps] + [""]

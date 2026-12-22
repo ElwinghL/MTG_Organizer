@@ -142,8 +142,9 @@ class FetchsEtSymbolesMultiples(unittest.TestCase):
         wubrg = mo.build_groups([{"pips": list("WUBRG"), "cmc": 5, "weight": 1.0}])
         opts = [{"name": b, "colors": frozenset(c), "status": "untapped", "max_qty": None, "allowed_in": True,
                  "basic": True} for b, c in zip(("Plains", "Island", "Swamp", "Mountain", "Forest"), "WUBRG", strict=True)]
+        # bonus 5 couleurs
         opts.append({"name": "Fetch", "colors": frozenset("WUBRG"), "status": "untapped", "max_qty": None,
-                     "allowed_in": True, "basic": False, "fetch": True, "bonus": 1.2})       # bonus 5 couleurs
+                     "allowed_in": True, "basic": False, "fetch": True, "bonus": 1.2})
         limite = {"names": {"Fetch"}, "ratio": 1.0, "base": {o["name"] for o in opts if o["basic"]},
                   "weight": 2.2 / mo.LIB_FORCED_PENALTY}
         cas = {"opts": opts, "fixed_k": {}, "groups": wubrg, "N": 40, "init": {"Fetch": 11, "Mountain": 5},

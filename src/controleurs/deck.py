@@ -410,7 +410,8 @@ def chaine(argv):
 ROOT = Path(__file__).resolve().parents[2]
 HISTORY_FILE = ROOT / "vault" / ".historique.jsonl"
 DROP = {"--no-vault", "--no-homogeneise", "--no-clipboard",      # chaîne complète forcée
-        "--interactif", "--sans-equilibrage"}                     # équilibrage : décidé par --sans-equilibrage ici
+        "--interactif", "--sans-equilibrage"                      # équilibrage : décidé par --sans-equilibrage ici
+}
 RELANCE_DOC = """Relance la chaîne complète (manabase -> équilibrage -> impressions -> vault Obsidian) sur TOUS les
 decks de decklist/.
 

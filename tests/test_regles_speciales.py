@@ -53,7 +53,8 @@ class Avertissements(unittest.TestCase):
         deck = [(1, carte("Curse", "Enchantment — Aura Curse", "", "B")),          # Aura : autorisée
                 (3, carte("Island", "Basic Land — Island", "", "U")),              # basique : autorisé
                 (1, carte("Tropical", "Land", "", "UG")),                          # non basique : non
-                (1, carte("Sort Noir", "Instant", "", "B"))]                       # pas une Aura : non
+                (1, carte("Sort Noir", "Instant", "", "B"))                        # pas une Aura : non
+        ]
         self.assertEqual(rs.warnings([UNLUCKY], deck), [("Tropical", "hors de l'identité du commandant"),
                                                        ("Sort Noir", "hors de l'identité du commandant")])
         self.assertEqual([n for n, _ in rs.warnings([ROUGE], deck)], ["Curse", "Island", "Tropical", "Sort Noir"])

@@ -10,7 +10,8 @@ from vues.texte import fonctions
 
 ATOMIC = {"Stasis": [{"edhrecSaltiness": 3.05}],
           "Fire // Ice": [{"edhrecSaltiness": 0.2}, {"edhrecSaltiness": 0.2}],
-          "Carte Neuve": [{}]}                                      # saltiness inconnue
+          "Carte Neuve": [{}]                                       # saltiness inconnue
+}
 DECKS = [({"name": "Deck B", "code": "BBB", "releaseDate": "2023-01-01"},
           {"commander": [{"name": "Stasis"}], "mainBoard": [{"name": "Sol Ring"}], "sideBoard": [{"name": "Hors"}]}),
          ({"name": "Deck A", "code": "AAA", "releaseDate": "2020-05-01"},

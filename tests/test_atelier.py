@@ -60,9 +60,10 @@ class Buts(unittest.TestCase):
 class Commande(unittest.TestCase):
     def test_options_triees_par_entree_et_ecrans_ouverts(self):
         f = goby(buts=[{"sorte": "tribal", "nom": "Merfolk"}], options=["--gate", "--favoriser-type", "instant"])
+        # --gate : manabase seulement
         self.assertEqual(at.commande("e", f, "decklist/G.txt", eq.parser()),
                          ["equilibrage", "decklist/G.txt", "--commander", "Grandmother Goby", "--tribal", "Merfolk",
-                          "--favoriser-type", "instant", "--interactif"])     # --gate : manabase seulement
+                          "--favoriser-type", "instant", "--interactif"])
         self.assertEqual(at.commande("m", f, "originaux/G.txt", mb.parser())[-3:], ["Merfolk", "--gate", "--interactif"])
         self.assertEqual(at.commande("v", f, "decklist/G.txt", None),
                          ["homogeneise", "decklist/G.txt", "--commandant", "Grandmother Goby"])
