@@ -12,7 +12,7 @@ Avec --cartes : une note par carte (<vault>/Cartes/<nom>.md : texte, liens, deck
 l'utilisent, liens [[wiki]] pour le graphe Obsidian).
 Avec --rulings : télécharge les rulings officiels (API Scryfall, mis en cache dans
 scryfall_data/rulings_cache.json) et les recopie dans les notes de cartes (--cartes).
-À chaque passage : <vault>/Types/ (une note par type de carte), <vault>/Types-creatures/ (une par type de créature), <vault>/Code/ (une note par module, lue dans le source) et les couleurs
+À chaque passage : <vault>/Types/ (une note par type de carte), <vault>/Types-creatures/ (une par type de créature), <vault>/Projet/ (doc du projet publiée par la CI : README, code, couverture, qualité) et les couleurs
 du graphe (.obsidian/graph.json : code, decks, mots-clés, une couleur par type de carte) ; le vault
 s'ouvre sur la vue graphique globale (.obsidian/workspace.json, à générer Obsidian fermé).
 

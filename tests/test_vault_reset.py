@@ -14,8 +14,8 @@ from controleurs import config, donnees
 from controleurs import vault as cv
 from vues import notes as vn
 
-LISTES = ("Decks", "Cartes", "Mots-cles", "Types", "Types-creatures", "Code")
-HORS_LISTE = ("Notes/n.md", ".obsidian/app.json", ".historique.jsonl", "racine.md")
+LISTES = ("Decks", "Cartes", "Mots-cles", "Types", "Types-creatures")
+HORS_LISTE = ("Notes/n.md", "Projet/README.md", ".obsidian/app.json", ".historique.jsonl", "racine.md")
 ORACLE = {n.lower(): {"name": n, "oid": n, "kw": []} for n in ("Sol Ring", "Island", "Arcane Signet")}
 
 

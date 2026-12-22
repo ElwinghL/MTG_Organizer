@@ -462,7 +462,7 @@ def card_note(c, decks, side_decks, all_kw, played, pindex, rulings=None, in_cod
         L += (
             ["## Dans le code", ""]
             + [
-                f"- [[Code/{m}#{safe(c['name'])}|{m}]] ligne {ln}" + (f" : {why}" if why else "")
+                f"- [[Projet/Code/{m}#{safe(c['name'])}|{m}]] ligne {ln}" + (f" : {why}" if why else "")
                 for m, ln, why in in_code
             ]
             + [""]

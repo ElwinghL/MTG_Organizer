@@ -32,9 +32,10 @@ class EntreesDuLanceur(unittest.TestCase):
         spec.loader.exec_module(la)
         import atelier as at
 
-        # chaque entrée est un outil du menu Outils ou une action de la fiche de deck
+        # chaque entrée est un outil du menu Outils ou une action de la fiche de deck, sauf doc : lancée par la CI
         self.assertEqual(
-            sorted(PARSEURS), sorted({s["entree"] for s in la.SCRIPTS} | {e for e, _l in at.ACTIONS.values()})
+            sorted(PARSEURS),
+            sorted({s["entree"] for s in la.SCRIPTS} | {e for e, _l in at.ACTIONS.values()} | {"doc"}),
         )
         # --help sans menu doit nommer l'entrée, sinon l'usage affiché (« lanceur.py [-h] ») ne se lance pas
         self.assertEqual(

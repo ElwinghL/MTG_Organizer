@@ -553,7 +553,7 @@ class DocumentationDuCode(unittest.TestCase):
 
     def test_liens_seulement_entre_modules_du_projet(self):
         a = self.notes["alpha"]
-        self.assertIn("- [[Code/beta|beta]]", a)  # import local, dans une fonction
+        self.assertIn("- [[Projet/Code/beta|beta]]", a)  # import local, dans une fonction
         self.assertNotIn("Code/json", a)  # bibliothèque standard : pas de note
         self.assertIn("```text\nalpha.py — lit les [[wiki]] des decks.\n```", a)  # bloc : pas de lien vers « wiki »
         self.assertIn("- `f` (ligne 3) : Fait f.", a)
@@ -561,7 +561,7 @@ class DocumentationDuCode(unittest.TestCase):
         self.assertNotIn("## Tests", self.notes["beta"])
 
     def test_index(self):
-        self.assertIn("| [[Code/alpha\\|alpha]] | lit les [[wiki]] des decks. |", self.notes["Index du code"])
+        self.assertIn("| [[Projet/Code/alpha\\|alpha]] | lit les [[wiki]] des decks. |", self.notes["Index du code"])
 
     def test_couleurs_du_graphe_gardent_les_reglages(self):
         import json
@@ -793,7 +793,7 @@ class LiensDesSousDossiers(unittest.TestCase):
             notes = cv.code_notes(fichiers)
         self.assertEqual(sorted(notes), ["Index du code", "controleurs.vault", "lanceur", "vault"])
         self.assertIn("### Bojuka Bog", notes["controleurs.vault"])
-        self.assertIn("[[Code/controleurs.vault|controleurs.vault]]", notes["vault"])
+        self.assertIn("[[Projet/Code/controleurs.vault|controleurs.vault]]", notes["vault"])
 
 
 class LiensDuCodeValides(unittest.TestCase):

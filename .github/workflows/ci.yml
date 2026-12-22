@@ -1,5 +1,6 @@
 # Tests, couverture et propreté du code à chaque push. Sur main, les badges (couverture, ruff)
-# sont publiés en JSON dans la branche « badges », lue par shields.io pour le README.
+# sont publiés en JSON dans la branche « badges », lue par shields.io pour le README, et la documentation
+# du projet dans la branche « doc », recopiée dans vault/Projet/ par l'entrée vault.
 name: CI
 
 on:
@@ -35,6 +36,10 @@ jobs:
         with:
           name: badge-couverture
           path: badges/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rapport-couverture
+          path: coverage.json
 
   proprete:
     runs-on: ubuntu-latest
@@ -58,6 +63,11 @@ jobs:
         with:
           name: badge-ruff
           path: badges/
+      - run: ruff check --exit-zero --output-format json src lanceur.py tests > ruff.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rapport-ruff
+          path: ruff.json
 
   badges:
     needs: [tests, proprete]
@@ -69,6 +79,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: badges
+          pattern: badge-*
           merge-multiple: true
       - name: Publication dans la branche badges
         # Branche sans historique, écrasée à chaque fois : elle ne contient que les JSON des badges.
@@ -81,3 +92,41 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "Badges de ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges
+
+  doc:
+    # Documentation du projet (README, notes du code, couverture, qualité) publiée dans la branche « doc », comme
+    # les badges : aucun commit de la CI dans main. L'entrée vault la recopie dans vault/Projet/.
+    needs: [tests, proprete]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Venv du projet (le lanceur ne tourne que dans .venv)
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -q -r requirements.txt
+      - uses: actions/download-artifact@v8
+        with:
+          path: rapports-ci
+          pattern: rapport-*
+          merge-multiple: true
+      - name: Génération
+        run: |
+          .venv/bin/python lanceur.py doc --sortie "$RUNNER_TEMP/doc" --coverage rapports-ci/coverage.json \
+            --ruff rapports-ci/ruff.json --commit "$GITHUB_SHA"
+      - name: Publication dans la branche doc
+        # Branche sans historique, écrasée à chaque fois : elle ne contient que la doc.
+        working-directory: ${{ runner.temp }}/doc
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init -q -b doc
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Doc de ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" doc
