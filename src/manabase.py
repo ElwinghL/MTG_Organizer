@@ -1096,7 +1096,7 @@ def land_exclusion(c, ctx, proposal):
         named_types += [
             w
             for w in re.findall(r"(?:an? |the )?([A-Z][A-Za-z']+)", clause)
-            if w.lower() not in TYPE_WORDS and w not in CARD_TYPE_WORDS and w.lower() not in ("spend",)
+            if w.lower() not in TYPE_WORDS and w not in CARD_TYPE_WORDS and w.lower() != "spend"
         ]
         mk = re.search(r"\bwith ([a-z]+)", clause, re.IGNORECASE)
         found = []
