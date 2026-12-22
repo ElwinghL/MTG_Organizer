@@ -276,6 +276,7 @@ class RapportManabaseJson(unittest.TestCase):
         import os
         import tempfile
         from pathlib import Path
+        from unittest import mock
         avant = os.getcwd()
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "rapports").mkdir()
@@ -283,7 +284,8 @@ class RapportManabaseJson(unittest.TestCase):
                                                                                 encoding="utf-8")
             os.chdir(d)
             try:
-                nom, carte = cv.deck_commander("Deck_Json_Seul", None, None, CARTES, find)
+                with mock.patch.object(cv, "RAPPORTS_DIRS", (Path("rapports"),)):    # rapports/ du dossier courant
+                    nom, carte = cv.deck_commander("Deck_Json_Seul", None, None, CARTES, find)
             finally:
                 os.chdir(avant)
         self.assertEqual((nom, carte), (["Krav, the Unredeemed"], [CARTES["krav, the unredeemed"]]))
@@ -763,6 +765,7 @@ class HistoriqueDuVault(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.tmp = Path(d.name)
         for patch in (mock.patch.object(cv, "ROOT", self.tmp),          # config/ cherché aussi dans le dossier courant
+                      mock.patch.object(cv, "VAULT_DIR", self.tmp / "vault"),
                       mock.patch("pathlib.Path.home", return_value=self.tmp)):
             patch.start()
             self.addCleanup(patch.stop)

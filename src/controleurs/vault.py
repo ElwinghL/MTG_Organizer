@@ -15,6 +15,10 @@ from controleurs.donnees import ROOT
 from scryfall_bulk import lien
 from vues import notes as vn
 
+# données de l'utilisateur lues pour trouver un commandant (attributs de module : les tests les redirigent)
+VAULT_DIR = ROOT / "vault"
+RAPPORTS_DIRS = (ROOT / "rapports", Path("rapports"))       # dépôt, puis dossier courant
+
 
 def parse_deck(path, side=False):
     """Cartes du deck (q, nom, set, num), ou avec side=True celles après SIDEBOARD: / MAYBEBOARD: (hors du deck)."""
@@ -44,8 +48,7 @@ def deck_commander(stem, explicit, cmd_mana, oracle, find):
         _, o = vo.split_cmd(cmd_mana["cmd"])
         commander = next((v for k, v in o if k == "--commander"), None)
     if not commander:
-        rp = next((p for p in (ROOT / "rapports" / f"{stem}.manabase.json",
-                               Path("rapports") / f"{stem}.manabase.json") if p.exists()), None)
+        rp = next((p for p in (d / f"{stem}.manabase.json" for d in RAPPORTS_DIRS) if p.exists()), None)
         if rp:
             commander = load_manabase_json(rp)["commandant"]
     if not commander:   # deck jamais passé par manabase avec --commander : noms notés dans config/commandants.json
@@ -65,7 +68,7 @@ def deck_commander(stem, explicit, cmd_mana, oracle, find):
     return names, ccards
 
 
-def last_manabase_cmd(deck_file, vault_dir=ROOT / "vault"):
+def last_manabase_cmd(deck_file, vault_dir=None):
     """Dernier lancement de la chaîne ou de la manabase sur ce deck (historique du lanceur), ou None."""
     return next((e for e in reversed(load_history(deck_file, vault_dir))
                  if vo.split_cmd(e["cmd"])[0] in ("chaine", "manabase")), None)
@@ -84,11 +87,10 @@ def tts_urls(identity, stem, config_dir):
         return {}
 
 
-def load_history(deck_file, vault_dir=ROOT / "vault"):
+def load_history(deck_file, vault_dir=None):
     """Lancements du lanceur concernant ce deck (vault/.historique.jsonl, et celui du vault demandé)."""
     out = []
-    hist = ROOT / "vault" / ".historique.jsonl"
-    for p in {hist, Path(vault_dir) / ".historique.jsonl"}:
+    for p in {VAULT_DIR / ".historique.jsonl", Path(vault_dir or VAULT_DIR) / ".historique.jsonl"}:
         out += [e for e in donnees.lire_historique(p)
                 if any(Path(a).name == Path(deck_file).name for a in e.get("cmd", []))]
     # la mémoire de l'ancien menu (config/lanceur.json) n'est plus lue : la fiche du deck (decks.json) la remplace

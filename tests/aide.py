@@ -23,6 +23,11 @@ config.CONFIG_FILE = _CONFIG_TESTS / "sets_config.json"
 # absents ici, la suite ne dépend jamais des vrais
 config.DECKS_FILE = _CONFIG_TESTS / "decks.json"
 config.COMMANDERS_FILE = _CONFIG_TESTS / "commandants.json"
+# même raison : rapports/<deck>.manabase.json et l'historique du lanceur, lus par deck_commander et last_manabase_cmd
+from controleurs import vault
+
+vault.VAULT_DIR = _CONFIG_TESTS / "vault"
+vault.RAPPORTS_DIRS = (_CONFIG_TESTS / "rapports",)
 
 # écrans interactifs : prompt_toolkit n'est installé que dans le venv du lanceur ; hors venv, ces tests sautent
 PT = importlib.util.find_spec("prompt_toolkit") is not None
