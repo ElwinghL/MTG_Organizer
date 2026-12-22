@@ -140,11 +140,21 @@ class DecksDeReference(unittest.TestCase):
             ECART_TERRAINS,
             f"manabase : {res['lands']} terrains proposés pour {terrains} dans le deck",
         )
-        for m in res["report_json"]["rapport"]["avant_apres"]:
+        rapport = res["report_json"]["rapport"]
+        cible_avant = {m["nom"]: m["cible"] for m in rapport["couleurs"]}
+        for m in rapport["avant_apres"]:
             self.assertLessEqual(
                 abs(m["apres"] - m["avant"]),
                 ECART_SOURCES,
                 f"manabase : sources {m['nom']} {m['avant']:g} -> {m['apres']:g}",
+            )
+            # proche n'est pas bon : une couleur ne passe pas sous sa cible, ni ne s'en éloigne si elle y était déjà
+            # sous (Winota, rouge 0.97 : gardé)
+            avant, apres = m["avant"] / cible_avant[m["nom"]], m["apres"] / m["cible"]
+            self.assertGreaterEqual(
+                round(apres, 6),
+                round(min(1, avant), 6),
+                f"manabase : {m['nom']} sources / cible {avant:.2f} -> {apres:.2f}",
             )
         for nom in res["adds"]:
             c = eq.find_card(cards, alias, nom)
