@@ -177,6 +177,28 @@ class Reduction(unittest.TestCase):
         self.assertEqual(mb.trim_slots(init, mins, 1, {"island"}), (0, []))
 
 
+class GardeFou(unittest.TestCase):
+    """Repli du garde-fou : terrains du deck, minimums imposés, puis ajustés au nombre de places par le score."""
+    OPTS = [{"name": n, "allowed_in": a, "max_qty": q} for n, a, q in
+            (("fetch", True, 1), ("dual", True, 1), ("urborg", True, 1), ("waste", False, 1), ("island", True, None))]
+
+    @staticmethod
+    def score(cfg):
+        return 2 * cfg.get("fetch", 0) + 3 * cfg.get("dual", 0) + cfg.get("island", 0)
+
+    def test_terrain_impose_prend_la_place_du_moins_utile(self):
+        res = mb.guard_start({"fetch": 1, "dual": 1, "island": 2}, {"urborg": 1, "island": 0}, 4, self.OPTS,
+                             self.score)
+        self.assertEqual(res, {"fetch": 1, "dual": 1, "island": 1, "urborg": 1})
+
+    def test_terrain_refuse_retire_et_place_comblee(self):
+        res = mb.guard_start({"waste": 1, "dual": 1}, {}, 3, self.OPTS, self.score)
+        self.assertEqual(res, {"dual": 1, "fetch": 1, "island": 1})
+
+    def test_minimums_trop_nombreux(self):
+        self.assertIsNone(mb.guard_start({"dual": 1}, {"urborg": 1, "fetch": 1}, 1, self.OPTS, self.score))
+
+
 class NombreExact(unittest.TestCase):
     """Basique réglé à l'écran (+ / -) : départ de l'optimisation ramené à ce nombre."""
     BASIQUES = [{"name": "forest", "basic": True, "allowed_in": True, "max_qty": None},

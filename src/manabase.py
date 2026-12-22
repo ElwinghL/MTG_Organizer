@@ -143,6 +143,9 @@ MIN_LIFE_REFS = 3
 
 # Règles de mana base
 MIN_BASICS_PER_COLOR = 3
+# garde-fou : baisse des sorts jouables à leur courbe (fraction) en deçà de laquelle un échange reste du bruit de
+# simulation (décision de l'utilisateur)
+GUARD_NOISE = 0.02
 # Fiabilité d'une source obtenue par fetch (le terrain cherché doit rester dans le
 # deck) : typé (Polluted Delta...) ; « basic land » (Evolving Wilds...) ; coût en mana.
 FETCH_TYPED_FACTOR = 0.9
@@ -1377,6 +1380,33 @@ def default_size(n):
     return n if n >= LARGE_DECK else 99
 
 
+def guard_start(orig, hard_min, size, opts, score):
+    """Repli du garde-fou : les terrains du deck (sans ceux que l'optimisation refuse), complétés des minimums
+    imposés, puis ramenés à `size` places en retirant ou ajoutant à chaque pas le terrain qui garde le meilleur
+    score(cfg). None si les minimums imposés dépassent `size` ou si aucun terrain ne peut combler."""
+    by_name = {o["name"]: o for o in opts}
+    cfg = {k: q for k, q in orig.items() if by_name[k]["allowed_in"]}
+    for k, v in hard_min.items():
+        if v:
+            cfg[k] = max(cfg.get(k, 0), v)
+    while sum(cfg.values()) > size:
+        donors = [k for k in cfg if cfg[k] > hard_min.get(k, 0)]
+        if not donors:
+            return None
+        d = max(donors, key=lambda k: score({**cfg, k: cfg[k] - 1}))
+        cfg[d] -= 1
+        if not cfg[d]:
+            del cfg[d]
+    while sum(cfg.values()) < size:
+        cands = [o["name"] for o in opts if o["allowed_in"]
+                 and (o["max_qty"] is None or cfg.get(o["name"], 0) < o["max_qty"])]
+        if not cands:
+            return None
+        a = max(cands, key=lambda k: score({**cfg, k: cfg.get(k, 0) + 1}))
+        cfg[a] = cfg.get(a, 0) + 1
+    return cfg
+
+
 def trim_slots(init_cfg, min_cfg, excess, basics):
     """Retire `excess` places de init_cfg (deck trop long après l'écran des terrains), d'abord au-dessus
     des minimums, le terrain le plus nombreux d'abord. Si rien ne dépasse son minimum, un basique
@@ -1879,10 +1909,38 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
          "fixed_n": fixed_n, "cmd_src": cmd_src},
         range(args.seed, args.seed + args.restarts))
     contrib = {o["name"]: dict.fromkeys(o["colors"], mo.STATUS_WEIGHT[o["status"]] * o["mult"]) for o in opts}
-    k_before = mo.effective_sources(orig_cfg, contrib, fixed_k)
-    score_before = mo.exact_score(groups, N, k_before, caps=mo.land_caps(orig_cfg, opts, fixed_n), cmd_src=cmd_src,
-                                  k_fetch=mo.fetch_k(orig_cfg, opts))
+
+    def score(cfg):
+        return mo.exact_score(groups, N, mo.effective_sources(cfg, contrib, fixed_k),
+                              caps=mo.land_caps(cfg, opts, fixed_n), cmd_src=cmd_src, k_fetch=mo.fetch_k(cfg, opts))
+    score_before = score(orig_cfg)
     muted(f"  terminé en {time.time() - t0:.1f} s")
+
+    demand = [c for c in COLORS if c in identity and pip_total[c] > 0]
+    commander = None
+    if cmd is not None:
+        commander = {"pips": hard_pips(cmd["cost"], identity), "cmc": round(cmd["cmc"]), "produced": cmd_cols}
+    # Garde-fou : les terrains du deck restent (complétés des terrains imposés) si l'échange fait baisser le score
+    # exact ou les sorts jouables à leur courbe au-delà du bruit. Plancher de basiques et limites de fetchs sont
+    # des réglages par défaut : ils ne s'imposent pas aux terrains d'origine ; les choix de l'utilisateur, si.
+    auto_floor = set() if NO_BASICS[0] else {BASIC_FOR_COLOR[col].lower() for col in id_cols}
+    hand_floor = {nm_.lower() for nm_ in prefs["planchers"].get(stem, {})}
+    hard_min = {k: v for k, v in min_cfg.items()
+                if k not in auto_floor or k in keep or k in basics or k in hand_floor}
+    fallback = guard_start(orig_cfg, hard_min, sum(final_cfg.values()), opts, score) if final_cfg != orig_cfg else None
+    if fallback is not None and fallback != final_cfg:
+        score_fb = score(fallback)
+        worse = score_after < score_fb
+        if args.sims > 0 and not worse:
+            def castable(cfg):
+                lib = dict(locked) | {nm: (card_of[nm], q) for nm, q in cfg.items() if q > 0}
+                return mo.simulate(build_library(lib, rocks, identity, args.taille), groups, commander,
+                                   demand, args.sims, args.seed)["castable"]
+            worse = castable(final_cfg) < castable(fallback) - GUARD_NOISE
+        if worse:
+            info("  Garde-fou : l'échange proposé fait baisser le score ou les sorts jouables à leur courbe, "
+                 "les terrains du deck sont gardés.")
+            final_cfg, score_after = fallback, score_fb
 
     cur = dict(locked)
     for nm, q in final_cfg.items():
@@ -1956,11 +2014,6 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     # --- Simulation ---
     rap["simulation"] = None
     if args.sims > 0:
-        demand = [c for c in COLORS if c in identity and pip_total[c] > 0]
-        commander = None
-        if cmd is not None:
-            commander = {"pips": hard_pips(cmd["cost"], identity),
-                         "cmc": round(cmd["cmc"]), "produced": cmd_cols}
         t0 = time.time()
         res_b = mo.simulate(build_library(lands, rocks, identity, args.taille),
                             groups, commander, demand, args.sims, args.seed)
