@@ -23,6 +23,8 @@ Options partagées avec la manabase (aussi lues par l'équilibrage) :
                         enchantment, planeswalker, battle ; répétable, le premier donné est le plus
                         favorisé) ; ne vaut pas --mot-cle : sans effet sur les terrains ni sur le thème
     --cout-min N / --cout-max N  valeur de mana min / max des ajouts proposés (tous, ramp compris)
+    --style NOM         style de jeu (aristocrats, voltron, tokens...) : ses cartes comptent dans le thème ;
+                        répétable, liste dans src/styles.py
 """
 import argparse
 import json
@@ -32,6 +34,7 @@ from pathlib import Path
 import equilibrage as eq
 import homogeneise_sets as hs
 import manabase as mb
+import styles
 import synergie as syn
 import vues.texte as vt
 from controleurs import config, donnees, ecrans, presse_papier, vault
@@ -58,6 +61,9 @@ def chaine_parser():
     ap.add_argument("--gain-vie", action="store_true", help="Synergie gain de PV")
     ap.add_argument("--perte-vie", action="store_true", help="Synergie perte de PV")
     ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT", help="Type / mot-clé à favoriser")
+    # équilibrage seulement : manabase_args ne le transmet pas, la manabase n'a pas de styles
+    ap.add_argument("--style", action="append", default=[], choices=list(styles.STYLES), metavar="NOM",
+                    help="Équilibrage : style de jeu (aristocrats, voltron, tokens... liste dans src/styles.py ; cumulable)")
     ap.add_argument("--favoriser-type", action="append", default=[], choices=eq.CARD_TYPES, metavar="TYPE",
                     help="Équilibrage : favorise ce type dans les ajouts (creature, instant, sorcery, artifact, "
                          "enchantment, planeswalker, battle ; cumulable, le 1er donné en priorité ; sans effet sur "

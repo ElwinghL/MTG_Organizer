@@ -29,7 +29,7 @@ def nouvelle_session(path, stem, cmds, oracle, alias, o, target):
 
 
 def opts(**kw):
-    base = {"tribal": [], "landfall": False, "gain_vie": False, "perte_vie": False, "mot_cle": [], "favoriser_type": [],
+    base = {"tribal": [], "landfall": False, "gain_vie": False, "perte_vie": False, "mot_cle": [], "style": [], "favoriser_type": [],
                 "cout_min": None, "cout_max": None}
     return argparse.Namespace(**{**base, **kw})
 

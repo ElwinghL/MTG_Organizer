@@ -10,6 +10,7 @@ import math
 import re
 from collections import Counter
 
+import styles
 from scryfall_bulk import creature_subtypes
 
 CREATURE_TYPES = set()   # types de créature de l'index (load_creature_types), sans les types de terrain
@@ -146,7 +147,7 @@ def relevance(c, prof, basic_counts=None, two_way=False, themes=()):
     if TRIBAL and re.search(r"\bcreature type\b", t, re.I):
         score += TYPE_WEIGHT        # Cavern of Souls, Path of Ancestry : le type du deck tribal
         why.append("type choisi (tribal)")
-    if any(p.search(t) for p in themes):
+    if styles.theme_hit(c, themes, t):
         score += TYPE_WEIGHT                # le plan déclaré : la dévotion pour le deck des Chats
         why.append("thème du deck")
     if two_way:
