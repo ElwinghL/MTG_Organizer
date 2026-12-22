@@ -37,9 +37,10 @@ Autres options :
     --tribal TYPE     autorise les terrains liés à un type de créature (répétable)
     --no-tribal       force la NON-tribalisation : aucun terrain lié à un type de
                       créature n'est gardé ni proposé (prime sur --tribal)
-    --mot-cle MOT     type / mot-clé non tribal (instant, sorcery, prepared...) : les
-                      terrains dont le texte le cite sont autorisés (même mono-couleur,
-                      même à mana restreint) et favorisés (répétable)
+    --mot-cle "M1>M2" types / mots-clés non tribaux (instant, sorcery, prepared...) : les
+                      terrains dont le texte en cite un sont autorisés (même mono-couleur,
+                      même à mana restreint) et favorisés, le premier mot plus que les
+                      suivants (répétable)
     --allow-game-changers    autorise les Game Changers
     --libre           ne verrouille aucun terrain sauf les basiques, Temple of the False God
                       et Reliquary Tower : tous les autres peuvent être remplacés
@@ -89,6 +90,7 @@ from pathlib import Path
 
 import manabase_optim as mo
 import regles_speciales as rs
+from ordre import Ordre
 from scryfall_bulk import LINE_RE
 from synergie import CREATURE_TYPES, TRIBAL, cited_creature_types, creature_words, profile, relevance
 from synergie import strip_reminder as _strip_reminder
@@ -1297,9 +1299,17 @@ def land_bonus(c, syn):
         if extra > 0:
             k = 1 + (MULTI_5C_BASEFREE - 1) * max(0.0, 1 - BASIC_SEARCHERS[0] / 6)
             b += MULTI_5C_BONUS * extra * k
-    if keyword_hit(c):
-        # à 4 couleurs ou plus, un terrain monocolore n'apporte pas de diversité : bonus réduit
-        b += KEYWORD_BONUS * (0.25 if len(IDENTITY) >= 4 and len(land_colors(c, IDENTITY)) <= 1 else 1)
+    hits = keyword_hit(c)
+    if hits:
+        # --mot-cle "a>b>c" : le premier mot cité vaut le bonus entier, le n-ième (n − position) / n ; à 4 couleurs
+        # ou plus, un terrain monocolore n'apporte pas de diversité : bonus réduit
+        rang = min(KEYWORDS.index(k) for k in hits)
+        b += (
+            KEYWORD_BONUS
+            * (len(KEYWORDS) - rang)
+            / len(KEYWORDS)
+            * (0.25 if len(IDENTITY) >= 4 and len(land_colors(c, IDENTITY)) <= 1 else 1)
+        )
     if syn["landfall"]:
         if fetch_spec(c):
             b += LANDFALL_BONUS * syn["landfall"]["scale"]
@@ -2728,10 +2738,9 @@ def parser():
     )
     ap.add_argument(
         "--mot-cle",
-        action="append",
-        default=[],
-        metavar="MOT",
-        help="Type / mot-clé non tribal à favoriser (instant, sorcery, prepared...)",
+        action=Ordre,
+        metavar='"M1>M2"',
+        help="Types / mots-clés non tribaux à favoriser, le 1er d'abord (instant, sorcery, prepared...)",
     )
     ap.add_argument("--allow-game-changers", action="store_true", help="Autorise les Game Changers")
     ap.add_argument(

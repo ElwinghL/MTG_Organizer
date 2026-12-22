@@ -20,6 +20,18 @@ STYLE = {
 }
 
 
+def espace(buf):
+    """Espace dans un champ d'options : termine une liste ordonnée en cours (« --type "a>b> » -> « --type "a>b" »,
+    atelier.fin_de_liste), sinon insère un espace. Partagé par la fiche et le formulaire d'outil du lanceur."""
+    t = at.fin_de_liste(buf.document.text_before_cursor)
+    if t is None:
+        buf.insert_text(" ")
+        return
+    apres = buf.document.text_after_cursor
+    buf.text = t + apres
+    buf.cursor_position = len(t)
+
+
 def accueil(session, infos, pt_input=None, pt_output=None):
     """Liste des decks et résumé du deck choisi ; infos(nom) -> lignes du résumé. Rend session.choix(), ou None
     (Échap : quitter)."""
@@ -160,8 +172,8 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
             vals = at.option_values(avant, aides["valeurs"])
             if vals:
                 brut, hits = vals
-                for v in hits:
-                    yield Completion(f'"{v}"' if " " in v else v, start_position=-len(brut), display=v)
+                for inseré, v in hits:
+                    yield Completion(inseré, start_position=-len(brut), display=v)
                 return
             mot = re.search(r"(\S*)$", avant).group(1)
             if mot and not mot.startswith("-"):
@@ -302,6 +314,10 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
     def _(e):
         if not complétion_ouverte(opt_box):
             session.options(opt_box.text)
+
+    @kb.add("space", filter=has_focus(opt_box))
+    def _(e):
+        espace(opt_box.buffer)
 
     @kb.add("up", filter=has_focus(buts_win))
     def _(e):

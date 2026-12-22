@@ -440,7 +440,11 @@ class Suggestions(unittest.TestCase):
         sans = eq.suggest_adds(b, oracle_de(simple, bete), set(), {"U"}, [], set())
         avec = eq.suggest_adds(b, oracle_de(simple, bete), set(), {"U"}, [], set(), {"creature"})
         self.assertEqual([a["name"] for a in sans], ["Simple", "Bete"])
-        self.assertEqual([a["name"] for a in avec], ["Bete", "Simple"])  # 15 / 2 < 10
+        # Simple (#10), hors liste : 10 × 4 > 15, meilleur rang de la liste ; pas proposée
+        self.assertEqual([a["name"] for a in avec], ["Bete"])
+        tres_bonne = carte("Tres Bonne", "Sorcery", PIOCHE, "U", edhrec=3)  # 3 × 4 ≤ 15 : proposée quand même
+        avec = eq.suggest_adds(b, oracle_de(simple, bete, tres_bonne), set(), {"U"}, [], set(), {"creature"})
+        self.assertEqual([a["name"] for a in avec], ["Tres Bonne", "Bete"])  # 3 < 15 / 2 : en tête
 
     def test_ordre_des_types_favorises(self):
         ephemere = carte("Ephemere", "Instant", PIOCHE, "U", edhrec=10)
@@ -1208,9 +1212,17 @@ class RelanceTousEtLanceur(unittest.TestCase):
 
     def test_lanceur_completion_valeurs(self):
         la = self.lanceur()
-        lists = {"--mot-cle": ["instant", "Flying"], "--favoriser-type": ["creature", "instant"]}
-        self.assertEqual(la.option_values("--landfall --mot-cle IN", lists), ("IN", ["instant"]))
-        self.assertEqual(la.option_values("--favoriser-type ", lists), ("", ["creature", "instant"]))
+        lists = {"--mot-cle": ["instant", "Flying"], "--type": ["creature", "instant"], "--tribal": ["Elf Warrior"]}
+        # option ordonnée : guillemet ouvert, > pour enchaîner la suivante
+        self.assertEqual(la.option_values("--landfall --mot-cle IN", lists), ("IN", [('"instant>', "instant")]))
+        self.assertEqual(
+            la.option_values("--type ", lists), ("", [('"creature>', "creature"), ('"instant>', "instant")])
+        )
+        # valeur déjà choisie plus proposée
+        self.assertEqual(
+            la.option_values('--type "instant>', lists), ('"instant>', [('"instant>creature>', "creature")])
+        )
+        self.assertEqual(la.option_values("--tribal El", lists), ("El", [('"Elf Warrior"', "Elf Warrior")]))
         self.assertIsNone(la.option_values("--mot-cle energy ", lists))  # valeur finie : options
         self.assertIsNone(la.option_values("--landfall ins", lists))  # option sans liste
 

@@ -39,6 +39,7 @@ import regles_speciales as rs
 import styles
 import synergie as syn
 from manabase import LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, fetch_spec, find_card, is_land, options_hash, parse_lines
+from ordre import Ordre
 from roles import ROLE_PATTERNS, card_roles, draw_by_others
 
 # Catégories sans fourchette (FREE) : affichées et comptées comme des fonctions (une carte qui pioche et force
@@ -156,9 +157,14 @@ ASYM_RE = re.compile(
 )
 ASYM_FACTOR = 2  # rang EDHREC divisé par 2 pour un balayage asymétrique (ajouts)
 CARD_TYPES = ("creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle")
-# --favoriser-type T1 T2... : rang EDHREC divisé par 2 × (n − position), donc 2 pour le dernier type (ou un
+# --type "T1>T2..." : rang EDHREC divisé par 2 × (n − position), donc 2 pour le dernier type (ou un
 # seul), plus pour les premiers : l'ordre donné fixe la priorité sans écraser le classement
 FAVORED_FACTOR = 2
+# --type : une carte d'un type absent de la liste n'est proposée que si son rang EDHREC × 4 ≤ celui du meilleur
+# candidat d'un type de la liste encore disponible (décision du 2026-12-22, mesuré sur les decks de l'utilisateur :
+# Go-Shintai, enchantment, garde Sol Ring, signets et Beast Within, rapports 7 à 20, mais prend ses enchantements
+# en pioche, rapport 3 ; Ayula, creature, garde Sol Ring et Arcane Signet, #1 et #3 contre #35)
+HORS_LISTE = 4
 
 
 def theme_patterns(opts):
@@ -340,7 +346,8 @@ def suggest_adds(
     colors=frozenset(),
 ):
     """[{"name", "cats", "rank"}] : pour chaque catégorie sous son minimum, le manque + 2 cartes.
-    favored : types de carte (CARD_TYPES) favorisés, le premier en priorité.
+    favored : types de carte (CARD_TYPES) favorisés, le premier en priorité ; un type absent passe la barrière
+    HORS_LISTE ou n'est pas proposé.
     cmc : (min, max) de valeur de mana des ajouts, None = pas de borne (--cout-min / --cout-max).
     free : places libres (deck sous sa taille) ; on complète jusqu'à free + 2 propositions avec les meilleures
     cartes dont aucune fonction n'est à son maximum.
@@ -367,8 +374,16 @@ def suggest_adds(
             pool.append((score, c, cats, fav, asym))
     pool.sort(key=lambda x: x[0])
     out, seen = [], set()
+
+    def admis(cands):
+        """Candidats sans ceux d'un type hors liste qui ne valent pas HORS_LISTE fois le meilleur de la liste."""
+        if not favored:
+            return cands
+        best = min((x[1]["edhrec"] for x in cands if x[3]), default=None)
+        return [x for x in cands if x[3] or best is None or x[1]["edhrec"] * HORS_LISTE <= best]
+
     for k, need in _deficits(b).items():
-        picked = [x for x in pool if k in x[2] and x[1]["name"] not in seen][: need + ALTERNATIVES]
+        picked = admis([x for x in pool if k in x[2] and x[1]["name"] not in seen])[: need + ALTERNATIVES]
         for _, c, cats, fav, asym in picked:
             seen.add(c["name"])
             out.append(
@@ -389,7 +404,7 @@ def suggest_adds(
         for k in SUGGESTED
         if b[k]["min"] is not None
     }
-    for _, c, cats, fav, asym in pool:
+    for _, c, cats, fav, asym in admis([x for x in pool if x[1]["name"] not in seen]):
         if not free or len(out) >= free + ALTERNATIVES:
             break
         if c["name"] in seen or any(room.get(k, 0) <= 0 for k in cats):
@@ -884,7 +899,10 @@ def parser():
     ap.add_argument("--gain-vie", action="store_true", help="Thème : gain de PV")
     ap.add_argument("--perte-vie", action="store_true", help="Thème : perte de PV")
     ap.add_argument(
-        "--mot-cle", action="append", default=[], metavar="MOT", help="Thème : cartes dont le texte cite ce mot"
+        "--mot-cle",
+        action=Ordre,
+        metavar='"M1>M2"',
+        help="Thème : cartes dont le texte cite ces mots (ordre sans effet ici, lu par la manabase)",
     )
     ap.add_argument(
         "--style",
@@ -895,14 +913,17 @@ def parser():
         help="Thème : style de jeu (aristocrats, voltron, tokens... liste dans src/styles.py ; cumulable)",
     )
     ap.add_argument(
-        "--favoriser-type",
-        action="append",
-        default=[],
-        choices=CARD_TYPES,
-        metavar="TYPE",
-        help="Favorise ce type dans les ajouts (cumulable, le 1er donné en priorité ; ce n'est pas un "
-        "--mot-cle : sans effet sur le thème)",
+        "--type",
+        dest="favoriser_type",
+        action=Ordre,
+        valeurs=CARD_TYPES,
+        metavar='"T1>T2"',
+        help="Types préférés dans les ajouts, le 1er d'abord (creature, instant, sorcery, artifact, enchantment, "
+        "planeswalker, battle) ; un type absent n'est proposé que s'il vaut beaucoup mieux (rang EDHREC 4 fois "
+        "meilleur) ; ce n'est pas un --mot-cle : sans effet sur le thème",
     )
+    # ancien nom (historique, options mémorisées par l'ancien menu) : même liste
+    ap.add_argument("--favoriser-type", dest="favoriser_type", action=Ordre, valeurs=CARD_TYPES, help=argparse.SUPPRESS)
     ap.add_argument(
         "--cout-min", type=int, metavar="N", help="Valeur de mana minimale des ajouts proposés (tous, ramp compris)"
     )

@@ -19,9 +19,10 @@ Options de la chaîne (toute option inconnue ici est passée à la manabase : --
 Options partagées avec la manabase (aussi lues par l'équilibrage) :
     --commander NOM, --taille N, --tribal TYPE, --landfall, --gain-vie, --perte-vie, --mot-cle MOT
 Équilibrage seulement :
-    --favoriser-type TYPE  type de carte favorisé dans les ajouts (creature, instant, sorcery, artifact,
-                        enchantment, planeswalker, battle ; répétable, le premier donné est le plus
-                        favorisé) ; ne vaut pas --mot-cle : sans effet sur les terrains ni sur le thème
+    --type "T1>T2"      types de carte préférés dans les ajouts (creature, instant, sorcery, artifact,
+                        enchantment, planeswalker, battle), le premier d'abord ; un type absent n'est proposé
+                        que si son rang EDHREC est 4 fois meilleur ; répétable (ancien nom : --favoriser-type) ;
+                        ne vaut pas --mot-cle : sans effet sur les terrains ni sur le thème
     --cout-min N / --cout-max N  valeur de mana min / max des ajouts proposés (tous, ramp compris)
     --bracket N         bracket du deck (1 à 5) : fourchettes des fonctions plus larges en 4 et 5
     --style NOM         style de jeu (aristocrats, voltron, tokens...) : ses cartes comptent dans le thème ;
@@ -43,6 +44,7 @@ import styles
 import synergie as syn
 import vues.texte as vt
 from controleurs import config, donnees, ecrans, presse_papier, vault
+from ordre import Ordre
 from scryfall_bulk import lien
 
 
@@ -72,7 +74,7 @@ def chaine_parser():
     ap.add_argument("--landfall", action="store_true", help="Synergie landfall")
     ap.add_argument("--gain-vie", action="store_true", help="Synergie gain de PV")
     ap.add_argument("--perte-vie", action="store_true", help="Synergie perte de PV")
-    ap.add_argument("--mot-cle", action="append", default=[], metavar="MOT", help="Type / mot-clé à favoriser")
+    ap.add_argument("--mot-cle", action=Ordre, metavar='"M1>M2"', help="Types / mots-clés à favoriser, le 1er d'abord")
     # équilibrage seulement : manabase_args ne le transmet pas, la manabase n'a pas de styles
     ap.add_argument(
         "--style",
@@ -83,14 +85,18 @@ def chaine_parser():
         help="Équilibrage : style de jeu (aristocrats, voltron, tokens... liste dans src/styles.py ; cumulable)",
     )
     ap.add_argument(
-        "--favoriser-type",
-        action="append",
-        default=[],
-        choices=eq.CARD_TYPES,
-        metavar="TYPE",
-        help="Équilibrage : favorise ce type dans les ajouts (creature, instant, sorcery, artifact, "
-        "enchantment, planeswalker, battle ; cumulable, le 1er donné en priorité ; sans effet sur "
-        "les terrains : ce n'est pas un --mot-cle)",
+        "--type",
+        dest="favoriser_type",
+        action=Ordre,
+        valeurs=eq.CARD_TYPES,
+        metavar='"T1>T2"',
+        help="Équilibrage : types préférés dans les ajouts, le 1er d'abord (creature, instant, sorcery, artifact, "
+        "enchantment, planeswalker, battle) ; un type absent n'est proposé que s'il vaut beaucoup mieux ; sans "
+        "effet sur les terrains : ce n'est pas un --mot-cle",
+    )
+    # ancien nom (historique, options mémorisées par l'ancien menu) : même liste
+    ap.add_argument(
+        "--favoriser-type", dest="favoriser_type", action=Ordre, valeurs=eq.CARD_TYPES, help=argparse.SUPPRESS
     )
     ap.add_argument(
         "--cout-min",

@@ -111,13 +111,30 @@ def commander_completions(text, cards):
     return out
 
 
+# options à préférences ordonnées (ordre.py) : la complétion ouvre les guillemets et enchaîne les valeurs avec >
+ORDONNEES = ("--type", "--mot-cle")
+
+
 def option_values(before, lists):
-    """(texte à remplacer, valeurs proposées) quand le curseur suit une option à valeurs
-    (--tribal, --mot-cle...) de `lists` ; None sinon."""
-    m = re.search(r"(--[\w-]+)\s+(\"?)([^\"\s]*)$", before)
+    """(texte à remplacer, [(texte inséré, valeur affichée)]) quand le curseur suit une option à valeurs
+    (--tribal, --type...) de `lists` ; None sinon. Option ordonnée : « "instant>sorcery> », les valeurs déjà
+    choisies ne sont plus proposées ; Espace termine la liste (fin_de_liste)."""
+    m = re.search(r'(--[\w-]+)\s+("?)((?:[^"\s>]+>)*)([^"\s>]*)$', before)
     if not m or m.group(1) not in lists:
         return None
-    return m.group(2) + m.group(3), [v for v in lists[m.group(1)] if v.lower().startswith(m.group(3).lower())]
+    opt, guillemet, faites, mot = m.groups()
+    deja = {v.lower() for v in faites.split(">")}
+    hits = [v for v in lists[opt] if v.lower().startswith(mot.lower()) and v.lower() not in deja]
+    if opt in ORDONNEES:
+        return guillemet + faites + mot, [(f'"{faites}{v}>', v) for v in hits]
+    return guillemet + mot, [(f'"{v}"' if " " in v else v, v) for v in hits]
+
+
+def fin_de_liste(before):
+    """Espace après une liste ordonnée en cours (« --type "instant>sorcery> ») : le texte qui la termine
+    (« --type "instant>sorcery" »), sans > final, guillemet fermé ; None ailleurs (Espace normal)."""
+    m = re.search(r'(--[\w-]+)\s+"[^"\s]+>$', before)
+    return before[:-1] + '" ' if m and m.group(1) in ORDONNEES else None
 
 
 def _arg(a):

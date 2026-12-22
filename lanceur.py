@@ -315,8 +315,8 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
             vals = option_values(before, value_lists)
             if vals:
                 raw, hits = vals
-                for v in hits:
-                    yield Completion(f'"{v}"' if " " in v else v, start_position=-len(raw), display=v)
+                for text, v in hits:
+                    yield Completion(text, start_position=-len(raw), display=v)
                 return
             word = re.search(r"(\S*)$", before).group(1)
             if word and not word.startswith("-"):
@@ -502,6 +502,12 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
     def _(event):
         focus_next(event.app, -1)
 
+    @kb.add("space", filter=has_focus(args_box))
+    def _(event):
+        from vues.atelier import espace
+
+        espace(args_box.buffer)
+
     @kb.add("tab", filter=has_focus(args_box))
     def _(event):
         buf = args_box.buffer
@@ -546,7 +552,7 @@ def valeurs_des_options(ctypes, keywords):
 
     return {
         "--tribal": ctypes,
-        "--favoriser-type": CARD_TYPES,
+        "--type": CARD_TYPES,
         "--mot-cle": sorted(set(CARD_TYPES) | set(keywords)),
         "--style": list(STYLES),
     }
