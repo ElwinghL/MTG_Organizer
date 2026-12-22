@@ -8,7 +8,7 @@ la manabase n'est pas concernée.
 """
 
 import re
-from collections import namedtuple
+from typing import NamedTuple
 
 from roles import ROLE_PATTERNS as R
 
@@ -240,8 +240,10 @@ STYLES = {
     ),
 }
 
+
 # motif du coût et de la ligne de type : cherché sur « coût ligne de type », pas sur le texte (theme_hit)
-OnCard = namedtuple("OnCard", "rx")
+class OnCard(NamedTuple):
+    rx: re.Pattern
 
 
 def patterns(names):
