@@ -52,6 +52,9 @@ BRACKET = dict.fromkeys(
 )
 # écart toléré entre le nombre de terrains proposé par la manabase et celui du deck
 ECART_TERRAINS = 3
+# écart toléré, par couleur, entre les sources du deck et celles de la manabase proposée (terrains, rocks, MDFC pour
+# moitié : rap["avant_apres"]) : plus grand écart mesuré le 2026-12-22, Worf blanc +3
+ECART_SOURCES = 3
 # simulation réduite : mêmes calculs, plus rapides ; graine fixe pour des résultats stables
 REGLAGES = ["--sims", "1000", "--iterations", "2000", "--restarts", "2", "--seed", "1"]
 
@@ -68,6 +71,9 @@ def index():
         for c in oracle.values():  # JSON : listes ; l'index partagé a des ensembles
             c["produced"], c["identity"] = set(c["produced"]), set(c["identity"])
         cards = ctrl._cards(oracle)
+        # types de créature de l'index figé, pas ceux qu'un test précédent a chargés d'un petit index (test_atelier
+        # laissait Bear et Goblin : load_creature_types ne recharge pas, et la manabase de Sauron changeait)
+        syn.CREATURE_TYPES.clear()
         syn.load_creature_types(cards, mb.BASIC_TYPE_COLOR)  # comme deck.manabase avant mb.run
         _INDEX.extend((oracle, data["alias"], cards))
     return _INDEX
@@ -134,6 +140,12 @@ class DecksDeReference(unittest.TestCase):
             ECART_TERRAINS,
             f"manabase : {res['lands']} terrains proposés pour {terrains} dans le deck",
         )
+        for m in res["report_json"]["rapport"]["avant_apres"]:
+            self.assertLessEqual(
+                abs(m["apres"] - m["avant"]),
+                ECART_SOURCES,
+                f"manabase : sources {m['nom']} {m['avant']:g} -> {m['apres']:g}",
+            )
         for nom in res["adds"]:
             c = eq.find_card(cards, alias, nom)
             self.assertLessEqual(set(c["identity"]), identite, f"manabase : {nom} hors identité")
