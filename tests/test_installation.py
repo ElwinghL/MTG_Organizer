@@ -71,7 +71,7 @@ class VerificationDuLanceur(unittest.TestCase):
 class Scripts(unittest.TestCase):
     @unittest.skipUnless(shutil.which("sh"), "sh absent")
     def test_installer_sh_syntaxe(self):
-        r = subprocess.run(["sh", "-n", str(RACINE / "installer.sh")], capture_output=True, text=True)
+        r = subprocess.run(["sh", "-n", str(RACINE / "installer.sh")], capture_output=True, text=True, check=False)
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_commande_de_lancement_affichee(self):

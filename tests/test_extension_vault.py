@@ -11,7 +11,9 @@ DOSSIER = Path(__file__).resolve().parent.parent / "outils" / "vscode-liens-vaul
 class LogiqueDesLiens(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node absent : extension non testée")
     def test_node(self):
-        r = subprocess.run(["node", "--test", str(DOSSIER / "test_liens.js")], capture_output=True, text=True)
+        r = subprocess.run(
+            ["node", "--test", str(DOSSIER / "test_liens.js")], capture_output=True, text=True, check=False
+        )
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 

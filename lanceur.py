@@ -178,7 +178,7 @@ def _reexec(python):
     """Relance le lanceur avec l'interpréteur du venv."""
     args = [str(python), str(Path(__file__).resolve())] + sys.argv[1:]
     if os.name == "nt":
-        sys.exit(subprocess.run(args).returncode)
+        sys.exit(subprocess.run(args, check=False).returncode)
     os.execv(str(python), args)
 
 

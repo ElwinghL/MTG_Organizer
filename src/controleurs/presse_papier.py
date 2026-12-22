@@ -26,7 +26,7 @@ def copier(text):
                 if not ps:
                     return False
                 cmd = f"Get-Content -Raw -Encoding UTF8 -LiteralPath '{tmp}' | Set-Clipboard"
-                r = subprocess.run([ps, "-NoProfile", "-Command", cmd], capture_output=True, timeout=20)
+                r = subprocess.run([ps, "-NoProfile", "-Command", cmd], capture_output=True, timeout=20, check=False)
                 return r.returncode == 0
             finally:
                 with contextlib.suppress(OSError):
@@ -37,7 +37,7 @@ def copier(text):
 
         def mac():
             env = dict(os.environ, LC_ALL="en_US.UTF-8")
-            return subprocess.run(["pbcopy"], input=data, env=env, timeout=10).returncode == 0
+            return subprocess.run(["pbcopy"], input=data, env=env, timeout=10, check=False).returncode == 0
 
         if shutil.which("pbcopy"):
             attempts.append(("pbcopy", mac))
@@ -48,7 +48,9 @@ def copier(text):
             ("xsel", ["xsel", "--clipboard", "--input"]),
         ):
             if shutil.which(cmd[0]):
-                attempts.append((tool, lambda c=cmd: subprocess.run(c, input=data, timeout=10).returncode == 0))
+                attempts.append(
+                    (tool, lambda c=cmd: subprocess.run(c, input=data, timeout=10, check=False).returncode == 0)
+                )
 
     def par_tkinter():
         import tkinter as tk

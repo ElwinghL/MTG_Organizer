@@ -106,7 +106,7 @@ def open_keep_focus(url):
     reprend le focus que le navigateur lui vole. Ailleurs (Wayland, pas de xdotool) le navigateur le garde."""
 
     def xdo(*a):
-        return subprocess.run(["xdotool", *a], capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["xdotool", *a], capture_output=True, text=True, check=False).stdout.strip()
 
     win = xdo("getactivewindow") if shutil.which("xdotool") and os.environ.get("DISPLAY") else ""
     if shutil.which("xdg-open"):
