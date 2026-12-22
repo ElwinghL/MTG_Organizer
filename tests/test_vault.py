@@ -903,23 +903,18 @@ class RapportImpressionsJson(unittest.TestCase):
             ],
         }
         # comme l'ancienne lecture du texte : [CHANGÉ] seulement, pas « même set »
-        self.assertEqual(
-            vn.synth_sets({"version": 1, "rapport": r}),
-            "\n".join(
-                [
-                    "- 2 changements, 1 déjà optimales, 0 introuvables",
-                    "- Total : 1 préféré(s) + 2 autre(s) autorisé(s) + 1 banni(s)/repli, 3/3 cartes couvertes.",
-                    "- Sets préférés : SOS (1 carte(s))",
-                    "- Sets autorisés retenus (2) : CMM, LTC",
-                    "- Dernier recours (bannis/repli) : THS (seule option pour 1 carte(s))",
-                    "",
-                    "### Cartes imprimées dans un set banni (aucune alternative)",
-                    "",
-                    "- A → (THS) 68",
-                ]
-            )
-            + "\n",
-        )
+        attendu = [
+            "- 2 changements, 1 déjà optimales, 0 introuvables",
+            "- Total : 1 préféré(s) + 2 autre(s) autorisé(s) + 1 banni(s)/repli, 3/3 cartes couvertes.",
+            "- Sets préférés : SOS (1 carte(s))",
+            "- Sets autorisés retenus (2) : CMM, LTC",
+            "- Dernier recours (bannis/repli) : THS (seule option pour 1 carte(s))",
+            "",
+            "### Cartes imprimées dans un set banni (aucune alternative)",
+            "",
+            "- A → (THS) 68",
+        ]
+        self.assertEqual(vn.synth_sets({"version": 1, "rapport": r}), "\n".join(attendu) + "\n")
 
     def test_version_inconnue_arrete(self):
         import json
