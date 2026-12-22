@@ -2,14 +2,18 @@
 lancements, les rapports, la config et le source, récupère les rulings, et écrit les notes que vault_obsidian rend."""
 
 import argparse
+import io
 import json
 import shutil
+import subprocess
 import sys
+import tarfile
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import doc_projet as dp
 import vault_obsidian as vo
 from controleurs import config, donnees
 from controleurs.donnees import ROOT
@@ -285,10 +289,11 @@ def card_refs(paths):
     return out
 
 
-def code_notes(paths, tests=()):
-    """{module: note Code/<module>.md} lues dans le source : docstring, modules du projet importés
-    (liens [[Code/...]] entre notes de code seulement : un îlot à part des decks dans le graphe),
-    fonctions et classes de premier niveau, fichiers de tests qui importent le module."""
+def code_notes(paths, tests=(), tete=()):
+    """{module: note Projet/Code/<module>.md} lues dans le source : docstring, modules du projet importés
+    (liens [[Projet/Code/...]] entre notes de code seulement : un îlot à part des decks dans le graphe),
+    fonctions et classes de premier niveau, fichiers de tests qui importent le module. tete : lignes mises sous
+    les propriétés de chaque note (avertissement daté de la CI)."""
     import ast
     import re
 
@@ -319,9 +324,12 @@ def code_notes(paths, tests=()):
             f'fichier: "{rel}"',
             "---",
             "",
+            *tete,
             f"# {m}",
             "",
             f"`{rel}`",
+            "",
+            f"Voir aussi : [[{dp.DOSSIER}/Couverture|couverture des tests]], [[{dp.DOSSIER}/Qualite|qualité du code]]",
             "",
             "```text",
             doc,
@@ -330,7 +338,7 @@ def code_notes(paths, tests=()):
         ]
         deps = sorted((imported(tree) & trees.keys()) - {m})
         if deps:
-            L += ["## Utilise", ""] + [f"- [[Code/{d}|{d}]]" for d in deps] + [""]
+            L += ["## Utilise", ""] + [f"- {dp.lien_module(d, trees)}" for d in deps] + [""]
         defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
         if defs:
             L += ["## Fonctions et classes", ""]
@@ -351,9 +359,8 @@ def code_notes(paths, tests=()):
         "tags: [code, index]",
         "---",
         "",
+        *tete,
         "# Code du projet",
-        "",
-        "Notes générées depuis le source à chaque passage de vault_obsidian.py : ne pas les modifier à la main.",
         "",
         "| Module | Rôle |",
         "|---|---|",
@@ -361,21 +368,40 @@ def code_notes(paths, tests=()):
     for m, (p, tree) in trees.items():
         first = (ast.get_docstring(tree) or "").strip().split("\n")[0]
         first = re.sub(rf"^{re.escape(p.name)}\s*\S\s*", "", first)  # « tts.py — prépare... » -> « prépare... »
-        idx.append(f"| [[Code/{m}\\|{m}]] | {first} |")
+        idx.append(f"| {dp.lien_module(m, trees, table=True)} | {first} |")
     notes["Index du code"] = "\n".join(idx + [""])
     return notes
 
 
-def write_code_notes(vault):
-    d = vault / "Code"
-    d.mkdir(parents=True, exist_ok=True)
-    notes = code_notes(code_files(), sorted((ROOT / "tests").glob("test_*.py")))
-    for old in d.glob("*.md"):  # module supprimé ou renommé
-        if old.stem not in notes:
-            old.unlink()
-    for m, txt in notes.items():
-        (d / f"{m}.md").write_text(txt, encoding="utf-8")
-    print(f"{len(notes)} note(s) de code dans {lien(d)}")
+# dépôt git d'où la doc est récupérée (les tests le remplacent : jamais de réseau)
+DOC_DEPOT = ROOT
+
+
+def recopie_doc(vault):
+    """Remplace <vault>/Projet/ par la branche doc que la CI publie après chaque push dans main (README, notes du
+    code, couverture, qualité). Sans réseau, ou avant la première publication, la recopie est sautée avec un
+    message et la doc déjà présente reste."""
+    git = ["git", "-C", str(DOC_DEPOT)]
+    try:
+        subprocess.run([*git, "fetch", "-q", "origin", "doc"], check=True, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        detail = (getattr(e, "stderr", None) or str(e)).strip()
+        print(f"Documentation du projet non recopiée (git fetch origin doc : {detail}) : {dp.DOSSIER}/ gardé tel quel")
+        return
+    archive = subprocess.run([*git, "archive", "--format=tar", "FETCH_HEAD"], check=True, capture_output=True).stdout
+    d, neuf, ancien = (vault / n for n in (dp.DOSSIER, f".{dp.DOSSIER}.neuf", f".{dp.DOSSIER}.ancien"))
+    for p in (neuf, ancien):  # recopie précédente interrompue
+        if p.exists():
+            shutil.rmtree(p)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as t:
+        t.extractall(neuf, filter="data")
+    # l'ancien est mis de côté avant l'échange : si un renommage échoue, la doc précédente reste sur le disque
+    if d.exists():
+        d.rename(ancien)
+    neuf.rename(d)
+    if ancien.exists():
+        shutil.rmtree(ancien)
+    print(f"Documentation du projet recopiée dans {lien(d)}")
 
 
 def _write_notes(d, notes):
@@ -432,7 +458,7 @@ def parser():
     ap.add_argument(
         "--reset",
         action="store_true",
-        help="Efface tout le vault généré (Decks, Cartes, Mots-cles, Types, Types-creatures, Code) et le "
+        help="Efface tout le vault généré (Decks, Cartes, Mots-cles, Types, Types-creatures) et le "
         "reconstruit de zéro depuis decklist/ (confirmation demandée)",
     )
     ap.add_argument("--oui", action="store_true", help="Avec --reset : sans confirmation")
@@ -478,7 +504,6 @@ def main(argv=None):
             vroot / "Mots-cles",
             vroot / "Types",
             vroot / "Types-creatures",
-            vroot / "Code",
         ]
         if args.reset_historique:
             gen.append(vroot / ".historique.jsonl")
@@ -740,6 +765,8 @@ def main(argv=None):
         if args.rulings:
             donnees.ecrire_texte(rcache_p, json.dumps(rcache, ensure_ascii=False))
         print(f"{len(written)} note(s) de carte dans {lien(vault / 'Cartes')}")
-    write_code_notes(vault)
+    if (vault / "Code").is_dir():  # notes du code générées en local avant Projet/ : remplacées par Projet/Code/
+        shutil.rmtree(vault / "Code")
+    recopie_doc(vault)
     write_graph_colors(vault)
     write_graph_startup(vault)

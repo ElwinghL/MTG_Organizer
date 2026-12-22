@@ -29,6 +29,8 @@ from controleurs import vault
 
 vault.VAULT_DIR = _CONFIG_TESTS / "vault"
 vault.RAPPORTS_DIRS = (_CONFIG_TESTS / "rapports",)
+# doc du projet : récupérée depuis un dépôt absent, la recopie est sautée (jamais de réseau)
+vault.DOC_DEPOT = _CONFIG_TESTS / "depot"
 # historique du lanceur, aussi écrit par deck.log (relance, lanceur) : jamais le vrai
 from controleurs import deck
 

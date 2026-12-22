@@ -1,0 +1,146 @@
+"""Documentation du projet pour vault/Projet/ : notes de couverture et de qualité lues dans des rapports factices,
+entrée doc, recopie de la branche doc dans le vault (dépôts git locaux : jamais de réseau)."""
+
+import io
+import json
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+import aide
+
+import doc_projet as dp
+from controleurs import doc
+from controleurs import vault as cv
+
+
+class Notes(unittest.TestCase):
+    def test_couverture_moins_couvert_d_abord_et_liens(self):
+        n = dp.note_couverture(77.2, [("manabase", 90.0, 12), ("atelier", 35.4, 253)], "abcdef1234", "2026-12-22")
+        self.assertIn("commit abcdef1, 2026-12-22", n)  # avertissement daté en tête
+        self.assertIn("Total : **77 %**", n)
+        self.assertLess(n.index("atelier"), n.index("manabase"))
+        self.assertIn("| [[Projet/Code/atelier\\|atelier]] | 35 % | 253 |", n)
+
+    def test_qualite_fichier_sans_note_en_texte_et_pipe_echappe(self):
+        n = dp.note_qualite(
+            [("tests/test_x.py", 3, "F401", "`os` imported but unused"), ("manabase", 7, "B006", "a | b")],
+            {"manabase"},
+            "abc",
+            "2026-12-22",
+        )
+        self.assertIn("2 avertissement(s)", n)
+        self.assertIn("| `tests/test_x.py` | 3 | F401 |", n)
+        self.assertIn("| [[Projet/Code/manabase\\|manabase]] | 7 | B006 | a \\| b |", n)
+
+    def test_qualite_sans_avertissement(self):
+        self.assertIn("Aucun avertissement", dp.note_qualite([], set(), "abc", "2026-12-22"))
+
+
+class EntreeDoc(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = Path(d.name)
+        cov = {
+            "totals": {"percent_covered": 80.0},
+            "files": {"src/doc_projet.py": {"summary": {"percent_covered": 100.0, "missing_lines": 0}}},
+        }
+        (self.tmp / "cov.json").write_text(json.dumps(cov), encoding="utf-8")
+        ruff = [
+            {
+                "filename": str(aide.RACINE / "tests" / "test_x.py"),
+                "location": {"row": 1},
+                "code": "F401",
+                "message": "m",
+            }
+        ]
+        (self.tmp / "ruff.json").write_text(json.dumps(ruff), encoding="utf-8")
+
+    def lancer(self, sortie):
+        argv = [
+            "--sortie",
+            str(sortie),
+            "--coverage",
+            str(self.tmp / "cov.json"),
+            "--ruff",
+            str(self.tmp / "ruff.json"),
+            "--commit",
+            "abc1234",
+            "--date",
+            "2026-12-22",
+        ]
+        with redirect_stdout(io.StringIO()):
+            doc.main(argv)
+
+    def test_ecrit_readme_code_couverture_qualite(self):
+        out = self.tmp / "doc"
+        self.lancer(out)
+        self.assertTrue((out / "README.md").read_text(encoding="utf-8").startswith("---\ntags: [code, readme]"))
+        self.assertIn("[[Projet/Code/doc_projet\\|doc_projet]] | 100 %", (out / "Couverture.md").read_text("utf-8"))
+        self.assertIn("| `tests/test_x.py` | 1 | F401 | m |", (out / "Qualite.md").read_text("utf-8"))
+        note = (out / "Code" / "controleurs.doc.md").read_text(encoding="utf-8")
+        self.assertIn("commit abc1234, 2026-12-22", note)
+        self.assertIn("[[Projet/Couverture|couverture des tests]]", note)
+        self.assertTrue((out / "Code" / "Index du code.md").exists())
+
+    def test_dossier_non_vide_refuse(self):
+        (self.tmp / "doc").mkdir()
+        (self.tmp / "doc" / "ancien.md").write_text("x", encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            self.lancer(self.tmp / "doc")
+
+
+def git(*args, cwd):
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True, capture_output=True
+    )
+
+
+class RecopieDansLeVault(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        tmp = Path(d.name)
+        self.source, self.depot, self.vault = tmp / "source", tmp / "depot", tmp / "vault"
+        for p in (self.source, self.depot):
+            p.mkdir()
+            git("init", "-q", cwd=p)
+        git("checkout", "-q", "-b", "doc", cwd=self.source)
+        (self.source / "Code").mkdir()
+        (self.source / "Code" / "m.md").write_text("note m", encoding="utf-8")
+        git("add", ".", cwd=self.source)
+        git("commit", "-q", "-m", "doc", cwd=self.source)
+        git("remote", "add", "origin", str(self.source), cwd=self.depot)
+        (self.vault / "Projet").mkdir(parents=True)
+        (self.vault / "Projet" / "ancienne.md").write_text("modifiée à la main", encoding="utf-8")
+        self.addCleanup(setattr, cv, "DOC_DEPOT", cv.DOC_DEPOT)
+        cv.DOC_DEPOT = self.depot
+
+    def recopier(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            cv.recopie_doc(self.vault)
+        return out.getvalue()
+
+    def test_remplace_projet_en_entier(self):
+        self.recopier()
+        fichiers = sorted(p.relative_to(self.vault).as_posix() for p in self.vault.rglob("*") if p.is_file())
+        self.assertEqual(fichiers, ["Projet/Code/m.md"])
+
+    def test_hors_ligne_projet_garde(self):
+        git("remote", "set-url", "origin", str(self.source.parent / "absent"), cwd=self.depot)
+        self.assertIn("non recopiée", self.recopier())
+        self.assertTrue((self.vault / "Projet" / "ancienne.md").exists())
+
+    def test_git_absent_projet_garde(self):
+        with mock.patch.object(subprocess, "run", side_effect=FileNotFoundError("git")):
+            self.assertIn("non recopiée", self.recopier())
+        self.assertTrue((self.vault / "Projet" / "ancienne.md").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
