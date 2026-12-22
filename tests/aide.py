@@ -19,6 +19,10 @@ from controleurs import config
 _CONFIG_TESTS = Path(tempfile.mkdtemp(prefix="mtg_tests_config_"))
 atexit.register(shutil.rmtree, _CONFIG_TESTS, True)
 config.CONFIG_FILE = _CONFIG_TESTS / "sets_config.json"
+# fiches des decks et commandants : vault.deck_commander les lit sans patch (tests du vault, de tts, de l'aperçu) ;
+# absents ici, la suite ne dépend jamais des vrais
+config.DECKS_FILE = _CONFIG_TESTS / "decks.json"
+config.COMMANDERS_FILE = _CONFIG_TESTS / "commandants.json"
 
 # écrans interactifs : prompt_toolkit n'est installé que dans le venv du lanceur ; hors venv, ces tests sautent
 PT = importlib.util.find_spec("prompt_toolkit") is not None

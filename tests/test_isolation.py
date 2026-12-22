@@ -1,0 +1,15 @@
+"""La suite ne lit ni n'écrit jamais la configuration de l'utilisateur (config/ du dépôt) : aide.py la redirige."""
+import unittest
+
+import aide
+
+from controleurs import config
+
+
+class ConfigDesTests(unittest.TestCase):
+    def test_fichiers_de_config_dans_le_dossier_temporaire(self):
+        for nom in ("CONFIG_FILE", "DECKS_FILE", "COMMANDERS_FILE"):
+            with self.subTest(fichier=nom):
+                f = getattr(config, nom)
+                self.assertEqual(f.parent, aide._CONFIG_TESTS)
+                self.assertNotEqual(f.parent, aide.RACINE / "config")
