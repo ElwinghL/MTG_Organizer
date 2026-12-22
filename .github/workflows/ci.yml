@@ -52,8 +52,7 @@ jobs:
           jq -n --argjson n "$n" '{schemaVersion: 1, label: "ruff",
                message: (if $n == 0 then "propre" else "\($n) avertissement\(if $n > 1 then "s" else "" end)" end),
                color: (if $n == 0 then "brightgreen" else "orange" end)}' > badges/ruff.json
-      - name: ruff format (non bloquant jusqu'au reformatage du dépôt)
-        continue-on-error: true
+      - name: ruff format (bloquant, un fichier non formaté fait échouer la CI)
         run: ruff format --check src lanceur.py tests
       - uses: actions/upload-artifact@v7
         with:

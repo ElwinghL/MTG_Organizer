@@ -1,5 +1,5 @@
 # ruff check : règles choisies ci-dessous ; les « # noqa » sont respectés.
-# ruff format : reformatage du dépôt après la fusion de decks-defauts dans main, d'ici là non bloquant en CI.
+# ruff format : bloquant en CI (ruff format --check), comme ruff check.
 # Exclusions : celles par défaut de ruff, et .gitignore (.venv, données utilisateur) : rien à ajouter.
 line-length = 120
 # version de la CI (décision de l'utilisateur) ; aucune version minimale n'est déclarée ailleurs
