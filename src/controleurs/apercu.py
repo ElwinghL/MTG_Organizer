@@ -250,7 +250,7 @@ def make_server(first, find, pindex, port, tok):
                     hs.apply_config(cfg)
                     sets = ap.card_prints(card, pindex, cfg)
                 return self._json(sets)
-            self._send(404, "introuvable", "text/plain")
+            return self._send(404, "introuvable", "text/plain")
 
         def _post(self):
             if self.headers.get("X-Token") != token:
@@ -312,7 +312,7 @@ def make_server(first, find, pindex, port, tok):
                     )
             except (ValueError, KeyError, TypeError) as e:
                 return self._send(400, str(e), "text/plain")
-            self._send(404, "introuvable", "text/plain")
+            return self._send(404, "introuvable", "text/plain")
 
     for p in range(port, port + 20):
         try:
