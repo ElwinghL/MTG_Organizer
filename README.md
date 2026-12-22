@@ -270,7 +270,7 @@ Il teste chaque accès sans rien télécharger, vérifie que les champs de carte
 
 ## Tests
 
-Outils de développement (`coverage`, `ruff`, `pyflakes`) : installés dans `.venv/` par le script d'installation (`requirements.txt`).
+Outils de développement (`coverage`, `ruff`) : installés dans `.venv/` par le script d'installation (`requirements.txt`).
 - Tests : `python3 -m unittest discover -s tests -t tests` (hors ligne, bibliothèque standard).
 - Couverture : `.venv/bin/coverage run -m unittest discover -s tests -t tests`, puis `.venv/bin/coverage report` (ou `coverage html`, rapport dans htmlcov/).
 - Propreté : `.venv/bin/ruff check src lanceur.py tests` ; formatage : `.venv/bin/ruff format src lanceur.py tests`.
