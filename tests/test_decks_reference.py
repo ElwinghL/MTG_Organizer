@@ -129,11 +129,11 @@ class DecksDeReference(unittest.TestCase):
             with self.subTest(deck=fichier):
                 self.verifier(fichier, commandant)
 
-    # défaut 1 du TODO (« Decks de référence : défauts relevés ») : retirer l'attente d'échec une fois corrigé
-    @unittest.expectedFailure
     def test_decks_bracket_5_gardent_fetchs_et_doubles_non_engages(self):
         # decks de tournoi : leurs fetchlands et doubles terrains non engagés sont les meilleurs terrains possibles ;
-        # mesuré : la manabase les remplace par des basiques et des terrains lents (Arcane Sanctum, Grand Coliseum)
+        # mesuré avant le garde-fou : la manabase les remplaçait par des basiques et des terrains lents. Un retrait
+        # par terrain imposé ajouté reste permis (Urborg et Bojuka Bog dans un deck noir sans place libre :
+        # décision de l'utilisateur)
         _, alias, cards = index()
         for fichier, commandant in DECKS[:3]:
             with self.subTest(deck=fichier):
@@ -142,7 +142,10 @@ class DecksDeReference(unittest.TestCase):
                 rapides = [c["name"] for c in retires
                            if ((fs := mb.fetch_spec(c)) and not fs["slow"])
                            or (len(c["produced"] & set("WUBRG")) >= 2 and mb.tapped_status(c) == "untapped")]
-                self.assertEqual(rapides, [], "manabase : fetchlands ou doubles terrains non engagés retirés")
+                imposes = [n for n, _ in res["imposed"] if n in res["adds"]]
+                self.assertLessEqual(len(rapides), len(imposes),
+                                     f"manabase : fetchlands ou doubles non engagés retirés {rapides}, "
+                                     f"terrains imposés ajoutés {imposes}")
 
 
 if __name__ == "__main__":
