@@ -406,10 +406,13 @@ def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw
     """[{"name", "cats", "rank"}] : excédents d'abord, puis de quoi faire n_needed places sans faire
     passer une catégorie sous son minimum (plancher ROOM_FLOOR s'il y en a un), pour chacune des catégories
     de la carte. Cartes à une seule fonction d'abord (cœur en dernier), puis à plusieurs fonctions.
-    keep : noms en minuscules des cartes du cœur de ce deck (touche c), jamais retirées."""
+    keep : noms en minuscules des cartes du cœur de ce deck (touche c), jamais retirées. Game Changers du deck
+    jamais retirés."""
     cand = []
     for _q, c in deck:
-        if not _counted(c, cmds) or is_land_card(c) or c["name"].lower() in keep:
+        # Game Changer : choix délibéré, il coûte un bracket ; son rang EDHREC, médiocre pour l'accélération des
+        # decks de tournoi, le faisait partir en premier
+        if not _counted(c, cmds) or is_land_card(c) or c["name"].lower() in keep or c.get("gc"):
             continue
         cats = categories(c, themes, impulse_draw)
         cand.append((cats, c))

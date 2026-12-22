@@ -136,6 +136,9 @@ class DecksDeReference(unittest.TestCase):
             self.assertLessEqual(set(c["identity"]), identite, f"équilibrage : {a['name']} hors identité")
             self.assertFalse(c["gc"], f"équilibrage : {a['name']} est un Game Changer")
             self.assertFalse(mb.is_land(c), f"équilibrage : terrain {a['name']} proposé")
+        # mesuré avant la règle : Lion's Eye Diamond et les Mox de Kraum, Game Changers, partaient en excédent de ramp
+        gc = [r["name"] for r in retraits if (c := eq.find_card(cards, alias, r["name"])) and c["gc"]]
+        self.assertFalse(gc, f"équilibrage : Game Changers du deck retirés {gc}")
         self.signaux.append(
             f"{path.stem} : manabase {sum(res['cuts'].values())} terrain(s) changé(s), "
             f"équilibrage {len(retraits)} retrait(s) : {', '.join(r['name'] for r in retraits)}"
