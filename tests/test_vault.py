@@ -752,8 +752,8 @@ class EcrituresSuresDuVault(unittest.TestCase):
 
 
 class HistoriqueDuVault(unittest.TestCase):
-    """Historiques et mémoire du lanceur : absents, on fait sans ; présents mais cassés, arrêt avec le chemin.
-    Avant : les lignes illisibles étaient sautées et un lanceur.json cassé ignoré, sans le dire."""
+    """Historiques : absents, on fait sans ; présents mais cassés, arrêt avec le chemin (avant : les lignes
+    illisibles étaient sautées sans le dire)."""
     def setUp(self):
         import os
         import tempfile
@@ -790,14 +790,7 @@ class HistoriqueDuVault(unittest.TestCase):
             cv.load_history(self.deck)
         self.assertIn(f"{p}, ligne 2 illisible", str(e.exception.code))
 
-    def test_memoire_du_lanceur_lue(self):
+    def test_memoire_de_l_ancien_menu_plus_lue(self):
+        # la fiche (config/decks.json) la remplace ; lue, elle redonnait d'anciennes options au deck
         self.ecrire("config/lanceur.json", '{"memo_decks": {"D.txt": {"manabase.py": "--landfall"}}}')
-        self.assertEqual([e["cmd"] for e in cv.load_history(self.deck)], [["python", "manabase.py", "D.txt", "--landfall"]])
-
-    def test_memoire_du_lanceur_cassee_arrete(self):
-        for texte in ("{coupé", '{"memo_decks": []}'):
-            with self.subTest(texte=texte):
-                p = self.ecrire("config/lanceur.json", texte)
-                with self.assertRaises(SystemExit) as e:
-                    cv.load_history(self.deck)
-                self.assertIn(f"Mémoire du lanceur illisible : {p}", str(e.exception.code))
+        self.assertEqual(cv.load_history(self.deck), [])

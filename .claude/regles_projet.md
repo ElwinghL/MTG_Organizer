@@ -1,5 +1,5 @@
 ## Running the program (ESSENTIAL)
-- `lanceur.py` is the only entry point: the menu, or `lanceur.py <entry> [options]` without the menu (entries: `src/controleurs/entrees.py`). No file in `src/` runs on its own (`tests/test_lanceur_dossiers.py` checks it).
+- `lanceur.py` is the only entry point: the atelier (TUI), or `lanceur.py <entry> [options]` without it (entries: `src/controleurs/entrees.py`). No file in `src/` runs on its own (`tests/test_lanceur_dossiers.py` checks it).
 - When running entries manually (chaine, homogeneise, equilibrage, tts), ALWAYS pass `--no-clipboard` (relance adds it itself; manabase never copies). Without it, xclip stays alive holding the output pipe and the command never returns.
 
 ## Data flow

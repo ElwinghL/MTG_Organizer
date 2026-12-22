@@ -2,7 +2,6 @@
 lancements, les rapports, la config et le source, récupère les rulings, et écrit les notes que vault_obsidian rend."""
 import argparse
 import json
-import shlex
 import shutil
 import sys
 import urllib.error
@@ -36,10 +35,11 @@ def moxfield_links(config_dir, set_stem=None, set_url=None):
 
 
 def deck_commander(stem, explicit, cmd_mana, oracle, find):
-    """([noms], [cartes]) des commandants (un, ou deux partenaires « A ; B ») : donnés, sinon --commander du dernier
-    lancement de manabase (historique), sinon rapports/<deck>.manabase.json, sinon config/commandants.json.
+    """([noms], [cartes]) des commandants (un, ou deux partenaires « A ; B ») : donnés, sinon la fiche du deck
+    (config/decks.json), sinon --commander du dernier lancement de manabase (historique), sinon
+    rapports/<deck>.manabase.json, sinon config/commandants.json.
     Un nom partiel est complété (« Arzakon ») ; [cartes] ne garde que les commandants trouvés."""
-    commander = explicit
+    commander = explicit or " ; ".join(config.load_decks().get(stem, {}).get("commandant", []))
     if not commander and cmd_mana:
         _, o = vo.split_cmd(cmd_mana["cmd"])
         commander = next((v for k, v in o if k == "--commander"), None)
@@ -91,22 +91,8 @@ def load_history(deck_file, vault_dir=ROOT / "vault"):
     for p in {hist, Path(vault_dir) / ".historique.jsonl"}:
         out += [e for e in donnees.lire_historique(p)
                 if any(Path(a).name == Path(deck_file).name for a in e.get("cmd", []))]
+    # la mémoire de l'ancien menu (config/lanceur.json) n'est plus lue : la fiche du deck (decks.json) la remplace
     uniq = {(e["date"], tuple(e["cmd"])): e for e in out}
-    if not uniq:                              # decks antérieurs au journal : mémoire du lanceur
-        for sp in (ROOT / "config" / "lanceur.json", Path("config") / "lanceur.json"):
-            if sp.exists():            # absent : premier lancement, rien à reprendre ; présent mais cassé : arrêt
-                try:
-                    st = json.loads(sp.read_text(encoding="utf-8"))
-                    memo = st.get("memo_decks", {}).get(Path(deck_file).name, {})
-                    lignes = {script: shlex.split(argline or "") for script, argline in memo.items()}
-                except (OSError, UnicodeDecodeError, ValueError, AttributeError) as e:
-                    sys.exit(f"Mémoire du lanceur illisible : {sp} ({e}). Corrige ou supprime ce fichier, puis relance.")
-                break
-        else:
-            lignes = {}
-        for script, args in lignes.items():
-            if script.endswith(".py"):
-                uniq[("0", script)] = {"date": "mémoire du lanceur", "cmd": ["python", script, Path(deck_file).name] + args}
     return sorted(uniq.values(), key=lambda e: e["date"])
 
 

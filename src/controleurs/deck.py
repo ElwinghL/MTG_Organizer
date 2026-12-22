@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 import equilibrage as eq
+import fiche
 import homogeneise_sets as hs
 import manabase as mb
 import styles
@@ -413,9 +414,9 @@ DROP = {"--no-vault", "--no-homogeneise", "--no-clipboard",      # chaîne compl
 RELANCE_DOC = """Relance la chaîne complète (manabase -> équilibrage -> impressions -> vault Obsidian) sur TOUS les
 decks de decklist/.
 
-Pour chaque deck, reprend les options du dernier lancement de la chaîne (ou de la manabase, qui la portait avant)
-enregistré dans vault/.historique.jsonl (commandant, --gate, --sans-basiques, --sans-degats...). Un deck sans
-historique est relancé sans option (le commandant est alors déduit par la manabase) et signalé dans le récapitulatif.
+Pour chaque deck, reprend les options de sa fiche (config/decks.json : commandant, buts, --gate, --sans-basiques...,
+réglés dans l'atelier). Un deck sans fiche reprend celles de son dernier lancement (vault/.historique.jsonl), sinon
+aucune (le commandant est alors déduit par la manabase) ; signalé dans la liste. Sans config/decks.json : arrêt.
 
   --seulement / --sauf   filtre sur le nom du deck (sans .txt, sous-chaîne, insensible à la casse)
   --dry                  affiche les commandes sans rien lancer
@@ -519,15 +520,23 @@ def relance(argv):
     if not decks:
         print("Aucun deck à traiter dans decklist/.")
         return 1
+    if not config.DECKS_FILE.exists():
+        # sans fiches, tous les decks repartiraient sans option et decklist/ et le vault seraient réécrits ainsi
+        sys.exit(f"{config.DECKS_FILE} absent : ouvre l'atelier (lanceur.py) ou lance « lanceur.py fiches » d'abord.")
+    fiches = config.load_decks()
     hist = load_history()
     extra = shlex.split(a.opts)
     plan = []
     for d in decks:
-        opts = last_manabase(hist, d)
-        plan.append((d, opts, merge_options(opts or [], extra)))
+        if d.stem in fiches:
+            opts, tag = fiche.options(fiches[d.stem]), ""
+        else:                # deck arrivé après la migration : son dernier lancement vaut mieux que rien
+            opts = last_manabase(hist, d)
+            tag = ("   [sans fiche : options de l'historique]" if opts is not None
+                   else "   [ni fiche ni historique : options par défaut]")
+        plan.append((d, tag, merge_options(opts or [], extra)))
     print(f"{len(plan)} deck(s) à relancer (chaîne complète) :\n")
-    for d, opts, full in plan:
-        tag = "" if opts is not None else "   [aucun historique : options par défaut]"
+    for d, tag, full in plan:
         print(f"  • {d.stem:<40} {' '.join(shlex.quote(x) for x in full)}{tag}")
     if a.dry:
         return 0

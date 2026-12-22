@@ -1,27 +1,12 @@
 import contextlib
 import importlib.util
 import io
-import tempfile
 import unittest
-from pathlib import Path
-from unittest import mock
 
 from aide import RACINE
 
 
-class DossiersDesDecks(unittest.TestCase):
-    def test_dossiers_proposes_par_script(self):
-        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
-        la = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(la)
-        dirs = {s["entree"]: la.deck_dirs(s) for s in la.SCRIPTS if s["deck"]}
-        self.assertEqual(dirs["vault"], ("decklist",))
-        self.assertEqual(dirs["homogeneise"], ("decklist", "originaux"))
-        self.assertEqual(dirs["manabase"], ("originaux", "decklist"))
-        self.assertEqual(dirs["chaine"], ("originaux",))
-        hs = next(s for s in la.SCRIPTS if s["entree"] == "homogeneise")
-        self.assertIn("--illustration", {o for o, *_ in la.options(hs)})
-
+class EntreesDuLanceur(unittest.TestCase):
     def test_aucun_script_lancable_dans_src(self):
         # seule entrée : lanceur.py ; chaque entrée du menu est servie par controleurs/entrees.py
         from controleurs.entrees import ENTREES
@@ -41,16 +26,19 @@ class DossiersDesDecks(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(la)
-        self.assertEqual(sorted(PARSEURS), sorted(s["entree"] for s in la.SCRIPTS))
+        import atelier as at
+        # chaque entrée est un outil du menu Outils ou une action de la fiche de deck
+        self.assertEqual(sorted(PARSEURS), sorted({s["entree"] for s in la.SCRIPTS}
+                                                  | {e for e, _l in at.ACTIONS.values()}))
         # --help sans menu doit nommer l'entrée, sinon l'usage affiché (« lanceur.py [-h] ») ne se lance pas
         self.assertEqual({e: f().prog for e, f in PARSEURS.items() if f},
                          {e: f"lanceur.py {e}" for e, f in PARSEURS.items() if f})
-        par = {s["entree"]: la.options(s) for s in la.SCRIPTS}
+        par = {e: la.options({"entree": e}) for e in PARSEURS}
         for entree, opts in par.items():
             self.assertEqual([o for o, _a, aide, _r in opts if not aide.strip()], [], entree)   # aucune aide vide
         noms = {e: [o for o, *_ in opts] for e, opts in par.items()}
         for e in ("chaine", "manabase"):
-            self.assertNotIn("--interactif", noms[e])      # ajouté par build_command
+            self.assertNotIn("--interactif", noms[e])      # ajouté par l'atelier (atelier.commande)
             self.assertNotIn("--nom", noms[e])             # option interne, masquée
         self.assertIn("--interactif", noms["equilibrage"])
         self.assertEqual(noms["chaine"][:len(noms["manabase"])], noms["manabase"])    # la chaîne les passe à la manabase
@@ -87,8 +75,6 @@ class DossiersDesDecks(unittest.TestCase):
 
     def test_erreur_inattendue_retour_au_menu(self):
         # un bug dans une entrée : diagnostic et trace, code 1, le menu reprend (pas de sortie du lanceur)
-        import contextlib
-        import io
 
         from controleurs.entrees import ENTREES
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
@@ -105,44 +91,6 @@ class DossiersDesDecks(unittest.TestCase):
             self.assertEqual(la.run_entry(["tts", "Deck"]), 1)
         self.assertIn("Entrée « tts » : erreur inattendue, KeyError : 'prints'", err.getvalue())
         self.assertIn("Traceback", err.getvalue())
-
-class EtatDuLanceur(unittest.TestCase):
-    def setUp(self):
-        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
-        self.la = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.la)
-
-    def test_echec_d_ecriture_averti_sans_arret(self):
-        # avant : except Exception: pass, les options mémorisées se perdaient sans un mot
-        from controleurs import donnees
-        err = io.StringIO()
-        with mock.patch.object(donnees, "ecrire_texte", side_effect=OSError("disque plein")), \
-                contextlib.redirect_stderr(err):
-            self.la.save_state({"deck": "X", "_cache": 1})
-        self.assertIn("non enregistré", err.getvalue())
-        self.assertIn("disque plein", err.getvalue())
-
-    def charger(self, etat):
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "lanceur.json"
-            if etat is not None:
-                p.write_text(etat, encoding="utf-8")
-            err = io.StringIO()
-            with mock.patch.object(self.la, "STATE_FILE", p), contextlib.redirect_stderr(err):
-                return self.la.load_state(), err.getvalue()
-
-    def test_etat_illisible_averti(self):
-        # avant : un lanceur.json cassé était ignoré sans un mot
-        for texte in ("{coupé", "[]"):
-            with self.subTest(texte):
-                etat, err = self.charger(texte)
-                self.assertEqual(etat, {})
-                self.assertIn("illisible", err)
-
-    def test_etat_absent_ou_lu(self):
-        self.assertEqual(self.charger(None), ({}, ""))
-        self.assertEqual(self.charger('{"deck": "D"}'), ({"deck": "D"}, ""))
-
 
 if __name__ == "__main__":
     unittest.main()

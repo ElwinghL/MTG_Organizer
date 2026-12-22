@@ -1,18 +1,17 @@
 """Chaîne de controleurs/deck.py (manabase -> équilibrage -> manabase refaite -> homogénéisation) : options passées
 à la manabase, ordre des étapes (étapes et équilibrage remplacés par des faux), reprise par la relance de tous les
-decks et migration des options mémorisées du lanceur (avant la chaîne, « Mana base » la portait)."""
+decks."""
 import contextlib
-import importlib.util
 import io
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
-from aide import RACINE
+import aide  # noqa: F401  (met src/ dans sys.path)
 
+from controleurs import config, donnees
 from controleurs import deck as chaine
-from controleurs import donnees
 
 
 class Options(unittest.TestCase):
@@ -206,24 +205,6 @@ class Reprise(unittest.TestCase):
         self.assertEqual(chaine.last_manabase(hist, Path("decklist/Deck.txt")), ["--landfall"])
         self.assertEqual(chaine.last_manabase(hist[:1], Path("decklist/Deck.txt")), ["--gate"])
 
-    def test_lanceur_memoire_de_mana_base_passe_a_la_chaine(self):
-        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
-        la = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(la)
-        state = {"memo_decks": {"Deck.txt": {"manabase.py": '--commander "Chef X" --favoriser-type instant '
-                                                            '--cout-min 4 --gate --no-vault'},
-                                "Autre.txt": {"manabase.py": "--gate", "chaine.py": "--landfall",
-                                              "homogeneise_sets.py": "--illustration chat"}}}
-        memo = la.migrate_memo(state)["memo_decks"]
-        self.assertEqual(memo["Deck.txt"]["chaine"],
-                         '--commander "Chef X" --favoriser-type instant --cout-min 4 --gate --no-vault')
-        self.assertEqual(memo["Deck.txt"]["manabase"], "--commander 'Chef X' --gate")
-        self.assertEqual(memo["Autre.txt"]["chaine"], "--landfall")      # déjà mémorisée : gardée
-        # avant la refonte, rangées sous le nom du script : désormais sous celui de l'entrée
-        self.assertEqual(memo["Autre.txt"], {"manabase": "--gate", "chaine": "--landfall",
-                                             "homogeneise": "--illustration chat"})
-
-
 
 class RelanceDeTousLesDecks(unittest.TestCase):
     def setUp(self):
@@ -232,19 +213,22 @@ class RelanceDeTousLesDecks(unittest.TestCase):
         (root / "decklist").mkdir()
         for nom in ("A", "B"):
             (root / "decklist" / f"{nom}.txt").write_text("1 Forest\n", encoding="utf-8")
-        self._vrais = (chaine.ROOT, chaine.HISTORY_FILE, chaine.chaine)
+        self._vrais = (chaine.ROOT, chaine.HISTORY_FILE, chaine.chaine, config.DECKS_FILE)
         chaine.ROOT, chaine.HISTORY_FILE = root, root / "vault" / ".historique.jsonl"
-        self.lances = []
+        config.DECKS_FILE = root / "decks.json"           # jamais la fiche de l'utilisateur
+        config.DECKS_FILE.write_text("{}", encoding="utf-8")
+        self.lances, self.argvs = [], []
 
         def faux(argv):
             self.lances.append(Path(argv[0]).stem)
+            self.argvs.append(argv[1:])
             if argv[0].endswith("A.txt"):
                 raise SystemExit("Commandant introuvable : X")
             return 0
         chaine.chaine = faux
 
     def tearDown(self):
-        chaine.ROOT, chaine.HISTORY_FILE, chaine.chaine = self._vrais
+        chaine.ROOT, chaine.HISTORY_FILE, chaine.chaine, config.DECKS_FILE = self._vrais
         self._dossier.cleanup()
 
     def test_echec_d_un_deck_n_arrete_pas_les_suivants(self):
@@ -268,6 +252,28 @@ class RelanceDeTousLesDecks(unittest.TestCase):
         self.assertIn("A : erreur inattendue, KeyError : 'prints'", err.getvalue())
         self.assertIn("Traceback", err.getvalue())
         self.assertIn("ÉCHEC (KeyError", out.getvalue())
+
+    def test_options_de_la_fiche_et_deck_sans_fiche_signale(self):
+        config.DECKS_FILE.write_text('{"B": {"commandant": ["Kraum ; Tymna"], "buts": [{"sorte": "landfall"}], '
+                                     '"options": ["--gate"]}}', encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            chaine.relance(["--sans-equilibrage", "--opts", "--taille 99"])
+        self.assertIn("A" + " " * 39 + " --taille 99   [ni fiche ni historique : options par défaut]", out.getvalue())
+        self.assertEqual(self.argvs[1][:6], ["--commander", "Kraum ; Tymna", "--landfall", "--gate", "--taille", "99"])
+
+    def test_deck_sans_fiche_reprend_l_historique(self):
+        chaine.log(["chaine", "decklist/A.txt", "--commander", "Kraum", "--sans-basiques"])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            chaine.relance(["--sans-equilibrage"])
+        self.assertIn("[sans fiche : options de l'historique]", out.getvalue())
+        self.assertEqual(self.argvs[0][:3], ["--commander", "Kraum", "--sans-basiques"])
+
+    def test_sans_decks_json_arret_avant_tout_lancement(self):
+        config.DECKS_FILE.unlink()
+        with self.assertRaises(SystemExit) as e:
+            chaine.relance(["--sans-equilibrage"])
+        self.assertIn("lanceur.py fiches", str(e.exception.code))
+        self.assertEqual(self.lances, [])
 
     def test_stop_au_premier_echec(self):
         self.assertEqual(chaine.relance(["--sans-equilibrage", "--stop"]), 1)

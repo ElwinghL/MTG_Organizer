@@ -989,16 +989,6 @@ class RelanceTousEtLanceur(unittest.TestCase):
         self.assertIsNone(la.option_values("--mot-cle energy ", lists))   # valeur finie : options
         self.assertIsNone(la.option_values("--landfall ins", lists))      # option sans liste
 
-    def test_lanceur_entree_equilibrage_sur_decklist(self):
-        la = self.lanceur()
-        eq_s = next(s for s in la.SCRIPTS if s["entree"] == "equilibrage")
-        self.assertEqual(la.deck_dirs(eq_s), ("decklist", "originaux"))
-        self.assertEqual(la.deck_dirs({}), ("originaux",))
-        cmd = la.build_command(eq_s, "decklist/X.txt", "--landfall")
-        self.assertEqual(cmd, ["equilibrage", "decklist/X.txt", "--landfall"])          # rapport seul : pas d'--interactif
-        opts_eq = {o for o, *_ in la.options(eq_s)}
-        self.assertTrue({"--commander", "--favoriser-type", "--taille"} <= opts_eq)
-
     def test_aide_manabase_et_chaine_documentent_chaque_option(self):
         import re
 
@@ -1011,13 +1001,6 @@ class RelanceTousEtLanceur(unittest.TestCase):
             flags = set(re.findall(r'add_argument\(\s*"(--[\w-]+)"(?![^\n]*SUPPRESS)', main))
             self.assertEqual(sorted(f for f in flags if f not in doc), [], script)
             self.assertIn("description=__doc__", main)
-
-    def test_lanceur_ajoute_interactif(self):
-        la = self.lanceur()
-        mana = next(s for s in la.SCRIPTS if s["entree"] == "manabase")
-        self.assertEqual(la.build_command(mana, "originaux/X.txt", "--landfall")[-1], "--interactif")
-        # l'écran des terrains ne dépend pas de l'équilibrage : --interactif même sans lui
-        self.assertEqual(la.build_command(mana, "originaux/X.txt", "--sans-equilibrage")[-1], "--interactif")
 
 
 class FetchsEtLandfall(unittest.TestCase):

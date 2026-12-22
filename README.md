@@ -27,11 +27,11 @@ Lancement : `.venv/bin/python lanceur.py` (Windows : `.venv\Scripts\python.exe l
 
 ## Premier lancement
 
-1. Lance le lanceur (voir ci-dessus) : c'est un menu interactif. Il ne tourne que dans `.venv/` : lancé avec un autre Python, il s'y relance ; sans `.venv/`, ou s'il y manque un paquet de `requirements.txt`, il renvoie vers le script d'installation.
-2. Entrée **Données Scryfall** : télécharge le fichier de cartes et prépare l'index (quelques minutes la première fois, ~8 s ensuite). Sans lui, rien d'autre ne fonctionne (autocomplétion des noms comprise).
-3. Mets une decklist dans `originaux/` (seul dossier proposé par le lanceur).
+1. Lance le lanceur (voir ci-dessus) : il ouvre l'atelier (voir plus bas). Il ne tourne que dans `.venv/` : lancé avec un autre Python, il s'y relance ; sans `.venv/`, ou s'il y manque un paquet de `requirements.txt`, il renvoie vers le script d'installation.
+2. Outil **Données Scryfall** (menu Outils de l'atelier) : télécharge le fichier de cartes et prépare l'index (quelques minutes la première fois, ~8 s ensuite). Sans lui, rien d'autre ne fonctionne (autocomplétion des noms comprise).
+3. Mets une decklist dans `originaux/` : l'atelier la montre à l'accueil.
 
-Les scripts de `src/` n'utilisent que la bibliothèque standard. Chaque entrée du menu se lance aussi sans lui, par `lanceur.py <entrée> [options]` (`lanceur.py <entrée> --help` liste ses options) :
+Les scripts de `src/` n'utilisent que la bibliothèque standard. Chaque entrée se lance aussi sans l'atelier, par `lanceur.py <entrée> [options]` (`lanceur.py <entrée> --help` liste ses options) :
 `python3 lanceur.py chaine originaux/MonDeck.txt --commander "Nom du commandant"` (chaîne complète) ou `python3 lanceur.py manabase ...` (terrains seulement)
 
 ## Organisation des dossiers
@@ -42,7 +42,7 @@ Les scripts de `src/` n'utilisent que la bibliothèque standard. Chaque entrée 
 | `decklist/` | decks modifiés par les outils : la version de référence, lue par le vault |
 | `rapports/` | rapports générés (base de mana, sets choisis, aperçu des impressions) |
 | `scryfall_data/` | données Scryfall : cartes, rulings, index et caches |
-| `config/` | préférences : sets favoris / interdits / bannis et impressions choisies (`sets_config.json`), choix de cartes : terrains et suggestions bannis, cœur, exclus, planchers (`choix_cartes.json`, déplacés automatiquement depuis `sets_config.json` au premier lancement), mémoire du lanceur (`lanceur.json`), notes de présentation des decks (`presentations/`), commandant et son impression par deck (`commandants.json` ; un 4e élément optionnel, ex. `"custom/Chat_Plot_de_Paille.png"`, donne l'image d'un commandant maison dans la page d'aperçu ; deux partenaires, `--commander "A ; B"`, s'y notent en deux entrées `[[carte, set, numéro], [carte, set, numéro]]`, pas encore lues par le vault, l'export TTS ni la page d'aperçu), dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`), fiche de chaque deck (`decks.json`, entrée `fiches`) |
+| `config/` | préférences : sets favoris / interdits / bannis et impressions choisies (`sets_config.json`), choix de cartes : terrains et suggestions bannis, cœur, exclus, planchers (`choix_cartes.json`, déplacés automatiquement depuis `sets_config.json` au premier lancement), mémoire de l'ancien menu (`lanceur.json`, lue une seule fois pour créer `decks.json`, plus écrite), notes de présentation des decks (`presentations/`), commandant et son impression par deck (`commandants.json` ; un 4e élément optionnel, ex. `"custom/Chat_Plot_de_Paille.png"`, donne l'image d'un commandant maison dans la page d'aperçu ; deux partenaires, `--commander "A ; B"`, s'y notent en deux entrées `[[carte, set, numéro], [carte, set, numéro]]`, pas encore lues par le vault, l'export TTS ni la page d'aperçu), dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`), fiche de chaque deck : commandant, buts, options (`decks.json`, réglée dans l'atelier ; lue par la relance, le vault, TTS et l'aperçu pour le commandant) |
 | `custom/` | cartes maison (une par `.txt`, modèle : `custom/_modele.txt`) |
 | `vault/` | vault Obsidian généré (`./obsidian.sh` l'ouvre) |
 | `src/` | les scripts ; `lanceur.py` est à la racine |
@@ -51,10 +51,13 @@ Format d'une decklist : une carte par ligne, `1 Sol Ring (CMM) 400` (le set et l
 
 Les decks d'origine vont dans `originaux/` : les scripts écrivent la version modifiée dans `decklist/`, `originaux/` garde la trace de départ. Aucun `.txt` ne doit traîner à la racine.
 
-## Le lanceur
+## L'atelier
 
-- Choisis un script, saisis le fichier du deck (Tab complète), puis les options (Tab complète aussi).
-- **F5** lance. **F2** active la mémoire des options : elles sont retenues **par fichier de deck**, puis par script, dans `config/lanceur.json`.
+`lanceur.py` sans argument ouvre l'atelier. Au premier lancement, s'il n'y a pas encore de `config/decks.json`, il crée la fiche de chaque deck d'après les options mémorisées par l'ancien menu (entrée `fiches`).
+
+- **Accueil** : à gauche les decks de `decklist/` et de `originaux/` (`*` : pas encore dans `decklist/`), puis **Outils** ; à droite le résumé du deck choisi (commandant, buts, cartes, terrains, MV moyenne, dernier passage d'après `rapports/`). ↑ ↓ choisir, Entrée ouvrir, **o** outils, Échap quitter.
+- **Fiche de deck** : commandant (Tab complète, « A ; B » pour deux partenaires), buts (« tribal Elf », « mot-cle mutate », « style flash », « landfall », « gain-vie », « perte-vie » ; Tab complète, avec le libellé des styles ; Suppr retire le but choisi dans la liste), autres options de la chaîne (Tab complète). Entrée enregistre le champ dans `config/decks.json` ; une valeur refusée (commandant qui ne peut pas l'être, couple non permis, style inconnu) est expliquée et rien n'est écrit. Courbe de mana des sorts en bas. Touches des actions, depuis la zone Actions : **c** chaîne complète et **m** manabase (depuis `originaux/`), **e** équilibrage, **v** valider (impressions, `decklist/`, vault, presse-papier), **t** TTS (depuis `decklist/`). Les écrans des terrains et de l'équilibrage s'ouvrent toujours. Tab passe d'une zone à l'autre hors des champs, ↑ ↓ entre les champs, Échap revient à l'accueil.
+- **Outils** : les outils qui ne portent pas sur un deck (Données Scryfall, sets, cartes personnalisées, vault `--scan` / `--reset`, aperçu des impressions, relance de tous les decks, fiches) avec leurs options et leur aide ; **F5** ou Entrée dans les options lance, Échap revient à l'accueil.
 - Chaque exécution est historisée dans `vault/.historique.jsonl` (sert à documenter le deck).
 
 Dans un terminal, les chemins affichés par les scripts (rapports, listes, notes du vault) sont cliquables (liens OSC 8 : terminal de VSCodium, GNOME Terminal, Konsole, kitty) ; ailleurs, ou en sortie redirigée, ils restent du texte simple.
@@ -174,8 +177,8 @@ Les decks servent entre amis : une carte hors règles n'est jamais refusée ni r
 
 ## Relancer tous les decks d'un coup
 
-Entrée « Relancer tous les decks » du lanceur, ou `python3 lanceur.py relance`.
-Pour chaque `decklist/*.txt`, rejoue la chaîne complète avec les options de son dernier lancement de la chaîne, ou de la manabase avant la chaîne (lues dans `vault/.historique.jsonl`). Un deck sans historique est relancé sans option (signalé). Le presse-papier n'est pas touché ; un récapitulatif (✔/✘, durée) clôt le run.
+Outil « Relancer tous les decks » de l'atelier, ou `python3 lanceur.py relance`.
+Pour chaque `decklist/*.txt`, rejoue la chaîne complète avec les options de sa fiche (`config/decks.json` : commandant, buts, options). Un deck sans fiche reprend les options de son dernier lancement (`vault/.historique.jsonl`), sinon aucune (signalé). Sans `config/decks.json` (atelier jamais ouvert), la relance s'arrête : ouvre l'atelier ou lance `lanceur.py fiches` d'abord. Le presse-papier n'est pas touché ; un récapitulatif (✔/✘, durée) clôt le run.
 
 | Option | Effet |
 |---|---|
@@ -208,7 +211,7 @@ Ouvre le dossier `vault/` comme vault dans Obsidian, ou lance `./obsidian.sh` : 
 
 Options de l'entrée `vault` :
 - `--rulings` (avec `--cartes`) : recopie les rulings officiels. Un seul fichier bulk est téléchargé (`scryfall_data/scryfall_rulings.json`, mis à jour seulement si Scryfall a une nouvelle version) ; repli sur l'API carte par carte (5 requêtes en parallèle) si le bulk est indisponible.
-- `--scan [DOSSIER]` : documente d'un coup tous les `.txt` de `decklist/` (jamais ceux de `originaux/`), ou du dossier indiqué. Les options sont retrouvées dans l'historique du lanceur, sinon dans la mémoire F2 du lanceur, sinon seul le commandant est lu dans le rapport de manabase.
+- `--scan [DOSSIER]` : documente d'un coup tous les `.txt` de `decklist/` (jamais ceux de `originaux/`), ou du dossier indiqué. Le commandant vient de la fiche du deck (`config/decks.json`), sinon de l'historique, sinon du rapport de manabase ; les options affichées viennent de l'historique.
 - `--reset` : efface tout ce que le script a généré (`Decks/`, `Cartes/`, `Mots-cles/`, `Types/`, `Types-creatures/`, `Code/`) puis reconstruit tout de zéro depuis `decklist/` (confirmation demandée, `--oui` pour la sauter). Tes autres notes (ex. `Notes/`), `.obsidian/` et l'historique des options ne sont pas touchés ; `--reset-historique` efface aussi l'historique.
 - `--moxfield URL` (un seul deck) : associe la decklist à son deck Moxfield, enregistré dans `config/moxfield.json` (`{"Karador_Landfall": "https://moxfield.com/decks/…"}`, modifiable à la main). Le lien s'affiche en tête de la note et devient, dans la section Tabletop Simulator, la première chose à coller dans l'importeur. Moxfield n'a pas d'API publique pour modifier un deck : la liste à jour se recopie toujours à la main sur Moxfield.
 
@@ -237,7 +240,7 @@ Le dossier est lu en place : une modification de l'extension s'applique au recha
 | `sets` | Sets favoris / déconseillés / bannis, set des basiques (`liste`, `favori ajouter CODE`, `interdit ajouter CODE`, `banni ajouter CODE`, `terrains CODE`, `reinitialiser`) |
 | `scryfall` | Télécharge / met à jour les données (`--info`, `--refresh`, `--force`, `--diagnostic`) |
 | `cartes-custom` | Liste et vérifie `custom/` |
-| `fiches` | Crée une fois `config/decks.json`, la fiche de chaque deck de `decklist/` (commandant, buts : tribal, mot-clé, style, landfall, gain / perte de vie ; autres options), d'après les options mémorisées par le menu, sinon l'historique ; `--dry` affiche sans écrire. Une fiche existante n'est jamais remplacée. Rien ne lit encore ce fichier : l'atelier s'en servira |
+| `fiches` | Crée une fois `config/decks.json`, la fiche de chaque deck de `decklist/` (commandant, buts : tribal, mot-clé, style, landfall, gain / perte de vie ; autres options), d'après les options mémorisées par l'ancien menu, sinon l'historique ; `--dry` affiche sans écrire. Une fiche existante n'est jamais remplacée. L'atelier la lance seul au premier démarrage |
 
 Modules sans entrée : `src/manabase_optim.py` (moteur d'optimisation de la manabase), `.claude/maj_claude_md.py` (régénère `CLAUDE.md`, voir plus bas).
 
