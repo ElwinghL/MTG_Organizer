@@ -3,7 +3,7 @@ import unittest
 
 import aide
 
-from controleurs import config, vault
+from controleurs import config, deck, vault
 
 
 class ConfigDesTests(unittest.TestCase):
@@ -17,3 +17,4 @@ class ConfigDesTests(unittest.TestCase):
     def test_rapports_et_historique_dans_le_dossier_temporaire(self):
         self.assertEqual(vault.VAULT_DIR.parent, aide._CONFIG_TESTS)
         self.assertEqual([d.parent for d in vault.RAPPORTS_DIRS], [aide._CONFIG_TESTS])
+        self.assertEqual(deck.HISTORY_FILE.parent.parent, aide._CONFIG_TESTS)

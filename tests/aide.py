@@ -28,6 +28,10 @@ from controleurs import vault
 
 vault.VAULT_DIR = _CONFIG_TESTS / "vault"
 vault.RAPPORTS_DIRS = (_CONFIG_TESTS / "rapports",)
+# historique du lanceur, aussi écrit par deck.log (relance, lanceur) : jamais le vrai
+from controleurs import deck
+
+deck.HISTORY_FILE = vault.VAULT_DIR / ".historique.jsonl"
 
 # écrans interactifs : prompt_toolkit n'est installé que dans le venv du lanceur ; hors venv, ces tests sautent
 PT = importlib.util.find_spec("prompt_toolkit") is not None
