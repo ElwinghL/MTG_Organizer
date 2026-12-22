@@ -1482,6 +1482,11 @@ COLOR_CITED_RE = re.compile(
 )
 
 
+# section « Terrains utilitaires (à choisir) » du rapport : les premiers seulement, la liste peut en compter des
+# centaines (137 pour Ayula) ; l'écran interactif les montre tous
+UTILITY_REPORTED = 15
+
+
 def utility_lands(cards, skip, legal, ctx, basic_counts=None):
     """Terrains de l'identité permise que candidate_lands ne propose pas, l'optimiseur ne sachant chiffrer que les
     couleurs : effets (Arena, Rogue's Passage), une seule couleur, game changers, double face sort / terrain. Pour la
@@ -1897,6 +1902,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         "interactif": bool(args.interactif),
         "ecartes": [[r, n] for r, n in excl.most_common(3)],
     }
+    rap["terrains_utilitaires"] = [{"nom": n, "raison": why} for n, why in extras[:UTILITY_REPORTED]]
 
     # --- Taille / basiques ---
     deck_size0 = sum(e["qty"] for e in entries if e["name"] is not None)

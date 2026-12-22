@@ -588,6 +588,48 @@ class Candidats(EtatGlobal):
         self.assertEqual(cands, [])
 
 
+class TerrainsUtilitairesDuRapport(unittest.TestCase):
+    def test_premiers_dans_le_rapport_avec_leur_raison(self):
+        # décision de l'utilisateur : sans --interactif, ils n'étaient visibles que dans l'écran
+        forest = carte("Forest", "Basic Land — Forest", "({T}: Add {G}.)", "G", edhrec=1)
+        ours = carte("Ours", "Creature — Bear", "Put a +1/+1 counter on target creature you control.", "G", edhrec=5)
+        n = mb.UTILITY_REPORTED + 5
+        utiles = [
+            carte(
+                f"Utile {i}",
+                "Land",
+                "{T}: Add {C}.\n{2}, {T}: Put a +1/+1 counter on target creature.",
+                "",
+                edhrec=100 + i,
+            )
+            for i in range(n)
+        ]
+        cards = {c["name"].lower(): c for c in (forest, ours, *utiles)}
+        prefs = {k: [] for k in ("terrains_bannis", "suggestions_bannies_partout")}
+        prefs.update(
+            {
+                k: {}
+                for k in (
+                    "suggestions_bannies",
+                    "coeur",
+                    "terrains_exclus",
+                    "terrains_retires",
+                    "terrains_deverrouilles",
+                    "planchers",
+                )
+            }
+        )
+        args = mb.parser().parse_args(["deck.txt", "--sims", "10", "--iterations", "10", "--restarts", "1"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            res = mb.run(args, mb.parse_lines("30 Forest\n60 Ours\n"), "deck.txt", cards, {}, prefs)
+        rap = res["report_json"]["rapport"]
+        self.assertEqual(rap["candidats"]["utilitaires"], n)
+        self.assertEqual(
+            [u["nom"] for u in rap["terrains_utilitaires"]], [f"Utile {i}" for i in range(mb.UTILITY_REPORTED)]
+        )
+        self.assertEqual({u["raison"] for u in rap["terrains_utilitaires"]}, {"sans mana · marqueurs +1/+1"})
+
+
 class RelanceSansCommandant(unittest.TestCase):
     def test_commandant_changelin_oublie(self):
         # chaîne ou écran des terrains : mb.run relancé dans le même processus, sur un deck sans commandant

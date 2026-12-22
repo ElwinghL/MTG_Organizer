@@ -197,6 +197,18 @@ def manabase_lignes(r):
         elif len(u["ajouts"]) < u["places"]:
             out(f"  {u['places'] - len(u['ajouts'])} place(s) restent libres : aucun autre utilitaire pertinent.", "33")
 
+    # fichier seulement : jusqu'à 15 lignes, la console garde la ligne des candidats
+    util = r.get("terrains_utilitaires")  # absent des rapports JSON écrits avant
+    if util:
+        out("", ou="fichier")
+        out("Terrains utilitaires (à choisir)", "1;36", "fichier")
+        out("-" * len("Terrains utilitaires (à choisir)"), "36", "fichier")
+        for t in util:
+            out(f"  {t['nom']}  ({t['raison']})", ou="fichier")
+        reste = r["candidats"]["utilitaires"] - len(util)
+        if reste > 0:
+            out(f"  … et {reste} autre(s), tous à cocher dans l'écran des terrains (--interactif)", MUTED, "fichier")
+
     if r["basiques_finaux"] is not None:
         title("Basiques finaux")
         out(", ".join(f"{b['nom']} {b['qte']}" for b in r["basiques_finaux"]))

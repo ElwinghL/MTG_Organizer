@@ -106,6 +106,25 @@ class VueTexte(unittest.TestCase):
         self.assertEqual(vt.candidats_ligne(c), "Terrains candidats à l'ajout : 12 (dont 3 fetchlands)")
         self.assertNotIn("Terrains candidats", " ".join(self.fichier))  # rapport JSON d'avant : rien
 
+    def test_terrains_utilitaires_dans_le_fichier_seulement(self):
+        r = rapport(
+            candidats={"n": 3, "fetchs": 0, "couleurs": 2, "utilitaires": 137, "interactif": False, "ecartes": []},
+            terrains_utilitaires=[{"nom": "Arena", "raison": "sans mana · combat"}],
+        )
+        lignes = vt.manabase_lignes(r)
+        fichier = [s for s, _, ou in lignes if ou != "console"]
+        console = [s for s, _, ou in lignes if ou != "fichier"]
+        i = fichier.index("Terrains utilitaires (à choisir)")
+        self.assertEqual(
+            fichier[i + 2 : i + 4],
+            [
+                "  Arena  (sans mana · combat)",
+                "  … et 136 autre(s), tous à cocher dans l'écran des terrains (--interactif)",
+            ],
+        )
+        self.assertNotIn("Terrains utilitaires (à choisir)", console)
+        self.assertNotIn("Terrains utilitaires (à choisir)", self.fichier)  # rapport JSON d'avant : rien
+
     def test_places_restees_libres(self):
         self.assertIn("  1 place(s) restent libres : aucun autre utilitaire pertinent.", self.fichier)
 
