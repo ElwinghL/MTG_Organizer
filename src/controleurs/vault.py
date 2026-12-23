@@ -237,7 +237,6 @@ def fetch_rulings(card, cache):
                 data = json.load(r)["data"]
             res = [{"date": d["published_at"], "text": d["comment"]} for d in data]
             cache[key] = res
-            return res
         except urllib.error.HTTPError as e:
             last_err = e
             if e.code == 429:  # trop de requêtes : on attend puis on réessaie
@@ -254,6 +253,8 @@ def fetch_rulings(card, cache):
         except Exception as e:
             last_err = e
             time.sleep(1)
+        else:
+            return res
     print(f"  rulings indisponibles pour {card['name']} ({last_err.__class__.__name__}: {last_err})")
     return None
 

@@ -345,7 +345,6 @@ def download_rulings(force=False):
             out.setdefault(r["oracle_id"], []).append({"date": r["published_at"], "text": r["comment"]})
         for v in out.values():
             v.sort(key=lambda x: x["date"])
-        return out
     except Exception as e:
         print(
             _c(
@@ -356,6 +355,8 @@ def download_rulings(force=False):
             flush=True,
         )
         return None
+    else:
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -686,11 +687,12 @@ def diagnostic():
                 + (f" : {detail}" if detail else ""),
                 flush=True,
             )
-            return True
         except Exception as e:
             ok = False
             print(_c("31", "  ECHEC ") + f"{label} : {e.__class__.__name__}: {e}", flush=True)
             return False
+        else:
+            return True
         finally:
             time.sleep(0.1)  # courtoisie envers l'API (limite ~10 req/s)
 

@@ -690,9 +690,10 @@ def nouveau_deck(existants, aides, find):
         try:
             nom, f = at.nouveau_deck(*saisie, existants, find)
             ca.creer(nom, f)
-            return nom
         except ValueError as e:
             message = str(e)
+        else:
+            return nom
 
 
 def fiche_deck(nom, oracle, find, aides, ajouter=False):
