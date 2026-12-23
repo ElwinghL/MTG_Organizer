@@ -28,7 +28,7 @@ ignore = [
     # ANN et PLR0911-PLR0917/C901 attendent une décision de l'utilisateur (qui a demandé toutes les règles) : ANN relève
     # d'un choix typage + mypy, la complexité de la tâche « Duplication et longueur du code ». Pas d'ignore pour de bon.
     "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",                       # 3230
-    "ARG001", "ARG002", "ARG005",                                           # 95
+    "ARG001", "ARG002", "ARG005",                                           # 5
     "C901",                                                                 # 42
     "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D205", "D209", "D212", "D400", "D401", "D403", "D415",  # 1710
     "DTZ005", "DTZ011", "DTZ012",                                           # 5
@@ -59,7 +59,7 @@ extend-ignore-names = ["L", "N", "K"]
     "RUF012",  # attributs de classe de test (données de test partagées, jamais modifiés)
     "RUF059",  # tuples déballés pour la lisibilité des assertions
     "INP001",  # tests/ sans __init__.py, voulu : discover -s tests -t tests, import aide
-    "ARG005",  # lambdas factices : elles gardent la signature de la fonction qu'elles imitent
+    "ARG001", "ARG002", "ARG005",  # doublures (fonctions, méthodes, lambdas) : gardent la signature qu'elles imitent
     "FBT003",  # True et False passés tels quels aux fonctions testées
     "SLF001",  # les tests lisent l'état interne des modules testés
     "E402",    # import aide (chemin de src/) avant les modules testés
