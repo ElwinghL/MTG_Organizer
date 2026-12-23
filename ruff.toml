@@ -37,7 +37,7 @@ ignore = [
     "FURB167",                                                              # 6
     "ISC004",                                                               # 3
     "PIE810",                                                               # 1
-    "PLC0415",                                                              # 257
+    "PLC0415",                                                              # 169
     "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 118
     "PLW0108", "PLW0603", "PLW2901",                                        # 15
     "S112", "S301", "S310", "S311", "S324", "S603", "S606", "S607",         # 37
@@ -49,6 +49,11 @@ ignore = [
 [lint.pyflakes]
 # import aide des tests : importé pour son effet (src/ dans le chemin d'import, dossiers de test), jamais utilisé
 allowed-unused-imports = ["aide"]
+
+[lint.flake8-tidy-imports]
+# prompt_toolkit n'existe que dans le venv du lanceur : importé dans les fonctions qui s'en servent (écrans, tests
+# sautés sans lui), jamais en tête de module (TID253) ; PLC0415 ne le signale donc pas
+banned-module-level-imports = ["prompt_toolkit"]
 
 [lint.pep8-naming]
 # L : idiome du projet pour une liste de lignes (L += [...]) ; N et K : notation de la loi hypergéométrique
