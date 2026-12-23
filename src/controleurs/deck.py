@@ -47,7 +47,7 @@ import vues.texte as vt
 from controleurs import config, donnees, ecrans, presse_papier, vault
 from erreurs import EntreeInvalideError
 from ordre import Ordre
-from scryfall_bulk import lien
+from vues.messages import lien
 
 
 def chaine_parser():

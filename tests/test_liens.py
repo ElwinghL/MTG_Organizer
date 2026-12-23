@@ -7,7 +7,7 @@ from unittest import mock
 
 import aide
 
-import scryfall_bulk as sb
+from vues import messages as vm
 
 
 class FauxTerminal(io.StringIO):
@@ -18,12 +18,12 @@ class FauxTerminal(io.StringIO):
 class Lien(unittest.TestCase):
     def test_sortie_redirigee_texte_seul(self):
         with mock.patch("sys.stdout", io.StringIO()):
-            self.assertEqual(sb.lien(Path("rapports/x.txt")), "rapports/x.txt")
+            self.assertEqual(vm.lien(Path("rapports/x.txt")), "rapports/x.txt")
 
     def test_terminal_lien_vers_le_chemin_absolu(self):
         with mock.patch("sys.stdout", FauxTerminal()):
             uri = Path("rapports/x.txt").resolve().as_uri()
-            self.assertEqual(sb.lien(Path("rapports/x.txt")), f"\033]8;;{uri}\033\\rapports/x.txt\033]8;;\033\\")
+            self.assertEqual(vm.lien(Path("rapports/x.txt")), f"\033]8;;{uri}\033\\rapports/x.txt\033]8;;\033\\")
 
 
 if __name__ == "__main__":

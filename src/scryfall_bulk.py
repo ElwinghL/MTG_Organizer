@@ -10,10 +10,7 @@ Index partagé, dont chaque outil tire sa propre vue en mémoire :
 
 import hashlib
 import inspect
-import os
 import re
-import sys
-from pathlib import Path
 
 # Ligne de decklist Moxfield (« 1x Sol Ring (CMM) 400 *F* *E* ») : set, numéro et marqueurs
 # facultatifs. Seul lecteur de ligne du projet (manabase, homogeneise_sets, vault_obsidian).
@@ -23,12 +20,6 @@ LINE_RE = re.compile(
     r"(?:\s+\*[A-Za-z]+\*)*\s*$"
 )
 
-_USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-
-
-def _c(code, s):
-    return f"\033[{code}m{s}\033[0m" if _USE_COLOR else s
-
 
 def creature_subtypes(type_line):
     """Types de créature d'une ligne de type (Merfolk, Time Lord), face avant ; vide hors créature / Kindred.
@@ -37,14 +28,6 @@ def creature_subtypes(type_line):
     if not re.search(r"Creature|Kindred|Tribal", head):
         return []
     return [w.replace("_", " ") for w in sub.replace("Time Lord", "Time_Lord").split()]
-
-
-def lien(chemin):
-    """Chemin cliquable (lien OSC 8 vers file://) si la sortie est un terminal, sinon le texte seul :
-    rapports, presse-papier et sorties redirigées restent sans séquence d'échappement."""
-    if not sys.stdout.isatty():
-        return str(chemin)
-    return f"\033]8;;{Path(chemin).resolve().as_uri()}\033\\{chemin}\033]8;;\033\\"
 
 
 def make_signature(*parts):

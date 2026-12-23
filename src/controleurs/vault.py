@@ -26,8 +26,8 @@ import doc_projet as dp
 import vault_obsidian as vo
 from controleurs import config, donnees
 from controleurs.donnees import ROOT
-from scryfall_bulk import lien
 from vues import notes as vn
+from vues.messages import lien
 
 # données de l'utilisateur lues pour trouver un commandant (attributs de module : les tests les redirigent)
 VAULT_DIR = ROOT / "vault"

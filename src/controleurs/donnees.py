@@ -48,7 +48,7 @@ from urllib.request import Request, urlopen
 import cartes_custom
 import mtgjson
 import scryfall_bulk as sb
-from scryfall_bulk import _c
+import vues.messages as vm
 
 BULK_INFO_URL = "https://api.scryfall.com/bulk-data"
 CACHE_NAME = "scryfall_default_cards.jsonl.gz"
@@ -137,7 +137,7 @@ def download_bulk_file(*, force_refresh=False, force=False):
     if CACHE_FILE.exists() and not force_refresh and not force:
         age_days = (time.time() - CACHE_FILE.stat().st_mtime) / 86400
         print(
-            _c(
+            vm.couleur(
                 "36",
                 f"Cache Scryfall : {CACHE_FILE} "
                 f"({CACHE_FILE.stat().st_size / 1e6:.0f} Mo, "
@@ -148,7 +148,7 @@ def download_bulk_file(*, force_refresh=False, force=False):
         )
         return
 
-    print(_c("36", "Interrogation de Scryfall (version du bulk data)..."), flush=True)
+    print(vm.couleur("36", "Interrogation de Scryfall (version du bulk data)..."), flush=True)
     meta = get_bulk_info()
     url, expected = meta["url"], meta["size"]
 
@@ -158,10 +158,13 @@ def download_bulk_file(*, force_refresh=False, force=False):
         and meta["updated_at"]
         and _read_meta().get("updated_at") == meta["updated_at"]
     ):
-        print(_c("32", f"Déjà à jour (version Scryfall du {meta['updated_at']}). Aucun téléchargement.\n"), flush=True)
+        print(
+            vm.couleur("32", f"Déjà à jour (version Scryfall du {meta['updated_at']}). Aucun téléchargement.\n"),
+            flush=True,
+        )
         return
 
-    print(_c("36", f"Téléchargement de {expected / 1e6:.0f} Mo ..."), flush=True)
+    print(vm.couleur("36", f"Téléchargement de {expected / 1e6:.0f} Mo ..."), flush=True)
     CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = CACHE_FILE.with_suffix(CACHE_FILE.suffix + ".part")
     start, done = time.time(), 0
@@ -188,7 +191,7 @@ def download_bulk_file(*, force_refresh=False, force=False):
         raise
     tmp.replace(CACHE_FILE)  # remplacement atomique : pas de cache à moitié écrit
     META_FILE.write_text(json.dumps({"updated_at": meta["updated_at"], "size": meta["size"]}), encoding="utf-8")
-    print(_c("32", "\nTéléchargement terminé.\n"), flush=True)
+    print(vm.couleur("32", "\nTéléchargement terminé.\n"), flush=True)
 
 
 RULINGS_FILE = CACHE_FILE.with_name("scryfall_rulings.json")
@@ -210,7 +213,7 @@ def art_search(word, *, refresh=False):
     if key in cache and not refresh:
         e = cache[key]
         return e["date"], {(st, num) for _, st, num in e["prints"]}
-    print(_c("36", f"Recherche Scryfall des illustrations « art:{key} »..."), flush=True)
+    print(vm.couleur("36", f"Recherche Scryfall des illustrations « art:{key} »..."), flush=True)
     url = "https://api.scryfall.com/cards/search?" + urlencode({"q": f'art:"{key}"', "unique": "prints"})
     prints = []
     try:
@@ -270,7 +273,7 @@ def download_comp_rules():
         url = m.group(0).replace(" ", "%20")
         meta = json.loads(COMP_RULES_META.read_text(encoding="utf-8")) if COMP_RULES_META.exists() else {}
         if not COMP_RULES_FILE.exists() or meta.get("url") != url:
-            print(_c("36", "Téléchargement des règles complètes (Wizards)..."), flush=True)
+            print(vm.couleur("36", "Téléchargement des règles complètes (Wizards)..."), flush=True)
             with urlopen(Request(url, headers=HEADERS), timeout=60) as resp:
                 raw = resp.read()
             COMP_RULES_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -279,7 +282,7 @@ def download_comp_rules():
     except (OSError, RuntimeError) as e:  # OSError couvre les erreurs réseau d'urllib
         if not COMP_RULES_FILE.exists():
             print(
-                _c(
+                vm.couleur(
                     "33",
                     f"⚠ Règles complètes indisponibles ({e.__class__.__name__}: {e}) : "
                     "notes de mots-clés sans texte de règle.",
@@ -288,7 +291,9 @@ def download_comp_rules():
             )
             return None
         print(
-            _c("33", f"⚠ Règles complètes non vérifiées ({e.__class__.__name__}: {e}) : copie en cache utilisée."),
+            vm.couleur(
+                "33", f"⚠ Règles complètes non vérifiées ({e.__class__.__name__}: {e}) : copie en cache utilisée."
+            ),
             flush=True,
         )
     return COMP_RULES_FILE.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
@@ -313,7 +318,7 @@ def download_rulings(*, force=False):
             else False
         )
         if not fresh:
-            print(_c("36", "Téléchargement des rulings (fichier bulk unique)..."), flush=True)
+            print(vm.couleur("36", "Téléchargement des rulings (fichier bulk unique)..."), flush=True)
             uri = meta.get("jsonl_download_uri") or meta.get("download_uri")
             if not uri:
                 raise RuntimeError(
@@ -339,7 +344,7 @@ def download_rulings(*, force=False):
     ) as e:
         if not RULINGS_FILE.exists():
             print(
-                _c(
+                vm.couleur(
                     "33",
                     f"⚠ Bulk des rulings indisponible ({e.__class__.__name__}: {e}) : "
                     f"repli sur l'API carte par carte (lent).",
@@ -362,7 +367,7 @@ def download_rulings(*, force=False):
             v.sort(key=lambda x: x["date"])
     except (OSError, ValueError, KeyError, TypeError) as e:  # fichier abîmé ou format inattendu
         print(
-            _c(
+            vm.couleur(
                 "33",
                 f"⚠ Rulings illisibles dans {RULINGS_FILE} ({e.__class__.__name__}: {e}) : "
                 f"repli sur l'API carte par carte (lent) ; supprime ce fichier pour le retélécharger.",
@@ -449,7 +454,10 @@ def load_index(name, signature, *, lecture_seule=False):
             raise RuntimeError(
                 f"{path} illisible ({type(e).__name__}: {e}) : relance la chaîne pour le reconstruire"
             ) from e
-        print(_c("33", f"Cache d'index {path.name} illisible ({type(e).__name__}: {e}) : reconstruction."), flush=True)
+        print(
+            vm.couleur("33", f"Cache d'index {path.name} illisible ({type(e).__name__}: {e}) : reconstruction."),
+            flush=True,
+        )
         return None
 
 
@@ -463,7 +471,7 @@ def save_index(name, signature, data):
             )
         tmp.replace(path)
     except (OSError, pickle.PicklingError) as e:  # le cache d'index est facultatif
-        print(_c("33", f"(cache d'index non écrit : {e})"), flush=True)
+        print(vm.couleur("33", f"(cache d'index non écrit : {e})"), flush=True)
 
 
 def bulk_cards(path=None):
@@ -486,11 +494,13 @@ def bulk_cards(path=None):
 
 
 def _shared_raw():
-    print(_c("36", f"Indexation de {CACHE_FILE} (une seule fois pour tous les scripts, 10-30 s)..."), flush=True)
+    print(
+        vm.couleur("36", f"Indexation de {CACHE_FILE} (une seule fois pour tous les scripts, 10-30 s)..."), flush=True
+    )
     t0 = time.time()
     oracle, alias = sb.build_shared(bulk_cards())
     print(
-        _c(
+        vm.couleur(
             "90",
             f"  {len(oracle)} cartes, {sum(len(i['prints']) for i in oracle.values())} impressions "
             f"({time.time() - t0:.0f} s).",
@@ -551,7 +561,7 @@ def get_shared_index(*, force=False, lecture_seule=False):
     if not CACHE_FILE.exists():
         if lecture_seule:
             return None
-        print(_c("33", "Fichier Scryfall absent : téléchargement automatique."), flush=True)
+        print(vm.couleur("33", "Fichier Scryfall absent : téléchargement automatique."), flush=True)
         download_bulk_file()
     sig = shared_signature()
     key = _index_key(sig)
@@ -563,7 +573,7 @@ def get_shared_index(*, force=False, lecture_seule=False):
         return None
     if data is not None:
         print(
-            _c("32", "Index Scryfall rechargé depuis le cache partagé (bulk inchangé) : indexation sautée.\n"),
+            vm.couleur("32", "Index Scryfall rechargé depuis le cache partagé (bulk inchangé) : indexation sautée.\n"),
             flush=True,
         )
     else:
@@ -572,7 +582,7 @@ def get_shared_index(*, force=False, lecture_seule=False):
     complement = load_complement()
     if complement is None:
         print(
-            _c(
+            vm.couleur(
                 "33",
                 "Complément MTGJSON absent : saltiness et decks officiels non affichés (--refresh pour le construire).",
             ),
@@ -582,10 +592,10 @@ def get_shared_index(*, force=False, lecture_seule=False):
         mtgjson.merge(data[0], complement)
     cards, errors = load_custom_cards()
     for e in errors:
-        print(_c("33", f"  Carte personnalisée ignorée : {e}"), flush=True)
+        print(vm.couleur("33", f"  Carte personnalisée ignorée : {e}"), flush=True)
     if cards:
         print(
-            _c(
+            vm.couleur(
                 "36",
                 f"  {len(cards)} carte(s) personnalisée(s) chargée(s) depuis "
                 f"{CUSTOM_DIRNAME}/ : {', '.join(i['name'] for i in cards.values())}\n",
@@ -605,7 +615,7 @@ def get_token_index():
     sig = sb.make_signature(sb.build_tokens, sb.TOKEN_LAYOUTS)
     data = load_index("tokens", sig)
     if data is None:
-        print(_c("36", "Indexation des jetons (une seule fois par fichier Scryfall)..."), flush=True)
+        print(vm.couleur("36", "Indexation des jetons (une seule fois par fichier Scryfall)..."), flush=True)
         data = sb.build_tokens(bulk_cards())
         save_index("tokens", sig, data)
     return data
@@ -618,7 +628,7 @@ def get_print_index():
     sig = sb.make_signature(sb.build_prints, sb.SKIP_LAYOUTS)
     data = load_index("prints", sig)
     if data is None:
-        print(_c("36", "Indexation des images (une seule fois par fichier Scryfall)..."), flush=True)
+        print(vm.couleur("36", "Indexation des images (une seule fois par fichier Scryfall)..."), flush=True)
         data = sb.build_prints(bulk_cards())
         save_index("prints", sig, data)
     return data
@@ -666,9 +676,12 @@ def ensure_complement(*, refresh=False, force=False):
         return
     version = _mtgjson_get_json("Meta.json")["data"]["version"]
     if current is not None and current["version"] == version and not force:
-        print(_c("32", f"MTGJSON déjà à jour ({version})."), flush=True)
+        print(vm.couleur("32", f"MTGJSON déjà à jour ({version})."), flush=True)
         return
-    print(_c("36", f"MTGJSON {version} : téléchargement d'AtomicCards et des decks Commander officiels..."), flush=True)
+    print(
+        vm.couleur("36", f"MTGJSON {version} : téléchargement d'AtomicCards et des decks Commander officiels..."),
+        flush=True,
+    )
     atomic = _mtgjson_get_json("AtomicCards.json.xz")["data"]
     metas = [d for d in _mtgjson_get_json("DeckList.json")["data"] if d["type"] == DECK_TYPE]
     with ThreadPoolExecutor(max_workers=8) as pool:  # 206 petits fichiers (~135 Ko)
@@ -678,7 +691,9 @@ def ensure_complement(*, refresh=False, force=False):
     with tmp.open("w", encoding="utf-8") as f:
         json.dump({"version": version, "cartes": cartes}, f, ensure_ascii=False)
     tmp.replace(COMPLEMENT_FILE)
-    print(_c("32", f"Complément MTGJSON écrit : {len(cartes)} cartes, {len(decks)} decks officiels."), flush=True)
+    print(
+        vm.couleur("32", f"Complément MTGJSON écrit : {len(cartes)} cartes, {len(decks)} decks officiels."), flush=True
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -697,14 +712,14 @@ def diagnostic():
         try:
             detail = fn()
             print(
-                _c("32", "  OK    ")
+                vm.couleur("32", "  OK    ")
                 + f"{label} ({(time.time() - t0) * 1000:.0f} ms)"
                 + (f" : {detail}" if detail else ""),
                 flush=True,
             )
         except Exception as e:
             ok = False
-            print(_c("31", "  ECHEC ") + f"{label} : {e.__class__.__name__}: {e}", flush=True)
+            print(vm.couleur("31", "  ECHEC ") + f"{label} : {e.__class__.__name__}: {e}", flush=True)
             return False
         else:
             return True
@@ -721,7 +736,7 @@ def diagnostic():
         with urlopen(Request(url, headers=HEADERS, method="HEAD"), timeout=20) as r:
             return f"HTTP {r.status}, {int(r.headers.get('Content-Length') or 0) / 1e6:.0f} Mo"
 
-    print(_c("36", "Diagnostic Scryfall"), flush=True)
+    print(vm.couleur("36", "Diagnostic Scryfall"), flush=True)
     bulk = {}
 
     def bulk_list():
@@ -738,9 +753,11 @@ def diagnostic():
             check(f"Fichier bulk « {t} » (sans le télécharger)", lambda u=uri: head(u))
         local = _read_meta().get("updated_at")
         if not CACHE_FILE.exists():
-            print(_c("33", "  INFO  ") + "pas de cache local : lance « Données Scryfall »")
+            print(vm.couleur("33", "  INFO  ") + "pas de cache local : lance « Données Scryfall »")
         elif local != bulk["default_cards"].get("updated_at"):
-            print(_c("33", "  INFO  ") + f"cache local du {local} : une version plus récente existe (--refresh)")
+            print(
+                vm.couleur("33", "  INFO  ") + f"cache local du {local} : une version plus récente existe (--refresh)"
+            )
 
     card = {}
 
@@ -758,7 +775,7 @@ def diagnostic():
     if check("Recherche par nom et format des cartes (cards/named)", card_format):
         check("Rulings d'une carte (repli API)", card_rulings)
     print(
-        _c(
+        vm.couleur(
             "32" if ok else "31",
             "Scryfall disponible." if ok else "Scryfall indisponible ou modifié : voir les échecs ci-dessus.",
         ),
@@ -815,7 +832,7 @@ def main(argv):
             oracle, _alias = get_shared_index()
             n = sum(len(v["prints"]) for v in oracle.values())
             print(
-                _c(
+                vm.couleur(
                     "32",
                     f"Index prêt : {len(oracle)} cartes, {n} impressions "
                     f"({time.time() - t0:.0f} s). Les autres scripts sont prêts.",
