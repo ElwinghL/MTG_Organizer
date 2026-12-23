@@ -338,7 +338,7 @@ class RapportManabaseJson(unittest.TestCase):
         from pathlib import Path
         from unittest import mock
 
-        avant = os.getcwd()
+        avant = Path.cwd()
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "rapports").mkdir()
             (Path(d) / "rapports" / "Deck_Json_Seul.manabase.json").write_text(
@@ -959,7 +959,7 @@ class EcrituresSuresDuVault(unittest.TestCase):
         p = Path(d.name) / "moxfield.json"
         p.write_text('{"A": "https://moxfield.com/decks/a"}\n', encoding="utf-8")
         with (
-            mock.patch("controleurs.donnees.os.replace", side_effect=KeyboardInterrupt),
+            mock.patch.object(Path, "replace", side_effect=KeyboardInterrupt),
             self.assertRaises(KeyboardInterrupt),
         ):
             cv.moxfield_links(d.name, "B", "https://moxfield.com/decks/b")
@@ -991,7 +991,7 @@ class HistoriqueDuVault(unittest.TestCase):
         ):
             patch.start()
             self.addCleanup(patch.stop)
-        self.addCleanup(os.chdir, os.getcwd())
+        self.addCleanup(os.chdir, Path.cwd())
         os.chdir(self.tmp)
         self.deck = self.tmp / "decklist" / "D.txt"
 

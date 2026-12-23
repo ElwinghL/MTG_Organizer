@@ -57,15 +57,15 @@ class LectureManabase(unittest.TestCase):
         self.assertNotIn("Lightning Bolt", [n for _, n in self.cartes])
 
     def test_maybeboard_sans_deux_points(self):
-        import os
         import tempfile
+        from pathlib import Path
 
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
             f.write("1 Sol Ring\nMaybeboard\n1 Mana Crypt\n")
         try:
             self.assertEqual([e["name"] for e in read_entries(f.name) if e["name"]], ["Sol Ring"])
         finally:
-            os.unlink(f.name)
+            Path(f.name).unlink()
 
 
 class LectureHomogeneise(unittest.TestCase):

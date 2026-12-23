@@ -219,5 +219,5 @@ def set_floor(deck, name, n):
 
 def ecrire_journal(lines):
     """Ajoute des lignes au journal, jamais réécrit."""
-    with open(CONFIG_FILE.parent / JOURNAL_FILE, "a", encoding="utf-8") as f:
+    with (CONFIG_FILE.parent / JOURNAL_FILE).open("a", encoding="utf-8") as f:
         f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in lines)

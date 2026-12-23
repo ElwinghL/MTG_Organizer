@@ -163,7 +163,7 @@ def download_bulk_file(force_refresh=False, force=False):
     tmp = CACHE_FILE.with_suffix(CACHE_FILE.suffix + ".part")
     start, done = time.time(), 0
     try:
-        with urlopen(Request(url, headers=HEADERS), timeout=60) as resp, open(tmp, "wb") as out:
+        with urlopen(Request(url, headers=HEADERS), timeout=60) as resp, tmp.open("wb") as out:
             while True:
                 chunk = resp.read(1024 * 1024)
                 if not chunk:
@@ -397,11 +397,11 @@ def ecrire_texte(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.part")
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
+        with tmp.open("w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        tmp.replace(path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -424,7 +424,7 @@ def load_index(name, signature, lecture_seule=False):
     if not path.exists() or not CACHE_FILE.exists():
         return None
     try:
-        with open(path, "rb") as f:
+        with path.open("rb") as f:
             blob = pickle.load(f)
         fresh = blob.get("bulk") == _bulk_fingerprint() and blob.get("sig") == signature
         return blob["data"] if fresh else None
@@ -441,7 +441,7 @@ def save_index(name, signature, data):
     path = _index_path(name)
     tmp = path.with_suffix(path.suffix + ".part")
     try:
-        with open(tmp, "wb") as f:
+        with tmp.open("wb") as f:
             pickle.dump(
                 {"bulk": _bulk_fingerprint(), "sig": signature, "data": data}, f, protocol=pickle.HIGHEST_PROTOCOL
             )
@@ -635,7 +635,7 @@ def load_complement():
     """Le complément {"version", "cartes"}, ou None s'il n'a jamais été construit."""
     if not COMPLEMENT_FILE.exists():
         return None
-    with open(COMPLEMENT_FILE, encoding="utf-8") as f:
+    with COMPLEMENT_FILE.open(encoding="utf-8") as f:
         data = json.load(f)
     if not isinstance(data, dict) or "version" not in data or "cartes" not in data:
         sys.exit(f"{COMPLEMENT_FILE} illisible : supprime-le et relance avec --refresh.")
@@ -659,7 +659,7 @@ def ensure_complement(refresh=False, force=False):
         decks = list(pool.map(lambda m: (m, _mtgjson_get_json(f"decks/{m['fileName']}.json.xz")["data"]), metas))
     cartes = mtgjson.build_complement(atomic, decks)
     tmp = COMPLEMENT_FILE.with_suffix(".json.part")
-    with open(tmp, "w", encoding="utf-8") as f:
+    with tmp.open("w", encoding="utf-8") as f:
         json.dump({"version": version, "cartes": cartes}, f, ensure_ascii=False)
     tmp.replace(COMPLEMENT_FILE)
     print(_c("32", f"Complément MTGJSON écrit : {len(cartes)} cartes, {len(decks)} decks officiels."), flush=True)

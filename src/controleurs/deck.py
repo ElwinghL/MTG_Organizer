@@ -574,7 +574,7 @@ def log(cmd):
 
     try:
         HISTORY_FILE.parent.mkdir(exist_ok=True)
-        with open(HISTORY_FILE, "a", encoding="utf-8") as f:
+        with HISTORY_FILE.open("a", encoding="utf-8") as f:
             f.write(
                 json.dumps(
                     {"date": dt.datetime.now().isoformat(timespec="seconds"), "cmd": [str(a) for a in cmd]},

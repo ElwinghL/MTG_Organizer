@@ -280,7 +280,7 @@ def card_refs(paths):
 
     out = {}
     for p in paths:
-        with open(p, "rb") as f:
+        with p.open("rb") as f:
             for tok in tokenize.tokenize(f.readline):
                 if tok.type == tokenize.COMMENT and vo.CARD_REF.search(tok.string):
                     why = vo.CARD_REF.sub("", tok.string).lstrip("#").strip(" :;,")

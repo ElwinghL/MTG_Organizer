@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 
 def copier(text):
@@ -30,7 +31,7 @@ def copier(text):
                 return r.returncode == 0
             finally:
                 with contextlib.suppress(OSError):
-                    os.unlink(tmp)
+                    Path(tmp).unlink()
 
         attempts.append(("PowerShell Set-Clipboard", win_powershell))
     elif sys.platform == "darwin":
