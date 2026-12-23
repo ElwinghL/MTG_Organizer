@@ -94,6 +94,19 @@ class Recettes(unittest.TestCase):
     def test_chaque_style_a_un_temoin(self):
         self.assertEqual(set(TEMOINS), set(styles.STYLES))
 
+    def test_vie_quantite_dans_la_condition_pas_dans_l_effet(self):
+        # Bloodchief Ascension (« if an opponent lost 2 or more life ») manquait au style lifeloss, témoin compris ;
+        # dans l'effet, une quantité prendrait toutes les cartes qui drainent
+        for rx, verbe in ((styles.LIFELOSS_RE, "lost"), (styles.LIFEGAIN_RE, "gained")):
+            for qte in ("2 or more ", "X ", "that much ", ""):
+                with self.subTest(verbe=verbe, qte=qte):
+                    self.assertTrue(
+                        rx.search(f"At the beginning of each end step, if a player {verbe} {qte}life this turn")
+                    )
+        self.assertFalse(styles.LIFELOSS_RE.search("Whenever a creature you control dies, each opponent loses 1 life."))
+        self.assertFalse(styles.LIFEGAIN_RE.search("Whenever another creature enters, you gain 1 life."))
+        self.assertTrue(styles.LIFELOSS_RE.search("Whenever an opponent loses life, draw a card."))  # inchangé
+
     def test_sans_style_theme_inchange(self):
         self.assertEqual(eq.theme_patterns(opts()), [])
 

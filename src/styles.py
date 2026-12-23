@@ -19,11 +19,20 @@ LANDFALL_RE = re.compile(
     r"Landfall|[Ww]henever (?:a |one or more |another )?(?:nonbasic |basic )?lands? "
     r"(?:you control )?(?:enters?|are put)|[Ww]henever you (?:play|put) a land"
 )
+# quantité (« lost 2 or more life », « gain X life ») : seulement dans la condition du déclencheur, avant la première
+# virgule (Bloodchief Ascension) ; dans l'effet, elle prenait toutes les cartes qui drainent (« each
+# opponent loses 1 life » : 400 cartes de plus en perte, 570 en gain)
+_QTY_IF = r"\b(?:whenever|if|each time)\b[^.,\n]*\b"
+_QTY = r" (?:\d+|X|that much)(?: or more)? life\b"
 LIFELOSS_RE = re.compile(
-    r"\b(?:whenever|if|each time)\b[^.\n]*\blos(?:e|es|t) life\b|life (?:you|they|that player) lost", re.IGNORECASE
+    r"\b(?:whenever|if|each time)\b[^.\n]*\blos(?:e|es|t) life\b|life (?:you|they|that player) lost"
+    rf"|{_QTY_IF}los(?:e|es|t){_QTY}",
+    re.IGNORECASE,
 )
 LIFEGAIN_RE = re.compile(
-    r"\b(?:whenever|if|each time)\b[^.\n]*\bgain(?:s|ed)? life\b|life you(?:'ve)? gained", re.IGNORECASE
+    r"\b(?:whenever|if|each time)\b[^.\n]*\bgain(?:s|ed)? life\b|life you(?:'ve)? gained"
+    rf"|{_QTY_IF}gain(?:s|ed)?{_QTY}",
+    re.IGNORECASE,
 )
 
 # nom anglais (vocabulaire courant des tags) : (libellé, motifs du texte, motifs du coût et de la ligne de type)
