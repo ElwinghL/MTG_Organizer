@@ -28,6 +28,7 @@ Depuis le 20 juillet 2026 Scryfall ne fournit plus que du JSONL compressé
 (champ 'jsonl_download_uri'). Bibliothèque standard uniquement.
 """
 
+import argparse
 import gzip
 import http.client
 import json
@@ -768,8 +769,6 @@ def diagnostic():
 
 def scryfall_parser():
     """Options de l'entrée « scryfall » (leur aide est aussi celle du menu du lanceur)."""
-    import argparse
-
     ap = argparse.ArgumentParser(
         prog="lanceur.py scryfall",
         description="Télécharge / met à jour le fichier Scryfall puis prépare l'index partagé.",

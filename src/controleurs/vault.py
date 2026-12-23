@@ -2,18 +2,24 @@
 lancements, les rapports, la config et le source, récupère les rulings, et écrit les notes que vault_obsidian rend."""
 
 import argparse
+import ast
+import glob
 import http.client
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import threading
+import time
+import tokenize
 import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import doc_projet as dp
@@ -190,8 +196,6 @@ _WARNED = []
 
 def _api_wait():
     """Cadence globale (tous fils confondus) : une requête toutes les 0,15 s au plus."""
-    import time
-
     with _API_LOCK:
         d = _API_LAST[0] + 0.15 - time.time()
         if d > 0:
@@ -202,8 +206,6 @@ def _api_wait():
 def fetch_rulings(card, cache):
     """Rulings d'une carte : bulk Scryfall d'abord (instantané), sinon API carte par carte
     (cache disque, cadence limitée, reprise sur erreur 429). None = échec (on réessaiera)."""
-    import time
-
     key = card["name"].lower()
     if key in cache:
         return cache[key]
@@ -278,8 +280,6 @@ def module_name(p):
 def card_refs(paths):
     """{module: [(ligne, note de carte, raison)]} lus dans les commentaires « # [[Cartes/<note>]] : raison » :
     chaque exception du code pour une carte est reliée à sa note, et la note à l'exception."""
-    import tokenize
-
     out = {}
     for p in paths:
         with p.open("rb") as f:
@@ -296,9 +296,6 @@ def code_notes(paths, tests=(), tete=()):
     (liens [[Projet/Code/...]] entre notes de code seulement : un îlot à part des decks dans le graphe),
     fonctions et classes de premier niveau, fichiers de tests qui importent le module. tete : lignes mises sous
     les propriétés de chaque note (avertissement daté de la CI)."""
-    import ast
-    import re
-
     trees = {module_name(p): (p, ast.parse(p.read_text(encoding="utf-8"))) for p in paths}
     refs = card_refs(paths)
 
@@ -532,8 +529,6 @@ def main(argv=None):
 
     # Expansion : fichier, dossier (tous ses .txt) ou motif (decklist/*.txt), sans doublon
     def expand(items):
-        import glob
-
         out = []
         for it in items:
             p = Path(it)
@@ -738,7 +733,6 @@ def main(argv=None):
                 print(f"  {len(BULK_RULINGS)} cartes avec rulings (bulk) : aucune requête par carte.")
             else:
                 # repli : API carte par carte, en parallèle (5 fils, ~10 requêtes/s max)
-                from concurrent.futures import ThreadPoolExecutor
 
                 todo = [
                     find(n)

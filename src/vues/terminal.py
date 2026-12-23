@@ -10,6 +10,7 @@ import time
 import webbrowser
 from types import SimpleNamespace
 
+from vues.notes import scry_url
 from vues.texte import CATEGORIE_LABELS as LABELS
 from vues.texte import fonctions as _roles
 
@@ -219,7 +220,6 @@ def choose(
     if not adds and not cuts and not imposed and not option and not basics and not locked and not extras:
         return [], []
     pt = _pt()
-    from vues.notes import scry_url
 
     open_url = open_url or open_keep_focus
     rows = (
@@ -608,7 +608,6 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
     if not rows:
         return []
     pt = _pt()
-    from vues.notes import scry_url
 
     open_url = open_url or open_keep_focus
     core = {n.lower() for n in core}

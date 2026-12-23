@@ -37,7 +37,7 @@ from collections import Counter
 import regles_speciales as rs
 import styles
 import synergie as syn
-from manabase import fetch_spec, find_card, is_land, options_hash, parse_lines
+from manabase import build_proposed_lines, fetch_spec, find_card, is_land, options_hash, parse_lines
 from ordre import Ordre
 from roles import ROLE_PATTERNS, card_roles, draw_by_others
 
@@ -675,8 +675,6 @@ class EquilibrageSession:
         self.b, self.adds, self.cuts, self.notes, self.entries, self.total = self._analyse()
 
     def _apply(self, cut_names, add_names):
-        from manabase import build_proposed_lines
-
         self.work = build_proposed_lines(
             self.entries, self._resolve, {n.lower(): 1 for n in cut_names}, dict.fromkeys(add_names, 1)
         )

@@ -14,6 +14,8 @@ Une ligne par carte (et non par écran) : compter « refusée N fois pour tel ty
 import time
 import uuid
 
+from manabase import options_hash
+
 VERSION = 1
 
 
@@ -32,8 +34,6 @@ class Journal:
             return
         head = []
         if self.id is None:
-            from manabase import options_hash  # manabase importe ce module (écran des terrains)
-
             self.id = uuid.uuid4().hex
             options = {k: v for k, v in vars(self.opts).items() if k != "deck"}
             ident = set().union(*(m["identity"] for m in self.cmds))
