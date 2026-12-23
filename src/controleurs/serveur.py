@@ -23,7 +23,9 @@ TYPES = {
 def creer(port, statique, get, post=None, session=dict):
     """Serveur pas encore lancé, sur port, port+1... (20 essais).
     statique : {chemin d'URL: fichier (Path)} ; get(chemin, {clé: valeur}) et post(chemin, données JSON) rendent
-    l'objet à envoyer en JSON, ou None (404) ; session() : données ajoutées au jeton dans /api/session.
+    l'objet à envoyer en JSON, None (404), ou un tuple (code, corps[, type]) envoyé tel quel (refus avec son message,
+    image) ; get reçoit aussi les chemins hors de /api/ (sans jeton : une image affichée par la page n'envoie pas
+    d'en-tête) ; session() : données ajoutées au jeton dans /api/session.
     ValueError, KeyError, TypeError (requête invalide) donnent 400 ; OSError, SystemExit (fichier illisible,
     config invalide) 500 avec leur message ; toute autre exception reste un bug et garde sa trace."""
     inconnus = [str(f) for f in statique.values() if f.suffix not in TYPES]
@@ -71,9 +73,7 @@ def creer(port, statique, get, post=None, session=dict):
             if u.path == "/api/session":
                 # le jeton n'est lisible que par la page elle-même : une autre origine ne peut pas lire la réponse
                 return {"token": token, **session()}
-            if not u.path.startswith("/api/"):
-                return None
-            if not self._jeton_ok():
+            if u.path.startswith("/api/") and not self._jeton_ok():
                 return 403, "refusé"
             return get(u.path, {k: v[0] for k, v in parse_qs(u.query).items()})
 
@@ -100,10 +100,11 @@ def creer(port, statique, get, post=None, session=dict):
     sys.exit("Aucun port libre trouvé (essaie --port).")
 
 
-def servir(server, titre):
-    """Ouvre la page du serveur dans le navigateur et le fait tourner jusqu'à Ctrl+C."""
-    url = f"http://127.0.0.1:{server.server_address[1]}/"
-    print(f"\n{titre} : {url}\nCtrl+C pour arrêter.", flush=True)
+def servir(server, titre, chemin="/", details=""):
+    """Ouvre la page du serveur (chemin : avec sa requête) dans le navigateur et le fait tourner jusqu'à Ctrl+C ;
+    details : lignes affichées avant « Ctrl+C pour arrêter. »."""
+    url = f"http://127.0.0.1:{server.server_address[1]}{chemin}"
+    print(f"\n{titre} : {url}\n{details}Ctrl+C pour arrêter.", flush=True)
     webbrowser.open(url)
     try:
         server.serve_forever()

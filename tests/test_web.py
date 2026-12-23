@@ -68,6 +68,10 @@ class Serveur(unittest.TestCase):
                 raise erreurs[chemin]
             if chemin == "/api/bug":
                 raise ZeroDivisionError
+            if chemin == "/image.png":  # hors de /api/ : sans jeton, corps et type donnés tels quels
+                return 200, b"\x89PNG", "image/png"
+            if chemin == "/api/refus":
+                return 404, "carte introuvable"
             return {"q": q} if chemin == "/api/echo" else None
 
         def post(chemin, data):
@@ -91,6 +95,15 @@ class Serveur(unittest.TestCase):
         st, ctype, corps = req(self.port, "GET", "/api/echo?a=1&b=2", token=self.token)
         self.assertEqual((st, ctype, json.loads(corps)), (200, "application/json", {"q": {"a": "1", "b": "2"}}))
         self.assertEqual(json.loads(req(self.port, "POST", "/api/echo", {"x": 3}, token=self.token)[2]), {"recu": 3})
+
+    def test_reponse_brute_et_chemin_hors_api_sans_jeton(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("GET", "/image.png")
+        r = c.getresponse()
+        self.assertEqual((r.status, r.getheader("Content-Type"), r.read()), (200, "image/png", b"\x89PNG"))
+        c.close()
+        self.assertEqual(req(self.port, "GET", "/api/refus", token=self.token)[::2], (404, "carte introuvable"))
+        self.assertEqual(req(self.port, "GET", "/api/refus")[0], 403)  # /api/ : jeton toujours exigé
 
     def test_seuls_les_fichiers_de_la_liste(self):
         self.assertEqual(req(self.port, "GET", "/")[:2], (200, "text/html; charset=utf-8"))

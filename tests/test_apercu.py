@@ -231,8 +231,8 @@ class ModeJetons(unittest.TestCase):
 
 class FichiersStatiques(unittest.TestCase):
     def test_servis_et_sans_html_dans_le_code(self):
-        for fichier, _ctype in ca.STATIC.values():
-            self.assertTrue((ca.WEB / fichier).is_file(), fichier)
+        for fichier in ca.STATIC.values():
+            self.assertTrue(fichier.is_file(), fichier)
         self.assertNotIn("innerHTML", (ca.WEB / "apercu.js").read_text(encoding="utf-8"))
         for module in (ap, ca):
             source = Path(module.__file__).read_text(encoding="utf-8")
