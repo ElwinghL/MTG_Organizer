@@ -43,7 +43,7 @@ ignore = [
     "S112", "S301", "S310", "S311", "S324", "S603", "S606", "S607",         # 37
     "SLF001",                                                               # 13
     "T201",                                                                 # 141
-    "TRY004", "TRY301",                                                     # 9
+    "TRY004", "TRY301",                                                     # 6
 ]
 
 [lint.pyflakes]
@@ -69,6 +69,7 @@ extend-ignore-names = ["L", "N", "K"]
 ]
 "src/controleurs/donnees.py" = [
     "BLE001",  # diagnostic (--diagnostic) : chaque sonde rapporte toute erreur au lieu d'arrêter les suivantes
+    "TRY301",  # téléchargements : un fichier tronqué ou un lien absent passe par le même repli que le réseau (cache, .part)
 ]
 "src/controleurs/presse_papier.py" = [
     "BLE001",  # un outil de copie qui échoue, quelle que soit l'erreur (tkinter : TclError...), laisse essayer le suivant
