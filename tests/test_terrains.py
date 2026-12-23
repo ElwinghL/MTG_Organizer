@@ -620,8 +620,7 @@ class TerrainsUtilitairesDuRapport(unittest.TestCase):
             }
         )
         args = mb.parser().parse_args(["deck.txt", "--sims", "10", "--iterations", "10", "--restarts", "1"])
-        with contextlib.redirect_stdout(io.StringIO()):
-            res = mb.run(args, mb.parse_lines("30 Forest\n60 Ours\n"), "deck.txt", cards, {}, prefs)
+        res = mb.run(args, mb.parse_lines("30 Forest\n60 Ours\n"), "deck.txt", cards, {}, prefs, dire=rien)
         rap = res["report_json"]["rapport"]
         self.assertEqual(rap["candidats"]["utilitaires"], n)
         self.assertEqual(
@@ -630,9 +629,39 @@ class TerrainsUtilitairesDuRapport(unittest.TestCase):
         self.assertEqual({u["raison"] for u in rap["terrains_utilitaires"]}, {"sans mana · marqueurs +1/+1"})
 
 
+def rien(_niveau, _texte):
+    """dire des tests qui ne lisent pas les messages de la manabase."""
+
+
 class RelanceSansCommandant(unittest.TestCase):
     def test_commandant_changelin_oublie(self):
         # chaîne ou écran des terrains : mb.run relancé dans le même processus, sur un deck sans commandant
+        args, cartes, prefs = self.petit_deck()
+        sauve = mb.CMD_CHANGELING[0]
+        self.addCleanup(mb.CMD_CHANGELING.__setitem__, 0, sauve)
+        mb.CMD_CHANGELING[0] = True  # laissé par un commandant changelin
+        mb.run(args, mb.parse_lines("30 Forest\n60 Ours\n"), "deck.txt", cartes, {}, prefs, dire=rien)
+        self.assertFalse(mb.CMD_CHANGELING[0])
+
+    def test_messages_rendus_par_dire_rien_d_imprime(self):
+        args, cartes, prefs = self.petit_deck()
+        dits = []
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            mb.run(
+                args,
+                mb.parse_lines("30 Forest\n60 Ours\n1 Inconnue\n"),
+                "deck.txt",
+                cartes,
+                {},
+                prefs,
+                dire=lambda niveau, texte: dits.append((niveau, texte)),
+            )
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn(("warn", 'Introuvable (ignorée dans l\'analyse) : "Inconnue" (carte renommée ?)'), dits)
+        self.assertIn("info", {n for n, _ in dits})  # progression (optimisation...) comprise
+
+    @staticmethod
+    def petit_deck() -> tuple:
         forest = carte("Forest", "Basic Land — Forest", "({T}: Add {G}.)", "G", edhrec=1)
         ours = carte("Ours", "Creature — Bear", "", identity="G", edhrec=5)
         prefs = {k: [] for k in ("terrains_bannis", "suggestions_bannies_partout")}
@@ -650,14 +679,7 @@ class RelanceSansCommandant(unittest.TestCase):
             }
         )
         args = mb.parser().parse_args(["deck.txt", "--sims", "10", "--iterations", "10", "--restarts", "1"])
-        sauve = mb.CMD_CHANGELING[0]
-        self.addCleanup(mb.CMD_CHANGELING.__setitem__, 0, sauve)
-        mb.CMD_CHANGELING[0] = True  # laissé par un commandant changelin
-        with contextlib.redirect_stdout(io.StringIO()):
-            mb.run(
-                args, mb.parse_lines("30 Forest\n60 Ours\n"), "deck.txt", {"forest": forest, "ours": ours}, {}, prefs
-            )
-        self.assertFalse(mb.CMD_CHANGELING[0])
+        return args, {"forest": forest, "ours": ours}, prefs
 
 
 if __name__ == "__main__":

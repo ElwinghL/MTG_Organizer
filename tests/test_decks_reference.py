@@ -9,9 +9,7 @@ pour lesquels les algorithmes sont réglés.
 """
 
 import argparse
-import contextlib
 import gzip
-import io
 import json
 import sys
 import unittest
@@ -86,8 +84,8 @@ def manabase(fichier, commandant):
         path = DOSSIER / fichier
         entries = ctrl.read_entries(path)
         args = mb.parser().parse_args([str(path), "--commander", commandant, *REGLAGES])
-        with contextlib.redirect_stdout(io.StringIO()):  # rapport complet de la manabase : inutile ici
-            _MANABASE[fichier] = entries, mb.run(args, entries, fichier, cards, alias, prefs_vides())
+        # messages de la manabase : inutiles ici
+        _MANABASE[fichier] = entries, mb.run(args, entries, fichier, cards, alias, prefs_vides(), dire=lambda *_: None)
     return _MANABASE[fichier]
 
 

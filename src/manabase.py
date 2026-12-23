@@ -79,7 +79,6 @@ import argparse
 import hashlib
 import json
 import math
-import os
 import re
 import statistics
 import sys
@@ -258,32 +257,7 @@ TYPE_WORDS = (
 # ---------------------------------------------------------------------------
 # Affichage
 # ---------------------------------------------------------------------------
-USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 IDENTITY = set()
-
-
-def _c(code, s):
-    return f"\033[{code}m{s}\033[0m" if USE_COLOR else s
-
-
-def info(s):
-    print(_c("36", s), flush=True)
-
-
-def warn(s):
-    print(_c("33", s), flush=True)
-
-
-def error(s):
-    print(_c("31;1", s), flush=True)
-
-
-def success(s):
-    print(_c("32", s), flush=True)
-
-
-def muted(s):
-    print(_c("90", s), flush=True)
 
 
 def options_hash(options):
@@ -1653,9 +1627,10 @@ def deck_land_rules(args, prefs):
     BANNED_LANDS.update(n.strip().lower() for n in prefs.get("terrains_bannis", []))
 
 
-def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozenset(), trim=None, basics=None):
+def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozenset(), trim=None, basics=None, *, dire):
     """Analyse + optimisation de la manabase d'une liste (entries : parse_lines) ; rend le rapport (texte et
     JSON) et la liste proposée, que le contrôleur écrit. prefs : choix de cartes (controleurs/config.load_choix).
+    dire(niveau, texte) : messages de progression et avertissements, affichés par la vue (vues/messages.py).
     Relançable dans le même processus (KEYWORDS repart de zéro) : l'écran des terrains
     (LandSession) relance avec keep ({nom minuscule : quantité minimale} gardée), refuse (noms
     minuscules jamais ajoutés pendant cette session) et trim (nombre de terrains à retirer, au-dessus du
@@ -1679,7 +1654,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
             continue
         deck.append((e, c))
     for m in missing:
-        warn(f'Introuvable (ignorée dans l\'analyse) : "{m}" (carte renommée ?)')
+        dire("warn", f'Introuvable (ignorée dans l\'analyse) : "{m}" (carte renommée ?)')
 
     # --- Identité ---
     cmds = []
@@ -1689,7 +1664,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         try:
             cmds = find_commanders(cards, alias, args.commander)
         except ValueError as e:
-            error(str(e))
+            dire("error", str(e))
             sys.exit(1)
         # carte hors identité au deck (Rulebreaker, zozoterie entre amis) : ses couleurs sont servies,
         # par des basiques seulement (legal_ids : terrains non basiques et cailloux dans l'identité permise)
@@ -1707,7 +1682,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     IDENTITY.clear()
     IDENTITY.update(identity)
     if not identity:
-        warn("Identité couleur vide (deck incolore ?). Analyse limitée.")
+        dire("warn", "Identité couleur vide (deck incolore ?). Analyse limitée.")
 
     # --- Classement ---
     lands, rocks, mdfcs, spells, medallions = {}, [], [], [], []
@@ -1730,9 +1705,10 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         cited = {t: n for t, n in cited_creature_types([c for c, _ in spells] + cmds).items() if t not in TRIBAL}
         TRIBAL.extend(sorted(cited))
         if cited and "token" in KEYWORDS:
-            info(
+            dire(
+                "info",
                 "  Jetons du tribal, types aussi soutenus par le deck : "
-                + ", ".join(f"{t.capitalize()} ({n})" for t, n in sorted(cited.items()))
+                + ", ".join(f"{t.capitalize()} ({n})" for t, n in sorted(cited.items())),
             )
     total_cards = sum(q for _, q in spells) + sum(q for _, q in lands.values())
     n_lands = sum(q for _, q in lands.values())
@@ -1773,9 +1749,10 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     BI_ENGAGES[0] = args.bilands_engages
     deck_land_rules(args, prefs)
     for n in sorted(BANNED_LANDS - set(cards)):
-        warn(f"  terrains_bannis : « {n} » ne correspond à aucune carte (faute de frappe ?)")
+        dire("warn", f"  terrains_bannis : « {n} » ne correspond à aucune carte (faute de frappe ?)")
     if NO_BASICS[0]:
-        info(
+        dire(
+            "info",
             "  Mode SANS TERRAINS DE BASE"
             + (
                 " (automatique : le ramp cherche par type, "
@@ -1783,7 +1760,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
                 if auto_nb and not args.sans_basiques
                 else " (--sans-basiques)"
             )
-            + f" : duals/triomes/shocks cherchables ({', '.join(sorted(TYPED_TARGETS[0])) or '—'}) favorisés."
+            + f" : duals/triomes/shocks cherchables ({', '.join(sorted(TYPED_TARGETS[0])) or '—'}) favorisés.",
         )
 
     # ----------------------------------------------------------------
@@ -1910,7 +1887,10 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     rap["verrouilles"] = [{"nom": lands[key][0]["name"], "raison": reason} for key, reason in locked_excluded.items()]
     fam_counts = Counter(family_of(c) for c in candidates if family_of(c))
     if fam_counts:
-        muted("  Candidats de familles actives : " + ", ".join(f"{k.capitalize()} {n}" for k, n in fam_counts.items()))
+        dire(
+            "muted",
+            "  Candidats de familles actives : " + ", ".join(f"{k.capitalize()} {n}" for k, n in fam_counts.items()),
+        )
     # le texte (et la raison d'un 0) est dans vues/texte.py ; extras : section « Terrains utilitaires » de l'écran
     rap["candidats"] = {
         "n": len(candidates),
@@ -1934,10 +1914,10 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         land_cap = rec_lands + LAND_EXTRA
         orig_missing = max(0, min(orig_missing, land_cap - n_lands))
     if not identity:
-        error("Identité vide : impossible d'optimiser.")
+        dire("error", "Identité vide : impossible d'optimiser.")
         sys.exit(1)
 
-    info(f"\nOptimisation (recuit simulé × {args.restarts} essais, {args.iterations} itérations)...")
+    dire("info", f"\nOptimisation (recuit simulé × {args.restarts} essais, {args.iterations} itérations)...")
     card_of, opts = {}, []
     locked, movable = {}, {}
     n_snow = count_refs(spells, r"\b[Ss]now\b")
@@ -1946,7 +1926,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     if snow_lock:
         sl = [c["name"] for c, q in lands.values() if is_snow(c)]
         if sl:
-            muted(f"  Synergie neige ({n_snow} cartes) : {len(sl)} terrain(s) neige verrouillé(s).")
+            dire("muted", f"  Synergie neige ({n_snow} cartes) : {len(sl)} terrain(s) neige verrouillé(s).")
     for key, (c, q) in lands.items():
         if key in locked_excluded:
             locked[key] = (c, q)
@@ -2036,13 +2016,14 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     if NO_BASICS[0]:
         floor_per_color = 0
         min_cfg = {BASIC_FOR_COLOR[col].lower(): 0 for col in id_cols}
-        muted("  Plancher de basiques : aucun (mode sans basiques).")
+        dire("muted", "  Plancher de basiques : aucun (mode sans basiques).")
     else:
         floor_per_color = max(MIN_BASICS_PER_COLOR, math.ceil(1.5 * n_basic_searchers / max(1, len(id_cols))))
         min_cfg = {BASIC_FOR_COLOR[col].lower(): max(0, floor_per_color - snow_basic_q[col]) for col in id_cols}
-        muted(
+        dire(
+            "muted",
             f"  Plancher de basiques : {floor_per_color} par couleur "
-            f"({n_basic_searchers} carte(s) du deck cherchent des terrains de base)."
+            f"({n_basic_searchers} carte(s) du deck cherchent des terrains de base).",
         )
     for nm_ in retired & set(min_cfg):  # plancher retiré de ce deck (touche r)
         min_cfg[nm_] = 0
@@ -2086,8 +2067,9 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     # [[Cartes/Maze's End]] : imposé à partir de MAZE_MIN_GATES Gates (condition de victoire)
     if maze_forced:
         forced_lands = forced_lands + ["maze's end"]
-        info(
-            f"  {len(gate_pool)} Gates de noms différents disponibles : Maze's End est imposé (condition de victoire)."
+        dire(
+            "info",
+            f"  {len(gate_pool)} Gates de noms différents disponibles : Maze's End est imposé (condition de victoire).",
         )
     # [[Cartes/Gond Gate]] : imposé dans tout deck Gate (Gates dégagées en entrant + toutes leurs couleurs)
     if "gate" in syn["fam"] or gate_names:
@@ -2104,7 +2086,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
                 continue
             fc = find_card(cards, alias, fnm)
             if fc is None or not fc["legal"]:
-                warn(f"Terrain imposé introuvable ou illégal : {fnm}")
+                dire("warn", f"Terrain imposé introuvable ou illégal : {fnm}")
                 continue
             if fnm not in card_of:
                 add_opt(fnm, fc, 1, True)
@@ -2117,7 +2099,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
                     del init_cfg[d]
             init_cfg[fnm] = 1
             imposed.append(fc["name"])
-            info(f"  Terrain imposé : {fc['name']}")
+            dire("info", f"  Terrain imposé : {fc['name']}")
     excess = trim or 0  # écran des terrains : terrains au-dessus du plafond
     trimmed, lowered = trim_slots(
         init_cfg, min_cfg, excess, {v.lower() for v in BASIC_FOR_COLOR.values()} - set(basics)
@@ -2187,9 +2169,10 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     if colorless_fam:
         limits.append({"names": colorless_fam, "max": FAMILY_COLORLESS_MAX})
     if ramp_basic:
-        muted(
+        dire(
+            "muted",
             f"  {ramp_basic} sort(s) de ramp cherchant des basiques : plancher de "
-            f"{min_basics} terrain(s) de base ({floor_ratio:.1%} des {n_lands_total})."
+            f"{min_basics} terrain(s) de base ({floor_ratio:.1%} des {n_lands_total}).",
         )
 
     t0 = time.time()
@@ -2223,7 +2206,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         )
 
     score_before = score(orig_cfg)
-    muted(f"  terminé en {time.time() - t0:.1f} s")
+    dire("muted", f"  terminé en {time.time() - t0:.1f} s")
 
     demand = [c for c in COLORS if c in identity and pip_total[c] > 0]
     commander = None
@@ -2249,9 +2232,10 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
 
             worse = castable(final_cfg) < castable(fallback) - GUARD_NOISE
         if worse:
-            info(
+            dire(
+                "info",
                 "  Garde-fou : l'échange proposé fait baisser le score ou les sorts jouables à leur courbe, "
-                "les terrains du deck sont gardés."
+                "les terrains du deck sont gardés.",
             )
             final_cfg, score_after = fallback, score_fb
 
@@ -2385,7 +2369,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         res_a = mo.simulate(
             build_library(cur, rocks, identity, args.taille), groups, commander, demand, args.sims, args.seed
         )
-        muted(f"  simulation : {time.time() - t0:.1f} s")
+        dire("muted", f"  simulation : {time.time() - t0:.1f} s")
         rows = [("Sorts jouables à leur courbe (pondéré)", "castable", True, "pct")]
         if commander:
             t = res_a["commander_turn"]
@@ -2677,6 +2661,7 @@ class LandSession:
             self.refuse,
             trim=max(over, size_over) or (None if lowered else 0),
             basics=self.exact,
+            dire=self.store.dire,
         )
         self.store.afficher(res)
         self.msg = (

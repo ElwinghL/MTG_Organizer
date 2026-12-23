@@ -389,7 +389,7 @@ class Boucle(unittest.TestCase):
             r = next(reponses)
             return r(on_retire, k.get("option"), k.get("basics")) if callable(r) else r
 
-        def run(args, entries, name, cards, alias, prefs, keep, refuse, trim, basics=None):
+        def run(args, entries, name, cards, alias, prefs, keep, refuse, trim, basics=None, *, dire):
             self.relances.append(("".join(e["raw"] + "\n" for e in entries), dict(keep), set(refuse), trim))
             self.exacts.append(dict(basics or {}))
             return next(suivants)

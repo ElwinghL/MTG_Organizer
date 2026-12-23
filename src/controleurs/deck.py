@@ -42,6 +42,7 @@ import homogeneise_sets as hs
 import manabase as mb
 import styles
 import synergie as syn
+import vues.messages as vm
 import vues.texte as vt
 from controleurs import config, donnees, ecrans, presse_papier, vault
 from ordre import Ordre
@@ -223,7 +224,7 @@ def afficher_manabase(res):
     print()  # sépare le rapport des messages de progression
     for s, colr, ou in vt.manabase_lignes(res["report_json"]["rapport"]):
         if ou != "fichier":
-            print(mb._c(colr, s) if colr else s, flush=True)
+            print(vm.couleur(colr, s) if colr else s, flush=True)
 
 
 class LandStore:
@@ -237,6 +238,7 @@ class LandStore:
     retire_land = staticmethod(config.retire_land)
     prefs = staticmethod(config.load_choix)
     afficher = staticmethod(afficher_manabase)
+    dire = staticmethod(vm.dire)  # messages des relances de la manabase
 
     def __init__(self, stem, cmds, args) -> None:
         from journal_choix import Journal
@@ -335,7 +337,7 @@ def manabase(argv):
     syn.load_creature_types(cards, mb.BASIC_TYPE_COLOR)
     if not args.commander:
         args.commander = commander_from_list(deck_path, cards, alias)
-    res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, config.load_choix())
+    res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, config.load_choix(), dire=vm.dire)
     afficher_manabase(res)
     stem = Path(deck_name).stem
     if args.interactif:
@@ -346,10 +348,10 @@ def manabase(argv):
         res = s.res
     report, prop = write_manabase(stem, res)
     print()
-    mb.success(f"Rapport : {lien(report)}")
-    mb.success(f"Liste proposée : {lien(prop)}")
+    vm.dire("success", f"Rapport : {lien(report)}")
+    vm.dire("success", f"Liste proposée : {lien(prop)}")
     if args.interactif and not args.chaine and not valider(prop, deck_name, res["cmds"]):
-        mb.muted("Équilibrage, impressions et vault : entrée « Chaîne complète » du lanceur.")
+        vm.dire("muted", "Équilibrage, impressions et vault : entrée « Chaîne complète » du lanceur.")
 
 
 def equilibrage(argv):
