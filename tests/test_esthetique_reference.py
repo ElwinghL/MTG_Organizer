@@ -54,3 +54,25 @@ class ReglagesHistoriques(unittest.TestCase):
         for fichier in COMMANDANTS:
             with self.subTest(deck=fichier):
                 self.assertEqual(obtenu[fichier], attendu[fichier])
+
+    def test_config_d_avant_sans_cle_esthetique_meme_sortie(self):
+        # config écrite avant les réglages esthétiques (celle de l'utilisateur : sets, pas d'« esthetique », ni lairs, ni
+        # les impressions de l'ancienne table du code) : lue avec les réglages historiques, sans migration
+        cfg = json.loads((DOSSIER / "reglages_historiques.json").read_text(encoding="utf-8"))
+        ancienne = {k: cfg[k] for k in ("favoris", "interdits", "bannis", "terrains")}
+        attendu = json.loads((DOSSIER / "sorties.json").read_text(encoding="utf-8"))
+        obtenu = homogeneiser(ancienne)
+        for fichier in COMMANDANTS:
+            with self.subTest(deck=fichier):
+                self.assertEqual(obtenu[fichier], attendu[fichier])
+
+    def test_sauvegarde_d_une_config_d_avant_garde_les_reglages_historiques(self):
+        cfg = json.loads((DOSSIER / "reglages_historiques.json").read_text(encoding="utf-8"))
+        lue = sc.normalise({"favoris": ["sta"], "impressions": {"Sol Ring": ["CMM", "1"]}})
+        self.assertEqual(lue["esthetique"], sc.normalise(cfg)["esthetique"])
+        self.assertEqual(lue["impressions"], {**cfg["impressions"], "sol ring": ["cmm", "1"]})  # la config passe devant
+        # ce que la sauvegarde écrit se relit à l'identique : jamais l'esthétique neutre à la place
+        self.assertEqual(sc.normalise(json.loads(json.dumps(lue))), lue)
+        self.assertEqual(sc.HISTORIQUE, cfg)  # copie figée du test = valeurs du code
+        # fichier absent (nouvel utilisateur) : défauts neutres
+        self.assertEqual(sc.normalise({})["esthetique"], sc.DEFAULTS["esthetique"])

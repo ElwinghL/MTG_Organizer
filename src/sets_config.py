@@ -31,15 +31,101 @@ ceux de Scryfall (sos, sta, plst...), insensibles à la casse ; un code inconnu 
 cache Scryfall est signalé (mais accepté).
 """
 
+import copy
+
 import esthetique as es
 
-# défauts d'un nouvel utilisateur : aucun goût imposé (les réglages de l'auteur sont dans sa propre config)
+# défauts d'un nouvel utilisateur (pas encore de config/sets_config.json) : aucun goût imposé
 DEFAULTS = {
     "favoris": [],
     "interdits": [],  # déconseillés : dernier recours
     "bannis": [],  # dernier recours absolu
     "terrains": "",  # aucun set imposé aux terrains
     "esthetique": es.DEFAUTS,
+}
+# Réglages d'avant les réglages esthétiques (constantes du code jusque-là) : une config écrite avant eux
+# (fichier présent, sans clé « esthetique ») se lit avec ces valeurs pour ses clés absentes, afin que ses decks ne
+# changent pas ; rien n'est réécrit (la prochaine sauvegarde y écrit ces mêmes valeurs). Leurs impressions passent
+# sous celles de la config, comme l'ancienne table du code. tests/impressions_reference/reglages_historiques.json
+# en garde une copie figée.
+HISTORIQUE = {
+    "favoris": ["sta", "sos", "soa"],
+    "interdits": ["tmc", "msc", "msh", "mar", "prm", "spg"],
+    "bannis": [],
+    "terrains": "sos",
+    "lairs": "dmr",  # les Lairs (trilands à rebond) : DMR si possible
+    "impressions": {
+        "yavimaya, cradle of growth": ["ltc", "377"],  # alias : Fangorn Forest
+        "urborg, tomb of yawgmoth": ["ltc", "375"],  # alias : The Dead Marshes
+        "bojuka bog": ["ltc", "358"],  # alias : Barrow-Downs
+        # cailloux à mana : même style borderless « inversé »
+        "sol ring": ["sld", "1494"],
+        "arcane signet": ["sld", "1919"],
+        "chromatic lantern": ["sld", "2314"],
+        "chromatic orrery": ["lcc", "107"],
+        "fellwar stone": ["cmm", "657"],  # CMM borderless « inversé »
+        "commander's sphere": ["cmm", "655"],  # même série CMM (borderless inversé)
+        "thought vessel": ["sld", "2561"],  # même drop que Fellwar Stone (2557)
+        "star compass": ["spg", "18"],
+        "counterspell": ["sld", "1933"],
+        "mind stone": ["soc", "352"],
+        "swiftfoot boots": ["fdn", "355"],
+        "emerald medallion": ["mh3", "345"],
+        "jet medallion": ["mh3", "346"],
+        "pearl medallion": ["mh3", "347"],
+        "ruby medallion": ["mh3", "348"],
+        "sapphire medallion": ["mh3", "349"],
+    },
+    "esthetique": {
+        "cartes": {
+            "bordure": {"accepter": ["black"], "second": ["*"], "ecarter": ["borderless"]},
+            "cadre": {"accepter": ["2015"], "second": ["*"], "jamais": ["future"]},
+            "effets": {"ecarter": ["showcase", "inverted", "colorshifted"]},
+            "promos": {
+                "ecarter": [
+                    "borderless",
+                    "concept",
+                    "fullart",
+                    "galaxyfoil",
+                    "scroll",
+                    "serialized",
+                    "showcase",
+                    "sourcematerial",
+                    "storybook",
+                    "textless",
+                    "thick",
+                ]
+            },
+            "full_art": {"ecarter": ["oui"]},
+            "textless": {"ecarter": ["oui"]},
+            "foil_seul": {"dernier": ["oui"]},
+            "numerique": {"ecarter": ["oui"]},
+        },
+        "terrains": {
+            "effets": {"ecarter": ["*"]},
+            "promos": {"ecarter": ["extendedart", "surgefoil"]},
+            "types_de_set": {"ecarter": ["memorabilia", "alchemy", "treasure_chest"]},
+            "sets": {
+                "30a": {
+                    "cadre": {"accepter": ["2015"], "ecarter": ["*"]},
+                    "types_de_set": {"accepter": ["memorabilia"]},
+                }
+            },
+            "favoris_acceptent_tout": False,
+        },
+        "basiques": {"full_art": {"accepter": ["oui"]}, "promos": {"accepter": ["fullart"]}},
+        "artefacts": {"favoris": ["*", "clb", "ltc"]},
+        "cailloux": {
+            "favoris": [
+                {"sets": ["lcc", "mh3", "spg", "cmm"], "si": {"bordure": "borderless", "effets": "inverted"}},
+                "plst",
+                "*",
+                "clb",
+                "ltc",
+            ],
+            "sets": {"plst": {"cadre": {"accepter": ["*"]}}},
+        },
+    },
 }
 STATES = ("favori", "neutre", "deconseille", "banni")
 _STATE_KEY = {"favori": "favoris", "deconseille": "interdits", "banni": "bannis"}
@@ -53,12 +139,13 @@ def _textes(v, n=None):
 
 def normalise(data):
     """{"favoris", "interdits", "bannis", "terrains", "esthetique"[, "impressions", "jetons"]} depuis le JSON lu, défauts pour les
-    clés absentes. Une valeur mal typée lève ValueError : l'ignorer la ferait effacer par la sauvegarde suivante.
+    clés absentes (HISTORIQUE pour une config d'avant les réglages esthétiques). Une valeur mal typée lève ValueError : l'ignorer la ferait effacer par la sauvegarde suivante.
     Les clés inconnues (ajoutées à la main) sont gardées telles quelles, pour la même raison."""
     if not isinstance(data, dict):
         raise ValueError("le fichier doit contenir un objet JSON {...}")
-    cfg = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
-    cfg["esthetique"] = es.normalise(data.get("esthetique", DEFAULTS["esthetique"]))
+    base = HISTORIQUE if data and "esthetique" not in data else DEFAULTS
+    cfg = copy.deepcopy(base)
+    cfg["esthetique"] = es.normalise(data.get("esthetique", base["esthetique"]))
     cfg.update({k: v for k, v in data.items() if k not in DEFAULTS and k not in ("impressions", "jetons")})
     for k in ("favoris", "interdits", "bannis"):
         if k in data:
@@ -74,7 +161,7 @@ def normalise(data):
         bad = [k for k, v in imp.items() if not _textes(v, 2)] if isinstance(imp, dict) else ["impressions"]
         if bad:
             raise ValueError(f'« impressions » : {bad[0]} doit valoir ["set", "numéro"]')
-        cfg["impressions"] = {k.lower(): [v[0].lower(), v[1]] for k, v in imp.items()}
+        cfg["impressions"] = {**cfg.get("impressions", {}), **{k.lower(): [v[0].lower(), v[1]] for k, v in imp.items()}}
     if "jetons" in data:  # {oracle_id du jeton : [set, numéro, nom]}
         jet = data["jetons"]
         bad = [k for k, v in jet.items() if not _textes(v, 3)] if isinstance(jet, dict) else ["jetons"]
