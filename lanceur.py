@@ -93,6 +93,12 @@ SCRIPTS = [
         "ou laisser l'algo. Tape le nom du deck dans les options (sinon le premier).",
     },
     {
+        "entree": "web",
+        "label": "Atelier dans le navigateur",
+        "desc": "Page locale (serveur, Ctrl+C pour arrêter) : la liste des decks de decklist/ et de originaux/, "
+        "avec leur état (en cours ou prêt) et leur dernier passage.",
+    },
+    {
         "entree": "scryfall",
         "label": "Données Scryfall",
         "desc": "Télécharge / met à jour le fichier Scryfall (sous-dossier "

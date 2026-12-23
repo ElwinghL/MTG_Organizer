@@ -5,7 +5,7 @@ Aucun fichier de src/ ne se lance seul ; chaque entrée prend la liste des optio
 import equilibrage as eq
 import homogeneise_sets as hs
 import manabase as mb
-from controleurs import apercu, deck, doc, donnees, outils, relance, tts, vault
+from controleurs import apercu, deck, doc, donnees, outils, relance, tts, vault, web
 
 ENTREES = {
     "chaine": deck.chaine,
@@ -19,6 +19,7 @@ ENTREES = {
     "fiches": outils.fiches,
     "cartes-custom": outils.cartes_custom,
     "apercu": apercu.main,
+    "web": web.main,
     "scryfall": donnees.main,
     "doc": doc.main,
 }
@@ -37,6 +38,7 @@ PARSEURS = {
     "fiches": outils.fiches_parser,
     "cartes-custom": None,
     "apercu": apercu.parser,
+    "web": web.parser,
     "scryfall": donnees.scryfall_parser,
     "doc": doc.parser,
 }
