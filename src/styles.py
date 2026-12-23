@@ -4,13 +4,27 @@ Une carte suit un style si un motif « texte » trouve son texte Oracle, ou si u
 de mana ou sa ligne de type (un artefact compte pour le style artifacts, un sort à {X} pour x-spells). Les
 motifs déjà définis comme fonctions (roles.ROLE_PATTERNS) sont repris tels quels : une seule définition.
 L'équilibrage compte ces cartes dans la catégorie Thème et les met en avant dans les suggestions par synergie ;
-la manabase n'est pas concernée.
+la manabase n'est concernée que par landfall, lifeloss et lifegain (SYNERGIES : ils forcent sa synergie).
 """
 
+import argparse
 import re
 from typing import NamedTuple
 
 from roles import ROLE_PATTERNS as R
+
+# déclencheurs des synergies de la manabase (manabase.py les compte pour activer une synergie, l'équilibrage les
+# compte en Thème) ; LANDFALL_RE est sensible à la casse (« Landfall » mot-clé, « whenever » en début de phrase)
+LANDFALL_RE = re.compile(
+    r"Landfall|[Ww]henever (?:a |one or more |another )?(?:nonbasic |basic )?lands? "
+    r"(?:you control )?(?:enters?|are put)|[Ww]henever you (?:play|put) a land"
+)
+LIFELOSS_RE = re.compile(
+    r"\b(?:whenever|if|each time)\b[^.\n]*\blos(?:e|es|t) life\b|life (?:you|they|that player) lost", re.IGNORECASE
+)
+LIFEGAIN_RE = re.compile(
+    r"\b(?:whenever|if|each time)\b[^.\n]*\bgain(?:s|ed)? life\b|life you(?:'ve)? gained", re.IGNORECASE
+)
 
 # nom anglais (vocabulaire courant des tags) : (libellé, motifs du texte, motifs du coût et de la ligne de type)
 STYLES = {
@@ -65,6 +79,12 @@ STYLES = {
         [],
     ),
     "lifegain": ("Gain de vie", [R["Gain de vie"]], []),
+    "lifeloss": ("Perte de vie (déclencheurs)", [LIFELOSS_RE], []),
+    "landfall": (
+        "Landfall",
+        [LANDFALL_RE, r"play (?:an|two|\w+) additional lands?", r"play lands? from your graveyard"],
+        [],
+    ),
     "group-hug": (
         "Group hug (cadeaux à toute la table)",
         [
@@ -246,12 +266,28 @@ class OnCard(NamedTuple):
     rx: re.Pattern
 
 
+# styles qui forcent la synergie du même nom dans la manabase
+SYNERGIES = ("landfall", "lifeloss", "lifegain")
+
+
+# anciennes options de thème, lues encore (historique du vault, relance, fiches) : ajoutent le style à --style
+ALIAS = {"--landfall": "landfall", "--gain-vie": "lifegain", "--perte-vie": "lifeloss"}
+
+
+def alias_styles(ap):
+    """Options cachées --landfall, --gain-vie, --perte-vie du parser ap (qui a déjà --style)."""
+    for opt, style in ALIAS.items():
+        ap.add_argument(opt, dest="style", action="append_const", const=style, help=argparse.SUPPRESS)
+
+
 def patterns(names):
     """Motifs compilés des styles nommés : re.Pattern pour le texte, OnCard pour le coût et la ligne de type."""
     out = []
     for n in names:
         _, text, card = STYLES[n]
-        out += [re.compile(p, re.IGNORECASE | re.MULTILINE) for p in text] + [OnCard(re.compile(p)) for p in card]
+        # motif déjà compilé (LANDFALL_RE...) : gardé tel quel, l'équilibrage le reconnaît (fetchs du landfall)
+        out += [p if isinstance(p, re.Pattern) else re.compile(p, re.IGNORECASE | re.MULTILINE) for p in text]
+        out += [OnCard(re.compile(p)) for p in card]
     return out
 
 

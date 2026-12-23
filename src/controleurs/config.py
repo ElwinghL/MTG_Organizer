@@ -9,6 +9,7 @@ import json
 import sys
 
 import choix_cartes as cc
+import fiche
 import sets_config as sc
 from controleurs.donnees import ROOT, ecrire_texte
 
@@ -103,8 +104,10 @@ def set_commander(stem, prints):
 
 
 def load_decks():
-    """{deck sans .txt : fiche} ; vide si le fichier est absent (JSON invalide : arrêt, comme les autres)."""
-    return _read(DECKS_FILE)
+    """{deck sans .txt : fiche} ; vide si le fichier est absent (JSON invalide : arrêt, comme les autres). Anciens
+    buts landfall / gain-vie / perte-vie lus comme des styles (fiche.a_jour), réécrits ainsi au prochain
+    enregistrement."""
+    return {k: fiche.a_jour(f) for k, f in _read(DECKS_FILE).items()}
 
 
 def save_decks(decks):

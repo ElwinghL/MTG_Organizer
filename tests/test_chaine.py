@@ -105,8 +105,8 @@ class Etapes(unittest.TestCase):
         self.assertEqual(
             self.etapes,
             [
-                ["manabase", "--chaine", str(self.deck), "--landfall", "--gate", "--interactif"],
-                ["manabase", "--chaine", nouv, "--landfall", "--gate", "--interactif", "--nom", "Deck.txt"],
+                ["manabase", "--chaine", str(self.deck), "--style", "landfall", "--gate", "--interactif"],
+                ["manabase", "--chaine", nouv, "--style", "landfall", "--gate", "--interactif", "--nom", "Deck.txt"],
                 [
                     "homogeneisation",
                     str(self.tmp / "Deck.manabase_proposee.txt"),
@@ -336,7 +336,9 @@ class RelanceDeTousLesDecks(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             chaine.relance(["--sans-equilibrage", "--opts", "--taille 99"])
         self.assertIn("A" + " " * 39 + " --taille 99   [ni fiche ni historique : options par défaut]", out.getvalue())
-        self.assertEqual(self.argvs[1][:6], ["--commander", "Kraum ; Tymna", "--landfall", "--gate", "--taille", "99"])
+        self.assertEqual(
+            self.argvs[1][:7], ["--commander", "Kraum ; Tymna", "--style", "landfall", "--gate", "--taille", "99"]
+        )
 
     def test_deck_sans_fiche_reprend_l_historique(self):
         chaine.log(["chaine", "decklist/A.txt", "--commander", "Kraum", "--sans-basiques"])

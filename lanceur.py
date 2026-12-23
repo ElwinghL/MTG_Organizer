@@ -645,7 +645,7 @@ def atelier():
     names, ctypes, sets, kws = load_card_data()
     oracle, _alias, find = ca.index()
     # options de la fiche : ni celles d'un seul lancement, ni le commandant ni les buts (champs à part)
-    sauf = fi.EXECUTION | {"--commander", *fi.AVEC_NOM.values(), *fi.SANS_NOM.values()}
+    sauf = fi.EXECUTION | {"--commander", *fi.AVEC_NOM.values(), *(f"--{k}" for k in fi.ANCIENS)}
     aides = {
         "commandants": names,
         "types": ctypes,

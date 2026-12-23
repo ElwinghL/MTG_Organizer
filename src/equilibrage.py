@@ -4,10 +4,10 @@ equilibrage.py — compte les cartes d'un deck Commander par fonction et propose
 Catégories et fourchettes (cartes hors commandant), pour 99 cartes, multipliées par taille / 99 (--taille) :
   terrains 36-40 (rapport seulement : manabase.py s'en charge), ramp 10-12, pioche 10-12,
   removal ciblé 5-8, mass removal 1-3, utilitaire au moins 4 (cartes du thème donné par les options :
-  --tribal, --landfall, --gain-vie, --perte-vie, --mot-cle, --style ; sans thème, pas de
+  --tribal, --mot-cle, --style ; sans thème, pas de
   fourchette), cœur au moins 25 (cartes sans aucune de ces fonctions). Thème et cœur n'ont pas de maximum.
 Une carte compte dans chacune de ses fonctions. Un commandant qui pioche abaisse la pioche de 1.
-Avec --landfall, une fetch compte aussi dans l'utilitaire (deux déclencheurs pour une pose de terrain).
+Avec --style landfall, une fetch compte aussi dans l'utilitaire (deux déclencheurs pour une pose de terrain).
 
 Ajouts : cartes légales, dans l'identité, classées par rang EDHREC (bulk Scryfall), les
 polyvalentes favorisées ; valeur de mana bornée par --cout-min / --cout-max (tous les ajouts, ramp compris) ;
@@ -25,7 +25,7 @@ liste finale (modifiée, sinon celle analysée) est copiée dans le presse-papie
 Dans la chaîne, controleurs/deck.py l'appelle après la manabase, puis relance la manabase sur la liste modifiée.
 
 Utilisation :
-    lanceur.py equilibrage decklist/MonDeck.txt --commander "Nom" [--landfall] [--tribal Merfolk]
+    lanceur.py equilibrage decklist/MonDeck.txt --commander "Nom" [--style landfall] [--tribal Merfolk]
     lanceur.py equilibrage decklist/MonDeck.txt --commander "Nom" --interactif
 """
 
@@ -37,7 +37,7 @@ from collections import Counter
 import regles_speciales as rs
 import styles
 import synergie as syn
-from manabase import LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE, fetch_spec, find_card, is_land, options_hash, parse_lines
+from manabase import fetch_spec, find_card, is_land, options_hash, parse_lines
 from ordre import Ordre
 from roles import ROLE_PATTERNS, card_roles, draw_by_others
 
@@ -171,20 +171,9 @@ def theme_patterns(opts):
     pats = [re.compile(rf"\b{re.escape(t)}s?\b", re.IGNORECASE) for t in opts.tribal]
     if opts.tribal:
         pats.append(re.compile(r"of the chosen type", re.IGNORECASE))
-    if opts.landfall:
-        pats += [
-            LANDFALL_RE,
-            re.compile(r"play (?:an|two|\w+) additional lands?", re.IGNORECASE),
-            re.compile(r"play lands? from your graveyard", re.IGNORECASE),
-        ]
-    if opts.gain_vie:
-        pats.append(LIFEGAIN_RE)
-    if opts.perte_vie:
-        pats.append(LIFELOSS_RE)
     # --favoriser-type n'est pas un mot-clé : il ne touche qu'au classement des ajouts (pas au thème,
     # ni aux terrains de la manabase : « artifact » y remplaçait 20 Islands par des terrains-artefacts)
-    for m in opts.mot_cle:
-        pats.append(re.compile(rf"\b{re.escape(m)}\b", re.IGNORECASE))
+    pats += [re.compile(rf"\b{re.escape(m)}\b", re.IGNORECASE) for m in opts.mot_cle]
     return pats + styles.patterns(opts.style)
 
 
@@ -196,8 +185,10 @@ def is_land_card(c):
 def categories(c, themes, impulse_draw=False):
     """impulse_draw : deck qui joue hors de la main (EXILE_DECK_RE), l'impulse draw compte en Pioche."""
     if is_land_card(c):
-        # thème landfall (--landfall) : une fetch déclenche deux fois le landfall pour une seule pose de terrain
-        return {"terrains", "utilitaire"} if LANDFALL_RE in themes and fetch_spec(c) is not None else {"terrains"}
+        # thème landfall (--style landfall) : une fetch déclenche deux fois le landfall pour une seule pose de terrain
+        return (
+            {"terrains", "utilitaire"} if styles.LANDFALL_RE in themes and fetch_spec(c) is not None else {"terrains"}
+        )
     cats = {ROLE_CAT[r] for r in card_roles(c) if r in ROLE_CAT}
     if impulse_draw and "impulse" in cats:
         cats = (cats - {"impulse"}) | {"pioche"}
@@ -892,13 +883,6 @@ def parser():
         help="Thème : cartes qui renforcent ce type de créature (Utilitaire)",
     )
     ap.add_argument(
-        "--landfall",
-        action="store_true",
-        help="Thème : landfall, terrains en plus par tour, terrains depuis le cimetière",
-    )
-    ap.add_argument("--gain-vie", action="store_true", help="Thème : gain de PV")
-    ap.add_argument("--perte-vie", action="store_true", help="Thème : perte de PV")
-    ap.add_argument(
         "--mot-cle",
         action=Ordre,
         metavar='"M1>M2"',
@@ -910,8 +894,10 @@ def parser():
         default=[],
         choices=list(styles.STYLES),
         metavar="NOM",
-        help="Thème : style de jeu (aristocrats, voltron, tokens... liste dans src/styles.py ; cumulable)",
+        help="Thème : style de jeu (aristocrats, voltron, tokens, landfall, lifegain, lifeloss... liste dans "
+        "src/styles.py ; cumulable)",
     )
+    styles.alias_styles(ap)
     ap.add_argument(
         "--type",
         dest="favoriser_type",

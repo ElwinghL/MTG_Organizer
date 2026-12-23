@@ -3,7 +3,8 @@ par le menu ou l'historique. Modèle pur : le contrôleur (controleurs/config.py
 
 Forme : {"commandant": ["Nom Scryfall", ...], "buts": [{"sorte": ..., "nom": ...}], "options": [argv]}
 - commandant : un nom, ou deux (partenaires) ;
-- buts : ce que le deck cherche à faire ; tribal, mot-cle et style ont un nom, landfall, gain-vie et perte-vie non ;
+- buts : ce que le deck cherche à faire : tribal, mot-cle ou style, avec un nom ; les anciens buts sans nom landfall,
+  gain-vie et perte-vie sont lus comme les styles landfall, lifegain et lifeloss (a_jour) ;
 - options : les autres options de la chaîne (manabase, équilibrage), en argv, sans les options d'un seul lancement
   (EXECUTION)."""
 
@@ -12,10 +13,24 @@ import regles_speciales as rs
 import styles
 
 AVEC_NOM = {"tribal": "--tribal", "mot-cle": "--mot-cle", "style": "--style"}
-SANS_NOM = {"landfall": "--landfall", "gain-vie": "--gain-vie", "perte-vie": "--perte-vie"}
+# anciens buts sans nom -> style (les options --landfall... sont des alias cachés de --style : styles.ALIAS)
+ANCIENS = {"landfall": "landfall", "gain-vie": "lifegain", "perte-vie": "lifeloss"}
 # propres à un lancement (écran, presse-papier, téléchargement) : jamais gardées dans la fiche
 EXECUTION = {"--interactif", "--no-clipboard", "--no-homogeneise", "--no-vault", "--sans-equilibrage", "--refresh"}
-_OPTION_BUT = {v: k for k, v in {**AVEC_NOM, **SANS_NOM}.items()}
+_OPTION_BUT = {v: k for k, v in AVEC_NOM.items()}
+
+
+def a_jour(fiche):
+    """Fiche dont les anciens buts (landfall, gain-vie, perte-vie) sont devenus des buts style ; un but en double
+    après la conversion n'est gardé qu'une fois. Les autres fiches sont rendues telles quelles."""
+    if not any(b.get("sorte") in ANCIENS for b in fiche.get("buts", ())):
+        return fiche
+    buts = []
+    for b in fiche["buts"]:
+        b = {"sorte": "style", "nom": ANCIENS[b["sorte"]]} if b.get("sorte") in ANCIENS and set(b) == {"sorte"} else b
+        if b not in buts:
+            buts.append(b)
+    return {**fiche, "buts": buts}
 
 
 def _groupes(argv):
@@ -32,8 +47,8 @@ def _groupes(argv):
 def options(fiche):
     """argv de la chaîne pour cette fiche : commandant, buts, puis les autres options."""
     out = ["--commander", " ; ".join(fiche["commandant"])]
-    for b in fiche["buts"]:
-        out += [AVEC_NOM[b["sorte"]], b["nom"]] if b["sorte"] in AVEC_NOM else [SANS_NOM[b["sorte"]]]
+    for b in a_jour(fiche)["buts"]:
+        out += [AVEC_NOM[b["sorte"]], b["nom"]]
     return out + list(fiche["options"])
 
 
@@ -56,8 +71,12 @@ def depuis_argv(argv):
             continue
         if cle == "--commander":
             fiche["commandant"] = [n.strip() for n in " ".join(vals).split(";") if n.strip()]
-        elif cle in _OPTION_BUT:
-            but = {"sorte": _OPTION_BUT[cle], **({"nom": " ".join(vals)} if cle in AVEC_NOM.values() else {})}
+        elif cle in _OPTION_BUT or cle in styles.ALIAS:
+            but = (
+                {"sorte": _OPTION_BUT[cle], "nom": " ".join(vals)}
+                if cle in _OPTION_BUT
+                else {"sorte": "style", "nom": styles.ALIAS[cle]}
+            )
             if but not in fiche["buts"]:
                 fiche["buts"].append(but)
         else:
@@ -88,7 +107,7 @@ def valider(fiche, find):
         raise ValueError(why)
     for b in fiche["buts"]:
         sorte = b.get("sorte")
-        if sorte in SANS_NOM:
+        if sorte in ANCIENS:
             if set(b) != {"sorte"}:
                 raise ValueError(f"but {sorte} : pas de nom attendu ({b})")
         elif sorte in AVEC_NOM:
@@ -97,10 +116,12 @@ def valider(fiche, find):
             if sorte == "style" and b["nom"] not in styles.STYLES:
                 raise ValueError(f"style inconnu : {b['nom']} (styles : {', '.join(styles.STYLES)})")
         else:
-            raise ValueError(f"sorte de but inconnue : {sorte} (sortes : {', '.join([*AVEC_NOM, *SANS_NOM])})")
+            raise ValueError(f"sorte de but inconnue : {sorte} (sortes : {', '.join(AVEC_NOM)})")
     opts = fiche["options"]
     if not isinstance(opts, list) or not all(isinstance(o, str) for o in opts):
         raise ValueError("options : une liste de mots (argv)")
-    hors = sorted({o.split("=", 1)[0] for o in opts} & (EXECUTION | set(_OPTION_BUT) | {"--commander"}))
+    hors = sorted(
+        {o.split("=", 1)[0] for o in opts} & (EXECUTION | set(_OPTION_BUT) | set(styles.ALIAS) | {"--commander"})
+    )
     if hors:
         raise ValueError(f"options : {', '.join(hors)} n'y ont pas leur place (commandant, buts, ou un seul lancement)")

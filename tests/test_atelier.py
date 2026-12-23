@@ -50,16 +50,18 @@ class Resume(unittest.TestCase):
 
 class Buts(unittest.TestCase):
     def test_texte_aller_retour(self):
-        for b in ({"sorte": "tribal", "nom": "Elf"}, {"sorte": "landfall"}, {"sorte": "mot-cle", "nom": "mutate"}):
+        for b in ({"sorte": "tribal", "nom": "Elf"}, {"sorte": "mot-cle", "nom": "mutate"}):
             self.assertEqual(at.but_depuis_texte(at.but_texte(b)), b)
         self.assertEqual(
             at.but_texte({"sorte": "style", "nom": "flash"}), "style flash « Flash (jeu au tour adverse) »"
         )
         with self.assertRaisesRegex(ValueError, "sortes"):
             at.but_depuis_texte("couleur bleu")
+        # ancienne sorte sans nom (fiches écrites avant --style landfall) : lue comme le style
+        self.assertEqual(at.but_depuis_texte("gain-vie"), {"sorte": "style", "nom": "lifegain"})
 
     def test_completions_sorte_puis_nom(self):
-        self.assertEqual(at.completions_but("ga", [], []), [("gain-vie", "gain-vie")])
+        self.assertEqual(at.completions_but("ga", [], []), [])  # anciennes sortes plus proposées
         self.assertEqual(at.completions_but("tribal el", ["Bear", "Elf", "Shapeshifter"], []), [("tribal Elf", "Elf")])
         flash = at.completions_but("style flash", [], [])
         self.assertEqual(flash[0], ("style flash", "flash · Flash (jeu au tour adverse)"))
@@ -223,7 +225,7 @@ class Fiche(unittest.TestCase):
         self.s.ajouter_but("landfall")
         self.assertFalse(self.s.ajouter_but("landfall"))
         self.assertEqual(self.s.message, "but déjà présent")
-        self.assertEqual(self.s.fiche, goby(buts=[{"sorte": "landfall"}]))
+        self.assertEqual(self.s.fiche, goby(buts=[{"sorte": "style", "nom": "landfall"}]))
         self.assertEqual(len(self.ecrites), 1)
 
 
@@ -449,7 +451,7 @@ class BoucleDuLanceur(unittest.TestCase):
         ):
             self.assertTrue(la.fiche_deck("G", CARTES, find, {}))
         self.assertEqual(affichages[1], ecrite)
-        self.assertEqual(enregistrees, [{**ecrite, "buts": [{"sorte": "landfall"}]}])
+        self.assertEqual(enregistrees, [{**ecrite, "buts": [{"sorte": "style", "nom": "landfall"}]}])
 
     def test_accueil_fiche_action_puis_quitter(self):
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")

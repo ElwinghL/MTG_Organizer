@@ -47,21 +47,22 @@ def mv_moyenne(mvs):
 
 
 def but_texte(b):
-    """« style mutate « Mutation » », « tribal Bear », « landfall »."""
+    """« style mutate « Mutation » », « tribal Bear »."""
     if b["sorte"] == "style":
         return f"style {b['nom']} « {styles.STYLES[b['nom']][0]} »"
     return f"{b['sorte']} {b['nom']}" if "nom" in b else b["sorte"]
 
 
 def but_depuis_texte(texte):
-    """But tapé dans la fiche (« tribal Elf », « style flash », « landfall ») ; ValueError si la sorte est inconnue."""
+    """But tapé dans la fiche (« tribal Elf », « style flash » ; « landfall » devient « style landfall ») ; ValueError
+    si la sorte est inconnue."""
     sorte, _, nom = texte.strip().partition(" ")
     sorte = sorte.lower()
-    if sorte in fi.SANS_NOM and not nom.strip():
-        return {"sorte": sorte}
+    if sorte in fi.ANCIENS and not nom.strip():  # ancienne forme : style du même effet
+        return {"sorte": "style", "nom": fi.ANCIENS[sorte]}
     if sorte in fi.AVEC_NOM:
         return {"sorte": sorte, "nom": nom.strip()}
-    raise ValueError(f"but : « sorte nom » attendu (sortes : {', '.join([*fi.AVEC_NOM, *fi.SANS_NOM])})")
+    raise ValueError(f"but : « sorte nom » attendu (sortes : {', '.join(fi.AVEC_NOM)})")
 
 
 def completions_but(texte, ctypes, keywords):
@@ -69,7 +70,7 @@ def completions_but(texte, ctypes, keywords):
     avec son libellé)."""
     sorte, sep, nom = texte.lstrip().partition(" ")
     if not sep:
-        return [(s, s) for s in [*fi.AVEC_NOM, *fi.SANS_NOM] if s.startswith(sorte.lower())]
+        return [(s, s) for s in fi.AVEC_NOM if s.startswith(sorte.lower())]
     noms = {
         "tribal": [(t, t) for t in ctypes],
         "mot-cle": [(k, k) for k in keywords],

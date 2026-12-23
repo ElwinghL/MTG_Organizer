@@ -49,9 +49,6 @@ def nouvelle_session(path, stem, cmds, oracle, alias, o, target):
 def opts(**kw):
     base = {
         "tribal": [],
-        "landfall": False,
-        "gain_vie": False,
-        "perte_vie": False,
         "mot_cle": [],
         "style": [],
         "favoriser_type": [],
@@ -168,7 +165,7 @@ class Categories(unittest.TestCase):
 
     def test_landfall_utilitaire(self):
         c = carte("Explorer", "Sorcery", "You may play an additional land this turn.")
-        self.assertEqual(eq.categories(c, eq.theme_patterns(opts(landfall=True))), {"utilitaire"})
+        self.assertEqual(eq.categories(c, eq.theme_patterns(opts(style=["landfall"]))), {"utilitaire"})
         self.assertEqual(eq.categories(c, eq.theme_patterns(opts())), {"coeur"})
 
     def test_type_favorise_n_est_pas_un_mot_cle(self):
@@ -525,7 +522,7 @@ class Retraits(unittest.TestCase):
         self.assertEqual([c["name"] for c in cuts], ["R10", "Ours0", "Ours1"])  # cœur ramené à 30, pas plus
 
     def test_theme_et_coeur_sans_maximum(self):
-        th = eq.theme_patterns(opts(landfall=True))
+        th = eq.theme_patterns(opts(style=["landfall"]))
         lf = [
             carte(
                 f"L{i}",
@@ -549,7 +546,7 @@ class Retraits(unittest.TestCase):
         self.assertIn("Pioche, Removal ciblé · creature", vt.ligne_proposition(adds[0]))
 
     def test_theme_garde_son_maximum_pour_faire_de_la_place(self):
-        th = eq.theme_patterns(opts(landfall=True))
+        th = eq.theme_patterns(opts(style=["landfall"]))
         # utilitaire 14, max 12
         lf = [
             carte(
@@ -698,7 +695,7 @@ class Analyse(unittest.TestCase):
         self.assertEqual((b["ramp"]["min"], b["ramp"]["max"], b["coeur"]["min"]), (40, 48, 101))  # × 399 / 99
 
     def test_fourchettes_proportionnelles_a_la_taille(self):
-        th = eq.theme_patterns(opts(landfall=True))
+        th = eq.theme_patterns(opts(style=["landfall"]))
         b = eq.bilan([], [], th, 198)  # deck deux fois plus grand
         self.assertEqual(
             {k: (v["min"], v["max"]) for k, v in b.items()},
@@ -728,9 +725,9 @@ class Analyse(unittest.TestCase):
         d = eq.report_json(
             eq.report_data("MonDeck", b, adds, cuts, notes, total, 99),
             [carte("Chef", "Legendary Creature", "")],
-            opts(landfall=True),
+            opts(style=["landfall"]),
         )
-        self.assertEqual((d["version"], d["commandant"], d["options"]["landfall"]), (1, "Chef", True))
+        self.assertEqual((d["version"], d["commandant"], d["options"]["style"]), (1, "Chef", ["landfall"]))
         self.assertEqual(d["empreinte"], mb.options_hash(d["options"]))
         r = d["rapport"]
         self.assertEqual((r["cartes"], r["cible"]), (1, 99))
@@ -1035,7 +1032,7 @@ class Chaine(unittest.TestCase):
     def test_choix_journalises(self):
         # une ligne par carte et par décision, à côté de config/sets_config.json : de quoi croiser plus tard
         oracle = oracle_de(*self.oracle.values(), carte("Pioche Bis", "Sorcery", PIOCHE, "G", edhrec=4))
-        s = nouvelle_session(self.liste, "X", [self.cmd], oracle, {}, opts(landfall=True), 2)
+        s = nouvelle_session(self.liste, "X", [self.cmd], oracle, {}, opts(style=["landfall"]), 2)
         sc = s.screen()
         proposes = [p["name"] for p in sc["adds"]]
         self.assertGreater(len(proposes), 1)
@@ -1051,9 +1048,9 @@ class Chaine(unittest.TestCase):
                 session["deck"],
                 session["commandant"],
                 session["couleurs"],
-                session["options"]["landfall"],
+                session["options"]["style"],
             ),
-            ("session", 1, "equilibrage", "X", "Chef", "G", True),
+            ("session", 1, "equilibrage", "X", "Chef", "G", ["landfall"]),
         )
         self.assertEqual(session["empreinte"], mb.options_hash(session["options"]))
         self.assertTrue(all(c["session"] == session["id"] and c["type"] == "choix" for c in choix))
@@ -1258,7 +1255,7 @@ class FetchsEtLandfall(unittest.TestCase):
             "battlefield tapped, then shuffle.",
         )
         autre = carte("Command Tower", "Land", "{T}: Add one mana of any color in your commander's color identity.")
-        landfall = eq.theme_patterns(opts(landfall=True))
+        landfall = eq.theme_patterns(opts(style=["landfall"]))
         self.assertEqual(eq.categories(fetch, landfall), {"terrains", "utilitaire"})
         self.assertEqual(eq.categories(autre, landfall), {"terrains"})
         self.assertEqual(eq.categories(fetch, eq.theme_patterns(opts())), {"terrains"})

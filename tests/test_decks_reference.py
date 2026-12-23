@@ -101,9 +101,6 @@ def opts_eq(bracket=None):
     return argparse.Namespace(
         bracket=bracket,
         tribal=[],
-        landfall=False,
-        gain_vie=False,
-        perte_vie=False,
         mot_cle=[],
         style=[],
         favoriser_type=[],

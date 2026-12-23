@@ -8,6 +8,7 @@ import unittest
 from aide import carte, index_reel
 
 import equilibrage as eq
+import manabase as mb
 import styles
 from controleurs import deck as ctrl
 from manabase import find_card
@@ -25,6 +26,8 @@ TEMOINS = {
     "theft": "Threaten",
     "pillow-fort": "Propaganda",
     "lifegain": "Soul Warden",
+    "landfall": "Lotus Cobra",
+    "lifeloss": "Bloodchief Ascension",
     "group-hug": "Howling Mine",
     "politics": "Tempt with Discovery",
     "votes": "Council's Judgment",
@@ -83,7 +86,7 @@ TEMOINS = {
 
 
 def opts(**kw):
-    base = {"tribal": [], "landfall": False, "gain_vie": False, "perte_vie": False, "mot_cle": [], "style": []}
+    base = {"tribal": [], "mot_cle": [], "style": []}
     return argparse.Namespace(**{**base, **kw})
 
 
@@ -130,6 +133,25 @@ class Recettes(unittest.TestCase):
         a, rest = ctrl.chaine_parser().parse_known_args(["deck.txt", "--style", "tokens", "--style", "voltron"])
         self.assertEqual(a.style, ["tokens", "voltron"])
         self.assertNotIn("--style", ctrl.manabase_args(a, rest))
+
+    def test_synergie_seule_transmise_a_la_manabase_une_fois(self):
+        argv = ["deck.txt", "--style", "tokens", "--landfall", "--style", "landfall", "--perte-vie"]
+        a, rest = ctrl.chaine_parser().parse_known_args(argv)
+        self.assertEqual(a.style, ["tokens", "landfall", "landfall", "lifeloss"])
+        self.assertEqual(ctrl.manabase_args(a, rest)[-4:], ["--style", "landfall", "--style", "lifeloss"])
+
+    def test_anciennes_options_alias_du_style(self):
+        for ap in (eq.parser(), mb.parser(), ctrl.chaine_parser()):
+            with self.subTest(prog=ap.prog):
+                a = ap.parse_known_args(["deck.txt", "--landfall", "--gain-vie", "--perte-vie"])[0]
+                self.assertEqual(a.style, ["landfall", "lifegain", "lifeloss"])
+                self.assertNotIn("--landfall", ap.format_usage())  # aliases cachés de l'aide
+
+    def test_style_force_la_synergie_de_la_manabase(self):
+        sans = mb.parser().parse_args(["deck.txt"])
+        avec = mb.parser().parse_args(["deck.txt", "--style", "lifeloss"])
+        self.assertIsNone(mb.detect_synergies(sans, {}, {})["lifeloss"])
+        self.assertTrue(mb.detect_synergies(avec, {}, {})["lifeloss"]["forced"])
 
 
 class IndexReel(unittest.TestCase):

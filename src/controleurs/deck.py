@@ -17,7 +17,7 @@ Options de la chaîne (toute option inconnue ici est passée à la manabase : --
     --no-vault          ne met pas à jour le vault Obsidian
     --no-clipboard      pas de copie dans le presse-papier
 Options partagées avec la manabase (aussi lues par l'équilibrage) :
-    --commander NOM, --taille N, --tribal TYPE, --landfall, --gain-vie, --perte-vie, --mot-cle MOT
+    --commander NOM, --taille N, --tribal TYPE, --mot-cle MOT, --style landfall / lifeloss / lifegain
 Équilibrage seulement :
     --type "T1>T2"      types de carte préférés dans les ajouts (creature, instant, sorcery, artifact,
                         enchantment, planeswalker, battle), le premier d'abord ; un type absent n'est proposé
@@ -71,19 +71,18 @@ def chaine_parser():
     ap.add_argument("--commander", metavar="NOM", help="Commandant")
     ap.add_argument("--taille", type=int, metavar="N", help="Taille du deck sans commandant")
     ap.add_argument("--tribal", action="append", default=[], metavar="TYPE", help="Type de créature")
-    ap.add_argument("--landfall", action="store_true", help="Synergie landfall")
-    ap.add_argument("--gain-vie", action="store_true", help="Synergie gain de PV")
-    ap.add_argument("--perte-vie", action="store_true", help="Synergie perte de PV")
     ap.add_argument("--mot-cle", action=Ordre, metavar='"M1>M2"', help="Types / mots-clés à favoriser, le 1er d'abord")
-    # équilibrage seulement : manabase_args ne le transmet pas, la manabase n'a pas de styles
+    # équilibrage ; manabase_args ne transmet à la manabase que les styles qui y forcent une synergie
     ap.add_argument(
         "--style",
         action="append",
         default=[],
         choices=list(styles.STYLES),
         metavar="NOM",
-        help="Équilibrage : style de jeu (aristocrats, voltron, tokens... liste dans src/styles.py ; cumulable)",
+        help="Style de jeu (aristocrats, voltron, tokens... liste dans src/styles.py ; cumulable) ; landfall, "
+        "lifeloss et lifegain forcent aussi la synergie de la manabase",
     )
+    styles.alias_styles(ap)
     ap.add_argument(
         "--type",
         dest="favoriser_type",
@@ -130,7 +129,7 @@ def manabase_args(a, rest):
     """Options passées à la manabase : les partagées, puis toutes celles que la chaîne ne connaît pas."""
     out = (["--commander", a.commander] if a.commander else []) + (["--taille", str(a.taille)] if a.taille else [])
     out += [x for t in a.tribal for x in ("--tribal", t)] + [x for m in a.mot_cle for x in ("--mot-cle", m)]
-    out += [f for f, on in (("--landfall", a.landfall), ("--gain-vie", a.gain_vie), ("--perte-vie", a.perte_vie)) if on]
+    out += [x for s in dict.fromkeys(a.style) if s in styles.SYNERGIES for x in ("--style", s)]
     return out + rest + (["--interactif"] if a.interactif else [])
 
 

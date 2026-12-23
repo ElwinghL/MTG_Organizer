@@ -8,7 +8,7 @@ toutes les étapes.
 
 Utilisation :
     lanceur.py manabase deck.txt
-    lanceur.py manabase deck.txt --commander "Atraxa, Praetors' Voice" --gate --landfall
+    lanceur.py manabase deck.txt --commander "Atraxa, Praetors' Voice" --gate --style landfall
 
 Familles de terrains qui ne marchent qu'avec leurs semblables (cumulables) :
     --gate  --cave  --lair  --desert  --planet  --town
@@ -18,13 +18,13 @@ Familles de terrains qui ne marchent qu'avec leurs semblables (cumulables) :
   mono-couleur de la famille, et lève les restrictions qui les bloquaient.
 
 Synergies détectées automatiquement dans le texte du deck (désactivables avec
---no-auto, forçables avec les options) :
-    --landfall    beaucoup de landfall            -> fetchlands, karoos favorisés
-    --perte-vie   déclencheurs « perd des PV »    -> terrains qui font perdre des PV
+--no-auto, forçables avec --style, anciennes options --landfall, --perte-vie, --gain-vie encore lues) :
+    --style landfall   beaucoup de landfall            -> fetchlands, karoos favorisés
+    --style lifeloss   déclencheurs « perd des PV »    -> terrains qui font perdre des PV
                   (shocks, pain, fetchs...) favorisés. Sans cette synergie, ces terrains restent
                   autorisés (même à 3+ couleurs) mais subissent un malus (sauf les shocks :
                   perte de PV optionnelle)
-    --gain-vie    déclencheurs « gagne des PV »   -> terrains qui font gagner des PV
+    --style lifegain   déclencheurs « gagne des PV »   -> terrains qui font gagner des PV
 
 Autres options :
     --commander NOM   fixe l'identité couleur (sinon : union des cartes du deck)
@@ -89,8 +89,10 @@ from pathlib import Path
 
 import manabase_optim as mo
 import regles_speciales as rs
+import styles
 from ordre import Ordre
 from scryfall_bulk import LINE_RE
+from styles import LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE
 from synergie import CREATURE_TYPES, TRIBAL, cited_creature_types, creature_words, profile, relevance
 from synergie import strip_reminder as _strip_reminder
 
@@ -214,16 +216,7 @@ FAMILIES = {
     "planet": {"sub": r"\bPlanet\b", "ref": r"\bPlanets?\b"},
     "town": {"sub": r"\bTown\b", "ref": r"\bTowns?\b"},
 }
-LANDFALL_RE = re.compile(
-    r"Landfall|[Ww]henever (?:a |one or more |another )?(?:nonbasic |basic )?lands? "
-    r"(?:you control )?(?:enters?|are put)|[Ww]henever you (?:play|put) a land"
-)
-LIFELOSS_RE = re.compile(
-    r"\b(?:whenever|if|each time)\b[^.\n]*\blos(?:e|es|t) life\b|life (?:you|they|that player) lost", re.IGNORECASE
-)
-LIFEGAIN_RE = re.compile(
-    r"\b(?:whenever|if|each time)\b[^.\n]*\bgain(?:s|ed)? life\b|life you(?:'ve)? gained", re.IGNORECASE
-)
+# motifs des synergies landfall / perte de vie / gain de vie : définis dans styles.py (styles du même nom)
 
 CARD_TYPE_WORDS = {
     "Artifact",
@@ -1167,11 +1160,12 @@ def detect_synergies(args, lands, spells):
         if forced or auto:
             scale = 1.0 if forced else min(1.0, max(0.5, refs / 6, n_lands / 8))
             syn["fam"][k] = {"scale": scale, "forced": forced, "refs": refs, "lands": n_lands}
-    for key, rx, flag, mn in (
-        ("landfall", LANDFALL_RE, args.landfall, MIN_LANDFALL),
-        ("lifeloss", LIFELOSS_RE, args.perte_vie, MIN_LIFE_REFS),
-        ("lifegain", LIFEGAIN_RE, args.gain_vie, MIN_LIFE_REFS),
+    for key, rx, mn in (
+        ("landfall", LANDFALL_RE, MIN_LANDFALL),
+        ("lifeloss", LIFELOSS_RE, MIN_LIFE_REFS),
+        ("lifegain", LIFEGAIN_RE, MIN_LIFE_REFS),
     ):
+        flag = key in args.style  # --style landfall / lifeloss / lifegain force la synergie
         n = count_refs(spells, rx.pattern, rx.flags)
         if flag or ((not args.no_auto) and n >= mn):
             syn[key] = {
@@ -2770,9 +2764,16 @@ def parser():
     }
     for k in FAMILIES:
         ap.add_argument(f"--{k}", action="store_true", help=familles[k])
-    ap.add_argument("--landfall", action="store_true", help="Force la synergie landfall (fetchlands, karoos)")
-    ap.add_argument("--perte-vie", action="store_true", help="Force la synergie perte de PV (shocks, pain, fetchs)")
-    ap.add_argument("--gain-vie", action="store_true", help="Force la synergie gain de PV")
+    ap.add_argument(
+        "--style",
+        action="append",
+        default=[],
+        choices=list(styles.STYLES),
+        metavar="NOM",
+        help="Style de jeu ; landfall (fetchlands, karoos), lifeloss (shocks, pain, fetchs) et lifegain forcent "
+        "la synergie du même nom, les autres sont sans effet sur la manabase (cumulable)",
+    )
+    styles.alias_styles(ap)
     ap.add_argument("--no-auto", action="store_true", help="Désactive la détection automatique des synergies")
     ap.add_argument(
         "--libre",

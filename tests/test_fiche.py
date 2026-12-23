@@ -64,7 +64,7 @@ class LigneDeLaChaine(unittest.TestCase):
                 "buts": [
                     {"sorte": "tribal", "nom": "Merfolk"},
                     {"sorte": "mot-cle", "nom": "instant"},
-                    {"sorte": "landfall"},
+                    {"sorte": "style", "nom": "landfall"},
                     {"sorte": "style", "nom": "flash"},
                 ],
                 "options": ["--favoriser-type", "instant", "--cout-min", "4"],
@@ -85,6 +85,18 @@ class LigneDeLaChaine(unittest.TestCase):
         f = fiche.depuis_argv(["--commander", "Tymna the Weaver ; Kraum, Ludevic's Opus"])
         self.assertEqual(f["commandant"], ["Tymna the Weaver", "Kraum, Ludevic's Opus"])
         self.assertEqual(fiche.options(f)[:2], ["--commander", "Tymna the Weaver ; Kraum, Ludevic's Opus"])
+
+
+class AnciensButs(unittest.TestCase):
+    def test_ancien_but_devient_style_sans_doublon(self):
+        f = bonne(buts=[{"sorte": "gain-vie"}, {"sorte": "style", "nom": "lifegain"}, {"sorte": "landfall"}])
+        self.assertEqual(
+            fiche.a_jour(f)["buts"], [{"sorte": "style", "nom": "lifegain"}, {"sorte": "style", "nom": "landfall"}]
+        )
+
+    def test_fiche_a_jour_rendue_telle_quelle(self):
+        f = bonne(buts=[{"sorte": "tribal", "nom": "Elf"}])
+        self.assertIs(fiche.a_jour(f), f)
 
 
 class Validation(unittest.TestCase):
