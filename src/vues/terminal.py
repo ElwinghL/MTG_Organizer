@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import webbrowser
+from types import SimpleNamespace
 
 from vues.texte import CATEGORIE_LABELS as LABELS
 from vues.texte import fonctions as _roles
@@ -137,20 +138,32 @@ def _pt():
             "L'écran d'équilibrage a besoin de prompt_toolkit (installé dans le venv du lanceur) : "
             "lance depuis le lanceur, ou ajoute --sans-equilibrage."
         )
-    return Application, get_app, KeyBindings, Layout, Window, FormattedTextControl, HSplit
+    return SimpleNamespace(
+        Application=Application,
+        get_app=get_app,
+        KeyBindings=KeyBindings,
+        Layout=Layout,
+        Window=Window,
+        FormattedTextControl=FormattedTextControl,
+        HSplit=HSplit,
+    )
 
 
 def _run(text, footer, kb, pt_input, pt_output, header=None):
     """header : en-tête (titre, bilan, courbe), toujours visible en haut ; text : liste qui défile ;
     footer : rappel des touches et message, toujours visibles en bas."""
-    Application, _g, _k, Layout, Window, FormattedTextControl, HSplit = _pt()
+    pt = _pt()
     # wrap_lines : la ligne d'état (comptes par catégorie) revient à la ligne sur un terminal étroit
     # show_cursor=False : le curseur, placé sur la ligne choisie par [SetCursorPosition], ne sert qu'à faire défiler
-    body = Window(FormattedTextControl(text, show_cursor=False), wrap_lines=True)
-    foot = Window(FormattedTextControl(footer), wrap_lines=True, dont_extend_height=True)
-    head = [Window(FormattedTextControl(header), wrap_lines=True, dont_extend_height=True)] if header else []
-    Application(
-        layout=Layout(HSplit(head + [body, foot])), key_bindings=kb, full_screen=True, input=pt_input, output=pt_output
+    body = pt.Window(pt.FormattedTextControl(text, show_cursor=False), wrap_lines=True)
+    foot = pt.Window(pt.FormattedTextControl(footer), wrap_lines=True, dont_extend_height=True)
+    head = [pt.Window(pt.FormattedTextControl(header), wrap_lines=True, dont_extend_height=True)] if header else []
+    pt.Application(
+        layout=pt.Layout(pt.HSplit(head + [body, foot])),
+        key_bindings=kb,
+        full_screen=True,
+        input=pt_input,
+        output=pt_output,
     ).run()
 
 
@@ -204,7 +217,7 @@ def choose(
     Titre, bilan et courbe restent en haut, les touches en bas ; seule la liste défile."""
     if not adds and not cuts and not imposed and not option and not basics and not locked and not extras:
         return [], []
-    _a, get_app, KeyBindings, *_ = _pt()
+    pt = _pt()
     from vues.notes import scry_url
 
     open_url = open_url or open_keep_focus
@@ -273,7 +286,7 @@ def choose(
 
     def text():
         snap()  # b, e, r, d retirent une ligne : la sélection reste dans le filtre
-        cols = get_app().output.get_size().columns  # relu à chaque affichage : suit le redimensionnement
+        cols = pt.get_app().output.get_size().columns  # relu à chaque affichage : suit le redimensionnement
         name_max = max((len(_label(p)) for _, p in rows), default=10)
         roles_max = max((len(_roles(shown(k, p))) for k, p in rows), default=5)
         out = []
@@ -329,7 +342,7 @@ def choose(
             out.append(("fg:ansired", "\n" + st["msg"]))
         return out
 
-    kb = KeyBindings()
+    kb = pt.KeyBindings()
     from prompt_toolkit.filters import Condition
     from prompt_toolkit.keys import Keys
 
@@ -523,7 +536,7 @@ def choose_categories(rows, pt_input=None, pt_output=None, deck="", msg=""):
     """Écran des catégories, avant les suggestions de l'équilibrage : rows = EquilibrageSession.categories().
     Espace active / désactive la catégorie choisie ; Entrée rend la liste des clés désactivées, Échap None (choix
     inchangé). msg : remarque affichée en bas (deck sans fiche...)."""
-    _a, _g, KeyBindings, *_ = _pt()
+    pt = _pt()
     off = {r["cle"] for r in rows if not r["actif"]}
     st = {"i": 0, "result": None}
 
@@ -554,7 +567,7 @@ def choose_categories(rows, pt_input=None, pt_output=None, deck="", msg=""):
         ]
         return out + ([("fg:ansired", "\n" + msg)] if msg else [])
 
-    kb = KeyBindings()
+    kb = pt.KeyBindings()
 
     @kb.add("up")
     def _(e):
@@ -591,7 +604,7 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
     affiché en tête avec ce qui reste à retirer. deck : nom du deck, dans le titre."""
     if not rows:
         return []
-    _a, get_app, KeyBindings, *_ = _pt()
+    pt = _pt()
     from vues.notes import scry_url
 
     open_url = open_url or open_keep_focus
@@ -602,7 +615,7 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
         return dict(p, name=p["name"] + (" (cœur)" if p["name"].lower() in core else ""))
 
     def text():
-        cols = get_app().output.get_size().columns
+        cols = pt.get_app().output.get_size().columns
         name_max = max(len(shown(p)["name"]) for _, p in rows)
         roles_max = max(len(_roles(p)) for _, p in rows)
         out = []
@@ -631,7 +644,7 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
             out.append(("fg:ansired", "\n" + st["msg"]))
         return out
 
-    kb = KeyBindings()
+    kb = pt.KeyBindings()
 
     @kb.add("up")
     def _(e):
