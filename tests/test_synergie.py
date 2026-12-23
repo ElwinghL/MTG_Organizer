@@ -76,6 +76,38 @@ class Pertinence(AvecTypes):
         self.assertIn("Human", syn.relevance(renfort, avec, two_way=True)[1])
         self.assertIn("Human", syn.relevance(renfort, seul)[1])  # terrains de la manabase : inchangé
 
+    def test_commandant_compte_double_par_un_declencheur_pas_par_une_mention(self):
+        # Zimone : « for each +1/+1 counter on Zimone » (statique) faisait des marqueurs le plan du commandant
+        marqueur = carte("Marqueur", "Sorcery", MARQUEUR, "G")
+        deck = [(ours(i), 1) for i in range(10)]
+        mention = carte(
+            "Chef Statique", "Legendary Creature — Bear", "Spells cost {1} less for each +1/+1 counter on it.", "G"
+        )
+        declencheur = carte(
+            "Chef Déclencheur",
+            "Legendary Creature — Bear",
+            "Whenever a +1/+1 counter is put on a creature you control, draw a card.",
+            "G",
+        )
+        cout = carte("Chef Coût", "Legendary Creature — Bear", "Remove a +1/+1 counter from it: Draw a card.", "G")
+        why_mention = syn.relevance(marqueur, syn.profile(deck, [mention]), two_way=True)[1]
+        self.assertIn("marqueurs +1/+1", why_mention)
+        for chef in (declencheur, cout):
+            self.assertIn(
+                "marqueurs +1/+1 (commandant)", syn.relevance(marqueur, syn.profile(deck, [chef]), two_way=True)[1]
+            )
+
+    def test_type_tribal_declare_devant_les_signaux_cumules(self):
+        # Ayula (--tribal Bear) : un Ours sans texte passait derrière une carte qui cumule thème et signaux
+        prof = syn.profile([(ours(i), 1) for i in range(10)])
+        nue = carte("Ourson", "Creature — Bear", "", "G")
+        cumul = carte("Cumul", "Creature — Cat", MARQUEUR + " Creatures you control can't be blocked.", "G")
+        plan = [re.compile(r"\bcounter\b", re.IGNORECASE)]
+        self.assertGreater(
+            syn.score(syn.traits(nue, plan), prof, two_way=True)[0],
+            syn.score(syn.traits(cumul, plan), prof, two_way=True)[0],
+        )
+
     def test_signaux_generiques_seul_le_meilleur_compte(self):
         # Dust Elemental chez Kraum + Tymna : créatures, artefacts, éphémères, évasion additionnés
         prof = syn.profile([(ours(i), 1) for i in range(10)])

@@ -83,7 +83,7 @@ def cited_creature_types(spells):
 # Ce que le texte d'une carte demande (motif de la carte), mesuré dans le deck (motif du deck, sur le champ donné) ;
 # dans l'autre sens (two_way, sorts de l'équilibrage) : ce que la carte est ou fait (motif du deck sur la carte) et
 # que le texte du deck demande (motif de la carte sur le deck). Le commandant compte CMD_WEIGHT fois, et le poids
-# encore une fois s'il le fait lui-même : il fixe le plan. Rappels compris (Earthbend pose des marqueurs).
+# encore une fois si un de ses déclencheurs ou coûts le porte (plan_text) : il fixe le plan. Rappels compris (Earthbend pose des marqueurs).
 # (étiquette, motif de la carte, motif du deck, champ, poids)
 SIGNALS = [
     (
@@ -112,6 +112,9 @@ SIGNALS = [
 ] + [(tok, rf"\b{tok}\b", rf"\b{tok}\b", "text", 4) for tok in ("Food", "Treasure", "Clue", "Blood", "Map")]
 CMD_WEIGHT = 5
 TYPE_WEIGHT = 6  # type de créature du deck cité (Argoth et ses Bears)
+# carte du type tribal déclaré (--tribal) : le plan choisi par l'utilisateur, comme le commandant compte double ses
+# signaux ; à TYPE_WEIGHT, un Ours chez Ayula passait derrière les cartes qui cumulent thème et signaux (8e au mieux)
+TRIBAL_WEIGHT = 2 * TYPE_WEIGHT
 BASIC_WEIGHT = 3  # type de basique du deck cité (Gingerbread Cabin et ses Forests)
 # sorts (two_way) : un signal ne compte que si cette part du deck y répond ; sinon une mention isolée
 # (« artifact » dans un seul sort) s'additionne aux autres et une carte quelconque remonte
@@ -134,6 +137,19 @@ def _types(c):
     return set() if re.search(r"\bChangeling\b", c["text"]) else set(creature_subtypes(c["type"]))
 
 
+def plan_text(text):
+    """Ce que demande le texte d'un commandant : conditions de ses déclencheurs (« Whenever ..., ») et coûts de ses
+    capacités (avant « : »). Le reste (effets, capacités statiques) n'est qu'une mention : « for each +1/+1 counter on
+    Zimone » ou « return a creature card from your graveyard » de Sauron faisaient compter le commandant comme plan."""
+    parts = []
+    for line in strip_reminder(text).splitlines():
+        if m := re.match(r"(?:When|Whenever|At)\b[^,]*", line):
+            parts.append(m.group())
+        elif ":" in line:
+            parts.append(line.split(":", 1)[0])
+    return "\n".join(parts)
+
+
 def profile(spells, cmds=()):
     """Ce que le deck est et demande, pondéré par les quantités. spells : [(carte, quantité)], hors commandants
     (cmds : liste, partenaires compris)."""
@@ -144,7 +160,7 @@ def profile(spells, cmds=()):
     def share(rx, field):
         return sum(q for s, q in sp if re.search(rx, s[field], re.IGNORECASE)) / n
 
-    ctext = "\n".join(m["text"] for m in cmds)
+    ctext = "\n".join(plan_text(m["text"]) for m in cmds)
     shares = Counter()
     for s, q in sp[: len(sp) - len(cmds)]:
         for t in _types(s):
@@ -208,7 +224,7 @@ def score(tr, prof, basic_counts=None, *, two_way=False):
     if two_way:
         own = tr["own"]
         if own & set(TRIBAL):
-            score += TYPE_WEIGHT  # une Bear dans le deck d'Ayula (--tribal Bear)
+            score += TRIBAL_WEIGHT  # une Bear dans le deck d'Ayula (--tribal Bear)
             why.append(", ".join(sorted(own & set(TRIBAL))))
         elif cited := {x for x in own & prof["cited"] if prof["type_share"].get(x, 0) >= TYPE_SHARE}:
             # type que le deck cite sans être son tribal (Humans de Sigarda) : pèse selon les cartes de ce type
