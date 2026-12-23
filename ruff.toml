@@ -21,6 +21,8 @@ ignore = [
     "CPY001",  # pas d'en-tête de licence dans les fichiers, choix du projet
     "PLR2004", # nombres du domaine MTG (99 cartes, 40 terrains, seuils des brackets) : les nommer n'aide pas la lecture
     "TRY003", "EM101", "EM102",  # message d'erreur écrit dans le raise (fail-fast avec message clair) : style du projet
+    "DTZ005", "DTZ011", "DTZ012",  # dates locales voulues (historique, notes, atelier) : un fuseau changerait leur format
+    "S603", "S607",  # commandes fixes sans shell (git, xdg-open, xdotool, pbcopy...), cherchées dans le PATH exprès
 
     # --- À corriger (transition) : une famille quitte cette liste dans le commit qui la corrige, la CI reste verte.
     # Comptes au 2026-12-23 (main 3f6ed87). D : avec « Documentation du code » ; T201 : avec « Messages des modèles
@@ -31,16 +33,14 @@ ignore = [
     "ARG001", "ARG002", "ARG005",                                           # 5
     "C901",                                                                 # 42
     "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D205", "D209", "D212", "D400", "D401", "D403", "D415",  # 1710
-    "DTZ005", "DTZ011", "DTZ012",                                           # 5
     "EXE001",                                                               # 3
     "FBT002", "FBT003",                                                     # 17
     "FURB167",                                                              # 6
     "ISC004",                                                               # 3
     "PIE810",                                                               # 1
-    "PLC0415",                                                              # 49
+    "PLC0415",                                                              # 44
     "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 118
     "PLW0108", "PLW0603", "PLW2901",                                        # 15
-    "S112", "S301", "S310", "S311", "S603", "S606", "S607",                 # 36
     "SLF001",                                                               # 12
     "T201",                                                                 # 141
     "TRY004", "TRY301",                                                     # 6
@@ -74,11 +74,17 @@ extend-ignore-names = ["L", "N", "K"]
     "BLE001",  # relance de plusieurs decks : un bug sur un deck est affiché (trace) et le deck suivant est traité
 ]
 "src/controleurs/donnees.py" = [
+    "S301",    # pickle.load du cache d'index que le programme écrit lui-même dans scryfall_data/
+    "S310",    # urlopen sur des URL https fixes (Scryfall, Wizards, MTGJSON) ou données par l'API Scryfall
     "BLE001",  # diagnostic (--diagnostic) : chaque sonde rapporte toute erreur au lieu d'arrêter les suivantes
     "TRY301",  # téléchargements : un fichier tronqué ou un lien absent passe par le même repli que le réseau (cache, .part)
 ]
 "src/controleurs/presse_papier.py" = [
+    "S112",    # même raison que BLE001 : un outil de copie en échec laisse essayer le suivant
     "BLE001",  # un outil de copie qui échoue, quelle que soit l'erreur (tkinter : TclError...), laisse essayer le suivant
+]
+"src/manabase_optim.py" = [
+    "S311",    # random.Random(seed) : optimiseur reproductible, pas de cryptographie
 ]
 "src/choix_cartes.py" = [
     "TRY004",  # contenu invalide de config/choix_cartes.json : ValueError est le contrat, rattrapé par controleurs/config.py
@@ -87,9 +93,11 @@ extend-ignore-names = ["L", "N", "K"]
     "TRY004",  # contenu invalide de config/commentaires.json : ValueError est le contrat, rattrapé par controleurs/config.py
 ]
 "src/controleurs/vault.py" = [
+    "S310",    # urlopen sur l'API https de Scryfall (rulings d'une carte)
     "PTH207",  # motif de decklist donné sur la ligne de commande, absolu possible : Path.glob refuse les motifs absolus
 ]
 "lanceur.py" = [
+    "S606",    # os.execv : relance du lanceur dans son venv, avec les mêmes arguments
     "BLE001",  # dernier rempart d'une entrée : toute erreur inattendue passe par deck.unexpected_error (message lisible + trace)
     "E402",    # point d'entrée : src/ entre dans sys.path avant l'import de atelier (rien à importer avant)
 ]
