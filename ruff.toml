@@ -44,7 +44,7 @@ ignore = [
     "S112", "S301", "S310", "S311", "S324", "S603", "S606", "S607",         # 37
     "SLF001",                                                               # 13
     "T201",                                                                 # 141
-    "TRY004", "TRY301",                                                     # 13
+    "TRY004", "TRY301",                                                     # 9
 ]
 
 [lint.pyflakes]
@@ -64,6 +64,12 @@ extend-ignore-names = ["L", "N", "K"]
     "FBT003",  # True et False passés tels quels aux fonctions testées
     "SLF001",  # les tests lisent l'état interne des modules testés
     "E402",    # import aide (chemin de src/) avant les modules testés
+]
+"src/choix_cartes.py" = [
+    "TRY004",  # contenu invalide de config/choix_cartes.json : ValueError est le contrat, rattrapé par controleurs/config.py
+]
+"src/commentaires.py" = [
+    "TRY004",  # contenu invalide de config/commentaires.json : ValueError est le contrat, rattrapé par controleurs/config.py
 ]
 "src/controleurs/vault.py" = [
     "PTH207",  # motif de decklist donné sur la ligne de commande, absolu possible : Path.glob refuse les motifs absolus
