@@ -58,8 +58,27 @@ def page_fiche(nom, f, find, message=""):
     }
 
 
-def make_server(port, oracle, find):
-    """Serveur de la page, pas encore lancé (port libre à partir de port) ; oracle, find : index partagé."""
+def completer(aides, champ, texte):
+    """[{"valeur": texte complet du champ une fois la proposition prise, "vu": libellé}] pour un champ de la fiche
+    (ou du nouveau deck) ; aides : controleurs.atelier.aides. Mêmes propositions que l'atelier du terminal."""
+    if champ == "commandant":
+        # sans les guillemets du terminal : la page n'a pas d'autres options sur la ligne
+        n, hits = (
+            len(texte),
+            [(i.strip('"'), v, None) for i, v in at.commander_completions(texte.strip("\"'"), aides["commandants"])],
+        )
+    elif champ == "but":
+        n, hits = len(texte), [(i, v, None) for i, v in at.completions_but(texte, aides["types"], aides["mots"])]
+    elif champ == "options":
+        n, hits = at.completions_options(texte, aides["options"], aides["valeurs"])
+    else:
+        raise ValueError(f"champ inconnu : {champ}")
+    return [{"valeur": texte[: len(texte) - n] + i, "vu": v + (f"  {d}" if d else "")} for i, v, d in hits]
+
+
+def make_server(port, oracle, find, aides):
+    """Serveur de la page, pas encore lancé (port libre à partir de port) ; oracle, find : index partagé ;
+    aides : controleurs.atelier.aides (autocomplétion des champs)."""
     # config/decks.json est relu puis réécrit en entier à chaque changement : deux requêtes à la fois perdraient
     # l'une des deux fiches
     verrou = threading.Lock()
@@ -67,6 +86,8 @@ def make_server(port, oracle, find):
     def get(chemin, q):
         if chemin == "/api/decks":
             return decks()
+        if chemin == "/api/completer":
+            return completer(aides, q["champ"], q.get("texte", ""))
         if chemin == "/api/fiche":
             nom = deck_connu(q["deck"])
             return page_fiche(nom, ca.fiche(nom, oracle, find), find)
@@ -105,4 +126,4 @@ def main(argv=None):
     ca.migrer_si_absent()
     print("Chargement de l'index (noms de cartes)...", flush=True)
     oracle, _alias, find = ca.index()
-    serveur.servir(make_server(args.port, oracle, find), "Atelier")
+    serveur.servir(make_server(args.port, oracle, find, ca.aides(at.aides_cartes(oracle))), "Atelier")

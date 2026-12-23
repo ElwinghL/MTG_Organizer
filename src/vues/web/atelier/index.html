@@ -19,7 +19,8 @@
     <h2>Nouveau deck</h2>
     <form id="nouveau">
       <label>Nom <input name="nom" required></label>
-      <label>Commandant <input name="commandant" required placeholder="un nom, ou deux séparés par ;"></label>
+      <label>Commandant <input name="commandant" required autocomplete="off" list="l-commandant" data-champ="commandant"
+        placeholder="un nom, ou deux séparés par ;"></label>
       <button>Créer</button>
     </form>
   </section>
@@ -27,21 +28,27 @@
     <h2 id="titre"></h2>
     <p id="resume"></p>
     <form id="f-commandant">
-      <label>Commandant <input name="valeur" placeholder="un nom, ou deux séparés par ;"></label>
+      <label>Commandant <input name="valeur" autocomplete="off" list="l-commandant" data-champ="commandant"
+        placeholder="un nom, ou deux séparés par ;"></label>
       <button>Enregistrer</button>
     </form>
     <h3>Buts</h3>
     <ul id="buts"></ul>
     <form id="f-but">
-      <label>Nouveau but <input name="valeur" placeholder="tribal Elf, style flash..."></label>
+      <label>Nouveau but <input name="valeur" autocomplete="off" list="l-but" data-champ="but"
+        placeholder="tribal Elf, style flash..."></label>
       <button>Ajouter</button>
     </form>
     <form id="f-options">
-      <label>Options <input name="valeur" placeholder="--cout-max 6"></label>
+      <label>Options <input name="valeur" autocomplete="off" list="l-options" data-champ="options"
+        placeholder="--cout-max 6"></label>
       <button>Enregistrer</button>
     </form>
   </section>
 </main>
+<datalist id="l-commandant"></datalist>
+<datalist id="l-but"></datalist>
+<datalist id="l-options"></datalist>
 <script src="/commun.js"></script>
 <script src="/atelier.js"></script>
 </body>

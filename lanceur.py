@@ -18,14 +18,11 @@ d'installation. Les noms de commandants viennent du cache Scryfall :
 lance d'abord l'outil « Données Scryfall » (lanceur.py scryfall) si besoin.
 """
 
-import contextlib
-import io
 import os
 import re
 import shlex
 import subprocess
 import sys
-import zlib
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -34,13 +31,10 @@ ROOT = Path(__file__).resolve().parent
 HERE = ROOT / "src" if (ROOT / "src").is_dir() else ROOT
 sys.path.insert(0, str(HERE))  # scryfall_bulk, equilibrage... importés par le menu
 import atelier as at
-import fiche as fi
-from atelier import commander_completions, option_values, options_du_parseur
+from atelier import commander_completions, option_values
 from controleurs import atelier as ca
-from controleurs import config, deck, donnees
+from controleurs import config, deck
 from controleurs.entrees import ENTREES, PARSEURS
-from equilibrage import CARD_TYPES
-from styles import STYLES
 from vues import atelier as va
 from vues.atelier import espace
 
@@ -114,31 +108,6 @@ SCRIPTS = [
 # ---------------------------------------------------------------------------
 
 
-def load_card_data():
-    """Renvoie ({nom : carte} des commandants possibles et des Backgrounds, types de créature, codes de set,
-    mots-clés Scryfall). Vides si pas de cache."""
-    try:
-        if not donnees.CACHE_FILE.exists():
-            return {}, [], [], []
-        with contextlib.redirect_stdout(io.StringIO()):
-            oracle, _alias = donnees.get_shared_index()
-    # bulk illisible (gzip tronqué : EOFError, corrompu : zlib.error) : l'atelier démarre sans complétion
-    except (OSError, ValueError, EOFError, zlib.error):
-        return {}, [], [], []
-    names, ctypes, sets, kws = {}, set(), set(), set()
-    for ci in oracle.values():
-        t = ci["type"]
-        if (
-            "Legendary" in t and ("Creature" in t or "Planeswalker" in t or "Background" in t)
-        ) or "can be your commander" in ci["text"]:
-            names[ci["name"].split(" // ")[0]] = ci
-        if "Creature" in t and "—" in t:
-            ctypes.update(w for w in t.split("—", 1)[1].split() if w.isalpha())
-        sets.update(p["set"] for p in ci["prints"])
-        kws.update(k.lower() for k in ci.get("kw", ()))
-    return dict(sorted(names.items())), sorted(ctypes), sorted(sets), sorted(kws)
-
-
 def split_args(text):
     try:
         parts = shlex.split(text, posix=(os.name != "nt"))
@@ -159,13 +128,7 @@ def options(script):
         # l'atelier ajoute --interactif lui-même à la chaîne et à la manabase : inutile de le proposer
         sauf = ("--interactif",) if e in ("chaine", "manabase") else ()
         fabriques = [PARSEURS["manabase"], PARSEURS["chaine"]] if e == "chaine" else [PARSEURS[e]]
-        vues, out = set(), []
-        for f in filter(None, fabriques):
-            for o in options_du_parseur(f(), sauf=sauf):
-                if o[0] not in vues:
-                    vues.add(o[0])
-                    out.append(o)
-        _OPTIONS[e] = out
+        _OPTIONS[e] = at.options_des_parseurs([f() for f in fabriques if f], sauf)
     return _OPTIONS[e]
 
 
@@ -310,7 +273,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
             if c.lower().startswith(word.lower()):
                 yield Completion(c, start_position=-len(word), display_meta=meta)
 
-    value_lists = valeurs_des_options(ctypes, keywords)
+    value_lists = at.valeurs_des_options(ctypes, keywords)
 
     class ArgsCompleter(Completer):
         def get_completions(self, document, _complete_event):
@@ -557,16 +520,6 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
     return result["cmd"]
 
 
-def valeurs_des_options(ctypes, keywords):
-    """{option : valeurs proposées} pour l'autocomplétion des options (outils et fiche de deck)."""
-    return {
-        "--tribal": ctypes,
-        "--type": CARD_TYPES,
-        "--mot-cle": sorted(set(CARD_TYPES) | set(keywords)),
-        "--style": list(STYLES),
-    }
-
-
 def run_entry(cmd):
     """Lance une entrée dans ce processus ; un arrêt (sys.exit avec message, Ctrl+C) ou une erreur inattendue
     (diagnostic et trace affichés) revient à l'appelant avec un code au lieu de quitter le lanceur."""
@@ -634,17 +587,9 @@ def atelier():
     remonte."""
     ca.migrer_si_absent()
     print("Chargement de l'index (noms de cartes)...", flush=True)
-    names, ctypes, sets, kws = load_card_data()
+    names, ctypes, sets, kws = cartes = ca.load_card_data()
     oracle, _alias, find = ca.index()
-    # options de la fiche : ni celles d'un seul lancement, ni le commandant ni les buts (champs à part)
-    sauf = fi.EXECUTION | {"--commander", *fi.AVEC_NOM.values(), *(f"--{k}" for k in fi.ANCIENS)}
-    aides = {
-        "commandants": names,
-        "types": ctypes,
-        "mots": sorted(set(kws)),
-        "options": [o for o in options({"entree": "chaine"}) if o[0] not in sauf],
-        "valeurs": valeurs_des_options(ctypes, kws),
-    }
+    aides = ca.aides(cartes)
     outils, choisi = {}, None
     while True:
         cache = {}

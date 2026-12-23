@@ -9,9 +9,12 @@ import threading
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
 from aide import carte
 
+import atelier as at
+from controleurs import atelier as ca
 from controleurs import config, donnees, serveur, vault, web
 
 
@@ -153,7 +156,9 @@ class PageAtelier(unittest.TestCase):
         ):
             p.start()
             self.addCleanup(p.stop)
-        self.port = lancer(self, web.make_server(0, CARTES, lambda n: CARTES.get(n.lower())))
+        cartes = {k: {**c, "prints": [], "kw": []} for k, c in CARTES.items()}  # champs lus par aides_cartes
+        aides = ca.aides(at.aides_cartes(cartes))
+        self.port = lancer(self, web.make_server(0, CARTES, lambda n: CARTES.get(n.lower()), aides))
         self.token = jeton(self.port)
 
     def api(self, chemin, body=None):
@@ -238,3 +243,18 @@ class PageAtelier(unittest.TestCase):
             self.assertIn(erreur, texte)
         self.assertEqual(sorted(p.name for p in (self.racine / "originaux").iterdir()), ["Final.txt", "Neuf.txt"])
         self.assertEqual(self.fiches(), {"Final": GOBY})
+
+    def completions(self, champ, texte):
+        st, props = self.api(f"/api/completer?champ={champ}&texte={quote(texte)}")
+        self.assertEqual(st, 200)
+        return [p["valeur"] for p in props]
+
+    def test_completion_des_champs(self):
+        # mêmes propositions que l'atelier du terminal ; la valeur est le texte entier du champ une fois choisie
+        self.assertEqual(self.completions("commandant", "grand"), ["Grandmother Goby"])
+        self.assertEqual(self.completions("but", "tribal gob"), ["tribal Goblin"])
+        self.assertEqual(self.completions("options", "--gate --tribal Be"), ["--gate --tribal Bear"])
+        opts = self.completions("options", "--gate --cout-m")
+        self.assertEqual(sorted(opts), ["--gate --cout-max", "--gate --cout-min"])
+        self.assertNotIn("--interactif", self.completions("options", "--inter"))
+        self.assertEqual(self.api("/api/completer?champ=fichier&texte=x"), (400, "champ inconnu : fichier"))

@@ -75,7 +75,21 @@ function surEnvoi(id, champ, vider) {
     });
 }
 
+// propositions du serveur (mêmes que l'atelier du terminal) dans la datalist du champ ; une réponse arrivée après
+// une frappe plus récente est ignorée
+const demandes = {};
+async function proposer(input) {
+    const champ = input.dataset.champ, n = (demandes[champ] || 0) + 1;
+    demandes[champ] = n;
+    const props = await api("/api/completer?champ=" + champ + "&texte=" + encodeURIComponent(input.value));
+    if (demandes[champ] !== n) return;
+    input.list.replaceChildren(...props.map(p => el("option", { value: p.valeur, label: p.vu })));
+}
+
 async function init() {
+    for (const input of document.querySelectorAll("input[data-champ]")) {
+        input.addEventListener("input", () => proposer(input).catch(erreur));
+    }
     surEnvoi("f-commandant", "commandant", false);
     surEnvoi("f-but", "but", true);
     surEnvoi("f-options", "options", false);

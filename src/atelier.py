@@ -174,6 +174,64 @@ def options_du_parseur(ap, prefixe="", sauf=()):
     return out
 
 
+def options_des_parseurs(parseurs, sauf=()):
+    """options_du_parseur de chaque parseur à la suite, chaque option une seule fois (la première vue)."""
+    vues, out = set(), []
+    for ap in parseurs:
+        for o in options_du_parseur(ap, sauf=sauf):
+            if o[0] not in vues:
+                vues.add(o[0])
+                out.append(o)
+    return out
+
+
+def valeurs_des_options(ctypes, keywords):
+    """{option : valeurs proposées} pour l'autocomplétion des options (outils et fiche de deck)."""
+    return {
+        "--tribal": ctypes,
+        "--type": eq.CARD_TYPES,
+        "--mot-cle": sorted(set(eq.CARD_TYPES) | set(keywords)),
+        "--style": list(styles.STYLES),
+    }
+
+
+def completions_options(avant, options, valeurs):
+    """(longueur du texte remplacé, [(texte inséré, affiché, description ou None)]) pour le champ des options ;
+    avant : texte avant le curseur ; options : [(option, argument, description, répétable)] ; valeurs :
+    valeurs_des_options. Après une option à valeurs, ses valeurs ; sinon les options (une non répétable déjà
+    tapée n'est plus proposée)."""
+    vals = option_values(avant, valeurs)
+    if vals:
+        brut, hits = vals
+        return len(brut), [(insere, v, None) for insere, v in hits]
+    mot = re.search(r"(\S*)$", avant).group(1)
+    if mot and not mot.startswith("-"):
+        return 0, []
+    vus = set(avant.split())
+    return len(mot), [
+        (opt, opt, (arg + "  " if arg else "") + desc)
+        for opt, arg, desc, rep in options
+        if opt.startswith(mot) and (rep or opt not in vus)
+    ]
+
+
+def aides_cartes(oracle):
+    """({nom : carte} des commandants possibles et des Backgrounds, types de créature, codes de set, mots-clés
+    Scryfall) tirés de l'index, pour l'autocomplétion."""
+    names, ctypes, sets, kws = {}, set(), set(), set()
+    for ci in oracle.values():
+        t = ci["type"]
+        if (
+            "Legendary" in t and ("Creature" in t or "Planeswalker" in t or "Background" in t)
+        ) or "can be your commander" in ci["text"]:
+            names[ci["name"].split(" // ")[0]] = ci
+        if "Creature" in t and "—" in t:
+            ctypes.update(w for w in t.split("—", 1)[1].split() if w.isalpha())
+        sets.update(p["set"] for p in ci["prints"])
+        kws.update(k.lower() for k in ci.get("kw", ()))
+    return dict(sorted(names.items())), sorted(ctypes), sorted(sets), sorted(kws)
+
+
 def pour_parseur(argv, ap):
     """Les options de argv que le parseur ap connaît, avec leurs valeurs : la fiche porte celles de la chaîne,
     l'équilibrage ou TTS seuls refuseraient celles de la manabase (--gate...)."""

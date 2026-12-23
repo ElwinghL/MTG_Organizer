@@ -389,7 +389,7 @@ class BoucleDuLanceur(unittest.TestCase):
             bulk = Path(d) / "bulk.jsonl.gz"
             bulk.write_bytes(gzip.compress(b'{"name": "Sol Ring"}\n' * 50)[:-12])
             with mock.patch.object(donnees, "CACHE_FILE", bulk):
-                self.assertEqual(la.load_card_data(), ({}, [], [], []))
+                self.assertEqual(ca.load_card_data(), ({}, [], [], []))
 
     def test_nouveau_deck_refuse_puis_cree_et_ajout_ouvert(self):
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
@@ -456,7 +456,7 @@ class BoucleDuLanceur(unittest.TestCase):
         lances = []
         with (
             mock.patch.object(ca, "migrer_si_absent"),
-            mock.patch.object(la, "load_card_data", return_value=({}, [], [], [])),
+            mock.patch.object(ca, "load_card_data", return_value=({}, [], [], [])),
             mock.patch.object(ca, "index", return_value=(CARTES, {}, find)),
             mock.patch.object(ca, "liste_decks", return_value=[{"nom": "G", "en_cours": False}]),
             mock.patch.object(ca, "fiche", return_value=goby()),

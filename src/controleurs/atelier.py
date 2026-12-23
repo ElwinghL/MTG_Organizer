@@ -4,13 +4,14 @@ config/decks.json) ; la logique est dans atelier.py, l'affichage dans vues/ateli
 import contextlib
 import datetime as dt
 import io
+import zlib
 
 import atelier as at
 import equilibrage as eq
 import fiche as fi
 import manabase as mb
 import vault_obsidian as vo
-from controleurs import config, donnees, outils, vault
+from controleurs import config, deck, donnees, outils, vault
 
 ORIGINAUX_DIRNAME = "originaux"
 # rapports/<deck>.<suffixe> -> étape affichée dans « Dernier passage »
@@ -22,6 +23,35 @@ def index():
     with contextlib.redirect_stdout(io.StringIO()):
         oracle, alias = donnees.get_shared_index()
     return oracle, alias, lambda n: vo.lookup(oracle, alias, n)
+
+
+def load_card_data():
+    """atelier.aides_cartes de l'index partagé ; vides si pas de cache ou s'il est illisible."""
+    try:
+        if not donnees.CACHE_FILE.exists():
+            return {}, [], [], []
+        with contextlib.redirect_stdout(io.StringIO()):
+            oracle, _alias = donnees.get_shared_index()
+    # bulk illisible (gzip tronqué : EOFError, corrompu : zlib.error) : l'atelier démarre sans complétion
+    except (OSError, ValueError, EOFError, zlib.error):
+        return {}, [], [], []
+    return at.aides_cartes(oracle)
+
+
+def aides(cartes):
+    """Aides des champs de la fiche : {"commandants", "types", "mots", "options", "valeurs"} ; cartes :
+    atelier.aides_cartes (ou load_card_data)."""
+    names, ctypes, _sets, kws = cartes
+    # options de la fiche : celles de la chaîne (manabase comprise), sans celles d'un seul lancement, ni le
+    # commandant ni les buts (champs à part) ; --interactif : l'atelier l'ajoute lui-même
+    sauf = fi.EXECUTION | {"--commander", "--interactif", *fi.AVEC_NOM.values(), *(f"--{k}" for k in fi.ANCIENS)}
+    return {
+        "commandants": names,
+        "types": ctypes,
+        "mots": sorted(set(kws)),
+        "options": at.options_des_parseurs([mb.parser(), deck.chaine_parser()], sauf),
+        "valeurs": at.valeurs_des_options(ctypes, kws),
+    }
 
 
 def migrer_si_absent():

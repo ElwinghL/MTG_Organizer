@@ -1,8 +1,6 @@
 """Vue terminal (prompt_toolkit) de l'atelier : accueil (decks, Outils) et fiche de deck. Affichage et touches
 seulement : la logique est dans atelier.AccueilSession et atelier.FicheSession."""
 
-import re
-
 import atelier as at
 from vues.terminal import curve_lines
 
@@ -170,20 +168,9 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
 
     class Options(Completer):
         def get_completions(self, document, _complete_event):
-            avant = document.text_before_cursor
-            vals = at.option_values(avant, aides["valeurs"])
-            if vals:
-                brut, hits = vals
-                for insere, v in hits:
-                    yield Completion(insere, start_position=-len(brut), display=v)
-                return
-            mot = re.search(r"(\S*)$", avant).group(1)
-            if mot and not mot.startswith("-"):
-                return
-            vus = set(avant.split())
-            for opt, arg, desc, rep in aides["options"]:
-                if opt.startswith(mot) and (rep or opt not in vus):
-                    yield Completion(opt, start_position=-len(mot), display_meta=(arg + "  " if arg else "") + desc)
+            n, hits = at.completions_options(document.text_before_cursor, aides["options"], aides["valeurs"])
+            for insere, vu, desc in hits:
+                yield Completion(insere, start_position=-n, display=vu, display_meta=desc)
 
     def champ(texte, completer):
         # wrap_lines=False : sinon le menu de complétion perd la position du curseur (voir le formulaire d'outil)
