@@ -29,7 +29,6 @@ ignore = [
     # d'un choix typage + mypy, la complexité de la tâche « Duplication et longueur du code ». Pas d'ignore pour de bon.
     "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",                       # 3230
     "ARG001", "ARG002", "ARG005",                                           # 95
-    "BLE001",                                                               # 12
     "C901",                                                                 # 42
     "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D205", "D209", "D212", "D400", "D401", "D403", "D415",  # 1710
     "DTZ005", "DTZ011", "DTZ012",                                           # 5
@@ -65,6 +64,15 @@ extend-ignore-names = ["L", "N", "K"]
     "SLF001",  # les tests lisent l'état interne des modules testés
     "E402",    # import aide (chemin de src/) avant les modules testés
 ]
+"src/controleurs/deck.py" = [
+    "BLE001",  # chaîne de plusieurs decks : un bug sur un deck est affiché (trace) et le deck suivant est traité
+]
+"src/controleurs/donnees.py" = [
+    "BLE001",  # diagnostic (--diagnostic) : chaque sonde rapporte toute erreur au lieu d'arrêter les suivantes
+]
+"src/controleurs/presse_papier.py" = [
+    "BLE001",  # un outil de copie qui échoue, quelle que soit l'erreur (tkinter : TclError...), laisse essayer le suivant
+]
 "src/choix_cartes.py" = [
     "TRY004",  # contenu invalide de config/choix_cartes.json : ValueError est le contrat, rattrapé par controleurs/config.py
 ]
@@ -75,6 +83,7 @@ extend-ignore-names = ["L", "N", "K"]
     "PTH207",  # motif de decklist donné sur la ligne de commande, absolu possible : Path.glob refuse les motifs absolus
 ]
 "lanceur.py" = [
+    "BLE001",  # dernier rempart d'une entrée : toute erreur inattendue passe par deck.unexpected_error (message lisible + trace)
     "E402",    # point d'entrée : src/ entre dans sys.path avant l'import de atelier (rien à importer avant)
 ]
 

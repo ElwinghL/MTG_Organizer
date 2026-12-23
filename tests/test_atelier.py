@@ -377,6 +377,21 @@ class Ecrans(unittest.TestCase):
 
 
 class BoucleDuLanceur(unittest.TestCase):
+    def test_bulk_tronque_completion_vide(self):
+        # gzip coupé avant sa fin : EOFError, ni OSError ni ValueError ; l'atelier doit démarrer sans complétion
+        import gzip
+
+        from controleurs import donnees
+
+        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+        la = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(la)
+        with tempfile.TemporaryDirectory() as d:
+            bulk = Path(d) / "bulk.jsonl.gz"
+            bulk.write_bytes(gzip.compress(b'{"name": "Sol Ring"}\n' * 50)[:-12])
+            with mock.patch.object(donnees, "CACHE_FILE", bulk):
+                self.assertEqual(la.load_card_data(), ({}, [], [], []))
+
     def test_nouveau_deck_refuse_puis_cree_et_ajout_ouvert(self):
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)

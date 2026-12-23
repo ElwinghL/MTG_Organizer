@@ -29,6 +29,7 @@ Depuis le 20 juillet 2026 Scryfall ne fournit plus que du JSONL compressé
 """
 
 import gzip
+import http.client
 import json
 import lzma
 import os
@@ -36,6 +37,7 @@ import pickle
 import re
 import sys
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -120,7 +122,7 @@ def get_bulk_info():
 def _read_meta():
     try:
         return json.loads(META_FILE.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError):  # méta absente ou abîmée : traitée comme inconnue, le bulk est retéléchargé
         return {}
 
 
@@ -244,7 +246,8 @@ def scryfall_fuzzy_name(card_name):
             data = json.loads(resp.read().decode("utf-8"))
         time.sleep(0.12)  # courtoisie envers l'API (limite ~10 req/s)
         return data.get("name")
-    except Exception:
+    # réseau (OSError couvre urllib ; réponse coupée : HTTPException) ou réponse illisible : pas de suggestion
+    except (OSError, ValueError, http.client.HTTPException):
         return None
 
 
@@ -321,7 +324,18 @@ def download_rulings(force=False):
                 raw = gzip.decompress(raw)
             ecrire_texte(RULINGS_FILE, raw.decode("utf-8"))  # .part puis os.replace : jamais de fichier coupé
             ecrire_texte(RULINGS_META, json.dumps({"updated_at": meta.get("updated_at")}))
-    except Exception as e:
+    # réseau (réponse coupée : HTTPException), réponse illisible, gzip tronqué (EOFError) ou corrompu (zlib.error),
+    # format de l'API changé (clé ou entrée « rulings » absente) : repli sur le cache
+    except (
+        OSError,
+        ValueError,
+        EOFError,
+        zlib.error,
+        http.client.HTTPException,
+        KeyError,
+        StopIteration,
+        RuntimeError,
+    ) as e:
         if not RULINGS_FILE.exists():
             print(
                 _c(
@@ -345,7 +359,7 @@ def download_rulings(force=False):
             out.setdefault(r["oracle_id"], []).append({"date": r["published_at"], "text": r["comment"]})
         for v in out.values():
             v.sort(key=lambda x: x["date"])
-    except Exception as e:
+    except (OSError, ValueError, KeyError, TypeError) as e:  # fichier abîmé ou format inattendu
         print(
             _c(
                 "33",
@@ -447,7 +461,7 @@ def save_index(name, signature, data):
                 {"bulk": _bulk_fingerprint(), "sig": signature, "data": data}, f, protocol=pickle.HIGHEST_PROTOCOL
             )
         tmp.replace(path)
-    except Exception as e:  # le cache d'index est facultatif
+    except (OSError, pickle.PicklingError) as e:  # le cache d'index est facultatif
         print(_c("33", f"(cache d'index non écrit : {e})"), flush=True)
 
 

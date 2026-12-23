@@ -2,6 +2,7 @@
 lancements, les rapports, la config et le source, récupère les rulings, et écrit les notes que vault_obsidian rend."""
 
 import argparse
+import http.client
 import io
 import json
 import shutil
@@ -11,6 +12,7 @@ import tarfile
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from pathlib import Path
 
 import doc_projet as dp
@@ -251,7 +253,8 @@ def fetch_rulings(card, cache):
                 cache[key] = []
                 return []
             break
-        except Exception as e:
+        # réseau (réponse coupée : HTTPException), réponse illisible ou format inattendu : on réessaie
+        except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
             last_err = e
             time.sleep(1)
         else:
@@ -603,7 +606,9 @@ def main(argv=None):
         try:
             donnees.download_bulk_file(force_refresh=True)
             oracle, alias = donnees.get_shared_index()
-        except Exception as e:
+        # réseau (réponse coupée : HTTPException), téléchargement tronqué, bulk relu tronqué (EOFError) ou corrompu
+        # (zlib.error) : on garde l'index actuel
+        except (OSError, ValueError, EOFError, zlib.error, http.client.HTTPException) as e:
             print(f"  mise à jour impossible ({e.__class__.__name__}: {e}).")
         still = unknown_cards()
         print(f"  {len(miss) - len(still)} carte(s) retrouvée(s) ; {len(still)} toujours introuvable(s).")

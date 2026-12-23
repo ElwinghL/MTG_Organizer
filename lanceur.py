@@ -25,6 +25,7 @@ import re
 import shlex
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -105,7 +106,8 @@ def load_card_data():
             return {}, [], [], []
         with contextlib.redirect_stdout(io.StringIO()):
             oracle, _alias = get_shared_index()
-    except Exception:
+    # bulk illisible (gzip tronqué : EOFError, corrompu : zlib.error) : l'atelier démarre sans complétion
+    except (OSError, ValueError, EOFError, zlib.error):
         return {}, [], [], []
     names, ctypes, sets, kws = {}, set(), set(), set()
     for ci in oracle.values():
