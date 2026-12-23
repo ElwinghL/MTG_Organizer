@@ -19,7 +19,7 @@ HORS_LISTE = ("Notes/n.md", "Projet/README.md", ".obsidian/app.json", ".historiq
 ORACLE = {n.lower(): {"name": n, "oid": n, "kw": []} for n in ("Sol Ring", "Island", "Arcane Signet")}
 
 
-class Coupure(Exception):
+class CoupureError(Exception):
     """Levée par le test juste après la suppression, pour ne pas générer tout le vault."""
 
 
@@ -70,8 +70,8 @@ class ResetDuVault(unittest.TestCase):
 
     def reset_coupe(self, *opts):
         # coupe-circuit : load_commanders est le premier appel après les rmtree ; si vault.py change cet ordre,
-        # Coupure n'est plus levée (ou l'est avant la suppression) et le test échoue au lieu de passer à vide
-        with mock.patch.object(config, "load_commanders", side_effect=Coupure), self.assertRaises(Coupure):
+        # CoupureError n'est plus levée (ou l'est avant la suppression) et le test échoue au lieu de passer à vide
+        with mock.patch.object(config, "load_commanders", side_effect=CoupureError), self.assertRaises(CoupureError):
             self.lancer(*opts)
         self.assertEqual([p.name for p in self.vault.iterdir() if p.name in LISTES], ["Decks"])  # recréé vide
 
