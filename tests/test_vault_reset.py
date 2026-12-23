@@ -17,6 +17,9 @@ from vues import notes as vn
 LISTES = ("Decks", "Cartes", "Mots-cles", "Types", "Types-creatures")
 HORS_LISTE = ("Notes/n.md", "Projet/README.md", ".obsidian/app.json", ".historique.jsonl", "racine.md")
 ORACLE = {n.lower(): {"name": n, "oid": n, "kw": []} for n in ("Sol Ring", "Island", "Arcane Signet")}
+ORACLE_COMPLET = {
+    k: dict(v, type="Artifact", cmc=1, colors=[], text="", produced=set(), identity="") for k, v in ORACLE.items()
+}
 
 
 class CoupureError(Exception):
@@ -52,6 +55,16 @@ class ResetDuVault(unittest.TestCase):
 
     def restants(self):
         return sorted(p.relative_to(self.vault).as_posix() for p in self.vault.rglob("*") if p.is_file())
+
+    def test_lien_du_code_inconnu_arrete_avec_le_message(self):
+        # l'index factice ne connaît pas les cartes citées par les commentaires [[Cartes/...]] du code
+        (self.vault / ".historique.jsonl").unlink()  # « x » du décor : illisible, arrêterait avant les cartes
+        with (
+            mock.patch.object(donnees, "download_comp_rules", return_value=""),
+            mock.patch.object(donnees, "get_print_index", return_value={}),
+            self.assertRaisesRegex(SystemExit, r"Lien \[\[Cartes/.*carte inconnue de l'index Scryfall"),
+        ):
+            self.lancer("--cartes", index={"return_value": (ORACLE_COMPLET, {})})
 
     def test_index_illisible_rien_supprime(self):
         avant = self.restants()

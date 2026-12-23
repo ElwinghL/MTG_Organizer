@@ -20,6 +20,7 @@ import vault_obsidian as vo
 from controleurs import config as cf
 from controleurs import donnees
 from controleurs import vault as cv
+from erreurs import EntreeInvalideError
 from vues import notes as vn
 
 A, B = FIXTURES / "vault_deck_a.txt", FIXTURES / "vault_deck_b.txt"
@@ -741,7 +742,7 @@ class LiensCodeCartes(unittest.TestCase):
         find = lambda n: cartes.get(n.lower())
         self.assertEqual(vo.resolve_card_refs({"A -- B": [("m", 1, "")]}, find), {"A -- B": "A // B"})
         for n in ("Inconnue", "bojuka bog"):  # nom absent ; casse différente du nom de la note
-            with self.assertRaises(SystemExit):
+            with self.assertRaisesRegex(EntreeInvalideError, r"Lien \[\[Cartes/"):
                 vo.resolve_card_refs({n: [("m", 1, "")]}, find)
 
 

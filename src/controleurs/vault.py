@@ -27,6 +27,7 @@ import esthetique as es
 import vault_obsidian as vo
 from controleurs import config, donnees
 from controleurs.donnees import ROOT
+from erreurs import EntreeInvalideError
 from vues import notes as vn
 from vues.messages import lien
 
@@ -722,7 +723,11 @@ def main(argv=None):
         (vault / "Cartes").mkdir(exist_ok=True)
         prints_of, pindex = deck_prints(every_deck, find), donnees.get_print_index()
         in_code = vo.refs_by_card(card_refs(code_files()))
-        for n in vo.resolve_card_refs(in_code, find).values():  # carte citée dans le code : sa note, même sans deck
+        try:
+            cites = vo.resolve_card_refs(in_code, find)
+        except EntreeInvalideError as e:  # lien du code vers une note inexistante : arrêt avec le message, sans trace
+            sys.exit(str(e))
+        for n in cites.values():  # carte citée dans le code : sa note, même sans deck
             used.setdefault(n, [])
         for n, ds in commanders.items():  # commandant hors decklist : impression de config/commandants.json
             for d in ds:

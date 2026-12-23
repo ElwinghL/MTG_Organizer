@@ -29,10 +29,10 @@ de manabase (rapports/<deck>.manabase.json).
 """
 
 import re
-import sys
 from collections import Counter
 from pathlib import Path
 
+from erreurs import EntreeInvalideError
 from roles import ROLE_PATTERNS, card_roles
 from scryfall_bulk import LINE_RE, creature_subtypes  # lecteur de ligne commun
 
@@ -634,16 +634,18 @@ def refs_by_card(refs):
 
 
 def resolve_card_refs(by_card, find):
-    """{note: nom Scryfall} des cartes citées dans le code. Arrête le script sur un lien qui ne mène à aucune
+    """{note: nom Scryfall} des cartes citées dans le code. EntreeInvalideError sur un lien qui ne mène à aucune
     note : nom inconnu de l'index, ou écrit autrement que le nom du fichier de la note (casse, « // »)."""
     out = {}
     for n, where in by_card.items():
         c = find(n) or find(n.replace(" -- ", " // "))
         lieux = ", ".join(f"{m}.py ligne {ln}" for m, ln, _ in where)
         if c is None:
-            sys.exit(f"Lien [[Cartes/{n}]] ({lieux}) : carte inconnue de l'index Scryfall.")
+            raise EntreeInvalideError(f"Lien [[Cartes/{n}]] ({lieux}) : carte inconnue de l'index Scryfall.")
         if safe(c["name"]) != n:
-            sys.exit(f"Lien [[Cartes/{n}]] ({lieux}) : écrire [[Cartes/{safe(c['name'])}]] (nom de la note).")
+            raise EntreeInvalideError(
+                f"Lien [[Cartes/{n}]] ({lieux}) : écrire [[Cartes/{safe(c['name'])}]] (nom de la note)."
+            )
         out[n] = c["name"]
     return out
 
