@@ -519,7 +519,7 @@ def load_custom_cards(folder=None):
 
 def shared_signature():
     """Signature de l'index partagé : le code qui le construit (un changement de ce code le rend périmé)."""
-    return sb.make_signature(sb.build_shared, sb._front_type, sb.SKIP_LAYOUTS)
+    return sb.make_signature(sb.build_shared, sb.front_type, sb.SKIP_LAYOUTS)
 
 
 # index déjà chargé dans ce processus : une chaîne le demandait 5 fois (0,4 s chaque), une relance 5 fois par deck

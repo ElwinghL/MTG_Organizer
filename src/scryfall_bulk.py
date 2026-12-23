@@ -80,7 +80,7 @@ def _price(c):
 SKIP_LAYOUTS = {"art_series", "token", "double_faced_token", "emblem", "vanguard", "scheme", "planar"}
 
 
-def _front_type(c):
+def front_type(c):
     return (c.get("type_line") or "").split(" // ")[0]
 
 
@@ -108,7 +108,7 @@ def build_shared(cards):
                 "kw": list(c.get("keywords") or []),  # mots-clés officiels (liens du vault)
                 "oid": c.get("oracle_id"),  # sert à relier les rulings (bulk « rulings »)
                 "name": name,
-                "type": _front_type(c),
+                "type": front_type(c),
                 "cost": cost,
                 "cmc": c.get("cmc", 0) or 0,
                 "power": c.get("power") or (faces[0].get("power") if faces else None),  # texte : "4", "*", "1+*"

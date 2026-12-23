@@ -45,7 +45,7 @@ class IndexEnLectureSeule(unittest.TestCase):
     def test_index_a_jour_lu(self):
         with gzip.open(donnees.CACHE_FILE, "wt", encoding="utf-8") as f:
             f.write("[\n]\n")
-        sig = sb.make_signature(sb.build_shared, sb._front_type, sb.SKIP_LAYOUTS)
+        sig = sb.make_signature(sb.build_shared, sb.front_type, sb.SKIP_LAYOUTS)
         donnees.save_index("shared", sig, ({"ours": {"name": "Ours"}}, {}))
         oracle, _alias = donnees.get_shared_index(lecture_seule=True)
         self.assertEqual(oracle, {"ours": {"name": "Ours"}})
