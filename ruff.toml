@@ -18,42 +18,52 @@ ignore = [
     "D203",    # paire exclusive avec D211 (pas de ligne vide avant la docstring d'une classe) : D211 gardée
     "D213",    # paire exclusive avec D212 (résumé sur la première ligne) : D212 gardée, style du projet
     "PT",      # règles de pytest : le projet utilise unittest (self.assert*, assertRaises)
+    "CPY001",  # pas d'en-tête de licence dans les fichiers, choix du projet
+    "PLR2004", # nombres du domaine MTG (99 cartes, 40 terrains, seuils des brackets) : les nommer n'aide pas la lecture
+    "TRY003", "EM101", "EM102",  # message d'erreur écrit dans le raise (fail-fast avec message clair) : style du projet
 
     # --- À corriger (transition) : une famille quitte cette liste dans le commit qui la corrige, la CI reste verte.
     # Comptes au 2026-12-23 (main 3f6ed87). D : avec « Documentation du code » ; T201 : avec « Messages des modèles
     # rendus à la vue ».
+    # ANN et PLR0911-PLR0917/C901 attendent une décision de l'utilisateur (qui a demandé toutes les règles) : ANN relève
+    # d'un choix typage + mypy, la complexité de la tâche « Duplication et longueur du code ». Pas d'ignore pour de bon.
     "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",                       # 3230
-    "ARG001", "ARG002", "ARG005",                                           # 160
+    "ARG001", "ARG002", "ARG005",                                           # 96
     "BLE001",                                                               # 12
     "C901",                                                                 # 42
-    "CPY001",                                                               # 79
     "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D205", "D209", "D212", "D400", "D401", "D403", "D415",  # 1710
     "DTZ005", "DTZ011", "DTZ012",                                           # 5
-    "EM101", "EM102",                                                       # 51
     "EXE001",                                                               # 3
-    "FBT002", "FBT003",                                                     # 101
+    "FBT002", "FBT003",                                                     # 37
     "FURB167",                                                              # 6
-    "INP001",                                                               # 40
     "ISC004",                                                               # 19
-    "N803", "N806",                                                         # 149
+    "N806",                                                                 # 8
     "PIE810",                                                               # 1
     "PLC0415", "PLC2401",                                                   # 257
-    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004",       # 196
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 118
     "PLW0108", "PLW0603", "PLW2901",                                        # 23
     "S112", "S301", "S310", "S311", "S324", "S603", "S606", "S607",         # 37
-    "SLF001",                                                               # 43
+    "SLF001",                                                               # 13
     "T201",                                                                 # 141
-    "TRY003", "TRY004", "TRY301",                                           # 62
+    "TRY004", "TRY301",                                                     # 13
 ]
 
 [lint.pyflakes]
 # import aide des tests : importé pour son effet (src/ dans le chemin d'import, dossiers de test), jamais utilisé
 allowed-unused-imports = ["aide"]
 
+[lint.pep8-naming]
+# L : idiome du projet pour une liste de lignes (L += [...]) ; N et K : notation de la loi hypergéométrique
+extend-ignore-names = ["L", "N", "K"]
+
 [lint.per-file-ignores]
 "tests/*" = [
     "RUF012",  # attributs de classe de test (données de test partagées, jamais modifiés)
     "RUF059",  # tuples déballés pour la lisibilité des assertions
+    "INP001",  # tests/ sans __init__.py, voulu : discover -s tests -t tests, import aide
+    "ARG005",  # lambdas factices : elles gardent la signature de la fonction qu'elles imitent
+    "FBT003",  # True et False passés tels quels aux fonctions testées
+    "SLF001",  # les tests lisent l'état interne des modules testés
     "E402",    # import aide (chemin de src/) avant les modules testés
 ]
 "src/controleurs/vault.py" = [
