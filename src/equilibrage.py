@@ -1,5 +1,4 @@
-"""
-equilibrage.py — compte les cartes d'un deck Commander par fonction et propose des retraits / ajouts.
+"""equilibrage.py — compte les cartes d'un deck Commander par fonction et propose des retraits / ajouts.
 
 Catégories et fourchettes (cartes hors commandant), pour 99 cartes, multipliées par taille / 99 (--taille) :
   terrains 36-40 (rapport seulement : manabase.py s'en charge), ramp 10-12, pioche 10-12,

@@ -1,5 +1,4 @@
-"""
-synergie.py : pertinence d'une carte pour un deck, commune aux terrains utilitaires (manabase.py, écran des terrains)
+"""synergie.py : pertinence d'une carte pour un deck, commune aux terrains utilitaires (manabase.py, écran des terrains)
 et aux « Cartes qui synergisent » de l'équilibrage. Ne dépend pas du rang EDHREC : une carte maison (custom/) y a sa
 place ; le rang ne sert qu'à départager (au plus 1 point).
 

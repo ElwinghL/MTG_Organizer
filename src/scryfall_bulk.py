@@ -1,5 +1,4 @@
-"""
-scryfall_bulk.py — modèle de l'index Scryfall : lecteur de ligne de decklist (LINE_RE) et conversion des
+"""scryfall_bulk.py — modèle de l'index Scryfall : lecteur de ligne de decklist (LINE_RE) et conversion des
 impressions du bulk en index (oracle et alias, jetons, images). Rien n'est lu ni téléchargé ici :
 controleurs/donnees.py lit le fichier, nourrit ces fonctions et met leur résultat en cache.
 

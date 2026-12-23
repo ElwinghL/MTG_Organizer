@@ -1,5 +1,4 @@
-"""
-tts.py — prépare l'import d'un deck dans Tabletop Simulator, une étape à la fois :
+"""tts.py — prépare l'import d'un deck dans Tabletop Simulator, une étape à la fois.
 
   1. l'URL du dos de carte est copiée dans le presse-papier ;
   2. Entrée : la liste du deck (commandant, deck, sideboard, jetons) est copiée : colle-la dans l'importeur ;

@@ -1,5 +1,4 @@
-"""
-mtgjson.py — complément MTGJSON de l'index Scryfall : ce que Scryfall ne donne pas.
+"""mtgjson.py — complément MTGJSON de l'index Scryfall : ce que Scryfall ne donne pas.
 
   - saltiness EDHREC (edhrecSaltiness d'AtomicCards : à quel point la carte frustre la table, 0 à ~3) ;
   - decks Commander officiels où la carte apparaît (DeckList + un fichier par deck).

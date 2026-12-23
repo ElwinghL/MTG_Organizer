@@ -1,5 +1,4 @@
-"""
-cartes_custom.py — cartes personnalisées (hors Scryfall).
+"""cartes_custom.py — cartes personnalisées (hors Scryfall).
 
 Dépose un fichier .txt par carte dans le dossier « custom/ » (à la racine du projet).
 Ces cartes sont ajoutées automatiquement à l'index partagé : tu peux ensuite les

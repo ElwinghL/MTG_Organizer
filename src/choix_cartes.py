@@ -1,5 +1,4 @@
-"""
-choix_cartes.py : tes choix de cartes, gardés d'un lancement à l'autre, dans config/choix_cartes.json.
+"""choix_cartes.py : tes choix de cartes, gardés d'un lancement à l'autre, dans config/choix_cartes.json.
 
 Tous les decks :
   terrains_bannis              terrains jamais gardés ni proposés (écran des terrains, touche b)

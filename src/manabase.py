@@ -1,5 +1,4 @@
-"""
-manabase.py — optimise la mana base d'un deck Commander, et rien d'autre.
+"""manabase.py — optimise la mana base d'un deck Commander, et rien d'autre.
 
 Données Scryfall (scryfall_bulk.py, téléchargées dans scryfall_data/) -> analyse + optimisation
 -> rapports/<deck>.manabase.txt et rapports/<deck>.manabase_proposee.txt. Équilibrage,

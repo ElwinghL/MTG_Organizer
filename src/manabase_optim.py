@@ -1,5 +1,4 @@
-"""
-manabase_optim.py — moteur d'optimisation de mana base (module partagé).
+"""manabase_optim.py — moteur d'optimisation de mana base (module partagé).
 
 Mélange de deux approches :
 
@@ -69,7 +68,7 @@ def p_sources(N, k_eff, n, k):
 def build_groups(spells):
     """spells : liste de {"pips": [couleurs...], "cmc": int, "weight": float}.
     Regroupe les sorts identiques. Renvoie une liste de groupes :
-    {"pips": [...], "req": ((couleur, k), ...), "cmc": int, "turn": int, "weight": w}"""
+    {"pips": [...], "req": ((couleur, k), ...), "cmc": int, "turn": int, "weight": w}."""
     agg = {}
     for s in spells:
         pips = tuple(sorted(s["pips"]))
