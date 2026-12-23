@@ -49,6 +49,8 @@ PARSEURS_ACTIONS = {
     "homogeneise": hs.parser,
     "tts": tts.parser,
 }
+# entrées qui copient leur liste dans le presse-papier (option --no-clipboard) ; la manabase ne copie jamais
+COPIENT = {"chaine", "equilibrage", "homogeneise", "tts"}
 LANCER = [sys.executable, str(relance.LANCEUR)]  # une action : ce préfixe, puis sa ligne (atelier.commande)
 # champ envoyé par la page -> méthode de atelier.FicheSession
 CHAMPS = {"commandant": "commandant", "but": "ajouter_but", "retirer": "retirer_but", "options": "options"}
@@ -175,7 +177,7 @@ def commande_action(action, nom, f, presse_papier):
     entree = at.ACTIONS[action][0]
     ap = PARSEURS_ACTIONS[entree]()
     cmd = at.commande(action, f, ca.chemin(nom, entree), ap, interactif=False)
-    if not presse_papier and "--no-clipboard" in ap._option_string_actions:
+    if not presse_papier and entree in COPIENT:
         cmd.append("--no-clipboard")
     return cmd
 

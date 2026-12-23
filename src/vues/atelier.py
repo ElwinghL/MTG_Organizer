@@ -84,6 +84,11 @@ def accueil(session, infos, pt_input=None, pt_output=None):
         res["choix"] = session.choix()
         e.app.exit()
 
+    @kb.add("w")
+    def _(e):
+        res["choix"] = ("web", None)
+        e.app.exit()
+
     for touche, quoi in (("o", "outils"), ("n", "nouveau")):
 
         @kb.add(touche)
@@ -115,7 +120,7 @@ def accueil(session, infos, pt_input=None, pt_output=None):
                     (
                         "class:foot",
                         (
-                            " ↑↓ choisir · Entrée ouvrir · n nouveau deck · o outils · Échap quitter · * en cours (pas encore dans "
+                            " ↑↓ choisir · Entrée ouvrir · n nouveau deck · o outils · w atelier web · Échap quitter · * en cours (pas encore dans "
                             "decklist/) "
                         ),
                     )

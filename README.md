@@ -55,12 +55,21 @@ Les decks d'origine vont dans `originaux/` : les scripts écrivent la version mo
 
 `lanceur.py` sans argument ouvre l'atelier. Au premier lancement, s'il n'y a pas encore de `config/decks.json`, il crée la fiche de chaque deck d'après les options mémorisées par l'ancien menu (entrée `fiches`).
 
-- **Accueil** : à gauche les decks de `decklist/` et de `originaux/` (`*` : pas encore dans `decklist/`), puis **Outils** ; à droite le résumé du deck choisi (commandant, buts, cartes, terrains, MV moyenne, dernier passage d'après `rapports/`). ↑ ↓ choisir, Entrée ouvrir, **o** outils, Échap quitter.
+- **Accueil** : à gauche les decks de `decklist/` et de `originaux/` (`*` : pas encore dans `decklist/`), puis **Outils** ; à droite le résumé du deck choisi (commandant, buts, cartes, terrains, MV moyenne, dernier passage d'après `rapports/`). ↑ ↓ choisir, Entrée ouvrir, **o** outils, **w** atelier dans le navigateur, Échap quitter.
 - **Fiche de deck** : commandant (Tab complète, « A ; B » pour deux partenaires), buts (« tribal Elf », « mot-cle mutate », « style flash », « style landfall » ; Tab complète, avec le libellé des styles ; Suppr retire le but choisi dans la liste), autres options de la chaîne (Tab complète). Entrée enregistre le champ dans `config/decks.json` ; une valeur refusée (commandant qui ne peut pas l'être, couple non permis, style inconnu) est expliquée et rien n'est écrit. Courbe de mana des sorts en bas. Touches des actions, depuis la zone Actions : **c** chaîne complète et **m** manabase (depuis `originaux/`), **e** équilibrage, **v** valider (impressions, `decklist/`, vault, presse-papier), **t** TTS (depuis `decklist/`). Les écrans des terrains et de l'équilibrage s'ouvrent toujours. Tab passe d'une zone à l'autre hors des champs, ↑ ↓ entre les champs, Échap revient à l'accueil.
 - **Nouveau deck** (**n** à l'accueil) : un nom (refusé s'il existe déjà) et un commandant (Tab complète) ; l'atelier crée `originaux/<nom>.txt`, vide, et sa fiche, puis ouvre l'ajout de cartes.
 - **Ajout de cartes** (**a** dans la fiche) : à gauche les cartes jouables dans l'identité du commandant, par rang EDHREC (✔ : déjà au deck), filtrées en tapant leur nom ; à droite les cartes qui synergisent avec le deck, recalculées après chaque ajout. Tab change de liste, Entrée ajoute (plusieurs exemplaires pour un basique), Suppr retire, Échap revient à la fiche. Chaque changement réécrit `originaux/<nom>.txt` (le deck en construction) en gardant ses autres lignes telles quelles ; la chaîne (**c**) en tire ensuite `decklist/`. La courbe de mana et le compte de cartes suivent.
 - **Outils** : les outils qui ne portent pas sur un deck (Données Scryfall, sets, cartes personnalisées, vault `--scan` / `--reset`, aperçu des impressions, relance de tous les decks, fiches) avec leurs options et leur aide ; **F5** ou Entrée dans les options lance, Échap revient à l'accueil.
 - Chaque exécution est historisée dans `vault/.historique.jsonl` (sert à documenter le deck).
+
+### L'atelier dans le navigateur
+
+`lanceur.py web` (ou **w** à l'accueil de l'atelier) ouvre la même chose dans une page locale (serveur sur `127.0.0.1`, port 8766 par défaut, `--port N` ; Ctrl+C l'arrête) :
+
+- **Accueil** : les decks (état, dernier passage) et le formulaire **Nouveau deck**.
+- **Fiche** : commandant, buts, options, avec les mêmes propositions que dans le terminal à mesure qu'on tape ; chaque changement est vérifié puis enregistré dans `config/decks.json`, ou expliqué s'il est refusé.
+- **Ajouter des cartes** : cartes jouables (filtre par nom, rang EDHREC) et synergie avec le deck, boutons + et − ; chaque changement réécrit `originaux/<nom>.txt`. Une liste changée ailleurs entre-temps (atelier du terminal, chaîne) est relue avant.
+- **Actions** (chaîne, manabase, équilibrage, valider, TTS) : sans les écrans à cocher (terrains, équilibrage), qui restent dans le terminal. La sortie s'affiche au fil de l'action ; une seule action à la fois par deck ; la case « presse-papier » (cochée par défaut) choisit si la liste est copiée. Chaque action est historisée comme dans le terminal.
 
 Dans un terminal, les chemins affichés par les scripts (rapports, listes, notes du vault) sont cliquables (liens OSC 8 : terminal de VSCodium, GNOME Terminal, Konsole, kitty) ; ailleurs, ou en sortie redirigée, ils restent du texte simple.
 

@@ -600,6 +600,10 @@ def atelier():
         if choix is None:
             return
         kind, nom = choix
+        if kind == "web":  # l'atelier dans le navigateur ; Ctrl+C l'arrête et revient ici
+            if not lancer(["web"]):
+                return
+            continue
         if kind == "outils":
             cmd = run_menu(outils, names, ctypes, sets, keywords=kws)
             outils.pop("args", None)

@@ -363,6 +363,7 @@ class Ecrans(unittest.TestCase):
         infos = lambda nom: [f"infos {nom}"]
         self.assertEqual(self.piloter("accueil", "\x1b[B\r", at.AccueilSession(decks), infos), ("deck", "B"))
         self.assertEqual(self.piloter("accueil", "o", at.AccueilSession(decks), infos), ("outils", None))
+        self.assertEqual(self.piloter("accueil", "w", at.AccueilSession(decks), infos), ("web", None))
         self.assertIsNone(self.piloter("accueil", "\x1b", at.AccueilSession(decks), infos))
 
     def test_nouveau(self):
@@ -483,13 +484,15 @@ class BoucleDuLanceur(unittest.TestCase):
             mock.patch.object(ca, "fiche", return_value=goby()),
             mock.patch.object(ca, "resume", return_value={"cartes": 1, "terrains": 0, "mvs": [2]}),
             mock.patch.object(ca, "chemin", return_value=Path("originaux/G.txt")),
-            mock.patch.object(va, "accueil", side_effect=[("deck", "G"), None]),
+            mock.patch.object(va, "accueil", side_effect=[("web", None), ("deck", "G"), None]),
             mock.patch.object(va, "fiche", side_effect=["c", None]),
             mock.patch.object(la, "lancer", side_effect=lambda cmd: lances.append(cmd) or True),
             redirect_stdout(io.StringIO()),
         ):
             la.atelier()
-        self.assertEqual(lances, [["chaine", "originaux/G.txt", "--commander", "Grandmother Goby", "--interactif"]])
+        self.assertEqual(
+            lances, [["web"], ["chaine", "originaux/G.txt", "--commander", "Grandmother Goby", "--interactif"]]
+        )
 
     def test_resume_de_l_accueil(self):
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")

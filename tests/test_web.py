@@ -351,6 +351,14 @@ class Actions(Dossiers):
 
     def test_parseurs_des_actions_ceux_des_entrees(self):
         self.assertEqual(web.PARSEURS_ACTIONS, {e: PARSEURS[e] for e, _l in at.ACTIONS.values()})
+        self.assertEqual(
+            web.COPIENT,
+            {
+                e
+                for e, f in PARSEURS.items()
+                if f and e in web.PARSEURS_ACTIONS and "--no-clipboard" in f().format_usage()
+            },
+        )
 
     def test_action_lancee_et_suivie(self):
         self.assertEqual(self.api("/api/journal?deck=Final"), (200, {}))
