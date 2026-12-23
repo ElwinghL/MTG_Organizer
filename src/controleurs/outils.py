@@ -15,7 +15,7 @@ from cartes_custom import COLORS
 from controleurs import config, deck, donnees, vault
 
 
-def cartes_custom(argv=()):
+def cartes_custom(_argv=()):
     """Entrée « Cartes personnalisées » du lanceur : liste et vérifie custom/ (aucune option)."""
     folder = donnees.ROOT / donnees.CUSTOM_DIRNAME
     cards, errors = donnees.load_custom_cards(folder)

@@ -13,7 +13,6 @@ import vues.texte as vt
 from vault_obsidian import (
     ARCHETYPES,
     FINISHER_TAGS,
-    WIN_RE,
     card_keywords,
     creature_tags,
     creature_types,
@@ -526,7 +525,7 @@ def _names(ns, n=8):
     return ", ".join(ns)
 
 
-def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, wins, deck_kw, total_gc):
+def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc):
     """Texte de présentation généré : archétype, plan de jeu, wincon, type de jeu, points d'attention."""
     arch = detect_archetypes(allc, ccards, deck_kw)
     keys = [a[0] for a in arch]
@@ -700,7 +699,6 @@ def presentation_block(stem, ccards, groups, deck_kw, raw=None):
     nspell = sum(q for q, *_ in spells)
     comp = {k: sum(q for q, *_ in groups[k]) for k in groups if k not in ("Land", "Commandant")}
     roles = detect_roles(spells)
-    wins = sorted({n for q, n, c in allc if WIN_RE.search(c["text"])})
     total_gc = sum(q for q, n, c in allc if c.get("gc"))
     manual, replace = None, False
     if raw is not None:
@@ -710,7 +708,7 @@ def presentation_block(stem, ccards, groups, deck_kw, raw=None):
     if manual and replace:  # texte rédigé : remplace le texte généré
         L += [manual, ""]
     else:
-        L += generate_plan(stem, ccards, allc, spells, nspell, comp, roles, wins, deck_kw, total_gc)
+        L += generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc)
         if manual:
             L += ["### Notes personnelles", "", manual, ""]
 

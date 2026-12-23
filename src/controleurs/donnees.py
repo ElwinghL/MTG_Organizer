@@ -61,8 +61,8 @@ DECKLIST_DIRNAME = "decklist"  # listes finales (celles copiées dans le presse-
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def reports_dir(near=None):
-    """<racine>/rapports (créé au besoin). `near` est ignoré (compatibilité)."""
+def reports_dir():
+    """<racine>/rapports (créé au besoin)."""
     d = ROOT / REPORTS_DIRNAME
     d.mkdir(parents=True, exist_ok=True)
     return d

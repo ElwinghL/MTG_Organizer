@@ -175,7 +175,6 @@ def optimize(
     iters=30000,
     churn=0.0005,
     seed=0,
-    log=None,
     limits=None,
     multi_bonus=0.0,
     climb_steps=200,
