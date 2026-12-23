@@ -61,6 +61,7 @@ def deck_commander(stem, explicit, cmd_mana, oracle, find):
     names, ccards = [], []
     for name in (n.strip() for n in (commander or "").split(";") if n.strip()):
         ccard = find(name)
+        complet = name
         if ccard is None:  # nom partiel (« Arzakon » -> « Arzakon, Primal Genius »)
             cl = name.lower()
             cand = sorted(
@@ -69,8 +70,8 @@ def deck_commander(stem, explicit, cmd_mana, oracle, find):
             )
             ccard = oracle[cand[0]] if cand else None
             if ccard:
-                name = ccard["name"]
-        names.append(name)
+                complet = ccard["name"]
+        names.append(complet)
         ccards += [ccard] if ccard else []
     return names, ccards
 
@@ -172,7 +173,7 @@ def deck_membership(deck_files, find, all_kw):
                 kw_cards.setdefault(k, set()).add(c["name"])
                 kw_decks.setdefault(k, set()).add(stem)
     for name, decks in list(card_side.items()):
-        decks -= card_decks.get(name, set())
+        decks.difference_update(card_decks.get(name, set()))
         if not decks:
             del card_side[name]
     return card_decks, kw_cards, kw_decks, card_side

@@ -56,11 +56,12 @@ def make_signature(*parts):
         if callable(part):
             h.update(inspect.getsource(part).encode("utf-8"))
         else:
+            valeur = part
             if isinstance(part, (set, frozenset)):
-                part = sorted(part)  # repr d'un set : ordre instable d'un lancement à l'autre
+                valeur = sorted(part)  # repr d'un set : ordre instable d'un lancement à l'autre
             elif isinstance(part, dict):
-                part = sorted(part.items())
-            h.update(repr(part).encode("utf-8"))
+                valeur = sorted(part.items())
+            h.update(repr(valeur).encode("utf-8"))
     return h.hexdigest()
 
 

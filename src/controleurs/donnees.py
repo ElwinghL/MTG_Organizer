@@ -455,8 +455,8 @@ def bulk_cards(path=None):
     """Impressions du bulk (dict Scryfall), une par ligne du fichier JSONL gzippé (ou d'un tableau JSON écrit
     une impression par ligne) ; les lignes illisibles sont sautées."""
     with gzip.open(path or CACHE_FILE, "rt", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip().rstrip(",")
+        for brute in f:
+            line = brute.strip().rstrip(",")
             if not line or line in ("[", "]"):
                 continue
             try:

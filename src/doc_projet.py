@@ -69,6 +69,6 @@ def note_qualite(avertissements, modules, commit, date):
         "|---|---|---|---|",
     ]
     for m, ligne, regle, msg in sorted(avertissements):
-        msg = msg.replace("|", "\\|")
-        L.append(f"| {lien_module(m, modules, table=True)} | {ligne} | {regle} | {msg} |")
+        cellule = msg.replace("|", "\\|")
+        L.append(f"| {lien_module(m, modules, table=True)} | {ligne} | {regle} | {cellule} |")
     return "\n".join(L + [""])
