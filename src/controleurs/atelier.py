@@ -133,6 +133,11 @@ def creer(nom, f):
     enregistrer(nom, f)
 
 
+def lignes_ajout(nom):
+    """Lignes de la liste que l'ajout de cartes modifie : originaux/, sinon decklist/."""
+    return chemin(nom, "chaine").read_text(encoding="utf-8").splitlines()
+
+
 def ajout(nom, f, oracle, find):
     """atelier.AjoutSession du deck : liste lue dans originaux/ (sinon decklist/), toujours réécrite dans
     originaux/<nom>.txt (le deck en construction ; decklist/ reste le résultat de la chaîne)."""
@@ -144,7 +149,7 @@ def ajout(nom, f, oracle, find):
     ctx = at.contexte_synergie(opts, cmds, oracle, config.load_choix(), nom)
     return at.AjoutSession(
         nom,
-        source.read_text(encoding="utf-8").splitlines(),
+        lignes_ajout(nom),
         at.jouables(oracle, ctx["identity"]),
         find,
         lambda cartes: at.synergie(ctx, cartes),

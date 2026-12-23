@@ -437,6 +437,7 @@ class AjoutSession:
 
     def __init__(self, nom, lignes, candidats, find, synergie, taille, enregistrer, commandants=()) -> None:
         self.nom, self.lignes, self.candidats, self.find = nom, list(lignes), candidats, find
+        self.jouables = {c["name"] for c in candidats}
         self.commandants = commandants
         self._synergie, self.taille, self.enregistrer = synergie, taille, enregistrer
         self.filtre, self.cote, self.i, self.message = "", "gauche", {"gauche": 0, "droite": 0}, ""
@@ -482,11 +483,23 @@ class AjoutSession:
         x = lst[self.i[self.cote]]
         return x["name"]
 
+    def relire(self, lignes):
+        """La liste a changé hors de cette session (autre écran, chaîne) : repart de lignes."""
+        self.lignes = list(lignes)
+        self._maj()
+
     def _changer(self, delta):
         nom = self.choisie()
-        if nom is None:
-            return False
+        return False if nom is None else self.changer(nom, delta)
+
+    def changer(self, nom, delta):
+        """delta exemplaire(s) de la carte nom (+1 ajout, -1 retrait) ; refusé (False, message) : un second
+        exemplaire hors basiques, le retrait d'une carte absente. ValueError si nom n'est ni une carte jouable du
+        deck (identité, légalité : candidats) ni une carte de la liste : la page web envoie un nom, pas un curseur."""
         c = self.find(nom)
+        if c is None or (c["name"] not in self.jouables and c["name"] not in self.au_deck):
+            raise ValueError(f"carte ni jouable dans ce deck ni dans sa liste : {nom}")
+        nom = c["name"]
         if delta > 0 and nom in self.au_deck and not mb.is_basic(c):
             self.message = f"{nom} est déjà dans le deck (un seul exemplaire hors basiques)"
             return False

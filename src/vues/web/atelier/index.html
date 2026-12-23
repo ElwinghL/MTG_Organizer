@@ -27,6 +27,7 @@
   <section id="fiche" hidden>
     <h2 id="titre"></h2>
     <p id="resume"></p>
+    <p><a id="vers-ajout" href="#">Ajouter des cartes</a></p>
     <form id="f-commandant">
       <label>Commandant <input name="valeur" autocomplete="off" list="l-commandant" data-champ="commandant"
         placeholder="un nom, ou deux séparés par ;"></label>
@@ -44,6 +45,22 @@
         placeholder="--cout-max 6"></label>
       <button>Enregistrer</button>
     </form>
+  </section>
+  <section id="ajout" hidden>
+    <h2><span id="a-titre"></span> · Ajouter des cartes <span id="a-compte"></span></h2>
+    <p><a id="vers-fiche" href="#">Retour à la fiche</a></p>
+    <p><label>Filtre <input id="a-filtre" autocomplete="off" placeholder="début ou morceau du nom"></label></p>
+    <p id="a-courbe"></p>
+    <div class="colonnes">
+      <div>
+        <h3>Cartes jouables (rang EDHREC)</h3>
+        <table id="a-gauche"><tbody></tbody></table>
+      </div>
+      <div>
+        <h3>Synergie avec le deck</h3>
+        <table id="a-droite"><tbody></tbody></table>
+      </div>
+    </div>
   </section>
 </main>
 <datalist id="l-commandant"></datalist>

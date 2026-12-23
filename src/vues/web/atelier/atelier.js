@@ -2,7 +2,8 @@
 // (#deck=<nom>). Chaque changement de la fiche est vérifié et enregistré par le serveur, qui renvoie la fiche.
 "use strict";
 
-let DECK = null;    // deck de la fiche affichée
+let DECK = null;    // deck de la fiche ou de l'ajout affiché
+let AJOUT = false;  // vue : ajout de cartes (sinon fiche)
 
 const $ = id => document.getElementById(id);
 
@@ -51,17 +52,58 @@ async function changer(champ, valeur) {
     return f.ok;
 }
 
+const lienAjout = nom => "#ajout=" + encodeURIComponent(nom);
+
+// bouton + ou − d'une carte de l'ajout
+const bouton = (nom, delta) => el("button", { type: "button", "data-carte": nom, "data-delta": delta },
+    delta > 0 ? "+" : "−");
+
+function afficherAjout(p) {
+    document.title = "Atelier : " + p.nom + " (ajout)";
+    $("a-titre").textContent = p.nom;
+    $("a-compte").textContent = p.compte + " / " + p.taille;
+    $("a-courbe").textContent = "Courbe : " + p.courbe.map((n, k) => "MV " + (k === 7 ? "7+" : k) + " : " + n).join(" · ");
+    $("a-gauche").tBodies[0].replaceChildren(...(p.gauche.length ? p.gauche.map(c =>
+        el("tr", { class: c.au_deck ? "au-deck" : null },
+            el("td", null, c.au_deck ? "✔" : ""), el("td", null, c.name),
+            el("td", { class: "dim" }, c.rang ? "#" + c.rang : ""), el("td", { class: "dim" }, c.type),
+            el("td", null, bouton(c.name, 1), c.au_deck ? bouton(c.name, -1) : null)))
+        : [el("tr", null, el("td", { class: "dim" }, "(aucune carte)"))]));
+    $("a-droite").tBodies[0].replaceChildren(...(p.droite.length ? p.droite.map(c =>
+        el("tr", null, el("td", null, c.name), el("td", { class: "dim" }, c.syn.join(", ")),
+            el("td", null, bouton(c.name, 1)))) : [el("tr", null, el("td", { class: "dim" }, "(aucune synergie trouvée)"))]));
+}
+
+// une réponse arrivée après une frappe plus récente du filtre est ignorée
+let filtrage = 0;
+async function chargerAjout() {
+    const n = ++filtrage;
+    const p = await api("/api/ajout?deck=" + encodeURIComponent(DECK) + "&filtre=" + encodeURIComponent($("a-filtre").value));
+    if (n === filtrage) afficherAjout(p);
+}
+
 async function route() {
     msg("");
-    const m = location.hash.match(/^#deck=(.+)$/);
-    DECK = m ? decodeURIComponent(m[1]) : null;
+    const m = location.hash.match(/^#(deck|ajout)=(.+)$/);
+    DECK = m ? decodeURIComponent(m[2]) : null;
+    AJOUT = m !== null && m[1] === "ajout";
     $("accueil").hidden = DECK !== null;
-    $("fiche").hidden = DECK === null;
+    $("fiche").hidden = DECK === null || AJOUT;
+    $("ajout").hidden = !AJOUT;
     try {
         if (DECK === null) {
             document.title = "Atelier";
             await accueil();
-        } else afficherFiche(await api("/api/fiche?deck=" + encodeURIComponent(DECK)));
+        } else if (AJOUT) {
+            $("vers-fiche").href = lienDeck(DECK);
+            info("Préparation de l'ajout de cartes (synergie)...", true);
+            $("a-filtre").value = "";
+            await chargerAjout();
+            msg("");
+        } else {
+            $("vers-ajout").href = lienAjout(DECK);
+            afficherFiche(await api("/api/fiche?deck=" + encodeURIComponent(DECK)));
+        }
     } catch (e) { erreur(e); }
 }
 
@@ -105,6 +147,17 @@ async function init() {
             const r = await api("/api/nouveau", { nom: f.nom.value, commandant: f.commandant.value });
             f.reset();
             location.hash = lienDeck(r.nom);
+        } catch (e) { erreur(e); }
+    });
+    $("a-filtre").addEventListener("input", () => chargerAjout().catch(erreur));
+    document.querySelector("#ajout .colonnes").addEventListener("click", async ev => {
+        const b = ev.target.dataset;
+        if (b.carte === undefined) return;
+        try {
+            const p = await api("/api/ajout", { deck: DECK, carte: b.carte, delta: Number(b.delta),
+                                                filtre: $("a-filtre").value });
+            afficherAjout(p);
+            info(p.message, p.ok);
         } catch (e) { erreur(e); }
     });
     window.addEventListener("hashchange", route);

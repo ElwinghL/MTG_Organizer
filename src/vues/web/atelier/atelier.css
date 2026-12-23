@@ -16,3 +16,7 @@ input{background:#26292e;color:#e6e6e6;border:1px solid #555;border-radius:4px;p
 button{background:#333;color:#ddd;border:1px solid #555;border-radius:5px;padding:2px 8px;cursor:pointer}
 button:hover{background:#444}
 #buts{margin:0;padding-left:20px} #buts li{margin:2px 0} #buts button{margin-left:8px;font-size:12px}
+.colonnes{display:flex;gap:32px;align-items:flex-start} .colonnes>div{flex:1;min-width:0}
+#ajout td{padding:2px 12px 2px 0;font-size:13px} #ajout td.dim{color:#999}
+#ajout tr.au-deck td:first-child{color:#3fb950}
+#ajout button{font-size:12px;padding:0 6px}

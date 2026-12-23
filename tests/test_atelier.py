@@ -30,6 +30,7 @@ CARTES = {
         {**carte("Sol Ring", "Artifact", "{T}: Add {C}{C}."), "cmc": 1},
         {**carte("Wrath of God", "Sorcery", "Destroy all creatures."), "cmc": 4},
         carte("Forest", "Basic Land — Forest", "", produced="G"),
+        carte("Llanowar Elves", "Creature — Elf Druid", "", identity="U"),
     )
 }
 find = lambda n: CARTES.get(n.lower())
@@ -195,6 +196,22 @@ class Ajout(unittest.TestCase):
         self.s.changer_de_liste()
         self.assertIsNone(self.s.choisie())
         self.assertFalse(self.s.ajouter())
+
+    def test_changer_par_nom(self):
+        # la page web envoie un nom : seules les cartes jouables du deck, ou déjà dans sa liste, passent
+        self.assertTrue(self.s.changer("wrath of god", 1))
+        self.assertEqual(self.ecrites[-1], ["1 Sol Ring", "1 Wrath of God"])
+        self.assertTrue(self.s.changer("Sol Ring", -1))
+        self.assertEqual(self.s.lignes, ["1 Wrath of God"])
+        for nom in ("Carte Inconnue", "Llanowar Elves"):
+            with self.assertRaisesRegex(ValueError, "ni jouable"):
+                self.s.changer(nom, 1)
+        self.assertEqual(len(self.ecrites), 2)
+
+    def test_relire_repart_de_la_liste(self):
+        self.s.relire(["1 Grizzly Bears", "1 Wrath of God"])
+        self.assertEqual((self.s.compte(), self.appels[-1]), (2, ["Grizzly Bears", "Wrath of God"]))
+        self.assertEqual(self.ecrites, [])  # relire n'écrit rien
 
 
 class Fiche(unittest.TestCase):

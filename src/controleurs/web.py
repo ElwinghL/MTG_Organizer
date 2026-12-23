@@ -4,6 +4,8 @@ Accueil : chaque deck de decklist/ et de originaux/, avec son état (en cours : 
 dernier passage (date et étape du rapport le plus récent dans rapports/), et le formulaire « Nouveau deck ».
 Fiche d'un deck : commandant, buts, options et résumé de la liste ; chaque changement est vérifié puis enregistré
 dans config/decks.json, comme dans l'atelier du terminal.
+Ajout de cartes : les cartes jouables (rang EDHREC, filtre par nom) et la synergie avec le deck ; chaque ajout ou
+retrait réécrit originaux/<deck>.txt, comme dans l'atelier du terminal.
 La page est faite de fichiers statiques (src/vues/web/atelier/) ; le serveur (controleurs/serveur.py) ne fournit
 que des données JSON.
 
@@ -13,6 +15,7 @@ Utilisation :
 """
 
 import argparse
+import json
 import threading
 from pathlib import Path
 
@@ -76,12 +79,53 @@ def completer(aides, champ, texte):
     return [{"valeur": texte[: len(texte) - n] + i, "vu": v + (f"  {d}" if d else "")} for i, v, d in hits]
 
 
+def page_ajout(s):
+    """Écran d'ajout de cartes (atelier.AjoutSession) : compte, cartes jouables filtrées, synergie, courbe des MV
+    (0 à 6, puis 7 et plus) et dernier message."""
+    mvs = s.mvs()
+    return {
+        "nom": s.nom,
+        "compte": s.compte(),
+        "taille": s.taille,
+        "gauche": [
+            {
+                "name": c["name"],
+                "rang": c.get("edhrec"),
+                "type": c["type"].split(" — ")[0],
+                "au_deck": c["name"] in s.au_deck,
+            }
+            for c in s.gauche()
+        ],
+        "droite": [{"name": x["name"], "syn": list(x["syn"])} for x in s.droite],
+        "courbe": [sum(1 for m in mvs if min(int(m), 7) == k) for k in range(8)],
+        "message": s.message,
+    }
+
+
 def make_server(port, oracle, find, aides):
     """Serveur de la page, pas encore lancé (port libre à partir de port) ; oracle, find : index partagé ;
     aides : controleurs.atelier.aides (autocomplétion des champs)."""
     # config/decks.json est relu puis réécrit en entier à chaque changement : deux requêtes à la fois perdraient
     # l'une des deux fiches
     verrou = threading.Lock()
+    # shortcut: une seule session d'ajout gardée (le dernier deck ouvert) : contexte_synergie règle des globales de
+    # synergie (syn.TRIBAL) ; deux decks à la fois demanderaient de les rendre propres à chaque session
+    ajout = {"cle": None, "session": None}
+    verrou_ajout = threading.Lock()
+
+    def session_ajout(nom, filtre):
+        """Session d'ajout du deck, refaite si le deck ou sa fiche ont changé, relue si sa liste a changé hors de la
+        page (atelier du terminal, chaîne) ; sous verrou_ajout."""
+        f = ca.fiche(nom, oracle, find)
+        cle = (nom, json.dumps(f, sort_keys=True))
+        if cle != ajout["cle"]:
+            ajout.update(cle=cle, session=ca.ajout(nom, f, oracle, find))
+        s = ajout["session"]
+        lignes = ca.lignes_ajout(nom)
+        if lignes != s.lignes:
+            s.relire(lignes)
+        s.taper(filtre)
+        return s
 
     def get(chemin, q):
         if chemin == "/api/decks":
@@ -91,6 +135,12 @@ def make_server(port, oracle, find, aides):
         if chemin == "/api/fiche":
             nom = deck_connu(q["deck"])
             return page_fiche(nom, ca.fiche(nom, oracle, find), find)
+        if chemin == "/api/ajout":
+            nom = deck_connu(q["deck"])
+            with verrou_ajout:
+                s = session_ajout(nom, q.get("filtre", ""))
+                s.message = ""
+                return page_ajout(s)
         return None
 
     def post(chemin, data):
@@ -101,6 +151,14 @@ def make_server(port, oracle, find, aides):
                 s = at.FicheSession(nom, ca.fiche(nom, oracle, find), find, lambda f: ca.enregistrer(nom, f))
                 ok = getattr(s, methode)(valeur)
             return {**page_fiche(nom, s.fiche, find, s.message), "ok": ok}
+        if chemin == "/api/ajout":
+            nom, delta = deck_connu(str(data["deck"])), data["delta"]
+            if isinstance(delta, bool) or delta not in (1, -1):  # True vaudrait 1
+                raise ValueError("delta : 1 (ajout) ou -1 (retrait)")
+            with verrou_ajout:
+                s = session_ajout(nom, str(data.get("filtre", "")))
+                ok = s.changer(str(data["carte"]), delta)
+                return {**page_ajout(s), "ok": ok}
         if chemin == "/api/nouveau":
             with verrou:
                 existants = [d["nom"] for d in ca.liste_decks()]

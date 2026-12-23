@@ -126,6 +126,8 @@ CARTES = {
         carte("Grandmother Goby", "Legendary Creature — Goblin", ""),
         carte("Grizzly Bears", "Creature — Bear", ""),
         {**carte("Sol Ring", "Artifact", "{T}: Add {C}{C}."), "cmc": 1},
+        {**carte("Wrath of God", "Sorcery", "Destroy all creatures."), "cmc": 4, "edhrec": 3},
+        carte("Llanowar Elves", "Creature — Elf Druid", "", identity="G"),
     )
 }
 GOBY = {"commandant": ["Grandmother Goby"], "buts": [], "options": []}
@@ -153,6 +155,10 @@ class PageAtelier(unittest.TestCase):
             mock.patch.object(vault, "ROOT", racine),
             mock.patch.object(config, "DECKS_FILE", self.decks),
             mock.patch.object(config, "load_commanders", return_value={}),
+            mock.patch.object(
+                config, "load_choix", return_value={"suggestions_bannies": {}, "suggestions_bannies_partout": []}
+            ),
+            mock.patch.object(at, "synergie", return_value=[{"name": "Wrath of God", "syn": ["thème", "sorts"]}]),
         ):
             p.start()
             self.addCleanup(p.stop)
@@ -258,3 +264,45 @@ class PageAtelier(unittest.TestCase):
         self.assertEqual(sorted(opts), ["--gate --cout-max", "--gate --cout-min"])
         self.assertNotIn("--interactif", self.completions("options", "--inter"))
         self.assertEqual(self.api("/api/completer?champ=fichier&texte=x"), (400, "champ inconnu : fichier"))
+
+    def ajout(self, carte, delta, filtre=""):
+        return self.api("/api/ajout", {"deck": "Final", "carte": carte, "delta": delta, "filtre": filtre})
+
+    def test_ajout_de_cartes(self):
+        st, p = self.api("/api/ajout?deck=Final&filtre=wrath")
+        self.assertEqual((st, p["nom"], p["compte"], p["taille"]), (200, "Final", 1, 99))
+        self.assertEqual(p["gauche"], [{"name": "Wrath of God", "rang": 3, "type": "Sorcery", "au_deck": False}])
+        self.assertEqual(p["droite"], [{"name": "Wrath of God", "syn": ["thème", "sorts"]}])
+        st, p = self.ajout("Wrath of God", 1, "wrath")
+        self.assertEqual((st, p["ok"], p["message"], p["compte"]), (200, True, "ajoutée : Wrath of God", 2))
+        self.assertTrue(p["gauche"][0]["au_deck"])
+        self.assertEqual(p["courbe"], [0, 1, 0, 0, 1, 0, 0, 0])
+        liste = self.racine / "originaux" / "Final.txt"
+        self.assertEqual(liste.read_text(encoding="utf-8"), "1 Sol Ring\n1 Wrath of God\n")
+        _st, p = self.ajout("Wrath of God", 1)
+        self.assertEqual((p["ok"], p["compte"]), (False, 2))
+        self.assertIn("déjà dans le deck", p["message"])
+        _st, p = self.ajout("Sol Ring", -1)
+        self.assertEqual((p["ok"], liste.read_text(encoding="utf-8")), (True, "1 Wrath of God\n"))
+
+    def test_liste_changee_hors_de_la_page_relue(self):
+        self.api("/api/ajout?deck=Final")
+        liste = self.racine / "originaux" / "Final.txt"
+        liste.write_text("1 Sol Ring\n1 Grizzly Bears\n", encoding="utf-8")  # atelier du terminal, chaîne...
+        _st, p = self.ajout("Wrath of God", 1)
+        self.assertEqual(p["compte"], 3)
+        self.assertEqual(liste.read_text(encoding="utf-8"), "1 Sol Ring\n1 Grizzly Bears\n1 Wrath of God\n")
+
+    def test_ajout_refuse(self):
+        liste = self.racine / "originaux" / "Final.txt"
+        for corps, erreur in (
+            ({"deck": "Final", "carte": "Llanowar Elves", "delta": 1}, "ni jouable"),  # hors de l'identité
+            ({"deck": "Final", "carte": "Carte Inconnue", "delta": 1}, "ni jouable"),
+            ({"deck": "Final", "carte": "Sol Ring", "delta": 2}, "delta"),
+            ({"deck": "Final", "carte": "Sol Ring", "delta": True}, "delta"),
+            ({"deck": "../config/decks", "carte": "Sol Ring", "delta": 1}, "deck inconnu"),
+        ):
+            st, texte = self.api("/api/ajout", corps)
+            self.assertEqual(st, 400, corps)
+            self.assertIn(erreur, texte)
+        self.assertEqual(liste.read_text(encoding="utf-8"), "1 Sol Ring\n")
