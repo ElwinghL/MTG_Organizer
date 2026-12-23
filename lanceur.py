@@ -96,7 +96,8 @@ SCRIPTS = [
         "entree": "web",
         "label": "Atelier dans le navigateur",
         "desc": "Page locale (serveur, Ctrl+C pour arrêter) : la liste des decks de decklist/ et de originaux/, "
-        "avec leur état (en cours ou prêt) et leur dernier passage.",
+        "avec leur état (en cours ou prêt) et leur dernier passage, un nouveau deck, et la fiche de chaque deck "
+        "(commandant, buts, options : enregistrés dans config/decks.json comme dans l'atelier).",
     },
     {
         "entree": "scryfall",

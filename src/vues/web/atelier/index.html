@@ -7,14 +7,40 @@
 </head>
 <body>
 <header>
-  <h1>Atelier</h1>
+  <h1><a href="#">Atelier</a></h1>
   <span id="msg"></span>
 </header>
 <main>
-  <table id="decks">
-    <thead><tr><th>Deck</th><th>État</th><th>Dernier passage</th></tr></thead>
-    <tbody></tbody>
-  </table>
+  <section id="accueil" hidden>
+    <table id="decks">
+      <thead><tr><th>Deck</th><th>État</th><th>Dernier passage</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <h2>Nouveau deck</h2>
+    <form id="nouveau">
+      <label>Nom <input name="nom" required></label>
+      <label>Commandant <input name="commandant" required placeholder="un nom, ou deux séparés par ;"></label>
+      <button>Créer</button>
+    </form>
+  </section>
+  <section id="fiche" hidden>
+    <h2 id="titre"></h2>
+    <p id="resume"></p>
+    <form id="f-commandant">
+      <label>Commandant <input name="valeur" placeholder="un nom, ou deux séparés par ;"></label>
+      <button>Enregistrer</button>
+    </form>
+    <h3>Buts</h3>
+    <ul id="buts"></ul>
+    <form id="f-but">
+      <label>Nouveau but <input name="valeur" placeholder="tribal Elf, style flash..."></label>
+      <button>Ajouter</button>
+    </form>
+    <form id="f-options">
+      <label>Options <input name="valeur" placeholder="--cout-max 6"></label>
+      <button>Enregistrer</button>
+    </form>
+  </section>
 </main>
 <script src="/commun.js"></script>
 <script src="/atelier.js"></script>

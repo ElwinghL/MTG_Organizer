@@ -10,9 +10,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import aide
+from aide import carte
 
-from controleurs import donnees, serveur, web
+from controleurs import config, donnees, serveur, vault, web
 
 
 def lancer(test, server):
@@ -25,8 +25,9 @@ def lancer(test, server):
     return server.server_address[1]
 
 
-def req(port, method, path, body=None, host="", token=None):
-    """(statut, type, corps) ; host="" : l'hôte attendu, None : pas d'en-tête Host."""
+def req(port, method, path, body=None, host="", token=None, longueur=None):
+    """(statut, type, corps) ; host="" : l'hôte attendu, None : pas d'en-tête Host ; longueur : Content-Length
+    envoyé à la place de la vraie."""
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     c.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
     if host is not None:
@@ -34,7 +35,7 @@ def req(port, method, path, body=None, host="", token=None):
     if token:
         c.putheader("X-Token", token)
     data = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8") if body is not None else b""
-    c.putheader("Content-Length", str(len(data)))
+    c.putheader("Content-Length", str(len(data) if longueur is None else longueur))
     c.endheaders(data)
     r = c.getresponse()
     out = (r.status, r.getheader("Content-Type"), r.read().decode("utf-8"))
@@ -96,6 +97,8 @@ class Serveur(unittest.TestCase):
         self.assertEqual(req(self.port, "GET", "/api/500", token=self.token)[::2], (500, "disque illisible"))
         self.assertEqual(req(self.port, "POST", "/api/echo", b"pas du json", token=self.token)[0], 400)
         self.assertEqual(req(self.port, "POST", "/api/echo", {"y": 1}, token=self.token)[0], 400)  # clé absente
+        # rfile.read(-1) attendrait la fermeture de la connexion : refusé tout de suite
+        self.assertEqual(req(self.port, "POST", "/api/echo", {"x": 1}, token=self.token, longueur=-1)[0], 400)
 
     def test_un_bug_n_est_pas_maquille_en_erreur_de_requete(self):
         # une exception imprévue n'est ni 400 ni 500 : le serveur coupe la connexion et garde la trace
@@ -109,9 +112,24 @@ class Serveur(unittest.TestCase):
         ):
             serveur.creer(9000, {}, lambda *a: None)
 
+    def test_type_de_fichier_inconnu_arrete_au_lancement(self):
+        with self.assertRaisesRegex(ValueError, "logo.svg"):
+            serveur.creer(0, {"/logo.svg": Path("logo.svg")}, lambda *a: None)
+
+
+CARTES = {
+    c["name"].lower(): c
+    for c in (
+        carte("Grandmother Goby", "Legendary Creature — Goblin", ""),
+        carte("Grizzly Bears", "Creature — Bear", ""),
+        {**carte("Sol Ring", "Artifact", "{T}: Add {C}{C}."), "cmc": 1},
+    )
+}
+GOBY = {"commandant": ["Grandmother Goby"], "buts": [], "options": []}
+
 
 class PageAtelier(unittest.TestCase):
-    """Page d'accueil : decks de decklist/ et de originaux/ avec leur dernier passage."""
+    """Accueil (decks de decklist/ et de originaux/, nouveau deck) et fiche d'un deck ; dossiers temporaires."""
 
     def setUp(self):
         d = tempfile.TemporaryDirectory()
@@ -124,10 +142,27 @@ class PageAtelier(unittest.TestCase):
         rap = racine / "rapports" / "Final.manabase.json"
         rap.write_text("{}", encoding="utf-8")
         os.utime(rap, (1_800_000_000, 1_800_000_000))
-        p = mock.patch.object(donnees, "ROOT", racine)
-        p.start()
-        self.addCleanup(p.stop)
-        self.port = lancer(self, web.make_server(0))
+        self.racine, self.decks = racine, racine / "config" / "decks.json"
+        self.decks.parent.mkdir()
+        self.decks.write_text(json.dumps({"Final": GOBY}), encoding="utf-8")
+        for p in (
+            mock.patch.object(donnees, "ROOT", racine),
+            mock.patch.object(vault, "ROOT", racine),
+            mock.patch.object(config, "DECKS_FILE", self.decks),
+            mock.patch.object(config, "load_commanders", return_value={}),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        self.port = lancer(self, web.make_server(0, CARTES, lambda n: CARTES.get(n.lower())))
+        self.token = jeton(self.port)
+
+    def api(self, chemin, body=None):
+        """(statut, réponse JSON ou texte d'erreur) d'un appel de l'API avec le jeton."""
+        st, ctype, corps = req(self.port, "POST" if body is not None else "GET", chemin, body, token=self.token)
+        return st, json.loads(corps) if ctype == "application/json" else corps
+
+    def fiches(self):
+        return json.loads(self.decks.read_text(encoding="utf-8"))
 
     def test_liste_des_decks(self):
         st, _t, corps = req(self.port, "GET", "/api/decks", token=jeton(self.port))
@@ -151,3 +186,55 @@ class PageAtelier(unittest.TestCase):
             source = Path(module.__file__).read_text(encoding="utf-8")
             for balise in ("<div", "<html", "<style", "<script", "<tr", "<td"):
                 self.assertNotIn(balise, source)
+
+    def test_fiche_lue_avec_le_resume(self):
+        st, f = self.api("/api/fiche?deck=Final")
+        self.assertEqual(st, 200)
+        self.assertEqual((f["nom"], f["commandant"], f["buts"], f["options"]), ("Final", ["Grandmother Goby"], [], []))
+        self.assertEqual(f["resume"], {"cartes": 1, "terrains": 0, "mv": 1.0})
+        self.assertEqual(f["passage"][1], "manabase")
+
+    def test_changements_verifies_puis_enregistres(self):
+        st, f = self.api("/api/fiche", {"deck": "Final", "champ": "but", "valeur": "tribal Goblin"})
+        self.assertEqual((st, f["ok"], f["message"], f["buts"]), (200, True, "enregistré", ["tribal Goblin"]))
+        self.assertEqual(self.fiches()["Final"]["buts"], [{"sorte": "tribal", "nom": "Goblin"}])
+        self.api("/api/fiche", {"deck": "Final", "champ": "options", "valeur": "--cout-max 6"})
+        self.assertEqual(self.fiches()["Final"]["options"], ["--cout-max", "6"])
+        _st, f = self.api("/api/fiche", {"deck": "Final", "champ": "retirer", "valeur": 0})
+        self.assertEqual((f["ok"], f["buts"], self.fiches()["Final"]["buts"]), (True, [], []))
+
+    def test_changement_refuse_ne_touche_pas_la_fiche(self):
+        st, f = self.api("/api/fiche", {"deck": "Final", "champ": "commandant", "valeur": "Grizzly Bears"})
+        self.assertEqual((st, f["ok"], f["commandant"]), (200, False, ["Grandmother Goby"]))
+        self.assertIn("ne peut pas être commandant", f["message"])
+        self.assertEqual(self.fiches(), {"Final": GOBY})
+
+    def test_deck_ou_champ_inconnu_refuse(self):
+        # le nom du deck sert à construire des chemins : seul un deck de la liste passe
+        for deck in ("../config/decks", "Absent"):
+            self.assertEqual(self.api(f"/api/fiche?deck={deck}"), (400, f"deck inconnu : {deck}"))
+            self.assertEqual(self.api("/api/fiche", {"deck": deck, "champ": "but", "valeur": "x"})[0], 400)
+        self.assertEqual(self.api("/api/fiche", {"deck": "Final", "champ": "fichier", "valeur": "x"})[0], 400)
+        self.assertEqual(self.api("/api/fiche", {"deck": "Final", "champ": "retirer", "valeur": "un"})[0], 400)
+        self.assertEqual(self.fiches(), {"Final": GOBY})
+
+    def test_nouveau_deck_cree_sa_liste_et_sa_fiche(self):
+        self.assertEqual(
+            self.api("/api/nouveau", {"nom": "Gobelins", "commandant": "grandmother goby"}), (200, {"nom": "Gobelins"})
+        )
+        self.assertEqual((self.racine / "originaux" / "Gobelins.txt").read_text(encoding="utf-8"), "")
+        self.assertEqual(self.fiches()["Gobelins"], GOBY)
+        st, f = self.api("/api/fiche?deck=Gobelins")
+        self.assertEqual((st, f["resume"]["cartes"]), (200, 0))
+
+    def test_nouveau_deck_refuse(self):
+        for nom, cmd, erreur in (
+            ("final", "Grandmother Goby", "existe déjà"),
+            ("../x", "Grandmother Goby", "nom :"),
+            ("Ours", "Grizzly Bears", "ne peut pas être commandant"),
+        ):
+            st, texte = self.api("/api/nouveau", {"nom": nom, "commandant": cmd})
+            self.assertEqual(st, 400, nom)
+            self.assertIn(erreur, texte)
+        self.assertEqual(sorted(p.name for p in (self.racine / "originaux").iterdir()), ["Final.txt", "Neuf.txt"])
+        self.assertEqual(self.fiches(), {"Final": GOBY})

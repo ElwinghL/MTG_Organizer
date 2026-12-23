@@ -1,8 +1,11 @@
-"""web — l'atelier dans le navigateur : page locale (127.0.0.1) qui liste les decks.
+"""web — l'atelier dans le navigateur : page locale (127.0.0.1) des decks et de leur fiche.
 
-Chaque deck de decklist/ et de originaux/ est montré avec son état (en cours : pas encore dans decklist/) et son
-dernier passage (date et étape du rapport le plus récent dans rapports/). La page est faite de fichiers statiques
-(src/vues/web/atelier/) ; le serveur (controleurs/serveur.py) ne fournit que des données JSON.
+Accueil : chaque deck de decklist/ et de originaux/, avec son état (en cours : pas encore dans decklist/) et son
+dernier passage (date et étape du rapport le plus récent dans rapports/), et le formulaire « Nouveau deck ».
+Fiche d'un deck : commandant, buts, options et résumé de la liste ; chaque changement est vérifié puis enregistré
+dans config/decks.json, comme dans l'atelier du terminal.
+La page est faite de fichiers statiques (src/vues/web/atelier/) ; le serveur (controleurs/serveur.py) ne fournit
+que des données JSON.
 
 Utilisation :
     lanceur.py web                    ouvre la page ; Ctrl+C pour arrêter
@@ -10,8 +13,10 @@ Utilisation :
 """
 
 import argparse
+import threading
 from pathlib import Path
 
+import atelier as at
 from controleurs import atelier as ca
 from controleurs import serveur
 
@@ -22,6 +27,8 @@ STATIC = {
     "/atelier.js": WEB / "atelier" / "atelier.js",
     "/commun.js": WEB / "commun.js",
 }
+# champ envoyé par la page -> méthode de atelier.FicheSession
+CHAMPS = {"commandant": "commandant", "but": "ajouter_but", "retirer": "retirer_but", "options": "options"}
 
 
 def decks():
@@ -29,15 +36,59 @@ def decks():
     return [{**d, "passage": ca.dernier_passage(d["nom"])} for d in ca.liste_decks()]
 
 
-def get(chemin, _q):
-    if chemin == "/api/decks":
-        return decks()
-    return None
+def deck_connu(nom):
+    """nom, s'il est un deck de decklist/ ou de originaux/ ; il sert à construire des chemins de fichiers, un nom
+    venu de la requête (../config/x) n'y passe donc jamais tel quel."""
+    if nom not in {d["nom"] for d in ca.liste_decks()}:
+        raise ValueError(f"deck inconnu : {nom}")
+    return nom
 
 
-def make_server(port):
-    """Serveur de la page, pas encore lancé (port libre à partir de port)."""
-    return serveur.creer(port, STATIC, get)
+def page_fiche(nom, f, find, message=""):
+    """Fiche affichée : buts en texte (atelier.but_texte), résumé de la liste et dernier passage."""
+    r = ca.resume(nom, find)
+    return {
+        "nom": nom,
+        "commandant": f["commandant"],
+        "buts": [at.but_texte(b) for b in f["buts"]],
+        "options": f["options"],
+        "resume": {"cartes": r["cartes"], "terrains": r["terrains"], "mv": round(at.mv_moyenne(r["mvs"]), 2)},
+        "passage": ca.dernier_passage(nom),
+        "message": message,
+    }
+
+
+def make_server(port, oracle, find):
+    """Serveur de la page, pas encore lancé (port libre à partir de port) ; oracle, find : index partagé."""
+    # config/decks.json est relu puis réécrit en entier à chaque changement : deux requêtes à la fois perdraient
+    # l'une des deux fiches
+    verrou = threading.Lock()
+
+    def get(chemin, q):
+        if chemin == "/api/decks":
+            return decks()
+        if chemin == "/api/fiche":
+            nom = deck_connu(q["deck"])
+            return page_fiche(nom, ca.fiche(nom, oracle, find), find)
+        return None
+
+    def post(chemin, data):
+        if chemin == "/api/fiche":
+            nom, methode = deck_connu(str(data["deck"])), CHAMPS[data["champ"]]
+            valeur = int(data["valeur"]) if methode == "retirer_but" else str(data["valeur"])
+            with verrou:
+                s = at.FicheSession(nom, ca.fiche(nom, oracle, find), find, lambda f: ca.enregistrer(nom, f))
+                ok = getattr(s, methode)(valeur)
+            return {**page_fiche(nom, s.fiche, find, s.message), "ok": ok}
+        if chemin == "/api/nouveau":
+            with verrou:
+                existants = [d["nom"] for d in ca.liste_decks()]
+                nom, f = at.nouveau_deck(str(data["nom"]), str(data["commandant"]), existants, find)
+                ca.creer(nom, f)
+            return {"nom": nom}
+        return None
+
+    return serveur.creer(port, STATIC, get, post)
 
 
 def parser():
@@ -51,4 +102,7 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
-    serveur.servir(make_server(args.port), "Atelier")
+    ca.migrer_si_absent()
+    print("Chargement de l'index (noms de cartes)...", flush=True)
+    oracle, _alias, find = ca.index()
+    serveur.servir(make_server(args.port, oracle, find), "Atelier")

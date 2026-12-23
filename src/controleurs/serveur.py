@@ -26,6 +26,9 @@ def creer(port, statique, get, post=None, session=dict):
     l'objet à envoyer en JSON, ou None (404) ; session() : données ajoutées au jeton dans /api/session.
     ValueError, KeyError, TypeError (requête invalide) donnent 400 ; OSError, SystemExit (fichier illisible,
     config invalide) 500 avec leur message ; toute autre exception reste un bug et garde sa trace."""
+    inconnus = [str(f) for f in statique.values() if f.suffix not in TYPES]
+    if inconnus:  # bug du code, pas de la requête : arrêté au lancement plutôt que servi en 400
+        raise ValueError(f"type de fichier inconnu (TYPES) : {', '.join(inconnus)}")
     token = secrets.token_hex(16)
 
     class Handler(BaseHTTPRequestHandler):
@@ -78,6 +81,8 @@ def creer(port, statique, get, post=None, session=dict):
             if not self._jeton_ok():
                 return 403, "refusé"
             n = int(self.headers.get("Content-Length", 0))
+            if n < 0:  # rfile.read(-1) attendrait la fermeture de la connexion
+                raise ValueError("Content-Length négatif")
             data = json.loads(self.rfile.read(n).decode("utf-8"))
             return post(u.path, data) if post else None
 
