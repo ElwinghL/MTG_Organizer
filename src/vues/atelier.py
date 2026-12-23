@@ -157,14 +157,14 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
     class Commandants(Completer):
         def get_completions(self, document, complete_event):
             texte = document.text_before_cursor
-            for inseré, vu in at.commander_completions(texte.strip("\"'"), aides["commandants"]):
-                yield Completion(inseré, start_position=-len(texte), display=vu)
+            for insere, vu in at.commander_completions(texte.strip("\"'"), aides["commandants"]):
+                yield Completion(insere, start_position=-len(texte), display=vu)
 
     class Buts(Completer):
         def get_completions(self, document, complete_event):
             texte = document.text_before_cursor
-            for inseré, vu in at.completions_but(texte, aides["types"], aides["mots"]):
-                yield Completion(inseré, start_position=-len(texte), display=vu)
+            for insere, vu in at.completions_but(texte, aides["types"], aides["mots"]):
+                yield Completion(insere, start_position=-len(texte), display=vu)
 
     class Options(Completer):
         def get_completions(self, document, complete_event):
@@ -172,8 +172,8 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
             vals = at.option_values(avant, aides["valeurs"])
             if vals:
                 brut, hits = vals
-                for inseré, v in hits:
-                    yield Completion(inseré, start_position=-len(brut), display=v)
+                for insere, v in hits:
+                    yield Completion(insere, start_position=-len(brut), display=v)
                 return
             mot = re.search(r"(\S*)$", avant).group(1)
             if mot and not mot.startswith("-"):
@@ -264,7 +264,7 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
         i = ordre.index(cur) if cur in ordre else 0
         e.app.layout.focus(ordre[(i + pas) % len(ordre)])
 
-    def complétion_ouverte(box):
+    def completion_ouverte(box):
         b = box.buffer
         if b.complete_state and b.complete_state.current_completion:
             b.complete_state = None  # valide la complétion choisie
@@ -301,18 +301,18 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
 
     @kb.add("enter", filter=has_focus(cmd_box))
     def _(e):
-        if not complétion_ouverte(cmd_box):
+        if not completion_ouverte(cmd_box):
             session.commandant(cmd_box.text)
             cmd_box.text = " ; ".join(session.fiche["commandant"])
 
     @kb.add("enter", filter=has_focus(but_box))
     def _(e):
-        if not complétion_ouverte(but_box) and session.ajouter_but(but_box.text):
+        if not completion_ouverte(but_box) and session.ajouter_but(but_box.text):
             but_box.text = ""
 
     @kb.add("enter", filter=has_focus(opt_box))
     def _(e):
-        if not complétion_ouverte(opt_box):
+        if not completion_ouverte(opt_box):
             session.options(opt_box.text)
 
     @kb.add("space", filter=has_focus(opt_box))
@@ -377,8 +377,8 @@ def nouveau(aides, message="", pt_input=None, pt_output=None):
     class Commandants(Completer):
         def get_completions(self, document, complete_event):
             texte = document.text_before_cursor
-            for inseré, vu in at.commander_completions(texte.strip("\"'"), aides["commandants"]):
-                yield Completion(inseré, start_position=-len(texte), display=vu)
+            for insere, vu in at.commander_completions(texte.strip("\"'"), aides["commandants"]):
+                yield Completion(insere, start_position=-len(texte), display=vu)
 
     nom_box = TextArea(height=1, multiline=False, wrap_lines=False, prompt="  ", style="class:input")
     cmd_box = TextArea(
