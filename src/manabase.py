@@ -288,7 +288,9 @@ def muted(s):
 
 def options_hash(options):
     """Empreinte des options d'un lancement : mêmes options (dans n'importe quel ordre) = même empreinte."""
-    return hashlib.sha1(json.dumps(options, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return hashlib.sha1(
+        json.dumps(options, sort_keys=True, ensure_ascii=False).encode("utf-8"), usedforsecurity=False
+    ).hexdigest()
 
 
 # ---------------------------------------------------------------------------

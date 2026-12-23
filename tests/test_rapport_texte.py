@@ -175,6 +175,10 @@ class Empreinte(unittest.TestCase):
         )
         self.assertNotEqual(mb.options_hash({"taille": 99}), mb.options_hash({"taille": 100}))
 
+    def test_empreinte_stable(self):
+        # empreinte notée dans les journaux et rapports déjà écrits : elle ne doit pas changer d'une version à l'autre
+        self.assertEqual(mb.options_hash({"a": 1, "b": ["é", 2]}), "00c2539efac74be392949cd3a6ce59b86a496570")
+
 
 if __name__ == "__main__":
     unittest.main()
