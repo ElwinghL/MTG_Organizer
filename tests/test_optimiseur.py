@@ -326,6 +326,20 @@ class FetchsDansLaSimulation(unittest.TestCase):
         dix = mo.simulate([fetch] * 10 + [rouge] * 10 + [blanc] * 10 + [("X",)] * 69, groups, None, ["R"], sims=5000)
         self.assertAlmostEqual(vingt["four_lands_t4"], dix["four_lands_t4"], delta=0.02)
 
+    def test_fetch_non_engagee_prend_le_statut_de_sa_cible(self):
+        # une fetch non engagée (statut « conditional » de land_status) se joue pour 1 PV : elle n'entre pas engagée
+        # 30 % du temps ; c'est le terrain cherché qui décide (basique : non engagé, tri-terrain : engagé)
+        groups = mo.build_groups([{"pips": ["R"], "cmc": 2, "weight": 1.0}])
+
+        def jouable(statut_fetch, cible):
+            lib = [("L", frozenset("R"), statut_fetch, 1, "fetch", False)] * 12 + [cible] * 20 + [("X",)] * 67
+            return mo.simulate(lib, groups, None, ["R"], sims=3000)["castable"]
+
+        basique = ("L", frozenset("R"), "untapped", 1, "basic", False)
+        self.assertAlmostEqual(jouable("conditional", basique), jouable("untapped", basique), delta=0.02)
+        engage = ("L", frozenset("R"), "tapped", 1, "other", False)
+        self.assertLess(jouable("conditional", engage), jouable("conditional", basique) - 0.05)
+
     def test_fetch_typee_cherche_par_type_pas_par_couleur(self):
         # Flooded Strand (Plains ou Island) : une double bleue sans type de base n'est pas une cible
         fetch = ("L", frozenset("WU"), "untapped", 1, "fetch", False, frozenset(), frozenset({"Plains", "Island"}))

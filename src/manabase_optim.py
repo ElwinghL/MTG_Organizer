@@ -521,7 +521,9 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
                     continue
                 sc = len(c[1] - have) * 2.0 + 0.25 * len(c[1])
                 st = c[2]
-                if st == "conditional":
+                if st != "tapped" and len(c) > 4 and c[4] == "fetch":
+                    st = "untapped"  # fetch non engagée : se pose comme un terrain non engagé (sa cible décide)
+                elif st == "conditional":
                     st = "untapped" if (t >= 2 and rng.random() < 0.7) else "tapped"
                 if st == "untapped":
                     sc += 1.0
@@ -542,6 +544,12 @@ def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
                         src = None
                     else:
                         src = (lib[idx[j]][1], lib[idx[j]][3])
+                        if c[2] != "tapped":
+                            # fetch non engagée (1 PV, ignoré en solitaire) : le terrain cherché entre selon son
+                            # propre statut ; « conditional » la ferait entrer engagée 30 % du temps dès le tour 2
+                            st = lib[idx[j]][2]
+                            if st == "conditional":
+                                st = "untapped" if (t >= 2 and rng.random() < 0.7) else "tapped"
                         idx[j], idx[end - 1] = idx[end - 1], idx[j]
                         end -= 1
                     # « search ... then shuffle », cible trouvée ou non : la cible est le terrain le plus proche du
