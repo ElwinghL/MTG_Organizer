@@ -35,6 +35,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
 import apercu_prints as ap
+import esthetique as es
 import homogeneise_sets as hs
 import sets_config as sc
 import vault_obsidian as vo
@@ -84,14 +85,14 @@ def rewrite_line(path, key, set_code, num, find):
     return n
 
 
-def all_tokens(oracle, find, links, prints):
+def all_tokens(oracle, find, links, prints, regles):
     """{jeton: {"name", "decks": {deck: (set, num) choisi par l'algo}}} sur toutes les decklists
-    (deck, sideboard et commandant), sans tenir compte des jetons forcés."""
+    (deck, sideboard et commandant), sans tenir compte des jetons forcés ; regles : réglages esthétiques."""
     out = {}
     for f in donnees.deck_files():
         names, _ = cv.deck_commander(f.stem, None, cv.last_manabase_cmd(f), oracle, find)
         entries = cv.parse_deck(f) + cv.parse_deck(f, side=True) + [(1, n, None, None) for n in names]
-        for key, name, s, n in vo.deck_token_prints(entries, find, links, prints):
+        for key, name, s, n in vo.deck_token_prints(entries, find, links, prints, regles=regles):
             out.setdefault(key, {"name": name, "decks": {}})["decks"][f.stem] = (s, n)
     return out
 
@@ -197,9 +198,9 @@ def make_server(first, find, pindex, port, tok):
             if u.path.startswith("/api/") and self.headers.get("X-Token") != token:
                 return self._send(403, "refusé", "text/plain")
             if u.path == "/api/jetons":
-                return self._json(
-                    ap.tokens_page(all_tokens(oracle, find, links, tprints), tprints, config.load_config())
-                )
+                cfg = config.load_config()
+                regles = es.Regles(cfg["esthetique"])
+                return self._json(ap.tokens_page(all_tokens(oracle, find, links, tprints, regles), tprints, cfg))
             if u.path == "/api/token_prints":
                 if q.get("key") not in tprints:
                     return self._send(404, "jeton inconnu", "text/plain")
@@ -238,6 +239,7 @@ def make_server(first, find, pindex, port, tok):
                         links,
                         tprints,
                         forced=cfg.get("jetons"),
+                        regles=es.Regles(cfg["esthetique"]),
                     )
                     page = ap.deck_page(deck, cards, pindex, cfg, names, side_only, tokens, tprints, imgs)
                 return self._json(page)

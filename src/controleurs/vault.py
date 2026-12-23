@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import doc_projet as dp
+import esthetique as es
 import vault_obsidian as vo
 from controleurs import config, donnees
 from controleurs.donnees import ROOT
@@ -617,6 +618,7 @@ def main(argv=None):
     used = {}  # nom de carte -> [decks]
     commanders = {}  # nom Scryfall du commandant -> decks (hors decklist)
     commander_prints = config.load_commanders()
+    cfg_sets = config.load_config()  # jetons forcés et réglages esthétiques (choix des jetons)
 
     for deck_file in args.decks:
         stem = Path(deck_file).stem
@@ -674,7 +676,8 @@ def main(argv=None):
                 cards + side + [(1, n, None, None) for n in names],
                 find,
                 *tokens,
-                forced=config.load_config().get("jetons"),
+                forced=cfg_sets.get("jetons"),
+                regles=es.Regles(cfg_sets["esthetique"]),
             ),
             commander_prints,
         )

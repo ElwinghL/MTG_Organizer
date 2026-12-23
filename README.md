@@ -42,7 +42,7 @@ Les scripts de `src/` n'utilisent que la bibliothèque standard. Chaque entrée 
 | `decklist/` | decks modifiés par les outils : la version de référence, lue par le vault |
 | `rapports/` | rapports générés (base de mana, sets choisis, aperçu des impressions) |
 | `scryfall_data/` | données Scryfall : cartes, rulings, index et caches |
-| `config/` | préférences : sets favoris / interdits / bannis et impressions choisies (`sets_config.json`), choix de cartes : terrains et suggestions bannis, cœur, exclus, planchers (`choix_cartes.json`, déplacés automatiquement depuis `sets_config.json` au premier lancement), mémoire de l'ancien menu (`lanceur.json`, lue une seule fois pour créer `decks.json`, plus écrite), notes de présentation des decks (`presentations/`), commandant et son impression par deck (`commandants.json` ; un 4e élément optionnel, ex. `"custom/Chat_Plot_de_Paille.png"`, donne l'image d'un commandant maison dans la page d'aperçu ; deux partenaires, `--commander "A ; B"`, s'y notent en deux entrées `[[carte, set, numéro], [carte, set, numéro]]`, pas encore lues par le vault, l'export TTS ni la page d'aperçu), dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`), fiche de chaque deck : commandant, buts, options (`decks.json`, réglée dans l'atelier ; lue par la relance, le vault, TTS et l'aperçu pour le commandant) |
+| `config/` | préférences : sets favoris / interdits / bannis, impressions choisies et réglages esthétiques (`sets_config.json`), choix de cartes : terrains et suggestions bannis, cœur, exclus, planchers (`choix_cartes.json`, déplacés automatiquement depuis `sets_config.json` au premier lancement), mémoire de l'ancien menu (`lanceur.json`, lue une seule fois pour créer `decks.json`, plus écrite), notes de présentation des decks (`presentations/`), commandant et son impression par deck (`commandants.json` ; un 4e élément optionnel, ex. `"custom/Chat_Plot_de_Paille.png"`, donne l'image d'un commandant maison dans la page d'aperçu ; deux partenaires, `--commander "A ; B"`, s'y notent en deux entrées `[[carte, set, numéro], [carte, set, numéro]]`, pas encore lues par le vault, l'export TTS ni la page d'aperçu), dos et playmats TTS par identité ou par deck (`tts.json`), liens Moxfield des decks (`moxfield.json`), fiche de chaque deck : commandant, buts, options (`decks.json`, réglée dans l'atelier ; lue par la relance, le vault, TTS et l'aperçu pour le commandant) |
 | `custom/` | cartes maison (une par `.txt`, modèle : `custom/_modele.txt`) |
 | `vault/` | vault Obsidian généré (`./obsidian.sh` l'ouvre) |
 | `src/` | les scripts ; `lanceur.py` est à la racine |
@@ -71,12 +71,12 @@ L'entrée « Mana base » (`manabase.py` seul) ne fait que l'étape 1 : rapport 
 
 1. **Mana base** : optimise les terrains (recuit simulé + simulation Monte Carlo), ajoute des utilitaires de mana si le deck a de la place, écrit `rapports/<deck>.manabase.txt`, les mêmes données en JSON (`rapports/<deck>.manabase.json`, avec les options du lancement et leur empreinte) et une liste proposée. Depuis le lanceur, les changements passent par l'[écran des terrains](#écran-des-terrains).
 2. **Équilibrage** : compte les cartes par fonction et propose des retraits / ajouts (voir [Équilibrage du deck](#équilibrage-du-deck)). Depuis le lanceur, les changements cochés sont appliqués ; si des cartes ont changé, la manabase est refaite une fois sur la liste modifiée, avec son écran des terrains.
-3. **Homogénéiser les sets** : choisit les impressions pour minimiser le nombre de sets différents (basiques SOS, foils évités, sets favoris/interdits respectés). Une carte déjà dans le set retenu garde son numéro s'il est lisible (une autre illustration choisie exprès) ; une impression showcase, sans bordure ou foil seulement passe à la version lisible du même set, et une impression imposée dans la page d'aperçu est toujours appliquée. La liste finale va dans `decklist/` et dans le presse-papier : colle-la dans Moxfield. L'impression du commandant est notée à part, dans `config/commandants.json`. Rapports : `rapports/<entrée>.sets_choisis.txt` (sets retenus), `rapports/<entrée>.rapport.txt` (carte par carte) et les mêmes données en JSON (`rapports/<entrée>.homogeneisation.json`), où `<entrée>` est le nom de la liste traitée (`<deck>.manabase_proposee` dans la chaîne).
+3. **Homogénéiser les sets** : choisit les impressions pour minimiser le nombre de sets différents (set des terrains, réglages esthétiques, sets favoris/interdits respectés). Une carte déjà dans le set retenu garde son numéro s'il est lisible (une autre illustration choisie exprès) ; une impression que les réglages esthétiques ne retiennent pas passe à une impression retenue du même set, et une impression imposée dans la page d'aperçu est toujours appliquée. La liste finale va dans `decklist/` et dans le presse-papier : colle-la dans Moxfield. L'impression du commandant est notée à part, dans `config/commandants.json`. Rapports : `rapports/<entrée>.sets_choisis.txt` (sets retenus), `rapports/<entrée>.rapport.txt` (carte par carte) et les mêmes données en JSON (`rapports/<entrée>.homogeneisation.json`), où `<entrée>` est le nom de la liste traitée (`<deck>.manabase_proposee` dans la chaîne).
 4. **Vault Obsidian** : met à jour les notes du deck (voir [Vault Obsidian](#vault-obsidian)).
 
 Options de `chaine.py` : `--no-homogeneise` coupe après l'étape 2, `--sans-equilibrage` saute l'étape 2, `--no-vault` saute l'étape 4, `--no-clipboard` évite la copie, `--interactif` ouvre les écrans à cocher (ajouté par le lanceur). Ses autres options sont celles de la manabase (ci-dessous), passées telles quelles, plus `--type` et `--cout-min` / `--cout-max` pour l'équilibrage.
 
-`homogeneise_sets.py --illustration MOT` (ex. `cat`) privilégie les illustrations portant l'étiquette Scryfall `art:MOT` : chaque carte qui existe avec ce motif ne garde que ces impressions (mêmes critères que d'habitude : sets bannis, cadres, foils seuls exclus), puis les sets sont réduits comme d'habitude ; une impression forcée reste prioritaire. La recherche se fait en ligne une seule fois par mot (cache `scryfall_data/illustrations.json`, `--refresh` pour la refaire). Le rapport `rapports/<deck>.illustration.txt` donne le coût en sets, pour chaque carte l'impression retenue et celle qu'elle aurait eue sans le motif, et les impressions avec motif écartées avec la raison : pour revenir sur un choix, force l'impression voulue (page d'aperçu). Les étiquettes Scryfall sont saisies par des bénévoles : une illustration peut montrer le motif sans être étiquetée.
+`homogeneise_sets.py --illustration MOT` (ex. `cat`) privilégie les illustrations portant l'étiquette Scryfall `art:MOT` : chaque carte qui existe avec ce motif ne garde que ces impressions (mêmes critères que d'habitude : sets bannis, réglages esthétiques), puis les sets sont réduits comme d'habitude ; une impression forcée reste prioritaire. La recherche se fait en ligne une seule fois par mot (cache `scryfall_data/illustrations.json`, `--refresh` pour la refaire). Le rapport `rapports/<deck>.illustration.txt` donne le coût en sets, pour chaque carte l'impression retenue et celle qu'elle aurait eue sans le motif, et les impressions avec motif écartées avec la raison : pour revenir sur un choix, force l'impression voulue (page d'aperçu). Les étiquettes Scryfall sont saisies par des bénévoles : une illustration peut montrer le motif sans être étiquetée.
 
 ### Options de la manabase (principales, aussi acceptées par la chaîne)
 
@@ -134,8 +134,41 @@ Avec `--interactif` (lanceur, `lanceur.py relance --interactif`, à chaque passa
 - **Suggestions bannies** : `suggestions_bannies` dans `config/choix_cartes.json`, une liste par deck (`{"<deck>": ["Carte", …]}`, nom du fichier sans `.txt`, noms anglais), remplie par la touche **e** de l'écran d'équilibrage ou à la main : ces cartes ne sont plus jamais suggérées pour ce deck. `suggestions_bannies_partout` (une seule liste, touche **b**) : jamais suggérées, pour aucun deck. Dans les deux écrans (équilibrage, terrains), **b** vaut pour tous les decks et **e** pour ce deck seulement.
 - **Cœur des decks** : `coeur` dans `config/choix_cartes.json`, `{"<deck>": ["Carte", …]}` (nom du fichier sans `.txt`), rempli par la touche **c** de l'écran d'équilibrage ou à la main : ces cartes ne sont jamais proposées au retrait dans ce deck. Pour en retirer une, enlève-la de la liste.
 - **Terrains bannis pour tous les decks** : liste `terrains_bannis` (noms anglais) dans `config/choix_cartes.json`, par exemple `"terrains_bannis": ["Tarnished Citadel"]`. Ces terrains ne sont jamais proposés et sont retirés d'un deck qui les contient. Un nom qui ne correspond à aucune carte est signalé au lancement.
-- **Impressions** : certaines cartes ont une impression imposée (Sol Ring, Arcane Signet, Counterspell…) ; les préférences de `config/sets_config.json` fixent l'ordre ; une carte va de préférence dans un set déjà utilisé par le deck ; foil seul, art illisible et sets bannis ne servent qu'en dernier recours.
-- **Cadre futuriste jamais utilisé** : les impressions au cadre futuriste de Future Sight (frame `future`, ex. Spellwild Ouphe FUT 151) ne sont jamais choisies, même en dernier recours. Une carte qui n'existe que sous ce cadre est écrite sans set (`1 Spellwild Ouphe`) et signalée dans le rapport. La règle est `NEVER_FRAMES` dans `src/homogeneise_sets.py`.
+- **Impressions** : les impressions imposées (`impressions` de `config/sets_config.json`, choisies dans la page d'aperçu) passent d'abord ; les préférences de `config/sets_config.json` fixent l'ordre ; une carte va de préférence dans un set déjà utilisé par le deck ; ce que les réglages esthétiques écartent et les sets bannis ne servent qu'en dernier recours (voir [Réglages esthétiques](#réglages-esthétiques-des-impressions)).
+- **Impression jamais utilisée** : une carte qui n'existe que sous des impressions réglées « jamais » (par défaut le numérique et le cadre futuriste de Future Sight, ex. Spellwild Ouphe FUT 151) est écrite sans set (`1 Spellwild Ouphe`) et signalée dans le rapport.
+
+#### Réglages esthétiques des impressions
+
+Clé `esthetique` de `config/sets_config.json`, à modifier à la main pour l'instant (un JSON invalide, une famille, un critère ou un niveau inconnu arrête les scripts avec un message). Pour chaque **critère**, une liste de valeurs par **niveau** ; une valeur non citée est acceptée, `"*"` vaut pour toutes les valeurs non citées :
+
+| Niveau | Effet |
+| --- | --- |
+| `favoriser` | accepté, et préféré dans l'ordre de la liste : départage deux sets qui couvrent autant de cartes, et choisit l'impression dans un set ; ne coûte jamais un set de plus |
+| `accepter` | retenu |
+| `second` | second choix : seulement si la carte n'a aucune impression retenue |
+| `ecarter` | dernier recours (après les sets bannis) |
+| `dernier` | tout dernier recours |
+| `jamais` | jamais utilisé |
+
+Critères : `bordure` (`black`, `white`, `borderless`, `silver`, `gold`), `cadre` (`1993`, `1997`, `2003`, `2015`, `future`), `effets` (effets de cadre : `showcase`, `inverted`, `extendedart`, `legendary`…), `promos` (types de promo Scryfall), `full_art`, `textless`, `foil_seul` (aucune version non foil), `numerique` (ces quatre-là : `oui` / `non`), `types_de_set` (`memorabilia`, `alchemy`…). Le niveau d'une impression est celui de son pire critère.
+
+Les réglages se donnent par **famille** : `cartes` (toutes), `terrains`, `basiques`, `artefacts` (artéfacts et enchantements non-créatures), `cailloux` (artéfacts qui produisent du mana). Une famille ne donne que ce qu'elle change, valeur par valeur, par rapport à sa parente (`basiques` < `terrains` < `cartes`, `cailloux` < `artefacts` < `cartes`). Une famille peut aussi avoir `sets` (réglages propres aux impressions d'un set), `favoris` (sets privilégiés pour la famille, dans l'ordre ; `"*"` marque la place des favoris globaux ; une entrée `{"sets": [...], "si": {critère: valeur}}` impose les impressions de ces sets qui ont ces valeurs, quels que soient les autres critères) et `favoris_acceptent_tout` (vrai par défaut : un set favori global prend toutes les impressions sauf `dernier` et `jamais`). Exemple :
+
+```json
+"esthetique": {
+  "cartes": {
+    "bordure": {"accepter": ["black"], "second": ["*"], "ecarter": ["borderless"]},
+    "cadre": {"accepter": ["2015"], "second": ["*"], "jamais": ["future"]},
+    "foil_seul": {"dernier": ["oui"]}
+  },
+  "terrains": {"effets": {"ecarter": ["*"]}, "favoris_acceptent_tout": false},
+  "basiques": {"full_art": {"accepter": ["oui"]}},
+  "cailloux": {"favoris": [{"sets": ["cmm"], "si": {"bordure": "borderless", "effets": "inverted"}}, "plst", "*"]}
+}
+```
+
+Sans clé `esthetique`, tout est accepté sauf le numérique et le cadre futuriste (`jamais`). Les mêmes réglages colorent les impressions de la page d'aperçu (vert retenu, orange second choix, rouge à éviter, avec la raison) et choisissent l'impression des jetons (le meilleur niveau d'abord, puis le set de jetons d'un set du deck).
+
 - **Présentation d'un deck** : générée automatiquement (archétype, conditions de victoire). Un fichier `config/presentations/<deck>.md` s'y ajoute en « Notes personnelles », ou remplace le texte généré s'il commence par `mode: remplace`.
 
 ## Équilibrage du deck

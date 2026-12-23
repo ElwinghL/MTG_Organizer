@@ -11,6 +11,7 @@ lu par homogeneise_sets.py à chaque lancement.
   bannis    : sets évités plus encore que les « interdits » : utilisés seulement
               si une carte n'existe NULLE PART ailleurs (dernier recours absolu).
   terrains  : set imposé pour les terrains de base (et prioritaire pour les autres).
+  esthetique : réglages esthétiques des impressions (bordure, cadre...), voir esthetique.py.
 
 Utilisation :
     lanceur.py sets liste
@@ -30,11 +31,15 @@ ceux de Scryfall (sos, sta, plst...), insensibles à la casse ; un code inconnu 
 cache Scryfall est signalé (mais accepté).
 """
 
+import esthetique as es
+
+# défauts d'un nouvel utilisateur : aucun goût imposé (les réglages de l'auteur sont dans sa propre config)
 DEFAULTS = {
-    "favoris": ["sta", "sos", "soa"],
-    "interdits": ["tmc", "msc", "msh", "mar", "prm", "spg"],  # déconseillés : dernier recours
+    "favoris": [],
+    "interdits": [],  # déconseillés : dernier recours
     "bannis": [],  # dernier recours absolu
-    "terrains": "sos",
+    "terrains": "",  # aucun set imposé aux terrains
+    "esthetique": es.DEFAUTS,
 }
 STATES = ("favori", "neutre", "deconseille", "banni")
 _STATE_KEY = {"favori": "favoris", "deconseille": "interdits", "banni": "bannis"}
@@ -47,12 +52,13 @@ def _textes(v, n=None):
 
 
 def normalise(data):
-    """{"favoris", "interdits", "bannis", "terrains"[, "impressions", "jetons"]} depuis le JSON lu, défauts pour les
+    """{"favoris", "interdits", "bannis", "terrains", "esthetique"[, "impressions", "jetons"]} depuis le JSON lu, défauts pour les
     clés absentes. Une valeur mal typée lève ValueError : l'ignorer la ferait effacer par la sauvegarde suivante.
     Les clés inconnues (ajoutées à la main) sont gardées telles quelles, pour la même raison."""
     if not isinstance(data, dict):
         raise ValueError("le fichier doit contenir un objet JSON {...}")
     cfg = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
+    cfg["esthetique"] = es.normalise(data.get("esthetique", DEFAULTS["esthetique"]))
     cfg.update({k: v for k, v in data.items() if k not in DEFAULTS and k not in ("impressions", "jetons")})
     for k in ("favoris", "interdits", "bannis"):
         if k in data:
@@ -156,6 +162,6 @@ def retirer_sets(cfg, key, codes):
 
 
 def reinitialiser(cfg):
-    """Seules les listes de sets et le set des terrains reviennent aux défauts : impressions, jetons et clés
-    ajoutées à la main restent."""
-    return {**cfg, **{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}}
+    """Seules les listes de sets et le set des terrains reviennent aux défauts : réglages esthétiques, impressions,
+    jetons et clés ajoutées à la main restent."""
+    return {**cfg, **{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items() if k != "esthetique"}}

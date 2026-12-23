@@ -370,7 +370,9 @@ HOMOGENEISATION_LIGNE = {
         f"[TERRAIN DE BASE → {e['apres'][0]}] {e['carte']} : ({e['avant'][0]}) "
         f"{e['avant'][1]} → ({e['apres'][0]}) {e['apres'][1]}"
     ),
-    "sans_cadre": lambda e: f"[AUCUNE IMPRESSION ACCEPTABLE - cadre futuriste exclu] {e['carte']} — ligne sans set",
+    "sans_cadre": lambda e: (
+        f"[AUCUNE IMPRESSION ACCEPTABLE - impressions réglées « jamais »] {e['carte']} — ligne sans set"
+    ),
     "introuvable": lambda e: f"[INTROUVABLE] {e['carte']} — reste en ({e['avant'][0]}) {e['avant'][1]}",
     "change_meme_set": lambda e: f"[CHANGÉ - même set] {e['carte']} : {_avant_apres(e)}",
     "optimal": lambda e: (

@@ -5,32 +5,23 @@ controleurs/apercu.py lit les fichiers, sert la page et enregistre les choix."""
 import re
 from collections import Counter
 
+import esthetique as es
 import homogeneise_sets as hs
 import sets_config as sc
 import vault_obsidian as vo
 
 
-def classify(p, card_type, name):
-    """(classe CSS, libellé) d'une impression, selon les règles de homogeneise_sets.py."""
-    c = dict(p, type_line=card_type)
-    is_land = "Land" in card_type
-    if "Basic" in card_type:
-        c = hs.basic_relaxed(c)  # full art autorisé pour les basiques
-    if c.get("digital"):
-        return "bad", "numérique"
-    if hs.is_foil_only(c):
-        return "bad", "foil seulement"
-    if is_land:
-        if hs.is_readable_land_print(c):
-            return "ok", "lisible"
-        if hs.is_ugly_land_print(c):
-            return "bad", "à éviter (scène / promo / effet de cadre...)"
-        return "mid", "second choix (cadre ancien / bordure blanche)"
-    if name.lower() in hs.ROCK_NAMES:
-        return ("ok", "lisible") if hs.is_rock_print_ok(c) else ("bad", "à éviter")
-    if hs.is_visually_coherent(c):
+def classify(p, card):
+    """(classe CSS, libellé) d'une impression, selon les réglages de l'homogénéisation (hs.classement)."""
+    fam = es.famille(card["type"], bool(card.get("produced")))
+    if hs.REGLES.style(p, fam):
+        return "ok", "style favori"
+    rang, _faveur, raison = hs.classement(p, fam, card["name"].lower())
+    if rang == 0:
         return "ok", "lisible"
-    return "mid", "second choix (cadre ancien / bordure / effet)"
+    if rang == 1:
+        return "mid", f"second choix ({raison})"
+    return "bad", f"{'jamais' if rang == es.RANG['jamais'] else 'à éviter'} ({raison})"
 
 
 def origin(key, set_code, num, cfg):
@@ -40,8 +31,7 @@ def origin(key, set_code, num, cfg):
     s, n = set_code.lower(), str(num or "")
     if cfg.get("impressions", {}).get(key) == [s, n]:
         return "choisi"
-    fp = hs.FORCED_PRINTS.get(key)
-    if (fp and fp[0] == s and fp[1] in (None, n)) or (key in hs.SKIP_NAMES and s == cfg["terrains"]):
+    if key in hs.SKIP_NAMES and s == cfg["terrains"]:
         return "force"
     if s in cfg["favoris"]:
         return "prefere"
@@ -53,7 +43,7 @@ def card_prints(card, pindex, cfg):
     sets = {}
     for p in card["prints"]:
         set_name, rel, img = pindex.get((p["set"], p["num"]), ("", "", ""))[:3]
-        cls, lbl = classify(p, card["type"], card["name"])
+        cls, lbl = classify(p, card)
         s = sets.setdefault(
             p["set"],
             {

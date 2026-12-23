@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 import aide
 
 import homogeneise_sets as hs
+import sets_config as sc
 from controleurs import donnees
 
 
@@ -125,7 +126,11 @@ class ImpressionsMotif(unittest.TestCase):
         "a // b": {"name": "A // B", "type": "Instant // Instant", "prints": [impression("snc", "3")]},
     }
 
+    def setUp(self):
+        hs.apply_config(sc.normalise({"esthetique": {"cartes": {"foil_seul": {"dernier": ["oui"]}}}}))
+
     def tearDown(self):
+        hs.apply_config(sc.DEFAULTS)
         hs.build_index({}, {})  # vide les tables globales sans lire le vrai index
 
     def test_retenues_et_ecartees(self):
@@ -133,7 +138,7 @@ class ImpressionsMotif(unittest.TestCase):
         self.assertEqual(hs.MOTIF_OK["x"], {"mh3": "12"})
         self.assertEqual(hs.MOTIF_OK["a // b"], {"snc": "3"})
         self.assertEqual(hs.MOTIF_OK["a"], {"snc": "3"})  # face avant, comme l'index primary
-        self.assertEqual(hs.MOTIF_REJECTED["x"], [("one", "5", "foil seul")])
+        self.assertEqual(hs.MOTIF_REJECTED["x"], [("one", "5", "hors critères (foil_seul oui)")])
 
     def test_sans_motif_rien(self):
         hs.build_index(self.ORACLE, {}, motif={("mh3", "12")})
@@ -152,6 +157,8 @@ class RestrictionEtCalcul(unittest.TestCase):
         )
 
     def test_impression_forcee_prioritaire(self):
+        hs.apply_config(sc.normalise({"impressions": {"bojuka bog": ["ltc", "358"]}}))
+        self.addCleanup(hs.apply_config, sc.DEFAULTS)
         allowed = {"Barrow-Downs": {"ltc": "358", "mh3": "1"}}
         self.assertEqual(hs.restrict_to_motif(allowed, {"bojuka bog": {"mh3": "9"}}), (allowed, set()))
 

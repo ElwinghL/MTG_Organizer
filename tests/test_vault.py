@@ -497,6 +497,22 @@ class JetonsDuDeck(unittest.TestCase):
             ["1 Treasure (TKHM) 19"],
         )
 
+    def test_reglages_esthetiques_avant_le_set_du_deck(self):
+        import esthetique as es
+
+        prints = {
+            "tresor": dict(
+                self.PRINTS["tresor"],
+                look={("tsnc", "17"): {"set": "tsnc", "border_color": "borderless"}, ("tkhm", "19"): {"set": "tkhm"}},
+            )
+        }
+        regles = es.Regles(es.normalise({"cartes": {"bordure": {"ecarter": ["borderless"]}}}))
+        entries = [(1, "A", "SNC", "1")]
+        self.assertEqual(vo.deck_tokens(entries, lambda n: None, self.LINKS, prints), ["1 Treasure (TSNC) 17"])
+        self.assertEqual(
+            vo.deck_tokens(entries, lambda n: None, self.LINKS, prints, regles=regles), ["1 Treasure (TCMM) 40"]
+        )
+
     def test_carte_sans_jeton_ou_inconnue(self):
         self.assertEqual(self.jetons([(1, "Sol Ring", "CMM", "400"), (1, "Zzz", None, None)]), [])
 

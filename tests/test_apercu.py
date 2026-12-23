@@ -10,9 +10,11 @@ from pathlib import Path
 from unittest import mock
 
 import aide
+from test_illustration import impression
 
 import apercu_prints as ap
 import homogeneise_sets as hs
+import sets_config as sc
 from controleurs import apercu as ca
 from controleurs import config, donnees
 from controleurs import vault as cv
@@ -35,10 +37,6 @@ class Origine(unittest.TestCase):
     def test_impression_choisie(self):
         self.assertEqual(ap.origin("fire // ice", "MH2", "290", CFG), "choisi")
 
-    def test_impression_imposee_par_le_code(self):
-        s, n = hs.FORCED_PRINTS["sol ring"]
-        self.assertEqual(ap.origin("sol ring", s.upper(), n, CFG), "force")
-
     def test_terrain_de_base_dans_le_set_des_terrains(self):
         self.assertEqual(ap.origin("island", "SOS", "280", CFG), "force")
 
@@ -48,6 +46,45 @@ class Origine(unittest.TestCase):
     def test_algo_et_sans_set(self):
         self.assertEqual(ap.origin("fire // ice", "MH2", "1", CFG), "algo")
         self.assertEqual(ap.origin("fire // ice", None, None, CFG), "aucune")
+
+
+class ClassementSelonLesReglages(unittest.TestCase):
+    """Bordures de la page (vert / orange / rouge) : celles des réglages esthétiques de l'utilisateur."""
+
+    def setUp(self):
+        self.addCleanup(hs.apply_config, sc.DEFAULTS)
+
+    def regler(self, esthetique, **sets):
+        hs.apply_config(sc.normalise({"esthetique": esthetique, **sets}))
+
+    def test_defauts_neutres_tout_accepte_sauf_numerique(self):
+        hs.apply_config(sc.DEFAULTS)
+        carte = {"name": "Ours", "type": "Creature — Bear"}
+        self.assertEqual(ap.classify(impression("m21", "1", border_color="borderless"), carte)[0], "ok")
+        self.assertEqual(ap.classify(impression("m21", "1", digital=True), carte), ("bad", "jamais (numerique oui)"))
+
+    def test_qui_aime_le_borderless(self):
+        self.regler({"cartes": {"bordure": {"favoriser": ["borderless"], "second": ["black"]}}})
+        carte = {"name": "Ours", "type": "Creature — Bear"}
+        self.assertEqual(ap.classify(impression("m21", "1", border_color="borderless"), carte)[0], "ok")
+        self.assertEqual(ap.classify(impression("m21", "2"), carte), ("mid", "second choix (bordure black)"))
+
+    def test_famille_des_terrains_et_set_favori(self):
+        self.regler(
+            {"terrains": {"effets": {"ecarter": ["*"]}, "favoris_acceptent_tout": False}},
+            favoris=["sta"],
+        )
+        legendaire = impression("sta", "1", frame_effects=["legendary"])
+        self.assertEqual(ap.classify(legendaire, {"name": "Lieu", "type": "Land"})[0], "bad")
+        self.assertEqual(ap.classify(legendaire, {"name": "Sort", "type": "Instant"})[0], "ok")
+
+    def test_style_favori_des_cailloux(self):
+        style = {"sets": ["cmm"], "si": {"bordure": "borderless", "effets": "inverted"}}
+        self.regler({"cartes": {"bordure": {"ecarter": ["borderless"]}}, "cailloux": {"favoris": [style]}})
+        p = impression("cmm", "9", border_color="borderless", frame_effects=["inverted"])
+        caillou = {"name": "Caillou", "type": "Artifact", "produced": {"C"}}
+        self.assertEqual(ap.classify(p, caillou), ("ok", "style favori"))
+        self.assertEqual(ap.classify(p, {"name": "Vase", "type": "Artifact"})[0], "bad")
 
 
 class ReecritureDeLaDecklist(unittest.TestCase):

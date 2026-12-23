@@ -5,12 +5,12 @@ import unittest
 import aide
 
 import homogeneise_sets as hs
+import sets_config as sc
 
 
 class CleOracle(unittest.TestCase):
     def test_nom_renomme(self):
         self.assertEqual(hs.oracle_key("Barrow-Downs"), "bojuka bog")
-        self.assertIn(hs.oracle_key("Barrow-Downs"), hs.FORCED_PRINTS)
 
     def test_nom_normal_en_minuscules(self):
         self.assertEqual(hs.oracle_key("Sol Ring"), "sol ring")
@@ -103,6 +103,8 @@ class ImpressionDuDeckDansLeMemeSet(unittest.TestCase):
         from test_illustration import impression
 
         self._cache, self._forced = dict(hs._ORACLE_CACHE), dict(hs.FORCED_PRINTS)
+        hs.apply_config(sc.normalise({"esthetique": {"cartes": {"effets": {"ecarter": ["showcase"]}}}}))
+        self.addCleanup(hs.apply_config, sc.DEFAULTS)
         hs._ORACLE_CACHE.clear()
         hs._ORACLE_CACHE["owlbear"] = {
             "name": "Owlbear",
@@ -158,11 +160,10 @@ class ConfigRelueAChaqueHomogeneisation(unittest.TestCase):
             (["sos"], {"tmc"}, {"sld"}, "sos"),
         )
         self.assertEqual(hs.FORCED_PRINTS["sol ring"], ("cmm", "400"))  # la config prime sur le code
-        self.assertIn("bojuka bog", hs.FORCED_PRINTS)  # la table du code reste
         cfg.update(favoris=["fdn"], impressions={})
         with self.assertRaises(SystemExit):
             self.ctrl.homogeneisation(["absente.txt"])
-        self.assertEqual((hs.PREFERRED_SETS, hs.FORCED_PRINTS["sol ring"]), (["fdn"], ("sld", "1494")))
+        self.assertEqual((hs.PREFERRED_SETS, hs.FORCED_PRINTS), (["fdn"], {}))
 
 
 def impression(set_code, num, **k):

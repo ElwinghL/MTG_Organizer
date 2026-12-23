@@ -49,6 +49,7 @@ import re
 import sys
 from collections import Counter
 
+import esthetique as es
 import sets_config
 from scryfall_bulk import LINE_RE
 
@@ -97,25 +98,14 @@ def muted(msg, **kw):
 
 
 # ---------------------------------------------------------------------------
-# Sets bannis "en dernier recours seulement", favoris (PREFERRED_SETS) et set des
-# terrains de base : lus dans sets_config.json (modifiable avec sets_config.py).
+# Réglages de l'utilisateur (config/sets_config.json), remplis par apply_config : sets favoris, déconseillés
+# (« interdits ») et bannis, impressions imposées, set des terrains et réglages esthétiques (esthetique.py).
 # ---------------------------------------------------------------------------
 
-# remplis par apply_config (à l'import, puis à chaque homogénéisation)
 BANNED_SETS = set()  # déconseillés : dernier recours
 HARD_BANNED_SETS = set()  # dernier recours absolu
-
-# ---------------------------------------------------------------------------
-# Sets à PRIVILÉGIER explicitement, même si leurs impressions sont "spéciales"
-# et échoueraient normalement au test de cohérence visuelle (is_visually_coherent
-# ci-dessous). Ordre = priorité (le premier de la liste gagne en cas de choix
-# entre plusieurs sets préférés pour une même carte).
-#   - sos : Secrets of Strixhaven (set principal)
-#   - sta : Secrets of Strixhaven Mystical Archive (le vrai code des cartes
-#           individuelles ; traitement artistique japonais distinctif)
-#   - soa : référence produit du Mystical Archive (parfois utilisé aussi)
-# ---------------------------------------------------------------------------
-PREFERRED_SETS = []
+PREFERRED_SETS = []  # favoris, le premier gagne ; passent avant le set-cover
+REGLES = es.Regles({})  # réglages esthétiques
 
 # ---------------------------------------------------------------------------
 # Table de correspondance manuelle pour les cartes renommées (Scryfall
@@ -132,60 +122,12 @@ RENAME_MAP = {
     "The Dead Marshes": "Urborg, Tomb of Yawgmoth",
 }
 
-# Impressions IMPOSÉES (nom Scryfall en minuscules -> (set, numéro)). Le numéro peut être
-# None : l'impression non foil la plus simple du set est alors prise.
-FORCED_PRINTS = {
-    "yavimaya, cradle of growth": ("ltc", "377"),  # alias : Fangorn Forest
-    "urborg, tomb of yawgmoth": ("ltc", "375"),  # alias : The Dead Marshes
-    "bojuka bog": ("ltc", "358"),  # alias : Barrow-Downs
-    # Cailloux à mana : même style borderless « inversé »
-    "sol ring": ("sld", "1494"),
-    "arcane signet": ("sld", "1919"),
-    "chromatic lantern": ("sld", "2314"),
-    "chromatic orrery": ("lcc", "107"),
-    "fellwar stone": ("cmm", "657"),  # CMM borderless « inversé »
-    "commander's sphere": ("cmm", "655"),  # même série CMM (borderless inversé)
-    "thought vessel": ("sld", "2561"),  # même drop que Fellwar Stone (2557)
-    "star compass": ("spg", "18"),
-    "counterspell": ("sld", "1933"),
-    "mind stone": ("soc", "352"),
-    "swiftfoot boots": ("fdn", "355"),
-    "emerald medallion": ("mh3", "345"),
-    "jet medallion": ("mh3", "346"),
-    "pearl medallion": ("mh3", "347"),
-    "ruby medallion": ("mh3", "348"),
-    "sapphire medallion": ("mh3", "349"),
-}
-_CODE_PRINTS = dict(FORCED_PRINTS)  # table du code ; les impressions de la config s'y ajoutent (apply_config)
-# Autres cailloux : impression borderless « inversée » de ces sets, dans cet ordre, sinon The List.
-ROCK_STYLE_SETS = ["lcc", "mh3", "spg", "cmm"]
-# Artéfacts / enchantements (hors créatures) : CLB puis LTC en repli (jamais le style
-# monochrome « showcase » de CLB, déjà écarté par le contrôle de cadre).
-ARTENCH_FALLBACK_SETS = ["clb", "ltc"]
+# Impressions IMPOSÉES (nom Scryfall en minuscules -> (set, numéro)) : les « impressions » de la config (page
+# d'aperçu). Le numéro peut être None : l'impression non foil la plus simple du set est alors prise.
+FORCED_PRINTS = {}
 
-# ---------------------------------------------------------------------------
-# Ici on ne bannit plus par set (PLST/SLD/promos peuvent tout à fait avoir
-# des impressions au cadre parfaitement cohérent). On juge chaque IMPRESSION
-# individuellement sur son apparence réelle :
-#   - frame moderne (2015, le cadre standard actuel) uniquement
-#   - bordure noire uniquement (pas blanche/or/argentée/sans bordure)
-#   - pas de full art / textless (mise en page trop différente)
-#   - pas de frame "showcase" (traitement volontairement différent du cadre normal)
-# Une impression qui ne coche pas toutes ces cases part en pool de repli,
-# peu importe le set dont elle vient.
-# ---------------------------------------------------------------------------
-ACCEPTABLE_FRAME = "2015"
-UNWANTED_FRAME_EFFECTS = {"showcase", "inverted", "colorshifted"}
-
-
-# Impressions JAMAIS utilisées (aucun pool, même en dernier recours) : cadre « futuriste » de Future Sight
-# (frame "future", ex. Spellwild Ouphe FUT 151). Une carte qui n'existerait que sous ce cadre reste sans impression.
-NEVER_FRAMES = {"future"}
+# Cartes qui n'existent que sous des impressions « jamais » utilisées (réglages) : écrites sans set
 NEVER_SKIPPED = set()
-
-
-def is_never_print(card):
-    return card.get("frame") in NEVER_FRAMES
 
 
 def is_foil_only(card):
@@ -193,128 +135,20 @@ def is_foil_only(card):
     return bool(finishes) and "nonfoil" not in finishes
 
 
-def is_visually_coherent(card):
-    if card.get("digital"):  # impression numérique (Arena/MTGO) : pas du papier
-        return False
-    if card.get("frame") != ACCEPTABLE_FRAME:
-        return False
-    if card.get("border_color") != "black":
-        return False
-    if card.get("full_art") or card.get("textless"):
-        return False
-    effects = set(card.get("frame_effects", []) or [])
-    if effects & UNWANTED_FRAME_EFFECTS:
-        return False
-    # Foil-only impressions (pas de version non-foil disponible) sont évitées :
-    # elles reflètent la lumière différemment, cassent la cohérence visuelle
-    # à côté de cartes non-foil, et coûtent souvent plus cher pour rien.
-    finishes = card.get("finishes", []) or []
-    return not finishes or "nonfoil" in finishes
-
-
-# ---------------------------------------------------------------------------
-# TERRAINS : critère de LISIBILITÉ supplémentaire. Les impressions "scène"
-# (borderless / source material / texte blanc posé sur l'illustration, ex :
-# Tarnished Citadel TLE 59) sont écartées pour les terrains, y compris dans les
-# sets préférés. Elles ne servent qu'en dernier recours (pool de repli).
-# Ajoute des codes de set dans BLOCKED_LAND_SETS pour en exclure d'autres.
-# ---------------------------------------------------------------------------
-LAND_UNWANTED_PROMO_TYPES = {
-    "sourcematerial",
-    "borderless",
-    "fullart",
-    "extendedart",
-    "showcase",
-    "textless",
-    "scroll",
-    "thick",
-    "serialized",
-    "concept",
-    "storybook",
-    "galaxyfoil",
-    "surgefoil",
-}
-BLOCKED_LAND_SETS = set()
-LAND_UNWANTED_SET_TYPES = {"memorabilia", "alchemy", "treasure_chest"}
-# Exception : 30th Anniversary Edition (type « memorabilia ») propose des terrains
-# anciens (duals, Revised...) en cadre moderne lisible : accepté s'il est en cadre 2015.
-LAND_MEMORABILIA_OK = {"30a"}
-
-
-def _unwanted_set_type(card):
-    st = card.get("set_type")
-    if st not in LAND_UNWANTED_SET_TYPES:
-        return False
-    return not (card.get("set") in LAND_MEMORABILIA_OK and card.get("frame") == ACCEPTABLE_FRAME)
-
-
-def is_ugly_land_print(card):
-    """Impression à n'utiliser qu'en tout dernier recours : numérique, scène /
-    borderless / full art, effets de cadre, promos exotiques. Contrairement à
-    is_readable_land_print, un vieux cadre ou une bordure blanche restent acceptables."""
-    if card.get("digital") or card.get("set") in BLOCKED_LAND_SETS:
-        return True
-    if card.get("full_art") or card.get("textless") or card.get("frame_effects"):
-        return True
-    if card.get("border_color") == "borderless":
-        return True
-    if _unwanted_set_type(card):
-        return True
-    finishes = card.get("finishes", []) or []
-    if finishes and "nonfoil" not in finishes:
-        return True
-    return bool(set(card.get("promo_types", []) or []) & LAND_UNWANTED_PROMO_TYPES)
-
-
-NONLAND_UGLY_PROMOS = {
-    "sourcematerial",
-    "borderless",
-    "fullart",
-    "textless",
-    "scroll",
-    "thick",
-    "serialized",
-    "concept",
-    "storybook",
-    "galaxyfoil",
-    "surgefoil",
-    "showcase",
-}
-
-
-def is_ugly_print(card):
-    """Impression illisible pour une carte NON-terrain (scène avec texte posé sur
-    l'illustration, borderless, full art, showcase...), à n'utiliser que faute d'autre option."""
-    if card.get("digital") or card.get("full_art") or card.get("textless"):
-        return True
-    if card.get("border_color") == "borderless":
-        return True
-    if set(card.get("frame_effects", []) or []) & UNWANTED_FRAME_EFFECTS:
-        return True
-    return bool(set(card.get("promo_types", []) or []) & NONLAND_UGLY_PROMOS)
-
-
-def basic_relaxed(card):
-    """Pour les terrains de BASE : le full art est autorisé (il ne compte plus comme
-    un défaut de lisibilité). Renvoie une copie de l'impression sans ce critère."""
-    q = dict(card)
-    q["full_art"] = False
-    promos = [t for t in (q.get("promo_types") or []) if t != "fullart"]
-    q["promo_types"] = promos
-    return q
-
-
-def is_readable_land_print(card):
-    if card.get("set") in BLOCKED_LAND_SETS:
-        return False
-    if not is_visually_coherent(card):
-        return False
-    if card.get("frame_effects"):  # aucun effet de cadre sur un terrain (légendaire, inversé...)
-        return False
-    if _unwanted_set_type(card):
-        return False
-    promos = set(card.get("promo_types", []) or [])
-    return not (promos & LAND_UNWANTED_PROMO_TYPES)
+def classement(p, fam, key):
+    """(rang, faveur, raison) d'une impression : rang du pool (0 retenue, 1 second choix, 2 set banni, 3 dernier
+    recours, 4 tout dernier recours, 5 jamais), faveur pour départager, raison du rang. Ajoute aux réglages
+    esthétiques les listes de sets : un favori global accepte tout sauf « dernier » et « jamais » (si la famille
+    le veut), un set déconseillé passe en second choix (sauf s'il est favori de la famille), un set banni après."""
+    rang, faveur, raison = REGLES.niveau(p, fam)
+    s = p["set"]
+    if s in PREFERRED_SETS and REGLES.favoris_acceptent_tout(fam) and rang < es.RANG["dernier"]:
+        rang, raison = 0, None
+    elif s in BANNED_SETS and s not in REGLES.favoris(fam) and rang < 1:
+        rang, raison = 1, "set déconseillé"
+    if s in HARD_BANNED_SETS and rang < es.BANNI:
+        rang, raison = es.BANNI, "set banni"
+    return rang, faveur, raison
 
 
 # Alias -> nom Oracle actuel (rempli pendant l'indexation). Couvre les noms
@@ -332,50 +166,30 @@ LAND_FORCED_SET = LAIR_FORCED_SET = None  # apply_config ; les Lairs (trilands �
 
 
 def apply_config(cfg):
-    """Sets et impressions de config/sets_config.json dans les réglages du module. Relue à chaque homogénéisation :
-    le lanceur et la relance enchaînent les entrées dans un seul processus (un set passé en favori par l'entrée
-    « sets », une impression choisie dans l'aperçu valent pour la chaîne lancée ensuite)."""
-    global LAND_FORCED_SET, LAIR_FORCED_SET
+    """Sets, impressions et réglages esthétiques de config/sets_config.json dans les réglages du module. Relue à
+    chaque homogénéisation : le lanceur et la relance enchaînent les entrées dans un seul processus (un set passé
+    en favori par l'entrée « sets », une impression choisie dans l'aperçu valent pour la chaîne lancée ensuite)."""
+    global LAND_FORCED_SET, LAIR_FORCED_SET, REGLES
     BANNED_SETS.clear()
     BANNED_SETS.update(cfg["interdits"])
     HARD_BANNED_SETS.clear()
     HARD_BANNED_SETS.update(cfg["bannis"])
     PREFERRED_SETS[:] = cfg["favoris"]
     FORCED_PRINTS.clear()
-    FORCED_PRINTS.update(_CODE_PRINTS)
-    # impressions choisies dans la page d'aperçu : priment sur la table du code
     FORCED_PRINTS.update({k: tuple(v) for k, v in cfg.get("impressions", {}).items()})
     LAND_FORCED_SET = cfg["terrains"]
-    LAIR_FORCED_SET = cfg.get("lairs", "dmr")
+    LAIR_FORCED_SET = cfg.get("lairs")
+    REGLES = es.Regles(cfg.get("esthetique", sets_config.DEFAULTS["esthetique"]))
 
 
 # réglages par défaut : la config de l'utilisateur est appliquée par les contrôleurs (deck.homogeneisation, aperçu)
 apply_config(sets_config.DEFAULTS)
 
-# Cailloux à mana (artefacts non-créature qui produisent du mana, ex : Sol Ring) :
-# on privilégie leurs impressions The List (plst) quand elles existent. Les
-# anciennes cartes y gardent parfois leur cadre d'origine : pour ce set on
-# ignore donc le critère de cadre (bordure noire, non-foil, pas de full art /
-# showcase restent exigés).
-ROCK_PREFERRED_SET = "plst"
-ROCK_NAMES = set()  # noms (minuscules) des cailloux à mana
-
-
-def is_rock_print_ok(card):
-    if card.get("border_color") != "black":
-        return False
-    if card.get("full_art") or card.get("textless"):
-        return False
-    if set(card.get("frame_effects", []) or []) & UNWANTED_FRAME_EFFECTS:
-        return False
-    finishes = card.get("finishes", []) or []
-    return not finishes or "nonfoil" in finishes
-
-
 # Remplis pendant l'indexation :
 LAND_NAMES = set()  # noms (minuscules) de tous les terrains
-ARTENCH_NAMES = set()  # artéfacts / enchantements hors créatures
-STYLE_PICK = {}  # (nom, set) -> numéro de l'impression de style imposé
+FAMILLE = {}  # nom (minuscules, face avant comprise) -> famille esthétique (esthetique.famille)
+FAVEUR = {}  # (nom, set) -> faveur de l'impression retenue dans ce set (départage du set-cover)
+STYLE_PICK = {}  # (nom, set) -> numéro de l'impression imposée (config) ou de style (favori conditionnel)
 MOTIF_OK = {}  # --illustration : {carte: {set: numéro}} des impressions motif du pool primary
 MOTIF_REJECTED = {}  # --illustration : {carte: [(set, numéro, raison)]} des impressions motif écartées
 LAIR_NAMES = set()  # noms (minuscules) des terrains de type Lair
@@ -390,13 +204,12 @@ FORCED_BASICS = {}  # nom de basique (minuscules) -> impressions du set imposé
 def build_index(oracle, alias, motif=None):
     """Vue 'impressions' de l'index partagé (le bulk n'est parsé qu'une fois,
     par scryfall_bulk.py, pour tous les scripts). Ici on applique seulement
-    NOS réglages (sets bannis, set préféré, critères visuels) : instantané.
+    NOS réglages (sets bannis, set préféré, réglages esthétiques) : instantané.
 
     Pour chaque carte : deux pools de {set_code: collector_number}.
-      "primary"  : impressions au cadre moderne cohérent (frame 2015, bordure
-                   noire, pas de full art / showcase / foil seul) hors sets bannis.
-      "fallback" : tout le reste -> utilisé SEULEMENT si "primary" est vide
-                   pour cette carte.
+      "primary"  : impressions retenues (rang 0 de classement) ;
+      "fallback" : les autres, du meilleur rang au pire -> utilisé SEULEMENT si "primary" est vide pour cette
+                   carte (rang « jamais » : aucun pool).
     motif : {(set, numéro)} de --illustration ; remplit MOTIF_OK (impressions motif retenues par les
     mêmes critères que primary) et MOTIF_REJECTED (les autres, avec la raison).
     oracle, alias : index partagé (controleurs/donnees.py, get_shared_index)."""
@@ -404,20 +217,19 @@ def build_index(oracle, alias, motif=None):
     _ORACLE_CACHE.update(oracle)
     ALIASES.clear()
     ALIASES.update(alias)
-    LAND_NAMES.clear()
-    ROCK_NAMES.clear()
-    FORCED_BASICS.clear()
-    LAIR_NAMES.clear()
-    ARTENCH_NAMES.clear()
-    STYLE_PICK.clear()
-    MOTIF_OK.clear()
-    MOTIF_REJECTED.clear()
+    for t in (LAND_NAMES, FAMILLE, FAVEUR, FORCED_BASICS, LAIR_NAMES, STYLE_PICK, MOTIF_OK, MOTIF_REJECTED):
+        t.clear()
     NEVER_SKIPPED.clear()
     motif = motif or set()
-    primary, fallback, ugly, foil_only, hard = {}, {}, {}, {}, {}
+    # pools par rang de classement : 0 primary, 1 second choix, 2 set banni, 3 dernier recours, 4 tout dernier
+    pools = [{} for _ in range(5)]
 
-    def add(pool, name, set_code, num):
-        pool.setdefault(name.lower(), {}).setdefault(set_code, num)
+    def add(rang, name, set_code, num, faveur):
+        d = pools[rang].setdefault(name.lower(), {})
+        if set_code not in d or (rang == 0 and faveur > FAVEUR.get((name.lower(), set_code), 0)):
+            d[set_code] = num
+            if rang == 0:
+                FAVEUR[(name.lower(), set_code)] = faveur
 
     n_prints = n_fallback = 0
     for key, info in oracle.items():
@@ -427,144 +239,86 @@ def build_index(oracle, alias, motif=None):
         if is_land:
             LAND_NAMES.add(key)
         front = name.split(" // ")[0].strip() if " // " in name else None
-        is_rock = (
-            not is_land and "Artifact" in front_type and "Creature" not in front_type and bool(info.get("produced"))
-        )
-        if is_rock:
-            ROCK_NAMES.add(key)
-            if front:
-                ROCK_NAMES.add(front.lower())
+        fam = es.famille(front_type, bool(info.get("produced")))
+        names = [name.lower()] + ([front.lower()] if front else [])
+        for n_ in names:
+            FAMILLE[n_] = fam
         forced_ok = is_land and "Basic" in front_type and "Snow" not in front_type
-        is_basic_land = is_land and "Basic" in front_type
         if is_land and re.search(r"\bLair\b", front_type.split("—", 1)[1] if "—" in front_type else ""):
             LAIR_NAMES.add(key)
-        if not is_land and "Creature" not in front_type and ("Artifact" in front_type or "Enchantment" in front_type):
-            ARTENCH_NAMES.add(key)
-        names = [name.lower()] + ([front.lower()] if front else [])
         for p in info["prints"]:
-            if is_never_print(p):
-                NEVER_SKIPPED.add(key)
-                if (p["set"], p["num"]) in motif:
-                    for n_ in names:
-                        MOTIF_REJECTED.setdefault(n_, []).append(
-                            (p["set"], p["num"], "jamais utilisé (cadre futuriste)")
-                        )
-                continue
-            n_prints += 1
-            if is_basic_land:
-                p = basic_relaxed(p)  # full art autorisé pour les basiques
             set_code = p["set"]
-            if forced_ok and set_code == LAND_FORCED_SET:
-                FORCED_BASICS.setdefault(key, []).append(
-                    {
-                        "num": p["num"],
-                        "coherent": is_readable_land_print(p),
-                        "foil": is_foil_only(p),
-                        "plain": not (p["textless"] or p["frame_effects"]),
-                    }
-                )
-            if is_rock and set_code == ROCK_PREFERRED_SET:
-                is_fallback = not is_rock_print_ok(p)
-            elif is_land:
-                is_fallback = set_code in BANNED_SETS or not is_readable_land_print(p)
-            else:
-                is_fallback = set_code in BANNED_SETS or (
-                    set_code not in PREFERRED_SETS and not is_visually_coherent(p)
-                )
-            pool = fallback if is_fallback else primary
             fp = FORCED_PRINTS.get(key)
             exact = bool(fp and fp[0] == set_code and (fp[1] is None or fp[1] == p["num"]))
-            style = bool(
-                is_rock
-                and key not in FORCED_PRINTS
-                and set_code in ROCK_STYLE_SETS
-                and p.get("border_color") == "borderless"
-                and "inverted" in (p.get("frame_effects") or [])
-                and not is_foil_only(p)
-            )
-            lair_forced = (
+            style = key not in FORCED_PRINTS and REGLES.style(p, fam)
+            # impression imposée (config), Lair dans son set, style imposé : passent avant tout (sets bannis
+            # compris), sauf foil seul et numérique
+            impose = (
                 ((key in LAIR_NAMES and set_code == LAIR_FORCED_SET) or exact or style)
                 and not is_foil_only(p)
                 and not p.get("digital")
             )
+            rang, faveur, raison = (0, 0, None) if impose else classement(p, fam, key)
+            if rang == es.RANG["jamais"]:
+                NEVER_SKIPPED.add(key)
+                if (set_code, p["num"]) in motif:
+                    for n_ in names:
+                        MOTIF_REJECTED.setdefault(n_, []).append((set_code, p["num"], f"jamais utilisé ({raison})"))
+                continue
+            n_prints += 1
+            if forced_ok and set_code == LAND_FORCED_SET:
+                FORCED_BASICS.setdefault(key, []).append(
+                    {
+                        "num": p["num"],
+                        "coherent": rang == 0,
+                        "foil": is_foil_only(p),
+                        "plain": not (p["textless"] or p["frame_effects"]),
+                    }
+                )
             if (exact and fp[1] is not None) or style:
                 STYLE_PICK.setdefault((key, set_code), p["num"])
-            if lair_forced:
-                is_fallback = False
-                pool = primary  # Lairs : le set imposé passe avant tout (sets bannis compris)
-            # Impressions illisibles (scène / borderless / full art / promo exotique...) :
-            # pour TOUTES les cartes, seulement si la carte n'a aucune autre option.
-            if lair_forced:
-                pass
-            elif is_fallback and (is_ugly_land_print(p) if is_land else is_ugly_print(p)):
-                pool = ugly
-            elif set_code in HARD_BANNED_SETS:
-                pool = hard  # set banni : après tout le reste (sauf illisible / foil)
-                is_fallback = True
-            # Foil seul (aucune version non-foil) : TOUT dernier recours, même
-            # dans un set préféré. On préfère un autre set non-foil.
-            if is_foil_only(p):
-                pool = foil_only
-                is_fallback = True
-            if is_fallback:
+            if rang:
                 n_fallback += 1
             if (set_code, p["num"]) in motif:
                 why = (
-                    "foil seul"
-                    if pool is foil_only
+                    None
+                    if rang == 0
                     else "set banni"
-                    if pool is hard
+                    if raison == "set banni"
                     else "set déconseillé"
-                    if pool is fallback and set_code in BANNED_SETS
-                    else None
-                    if pool is primary
-                    else "cadre ou illustration hors critères"
+                    if raison == "set déconseillé"
+                    else f"hors critères ({raison})"
                 )
                 for n_ in names:
                     if why:
                         MOTIF_REJECTED.setdefault(n_, []).append((set_code, p["num"], why))
                     else:
                         MOTIF_OK.setdefault(n_, {}).setdefault(set_code, p["num"])
-            add(pool, name, set_code, p["num"])
-            if front:
-                add(pool, front, set_code, p["num"])
+            for n_ in [name] + ([front] if front else []):
+                add(rang, n_, set_code, p["num"], faveur)
 
+    primary, fallback = pools[0], pools[1]
     # Impressions imposées / de style : écrasent le choix par défaut du set
     for (k_, s_), n_ in STYLE_PICK.items():
         primary.setdefault(k_, {})[s_] = n_
-    # Sets BANNIS : regardés quand même, mais seulement si la carte n'a aucune autre option.
-    n_hard_kept = 0
-    for k, prs in hard.items():
-        if not primary.get(k) and not fallback.get(k):
-            fallback[k] = prs
-            n_hard_kept += 1
-    # Impressions illisibles : seulement si la carte n'a AUCUNE autre option.
-    n_ugly_kept = 0
-    for k, prs in ugly.items():
-        if not primary.get(k) and not fallback.get(k):
-            fallback[k] = prs
-            n_ugly_kept += 1
-    n_foil_kept = 0
-    for k, prs in foil_only.items():
-        if not primary.get(k) and not fallback.get(k):
-            fallback[k] = prs
-            n_foil_kept += 1
+    # Rangs suivants (set banni, dernier recours, tout dernier recours) : regardés seulement si la carte n'a
+    # aucune impression d'un rang meilleur.
+    gardes = []
+    for pool in pools[2:]:
+        n_kept = 0
+        for k, prs in pool.items():
+            if not primary.get(k) and not fallback.get(k):
+                fallback[k] = prs
+                n_kept += 1
+        gardes.append((len(pool), n_kept))
     muted(
-        f"Foils seuls : {len(foil_only)} noms concernés, "
-        f"{n_foil_kept} sans aucune version non-foil (gardés en dernier recours)."
-    )
-    muted(
-        f"Sets bannis : {n_hard_kept} carte(s) qui n'existent que dans un set banni "
-        f"(regardées quand même, en dernier recours)."
-    )
-    muted(
-        f"Impressions illisibles : {len(ugly)} noms avec impressions écartées "
-        f"({n_ugly_kept} sans alternative, conservées en dernier recours)."
+        "Sets bannis, dernier recours, tout dernier recours : "
+        + " ; ".join(f"{n} noms, {k} sans autre option" for n, k in gardes)
+        + "."
     )
     muted(
         f"Vue construite : {n_prints} impressions anglaises, "
-        f"{n_fallback} en pool de repli (cadre non-standard, bordure non-noire, "
-        f"full art/showcase, foil seul, ou sets bannis), "
+        f"{n_fallback} hors du pool principal (réglages esthétiques ou sets déconseillés / bannis), "
         f"{len(primary)} noms distincts en primary.\n"
     )
     return primary, fallback
@@ -586,19 +340,19 @@ def pick_forced_basic(name):
 
 
 def current_print_ok(key, set_code, num):
-    """Impression du deck déjà dans le set choisi : gardée si elle est lisible selon les critères de build_index
+    """Impression du deck déjà dans le set choisi : gardée si elle est retenue par les réglages de build_index
     (une autre illustration du set, choisie exprès). Changée si elle ne l'est pas, si elle est inconnue, ou si une
     impression précise est imposée (FORCED_PRINTS, page d'aperçu)."""
     s = set_code.lower()
     fp = FORCED_PRINTS.get(key)
     if fp and fp[0] == s and fp[1] is not None:
         return fp[1] == str(num)
-    p = next((p for p in _ORACLE_CACHE.get(key, {}).get("prints", ()) if p["set"] == s and p["num"] == str(num)), None)
-    if p is None or is_foil_only(p) or p.get("digital"):
+    info = _ORACLE_CACHE.get(key, {})
+    p = next((p for p in info.get("prints", ()) if p["set"] == s and p["num"] == str(num)), None)
+    if p is None:
         return False
-    if key in ROCK_NAMES and s == ROCK_PREFERRED_SET:
-        return is_rock_print_ok(p)
-    return s in PREFERRED_SETS or is_visually_coherent(p)
+    fam = es.famille(info["type"], bool(info.get("produced")))
+    return REGLES.style(p, fam) or classement(p, fam, key)[0] == 0
 
 
 def lookup_prints(index, card_name):
@@ -735,19 +489,20 @@ def reuse_sets(card_sets, assigned):
     return out
 
 
-def greedy_set_cover(card_sets):
+def greedy_set_cover(card_sets, faveur=lambda name, set_code: 0):
+    """Set-cover glouton : le set qui couvre le plus de cartes restantes d'abord ; à égalité, celui des impressions
+    les plus favorisées (faveur(nom, set), réglages esthétiques), puis le code de set (choix stable)."""
     uncovered = {name: dict(sets) for name, sets in card_sets.items() if sets}
     chosen_order = []
     coverage = {}
 
     while uncovered:
-        set_counts = {}
-        for sets in uncovered.values():
+        set_counts, set_faveur = Counter(), Counter()
+        for name, sets in uncovered.items():
             for set_code in sets:
-                set_counts[set_code] = set_counts.get(set_code, 0) + 1
-        if not set_counts:
-            break
-        best_set = max(set_counts.items(), key=lambda kv: (kv[1], kv[0]))[0]
+                set_counts[set_code] += 1
+                set_faveur[set_code] += faveur(name, set_code)
+        best_set = max(set_counts, key=lambda s: (set_counts[s], set_faveur[s], s))
         count = set_counts[best_set]
         chosen_order.append((best_set, count))
         for name in list(uncovered.keys()):
@@ -780,25 +535,24 @@ def choose_coverage(card_allowed, card_banned, quiet=False):
     priority_coverage = {}
     for name, sets in card_allowed.items():
         k = oracle_key(name)
-        order = PREFERRED_SETS
+        fam = FAMILLE.get(k) or FAMILLE.get(k.split(" // ")[0], "cartes")
+        order = []
+        for e in REGLES.favoris(
+            fam
+        ):  # « * » : favoris globaux ; entrée conditionnelle : si l'impression de style existe
+            if e == "*":
+                order += [x for x in PREFERRED_SETS if x not in order]
+            elif isinstance(e, dict):
+                order += [x for x in e["sets"] if (k, x) in STYLE_PICK and x not in order]
+            elif e not in order:
+                order.append(e)
         if k in LAND_NAMES or k.split(" // ")[0] in LAND_NAMES:
-            order = [LAND_FORCED_SET] + [x for x in PREFERRED_SETS if x != LAND_FORCED_SET]
+            order = [LAND_FORCED_SET] + [x for x in order if x != LAND_FORCED_SET]
         if k in LAIR_NAMES:
             order = [LAIR_FORCED_SET] + [x for x in order if x != LAIR_FORCED_SET]
-        if k in ARTENCH_NAMES:
-            order = list(order) + [x for x in ARTENCH_FALLBACK_SETS if x not in order]
         if k in FORCED_PRINTS:
             fs = FORCED_PRINTS[k][0]
             order = [fs] + [x for x in order if x != fs]
-        if k in ROCK_NAMES or k.split(" // ")[0] in ROCK_NAMES:
-            order = (
-                [s for s in ROCK_STYLE_SETS if (k, s) in STYLE_PICK]
-                + [ROCK_PREFERRED_SET]
-                + list(PREFERRED_SETS)
-                + list(ARTENCH_FALLBACK_SETS)
-            )
-            if k in FORCED_PRINTS:
-                order = [FORCED_PRINTS[k][0]] + order
         for preferred in order:
             if preferred in sets:
                 priority_coverage[name] = preferred
@@ -807,15 +561,19 @@ def choose_coverage(card_allowed, card_banned, quiet=False):
     if priority_coverage:
         counts = Counter(priority_coverage.values())
         _info(f"\n{len(priority_coverage)} carte(s) assignée(s) en priorité aux sets préférés :")
-        for set_code in [ROCK_PREFERRED_SET] + PREFERRED_SETS:
-            if counts.get(set_code):
-                _muted(f"  {set_code.upper():<6} : {counts[set_code]} carte(s)")
+        for set_code, n in counts.most_common():
+            _muted(f"  {set_code.upper():<6} : {n} carte(s)")
 
     priority_coverage.update(reuse_sets(card_allowed, priority_coverage))
+
+    def faveur(name, set_code):
+        k = oracle_key(name)
+        return FAVEUR.get((k, set_code)) or FAVEUR.get((k.split(" // ")[0], set_code), 0)
+
     remaining = {name: sets for name, sets in card_allowed.items() if name not in priority_coverage}
 
     _info("\nCalcul de la combinaison minimale de sets pour le reste (set-cover glouton)...")
-    chosen_order, coverage = greedy_set_cover(remaining)
+    chosen_order, coverage = greedy_set_cover(remaining, faveur)
     coverage.update(priority_coverage)  # fusionne : préférés + reste optimisé
 
     _info("\nSets autorisés retenus (hors préférés), par ordre de sélection :")
@@ -973,7 +731,7 @@ def afficher_config():
         f"{', '.join(s.upper() for s in PREFERRED_SETS) or '—'} ; déconseillés "
         f"{', '.join(sorted(s.upper() for s in BANNED_SETS)) or '—'} ; bannis "
         f"{', '.join(sorted(s.upper() for s in HARD_BANNED_SETS)) or '—'} ; "
-        f"terrains {LAND_FORCED_SET.upper()}."
+        f"terrains {LAND_FORCED_SET.upper() or '—'}."
     )
 
 

@@ -1,0 +1,250 @@
+{
+ "favoris": [
+  "sta",
+  "sos",
+  "soa"
+ ],
+ "interdits": [
+  "tmc",
+  "msc",
+  "msh",
+  "mar",
+  "prm",
+  "spg"
+ ],
+ "bannis": [],
+ "terrains": "sos",
+ "lairs": "dmr",
+ "impressions": {
+  "yavimaya, cradle of growth": [
+   "ltc",
+   "377"
+  ],
+  "urborg, tomb of yawgmoth": [
+   "ltc",
+   "375"
+  ],
+  "bojuka bog": [
+   "ltc",
+   "358"
+  ],
+  "sol ring": [
+   "sld",
+   "1494"
+  ],
+  "arcane signet": [
+   "sld",
+   "1919"
+  ],
+  "chromatic lantern": [
+   "sld",
+   "2314"
+  ],
+  "chromatic orrery": [
+   "lcc",
+   "107"
+  ],
+  "fellwar stone": [
+   "cmm",
+   "657"
+  ],
+  "commander's sphere": [
+   "cmm",
+   "655"
+  ],
+  "thought vessel": [
+   "sld",
+   "2561"
+  ],
+  "star compass": [
+   "spg",
+   "18"
+  ],
+  "counterspell": [
+   "sld",
+   "1933"
+  ],
+  "mind stone": [
+   "soc",
+   "352"
+  ],
+  "swiftfoot boots": [
+   "fdn",
+   "355"
+  ],
+  "emerald medallion": [
+   "mh3",
+   "345"
+  ],
+  "jet medallion": [
+   "mh3",
+   "346"
+  ],
+  "pearl medallion": [
+   "mh3",
+   "347"
+  ],
+  "ruby medallion": [
+   "mh3",
+   "348"
+  ],
+  "sapphire medallion": [
+   "mh3",
+   "349"
+  ]
+ },
+ "esthetique": {
+  "cartes": {
+   "bordure": {
+    "accepter": [
+     "black"
+    ],
+    "second": [
+     "*"
+    ],
+    "ecarter": [
+     "borderless"
+    ]
+   },
+   "cadre": {
+    "accepter": [
+     "2015"
+    ],
+    "second": [
+     "*"
+    ],
+    "jamais": [
+     "future"
+    ]
+   },
+   "effets": {
+    "ecarter": [
+     "showcase",
+     "inverted",
+     "colorshifted"
+    ]
+   },
+   "promos": {
+    "ecarter": [
+     "borderless",
+     "concept",
+     "fullart",
+     "galaxyfoil",
+     "scroll",
+     "serialized",
+     "showcase",
+     "sourcematerial",
+     "storybook",
+     "textless",
+     "thick"
+    ]
+   },
+   "full_art": {
+    "ecarter": [
+     "oui"
+    ]
+   },
+   "textless": {
+    "ecarter": [
+     "oui"
+    ]
+   },
+   "foil_seul": {
+    "dernier": [
+     "oui"
+    ]
+   },
+   "numerique": {
+    "ecarter": [
+     "oui"
+    ]
+   }
+  },
+  "terrains": {
+   "effets": {
+    "ecarter": [
+     "*"
+    ]
+   },
+   "promos": {
+    "ecarter": [
+     "extendedart",
+     "surgefoil"
+    ]
+   },
+   "types_de_set": {
+    "ecarter": [
+     "memorabilia",
+     "alchemy",
+     "treasure_chest"
+    ]
+   },
+   "sets": {
+    "30a": {
+     "cadre": {
+      "accepter": [
+       "2015"
+      ],
+      "ecarter": [
+       "*"
+      ]
+     },
+     "types_de_set": {
+      "accepter": [
+       "memorabilia"
+      ]
+     }
+    }
+   },
+   "favoris_acceptent_tout": false
+  },
+  "basiques": {
+   "full_art": {
+    "accepter": [
+     "oui"
+    ]
+   },
+   "promos": {
+    "accepter": [
+     "fullart"
+    ]
+   }
+  },
+  "artefacts": {
+   "favoris": [
+    "*",
+    "clb",
+    "ltc"
+   ]
+  },
+  "cailloux": {
+   "favoris": [
+    {
+     "sets": [
+      "lcc",
+      "mh3",
+      "spg",
+      "cmm"
+     ],
+     "si": {
+      "bordure": "borderless",
+      "effets": "inverted"
+     }
+    },
+    "plst",
+    "*",
+    "clb",
+    "ltc"
+   ],
+   "sets": {
+    "plst": {
+     "cadre": {
+      "accepter": [
+       "*"
+      ]
+     }
+    }
+   }
+  }
+ }
+}

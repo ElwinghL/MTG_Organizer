@@ -62,11 +62,12 @@ def deck_lines(text, side=False):
 MOXFIELD_RE = re.compile(r"https://(www\.)?moxfield\.com/decks/[\w-]+/?")
 
 
-def deck_token_prints(entries, find, links, prints, forced=None):
+def deck_token_prints(entries, find, links, prints, forced=None, regles=None):
     """[(jeton, nom, set, num)] des jetons créés par les cartes (q, nom, set, num), un par jeton (l'importeur
-    TTS en crée un exemplaire par jeton). Impression : celle forcée dans les préférences (« jetons »), sinon
-    le set de jetons d'un set du deck (« tcmm » pour CMM), le plus utilisé d'abord, sinon celle que Scryfall
-    lie à la carte. Cartes sans set : première impression connue de la carte."""
+    TTS en crée un exemplaire par jeton). Impression : celle forcée dans les préférences (« jetons »), sinon,
+    parmi les impressions du meilleur niveau des réglages esthétiques (regles : esthetique.Regles), le set de
+    jetons d'un set du deck (« tcmm » pour CMM), le plus utilisé d'abord, sinon celle que Scryfall lie à la
+    carte. Cartes sans set : première impression connue de la carte."""
     forced = forced or {}
     use = Counter((st or "").lower() for _q, _n, st, _nm in entries if st)
     linked = {}
@@ -82,21 +83,30 @@ def deck_token_prints(entries, find, links, prints, forced=None):
         s = s_n[0]
         return (use[s[1:]] if s.startswith("t") else use[s], s_n == linked[key])
 
+    def rang(key, s_n):
+        look = prints[key].get("look", {}).get(s_n)
+        return regles.niveau(look, "cartes")[0] if regles and look else 0
+
     out = []
     for key in sorted(linked, key=lambda k: prints[k]["name"]):
         if key in forced:
             s, n = forced[key][0], forced[key][1]
         else:
-            s, n = max(prints[key]["prints"], key=lambda s_n: score(key, s_n))
-            if score(key, (s, n))[0] == 0:
+            meilleur = min(rang(key, s_n) for s_n in prints[key]["prints"])
+            pool = [s_n for s_n in prints[key]["prints"] if rang(key, s_n) == meilleur]
+            s, n = max(pool, key=lambda s_n: score(key, s_n))
+            if score(key, (s, n))[0] == 0 and rang(key, linked[key]) == meilleur:
                 s, n = linked[key]
         out.append((key, prints[key]["name"], s, n))
     return out
 
 
-def deck_tokens(entries, find, links, prints, forced=None):
+def deck_tokens(entries, find, links, prints, forced=None, regles=None):
     """Lignes « 1 Nom (SET) num » de deck_token_prints, pour l'importeur TTS."""
-    return [f"1 {name} ({s.upper()}) {n}" for _k, name, s, n in deck_token_prints(entries, find, links, prints, forced)]
+    return [
+        f"1 {name} ({s.upper()}) {n}"
+        for _k, name, s, n in deck_token_prints(entries, find, links, prints, forced, regles)
+    ]
 
 
 def lookup(oracle, alias, n):

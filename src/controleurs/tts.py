@@ -20,6 +20,7 @@ import contextlib
 import io
 import sys
 
+import esthetique as es
 import vault_obsidian as vo
 from controleurs import config, donnees, presse_papier
 from controleurs import vault as cv
@@ -47,12 +48,14 @@ def steps(deck_file, explicit_commander=None):
     stem = deck_file.stem
     names, ccards = cv.deck_commander(stem, explicit_commander, cv.last_manabase_cmd(deck_file), oracle, find)
     cards, side = cv.parse_deck(deck_file), cv.parse_deck(deck_file, side=True)
+    cfg = config.load_config()
     tokens = vo.deck_tokens(
         cards + side + [(1, n, None, None) for n in names],
         find,
         links,
         prints,
-        forced=config.load_config().get("jetons"),
+        forced=cfg.get("jetons"),
+        regles=es.Regles(cfg["esthetique"]),
     )
     lines, custom = vo.tts_list(names, cards, find, side, tokens, stem, config.load_commanders())
     identity = vo.deck_identity(ccards, []) if ccards else None

@@ -165,11 +165,26 @@ def add_custom_cards(data, cards):
 TOKEN_LAYOUTS = {"token", "double_faced_token", "emblem"}
 
 
+# champs d'apparence d'une impression de jeton (esthetique.CRITERES)
+LOOK = (
+    "frame",
+    "border_color",
+    "full_art",
+    "textless",
+    "frame_effects",
+    "finishes",
+    "promo_types",
+    "digital",
+    "set_type",
+)
+
+
 def build_tokens(cards):
     """Jetons et emblèmes, à part de l'index partagé (qui les exclut) :
     links[(set, num) d'une carte] = [(jeton, set, num) de l'impression liée par Scryfall (all_parts)]
     (un lien all_parts compte s'il mène à une carte de TOKEN_LAYOUTS, quel que soit son « component »)
-    prints[jeton] = {"name": nom, "prints": [(set, num)], "img": {(set, num): petite image}},
+    prints[jeton] = {"name": nom, "prints": [(set, num)], "img": {(set, num): petite image},
+                     "look": {(set, num): {champs d'apparence (LOOK)}}},
     jeton = oracle_id (ou nom, à défaut)."""
     raw_links, by_id, prints = {}, {}, {}
     for c in cards:
@@ -179,8 +194,10 @@ def build_tokens(cards):
         if c.get("layout") in TOKEN_LAYOUTS:
             key = c.get("oracle_id") or c.get("name", "")
             by_id[c.get("id")] = (key,) + where
-            tok = prints.setdefault(key, {"name": c.get("name", ""), "prints": [], "img": {}})
+            tok = prints.setdefault(key, {"name": c.get("name", ""), "prints": [], "img": {}, "look": {}})
             tok["prints"].append(where)
+            # apparence, pour les réglages esthétiques (esthetique.py) : mêmes champs que build_shared
+            tok["look"][where] = {"set": where[0], **{k: c.get(k) for k in LOOK}}
             iu = c.get("image_uris") or ((c.get("card_faces") or [{}])[0].get("image_uris")) or {}
             tok["img"][where] = iu.get("small", "")
         else:
