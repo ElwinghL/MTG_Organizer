@@ -26,6 +26,7 @@ from controleurs import config as cf
 from controleurs import deck as ctrl
 from controleurs import donnees, presse_papier
 from controleurs import relance as rt
+from erreurs import EntreeInvalideError
 
 
 def analyser(f, cmds, oracle, alias, o, target, stem=None):
@@ -393,8 +394,8 @@ class Suggestions(unittest.TestCase):
         self.assertEqual(noms((None, 3)), ["Petit"])
         self.assertEqual(noms((None, None)), ["Petit", "Gros"])
 
-    def test_cout_min_superieur_au_max_arrete(self):
-        with self.assertRaises(SystemExit):
+    def test_cout_min_superieur_au_max_refuse(self):
+        with self.assertRaisesRegex(EntreeInvalideError, "--cout-min 5 plus grand que --cout-max 3"):
             eq.analyse([], [], {}, {}, opts(cout_min=5, cout_max=3), 99, {})
 
     def test_suggestions_filtrees(self):

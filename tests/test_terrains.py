@@ -9,6 +9,7 @@ import unittest
 from aide import carte
 
 import manabase as mb
+from erreurs import EntreeInvalideError
 
 SHOCK = carte(
     "Hallowed Fountain",
@@ -659,6 +660,12 @@ class RelanceSansCommandant(unittest.TestCase):
         self.assertEqual(out.getvalue(), "")
         self.assertIn(("warn", 'Introuvable (ignorée dans l\'analyse) : "Inconnue" (carte renommée ?)'), dits)
         self.assertIn("info", {n for n, _ in dits})  # progression (optimisation...) comprise
+
+    def test_commandant_introuvable_refuse(self):
+        args, cartes, prefs = self.petit_deck()
+        args.commander = "Personne"
+        with self.assertRaisesRegex(EntreeInvalideError, "Personne"):
+            mb.run(args, mb.parse_lines("30 Forest\n"), "deck.txt", cartes, {}, prefs, dire=rien)
 
     @staticmethod
     def petit_deck() -> tuple:

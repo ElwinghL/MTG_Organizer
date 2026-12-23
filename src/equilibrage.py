@@ -31,12 +31,12 @@ Utilisation :
 
 import argparse
 import re
-import sys
 from collections import Counter
 
 import regles_speciales as rs
 import styles
 import synergie as syn
+from erreurs import EntreeInvalideError
 from manabase import build_proposed_lines, fetch_spec, find_card, is_land, options_hash, parse_lines
 from ordre import Ordre
 from roles import ROLE_PATTERNS, card_roles, draw_by_others
@@ -509,7 +509,7 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
     entries : lignes de la liste lues (manabase.parse_lines) ; prefs : choix de cartes (controleurs/config.load_choix)."""
     lo, hi = opts.cout_min, opts.cout_max
     if lo is not None and hi is not None and lo > hi:
-        sys.exit(f"--cout-min {lo} plus grand que --cout-max {hi} : aucun ajout possible.")
+        raise EntreeInvalideError(f"--cout-min {lo} plus grand que --cout-max {hi} : aucun ajout possible.")
     deck, notes, total, homemade = [], [], 0, []
     if lo is not None or hi is not None:
         notes.append(

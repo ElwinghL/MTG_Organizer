@@ -45,6 +45,7 @@ import synergie as syn
 import vues.messages as vm
 import vues.texte as vt
 from controleurs import config, donnees, ecrans, presse_papier, vault
+from erreurs import EntreeInvalideError
 from ordre import Ordre
 from scryfall_bulk import lien
 
@@ -165,7 +166,7 @@ def commanders(cards, alias, text):
     de partenaires non permis."""
     try:
         return mb.find_commanders(cards, alias, text) if text else []
-    except ValueError as e:
+    except EntreeInvalideError as e:
         sys.exit(str(e))
 
 
@@ -301,7 +302,10 @@ def equilibrer(path, stem, cmds, cards, alias, opts, target, interactive):
     rapports/, puis, si interactive, les deux écrans de cartes. Rend rapports/<deck>.equilibrage_propose.txt s'il y a eu des changements, sinon None. Ne relance rien :
     la relance de la manabase est l'affaire de la chaîne."""
     lines = Path(path).read_text(encoding="utf-8").splitlines()
-    s = eq.EquilibrageSession(lines, stem, cmds, cards, alias, opts, target, EqStore(stem, cmds, opts))
+    try:
+        s = eq.EquilibrageSession(lines, stem, cmds, cards, alias, opts, target, EqStore(stem, cmds, opts))
+    except EntreeInvalideError as e:  # options contradictoires (--cout-min > --cout-max)
+        sys.exit(str(e))
     if interactive:  # avant le rapport : il suit les catégories choisies
         ecrans.categories(s)
     rep_dir = donnees.reports_dir()
@@ -337,7 +341,11 @@ def manabase(argv):
     syn.load_creature_types(cards, mb.BASIC_TYPE_COLOR)
     if not args.commander:
         args.commander = commander_from_list(deck_path, cards, alias)
-    res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, config.load_choix(), dire=vm.dire)
+    try:
+        res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, config.load_choix(), dire=vm.dire)
+    except EntreeInvalideError as e:  # commandant introuvable, identité vide : message en rouge, comme avant
+        vm.dire("error", str(e))
+        sys.exit(1)
     afficher_manabase(res)
     stem = Path(deck_name).stem
     if args.interactif:

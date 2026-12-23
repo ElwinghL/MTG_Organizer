@@ -1,6 +1,7 @@
 """Chaîne de controleurs/deck.py (manabase -> équilibrage -> manabase refaite -> homogénéisation) : options passées
 à la manabase, ordre des étapes (étapes et équilibrage remplacés par des faux)."""
 
+import argparse
 import contextlib
 import io
 import json
@@ -8,12 +9,14 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import aide
 from aide import carte
 
 from controleurs import deck as chaine
 from controleurs import donnees
+from erreurs import EntreeInvalideError
 
 
 class Options(unittest.TestCase):
@@ -206,6 +209,43 @@ class ValidationApresScriptSeul(unittest.TestCase):
     def test_oui_homogeneisation_sous_le_nom_du_deck(self):
         self.assertTrue(chaine.valider(Path("p.txt"), "Deck.txt", [{"name": "Chef"}], True, ask=lambda q: "o"))
         self.assertEqual(self.appels, [["p.txt", "--nom", "Deck.txt", "--commandant", "Chef", "--no-clipboard"]])
+
+
+class ErreursDesModeles(unittest.TestCase):
+    """Un modèle refuse par ValueError ; le contrôleur affiche et arrête comme avant (message, code de sortie)."""
+
+    def manabase(self, erreur):
+        """deck.manabase sur une liste quelconque, mb.run remplacé par un faux qui lève erreur."""
+        with tempfile.TemporaryDirectory() as d:
+            deck = Path(d) / "Deck.txt"
+            deck.write_text("1 Forest\n", encoding="utf-8")
+            with (
+                mock.patch.object(donnees, "download_bulk_file"),
+                mock.patch.object(donnees, "get_shared_index", return_value=({}, {})),
+                mock.patch.object(chaine.mb, "run", side_effect=erreur),
+            ):
+                chaine.manabase([str(deck), "--commander", "Chef"])
+
+    def test_manabase_refusee_message_en_erreur_et_code_1(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as e:
+            self.manabase(EntreeInvalideError("Identité vide : impossible d'optimiser."))
+        self.assertEqual(e.exception.code, 1)
+        self.assertEqual(out.getvalue(), "Identité vide : impossible d'optimiser.\n")
+
+    def test_bug_dans_la_manabase_remonte_avec_sa_trace(self):
+        # une ValueError ordinaire (max() d'une suite vide...) n'est pas une erreur de l'utilisateur : pas attrapée
+        with self.assertRaisesRegex(ValueError, "max\\(\\) arg is an empty sequence") as e:
+            self.manabase(ValueError("max() arg is an empty sequence"))
+        self.assertNotIsInstance(e.exception, EntreeInvalideError)
+
+    def test_equilibrage_options_contradictoires_arret_avec_le_message(self):
+        with tempfile.TemporaryDirectory() as d:
+            deck = Path(d) / "Deck.txt"
+            deck.write_text("1 Forest\n", encoding="utf-8")
+            o = argparse.Namespace(cout_min=5, cout_max=3)
+            with self.assertRaises(SystemExit) as e:
+                chaine.equilibrer(deck, "Deck", [], {}, {}, o, 99, interactive=False)
+        self.assertEqual(e.exception.code, "--cout-min 5 plus grand que --cout-max 3 : aucun ajout possible.")
 
 
 class Reprise(unittest.TestCase):

@@ -81,7 +81,6 @@ import json
 import math
 import re
 import statistics
-import sys
 import time
 from collections import Counter
 from pathlib import Path
@@ -89,6 +88,7 @@ from pathlib import Path
 import manabase_optim as mo
 import regles_speciales as rs
 import styles
+from erreurs import EntreeInvalideError
 from ordre import Ordre
 from scryfall_bulk import LINE_RE
 from styles import LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE
@@ -299,20 +299,20 @@ def can_command(c):
 
 
 def find_commanders(cards, alias, text):
-    """--commander « A », ou « A ; B » pour des partenaires (décision de l'utilisateur) -> [cartes]. ValueError si
+    """--commander « A », ou « A ; B » pour des partenaires (décision de l'utilisateur) -> [cartes]. EntreeInvalideError si
     un nom est introuvable, s'il y en a plus de deux, ou si le couple n'est pas permis (pas de repli sur un seul)."""
     names = [n.strip() for n in text.split(";")]
     if len(names) > 2 or not all(names):
-        raise ValueError(f"--commander : un nom, ou deux séparés par « ; », pas « {text} »")
+        raise EntreeInvalideError(f"--commander : un nom, ou deux séparés par « ; », pas « {text} »")
     cmds = []
     for n in names:
         c = find_card(cards, alias, n)
         if c is None:
-            raise ValueError(f"Commandant introuvable : {n}")
+            raise EntreeInvalideError(f"Commandant introuvable : {n}")
         cmds.append(c)
     why = rs.pair_problem(*cmds) if len(cmds) == 2 else None
     if why:
-        raise ValueError(why)
+        raise EntreeInvalideError(why)
     return cmds
 
 
@@ -1631,6 +1631,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     """Analyse + optimisation de la manabase d'une liste (entries : parse_lines) ; rend le rapport (texte et
     JSON) et la liste proposée, que le contrôleur écrit. prefs : choix de cartes (controleurs/config.load_choix).
     dire(niveau, texte) : messages de progression et avertissements, affichés par la vue (vues/messages.py).
+    EntreeInvalideError (commandant introuvable, identité vide) : le contrôleur l'affiche et arrête.
     Relançable dans le même processus (KEYWORDS repart de zéro) : l'écran des terrains
     (LandSession) relance avec keep ({nom minuscule : quantité minimale} gardée), refuse (noms
     minuscules jamais ajoutés pendant cette session) et trim (nombre de terrains à retirer, au-dessus du
@@ -1661,11 +1662,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     CMD_IDENTITY[0] = None
     CMD_CHANGELING[0] = False  # relance dans le même processus : rien ne doit rester du deck précédent
     if args.commander:
-        try:
-            cmds = find_commanders(cards, alias, args.commander)
-        except ValueError as e:
-            dire("error", str(e))
-            sys.exit(1)
+        cmds = find_commanders(cards, alias, args.commander)  # EntreeInvalideError (nom introuvable...) : au contrôleur
         # carte hors identité au deck (Rulebreaker, zozoterie entre amis) : ses couleurs sont servies,
         # par des basiques seulement (legal_ids : terrains non basiques et cailloux dans l'identité permise)
         identity = rs.mana_colors(cmds, [c for _, c in deck])
@@ -1914,8 +1911,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         land_cap = rec_lands + LAND_EXTRA
         orig_missing = max(0, min(orig_missing, land_cap - n_lands))
     if not identity:
-        dire("error", "Identité vide : impossible d'optimiser.")
-        sys.exit(1)
+        raise EntreeInvalideError("Identité vide : impossible d'optimiser.")
 
     dire("info", f"\nOptimisation (recuit simulé × {args.restarts} essais, {args.iterations} itérations)...")
     card_of, opts = {}, []
