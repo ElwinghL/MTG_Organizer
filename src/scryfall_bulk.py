@@ -98,7 +98,14 @@ def build_shared(cards):
                 "text": text,
                 "produced": set(c.get("produced_mana") or []),
                 "identity": set(c.get("color_identity") or []),
-                "legal": (c.get("legalities") or {}).get("commander") == "legal",
+                # hors des 99 même quand Scryfall les dit légales : Stickers et Attractions (Unfinity) vont dans des
+                # piles à part ; le résultat d'une fusion (meld : Urza, Planeswalker) n'existe qu'en jeu. Règle écrite
+                # ici et pas dans une fonction : la signature du cache (make_signature) relit build_shared
+                "legal": (c.get("legalities") or {}).get("commander") == "legal"
+                and not re.search(r"\b(?:Stickers|Attraction)\b", front_type(c))
+                and not any(
+                    p.get("component") == "meld_result" and p.get("name") == name for p in c.get("all_parts") or []
+                ),
                 "gc": bool(c.get("game_changer")),
                 "edhrec": None,  # meilleur rang EDHREC des impressions (equilibrage.py)
                 "mdfc_land": back_is_land,
