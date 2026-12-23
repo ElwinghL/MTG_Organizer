@@ -224,3 +224,18 @@ def ecrire_journal(lines):
     """Ajoute des lignes au journal, jamais réécrit."""
     with (CONFIG_FILE.parent / JOURNAL_FILE).open("a", encoding="utf-8") as f:
         f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in lines)
+
+
+def lire_journal():
+    """Lignes du journal (dicts), [] s'il n'existe pas encore ; une ligne illisible arrête avec son numéro."""
+    path = CONFIG_FILE.parent / JOURNAL_FILE
+    if not path.exists():
+        return []
+    out = []
+    with path.open(encoding="utf-8") as f:
+        for i, line in enumerate(f, 1):
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError as e:
+                sys.exit(f"{path} ligne {i} invalide ({e}) : corrige le fichier puis relance.")
+    return out

@@ -276,6 +276,7 @@ class EqStore:
     mark_core = staticmethod(config.mark_core)
     unmark_core = staticmethod(config.unmark_core)
     prefs = staticmethod(config.load_choix)
+    historique = staticmethod(config.lire_journal)
 
     def __init__(self, stem, cmds, opts) -> None:
         from journal_choix import Journal

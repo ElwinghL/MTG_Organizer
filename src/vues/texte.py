@@ -292,6 +292,7 @@ def fonctions(p):
         ", ".join(labels)
         + (" · " + ", ".join(p["fav"]) if p.get("fav") else "")
         + (" · synergie : " + ", ".join(p["syn"]) if p.get("syn") else "")
+        + (" · " + p["hist"] if p.get("hist") else "")
         + (f" · sel {salt:.1f}" if salt is not None and salt >= SALT_SHOWN else "")
     )
 

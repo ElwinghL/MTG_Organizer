@@ -32,6 +32,7 @@ import argparse
 import re
 from collections import Counter
 
+import historique
 import regles_speciales as rs
 import styles
 import synergie as syn
@@ -265,6 +266,12 @@ def _addable(c, deck_keys, identity, banned, cmc, rule, colors):
 
 
 SYNERGY_SHOWN = 10
+# choix passés (historique.signaux) : une carte voulue ou refusée pour ce deck ou des decks semblables monte ou
+# descend ; elle n'est jamais exclue (seules les bannies le sont), mais peut passer derrière la dernière carte
+# montrée. Synergie : points ajoutés ou retirés (écart typique entre la 1re et la 10e carte : 3 à 5) ; ajouts par
+# catégorie : score de rang divisé ou multiplié
+HIST_WEIGHT = 3.0
+HIST_FACTOR = 2.0
 
 
 def suggest_synergy(
@@ -281,6 +288,7 @@ def suggest_synergy(
     colors=frozenset(),
     plan=(),
     traits=None,
+    hist=None,
 ):
     """« Cartes qui synergisent » : les SYNERGY_SHOWN cartes hors deck les plus liées au deck (synergie.relevance, dans
     les deux sens), classées par synergie puis rang EDHREC ; une carte maison (custom/), sans rang, y a sa place.
@@ -302,6 +310,7 @@ def suggest_synergy(
             traits[id(c)] = syn.traits(c, plan)
         score, why = syn.score(traits[id(c)], prof, two_way=True)
         if why:
+            score += HIST_WEIGHT * (hist or {}).get(c["name"].lower(), (0,))[0]
             pool.append((-score, c.get("edhrec") or 10**9, c["name"], c, why))
     out = []
     for _, _, _, c, why in sorted(pool)[:SYNERGY_SHOWN]:
@@ -334,6 +343,7 @@ def suggest_adds(
     impulse_draw=False,
     rule=None,
     colors=frozenset(),
+    hist=None,
 ):
     """[{"name", "cats", "rank"}] : pour chaque catégorie sous son minimum, le manque + 2 cartes.
     favored : types de carte (CARD_TYPES) favorisés, le premier en priorité ; un type absent passe la barrière
@@ -361,6 +371,7 @@ def suggest_adds(
             fav = [t for t in favored if t in words]
             if fav:
                 score /= FAVORED_FACTOR * (len(favored) - list(favored).index(fav[0]))
+            score *= HIST_FACTOR ** -(hist or {}).get(c["name"].lower(), (0,))[0]
             pool.append((score, c, cats, fav, asym))
     pool.sort(key=lambda x: x[0])
     out, seen = [], set()
@@ -421,7 +432,7 @@ def _worst_first(c):
     return (r is None, -(r or 0))  # rang le moins bon d'abord, cartes sans rang en dernier
 
 
-def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw=False):
+def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw=False, hist=None):
     """[{"name", "cats", "rank"}] : excédents d'abord, puis de quoi faire n_needed places sans faire
     passer une catégorie sous son minimum (plancher ROOM_FLOOR s'il y en a un), pour chacune des catégories
     de la carte. Cartes à une seule fonction d'abord (cœur en dernier), puis à plusieurs fonctions.
@@ -437,7 +448,16 @@ def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw
         cand.append((cats, c))
     # une seule fonction sans fourchette (jetons...) : retirée comme une carte du cœur ; balayage asymétrique
     # après les symétriques
-    cand.sort(key=lambda x: (max(1, len(x[0] - {"coeur"})), "coeur" in x[0], _asym(x[1], x[0]), _worst_first(x[1])))
+    # choix passés : une carte refusée pour ce deck ou des decks semblables part d'abord, une carte gardée en dernier
+    cand.sort(
+        key=lambda x: (
+            (hist or {}).get(x[1]["name"].lower(), (0,))[0],
+            max(1, len(x[0] - {"coeur"})),
+            "coeur" in x[0],
+            _asym(x[1], x[0]),
+            _worst_first(x[1]),
+        )
+    )
     left = {k: v["n"] for k, v in b.items()}
     out, used = [], set()
 
@@ -502,10 +522,11 @@ def starved_searchers(deck):
     return out
 
 
-def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
+def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None, hist=None):
     """Tout le calcul, sans écran ni fichier : (bilan, ajouts, retraits, notes, entrées, total). cmds : commandants
     (liste de cartes, vide si inconnus).
-    entries : lignes de la liste lues (manabase.parse_lines) ; prefs : choix de cartes (controleurs/config.load_choix)."""
+    entries : lignes de la liste lues (manabase.parse_lines) ; prefs : choix de cartes (controleurs/config.load_choix) ;
+    hist : choix passés (historique.signaux), qui ordonnent les suggestions et donnent leur raison (clé « hist »)."""
     lo, hi = opts.cout_min, opts.cout_max
     if lo is not None and hi is not None and lo > hi:
         raise EntreeInvalideError(f"--cout-min {lo} plus grand que --cout-max {hi} : aucun ajout possible.")
@@ -561,14 +582,14 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
     keys |= {c["name"].lower() for _, c in homemade}
     rule, colors, ban = rs.deck_rule(cmds), rs.mana_colors(cmds, [c for _, c in deck]), {n.lower() for n in banned}
     adds = suggest_adds(
-        b, oracle, keys, identity, themes, ban, opts.favoriser_type, free, (lo, hi), impulse, rule, colors
+        b, oracle, keys, identity, themes, ban, opts.favoriser_type, free, (lo, hi), impulse, rule, colors, hist
     )
     syn.load_creature_types(oracle)
     syn.TRIBAL[:] = [t.strip().lower() for t in opts.tribal if t.strip()]
     # thèmes sans le tribal : la synergie a déjà son signal de type (sinon compté deux fois)
     plan = theme_patterns(argparse.Namespace(**{**vars(opts), "tribal": []}))
     synergy = suggest_synergy(
-        deck + homemade, cmds, oracle, keys, identity, themes, ban, (lo, hi), impulse, rule, colors, plan
+        deck + homemade, cmds, oracle, keys, identity, themes, ban, (lo, hi), impulse, rule, colors, plan, hist=hist
     )
     # une carte n'est que dans une des deux listes : la synergie d'abord
     adds = synergy + [a for a in adds if a["name"] not in {x["name"] for x in synergy}]
@@ -585,8 +606,18 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None):
     # deck trop long (la manabase ne règle plus la taille, seulement le plafond de terrains) : le surplus en plus
     over = max(0, total - len(starved) - target)
     cuts += suggest_cuts(
-        b, deck, cmds, themes, max(0, sum(_deficits(b).values()) - free) + over, {n.lower() for n in core}, impulse
+        b,
+        deck,
+        cmds,
+        themes,
+        max(0, sum(_deficits(b).values()) - free) + over,
+        {n.lower() for n in core},
+        impulse,
+        hist,
     )
+    for p in adds + cuts:
+        if h := (hist or {}).get(p["name"].lower()):
+            p["hist"] = h[1]
     if total != target:
         notes.append(f"Le deck compte {total} cartes pour une cible de {target}.")
     return b, adds, cuts, notes, entries, total
@@ -667,6 +698,7 @@ class EquilibrageSession:
             self.target,
             self.store.prefs(),
             self.stem,
+            historique.signaux(self.store.historique(), self.stem, self.opts),
         )
 
     def _redo(self):
