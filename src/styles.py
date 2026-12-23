@@ -91,7 +91,14 @@ STYLES = {
     "lifeloss": ("Perte de vie (déclencheurs)", [LIFELOSS_RE], []),
     "landfall": (
         "Landfall",
-        [LANDFALL_RE, r"play (?:an|two|\w+) additional lands?", r"play lands? from your graveyard"],
+        [
+            LANDFALL_RE,
+            r"play (?:an|two|\w+) additional lands?",
+            r"play lands? from your graveyard",
+            # terrains rendus du cimetière, à la main ou en jeu (Life from the Loam, Splendid Reclamation)
+            # de quoi déclencher le landfall, pas de la rampe cherchée
+            r"\b(?:return|put)s?\b[^.]*?\bland cards?\b[^.]*?\bfrom (?:your|a) graveyard\b",
+        ],
         [],
     ),
     "group-hug": (

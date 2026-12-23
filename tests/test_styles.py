@@ -107,6 +107,18 @@ class Recettes(unittest.TestCase):
         self.assertFalse(styles.LIFEGAIN_RE.search("Whenever another creature enters, you gain 1 life."))
         self.assertTrue(styles.LIFELOSS_RE.search("Whenever an opponent loses life, draw a card."))  # inchangé
 
+    def test_landfall_terrains_rendus_du_cimetiere(self):
+        # Life from the Loam restait un candidat ordinaire au retrait chez Karador (landfall)
+        landfall = styles.patterns(["landfall"])
+        for texte in (
+            "Return up to three target land cards from your graveyard to your hand.",  # Life from the Loam
+            "Return all land cards from your graveyard to the battlefield.",  # Splendid Reclamation
+        ):
+            with self.subTest(texte=texte):
+                self.assertTrue(styles.theme_hit(carte("C", "Sorcery", texte), landfall))
+        rampe = "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+        self.assertFalse(styles.theme_hit(carte("Rampe", "Sorcery", rampe), landfall))
+
     def test_sans_style_theme_inchange(self):
         self.assertEqual(eq.theme_patterns(opts()), [])
 
