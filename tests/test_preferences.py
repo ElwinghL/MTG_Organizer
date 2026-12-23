@@ -1,10 +1,13 @@
 """Préférences (config/sets_config.json) : lecture, erreurs, déplacements entre listes.
 Travaille sur un fichier temporaire : ta vraie configuration n'est jamais écrite."""
 
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import aide
 
@@ -159,9 +162,6 @@ class EditeurDesSets(AvecFichierTemporaire):
 
     def setUp(self):
         super().setUp()
-        import io
-        from contextlib import redirect_stdout
-        from unittest import mock
 
         for p in (
             mock.patch.object(outils, "known_set_codes", return_value={"sta", "sos", "sld"}),
@@ -195,10 +195,6 @@ class IndexAbsentPourLesSets(AvecFichierTemporaire):
     """Index absent ou périmé : la vérification des codes est sautée, et c'est dit."""
 
     def test_index_absent_codes_non_verifies(self):
-        import io
-        from contextlib import redirect_stdout
-        from unittest import mock
-
         sortie = io.StringIO()
         with mock.patch.object(outils.donnees, "load_index", return_value=None), redirect_stdout(sortie):
             outils.sets(["favori", "ajouter", "zzz"])
@@ -206,10 +202,6 @@ class IndexAbsentPourLesSets(AvecFichierTemporaire):
         self.assertIn("zzz", cf.load_config()["favoris"])
 
     def test_index_present_lu_sans_message_ni_cartes_maison(self):
-        import io
-        from contextlib import redirect_stdout
-        from unittest import mock
-
         index = ({"sol ring": {"name": "Sol Ring", "prints": [{"set": "sld"}, {"set": "cmm"}]}}, {})
         sortie = io.StringIO()
         with (
@@ -222,9 +214,6 @@ class IndexAbsentPourLesSets(AvecFichierTemporaire):
 
 
 def mock_stderr():
-    import io
-    from contextlib import redirect_stderr
-
     return redirect_stderr(io.StringIO())
 
 

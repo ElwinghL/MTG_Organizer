@@ -11,6 +11,7 @@ import atelier as at
 import equilibrage as eq
 import manabase as mb
 from controleurs import deck as ctrl
+from vues.atelier import espace
 
 
 class Options(unittest.TestCase):
@@ -46,8 +47,6 @@ class FinDeListe(unittest.TestCase):
     def test_espace_dans_le_champ(self):
         from prompt_toolkit.buffer import Buffer
         from prompt_toolkit.document import Document
-
-        from vues.atelier import espace
 
         buf = Buffer(document=Document('--type "instant> --gate', cursor_position=len('--type "instant>')))
         espace(buf)

@@ -12,6 +12,8 @@ from unittest import mock
 
 from aide import carte
 
+import atelier
+import equilibrage as eq
 import fiche
 from controleurs import config, deck, donnees, outils, vault
 
@@ -133,9 +135,6 @@ class Validation(unittest.TestCase):
         self.refus(bonne(options="--gate"), "liste de mots")
 
     def test_bracket_garde_par_la_fiche_jusqu_a_l_equilibrage(self):
-        import atelier
-        import equilibrage as eq
-
         f = fiche.depuis_argv(["--commander", "Grandmother Goby", "--bracket", "5", "--gate"])
         self.assertEqual(f["options"], ["--bracket", "5", "--gate"])
         self.assertEqual(

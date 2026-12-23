@@ -32,7 +32,7 @@ vault.RAPPORTS_DIRS = (_CONFIG_TESTS / "rapports",)
 # doc du projet : récupérée depuis un dépôt absent, la recopie est sautée (jamais de réseau)
 vault.DOC_DEPOT = _CONFIG_TESTS / "depot"
 # historique du lanceur, aussi écrit par deck.log (relance, lanceur) : jamais le vrai
-from controleurs import deck
+from controleurs import deck, donnees
 
 deck.HISTORY_FILE = vault.VAULT_DIR / ".historique.jsonl"
 
@@ -60,10 +60,6 @@ def carte(name, type_line, text, produced="", identity=None, legal=True, gc=Fals
 def index_reel():
     """(oracle, alias) de scryfall_data/ en lecture seule : les tests n'y écrivent ni ne téléchargent jamais ; le test
     est ignoré si l'index est absent ou périmé (le premier lancement de la chaîne le reconstruit)."""
-    import unittest
-
-    from controleurs import donnees
-
     idx = donnees.get_shared_index(lecture_seule=True)
     if idx is None:
         raise unittest.SkipTest(

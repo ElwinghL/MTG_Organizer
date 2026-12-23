@@ -1,5 +1,6 @@
 """Synergie commune (synergie.py) : terrains utilitaires et « Cartes qui synergisent » de l'équilibrage."""
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -85,8 +86,6 @@ class Pertinence(AvecTypes):
         self.assertEqual(score, syn.relevance(nue, prof, two_way=True)[0])
 
     def test_theme_declare_un_seul_bonus(self):
-        import re
-
         prof = syn.profile([(ours(i), 1) for i in range(10)])
         devot = carte("Dévot", "Sorcery", "Draw cards equal to your devotion to green.", "G")
         plan = [re.compile(r"\bdevotion\b", re.IGNORECASE), re.compile(r"\bgreen\b", re.IGNORECASE)]

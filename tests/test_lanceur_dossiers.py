@@ -1,15 +1,19 @@
+import ast
 import contextlib
 import importlib.util
 import io
+import re
 import unittest
 
 from aide import RACINE
+
+import atelier as at
+from controleurs.entrees import ENTREES, PARSEURS
 
 
 class EntreesDuLanceur(unittest.TestCase):
     def test_aucun_script_lancable_dans_src(self):
         # seule entrée : lanceur.py ; chaque entrée du menu est servie par controleurs/entrees.py
-        from controleurs.entrees import ENTREES
 
         seuls = [
             p.relative_to(RACINE).as_posix()
@@ -25,12 +29,10 @@ class EntreesDuLanceur(unittest.TestCase):
     def test_aide_du_menu_lue_dans_les_parseurs(self):
         # l'aide du menu était une copie à la main des options : elle oubliait des options (homogeneise --ecraser)
         # et en gardait de disparues ; elle vient désormais du parseur de chaque entrée
-        from controleurs.entrees import PARSEURS
 
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(la)
-        import atelier as at
 
         # chaque entrée est un outil du menu Outils ou une action de la fiche de deck, sauf doc : lancée par la CI
         self.assertEqual(
@@ -62,7 +64,6 @@ class EntreesDuLanceur(unittest.TestCase):
 
     def test_cles_lues_par_le_menu_presentes(self):
         # « file » retiré des entrées par la refonte, mais encore lu par le menu : KeyError dès l'affichage
-        import ast
 
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)
@@ -84,7 +85,6 @@ class EntreesDuLanceur(unittest.TestCase):
 
     def test_aucun_modele_n_importe_les_vues(self):
         # décision du 2026-12-20 : un modèle ne fabrique jamais de texte de vue, le contrôleur appelle vues/
-        import re
 
         fautifs = [
             p.name
@@ -95,8 +95,6 @@ class EntreesDuLanceur(unittest.TestCase):
 
     def test_erreur_inattendue_retour_au_menu(self):
         # un bug dans une entrée : diagnostic et trace, code 1, le menu reprend (pas de sortie du lanceur)
-
-        from controleurs.entrees import ENTREES
 
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)

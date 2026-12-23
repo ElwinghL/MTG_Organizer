@@ -1,23 +1,31 @@
 """Équilibrage d'un deck : rôles, catégories, suggestions, rapport, écran, branchement dans la chaîne."""
 
 import argparse
+import gzip
+import importlib.util
+import io
 import json
+import re
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from aide import AVEC_PT, carte
+from aide import AVEC_PT, RACINE, carte
 
 import equilibrage as eq
 import manabase as mb
 import roles
+import scryfall_bulk as sb
 import synergie as syn
 import vault_obsidian as vo
 import vues.terminal as vterm
 import vues.texte as vt
 from controleurs import config as cf
 from controleurs import deck as ctrl
+from controleurs import donnees, presse_papier
+from controleurs import relance as rt
 
 
 def analyser(f, cmds, oracle, alias, o, target, stem=None):
@@ -121,14 +129,6 @@ class RolesPartages(unittest.TestCase):
 
 class RangEdhrec(unittest.TestCase):
     def test_index_garde_le_meilleur_rang_des_impressions(self):
-        import gzip
-        import json
-        import tempfile
-        from pathlib import Path
-
-        import scryfall_bulk as sb
-        from controleurs import donnees
-
         base = {
             "name": "Rhystic Study",
             "lang": "en",
@@ -785,8 +785,6 @@ class Ecran(unittest.TestCase):
         self.assertEqual(vterm.choose(eq.bilan([], [], []), [], [], 99, 99, print), ([], []))
 
     def test_sans_prompt_toolkit_message_clair(self):
-        import sys
-
         ancien = sys.modules.get("prompt_toolkit")
         sys.modules["prompt_toolkit"] = None  # import impossible, comme hors du venv
         try:
@@ -890,7 +888,6 @@ class EcranDeck(unittest.TestCase):
     def test_defile_vers_la_ligne_choisie(self):
         # terminal de 15 lignes, 60 cartes : la 51e doit apparaître à l'écran une fois atteinte,
         # le rappel des touches aussi alors que la fin de la liste ne l'est jamais
-        import io
 
         from prompt_toolkit.data_structures import Size
         from prompt_toolkit.input import create_pipe_input
@@ -909,7 +906,6 @@ class EcranDeck(unittest.TestCase):
     @AVEC_PT
     def test_courbe_fixee_en_tete(self):
         # 15 lignes, 60 propositions : descendre jusqu'à la 51e garde la courbe (en-tête) et les touches (pied)
-        import io
 
         from prompt_toolkit.data_structures import Size
         from prompt_toolkit.input import create_pipe_input
@@ -946,7 +942,6 @@ class Chaine(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.vrai = cf.CONFIG_FILE
         cf.CONFIG_FILE = self.tmp / "sets_config.json"
-        from controleurs import donnees
 
         self.addCleanup(setattr, donnees, "reports_dir", donnees.reports_dir)
         donnees.reports_dir = lambda: self.tmp
@@ -1147,8 +1142,6 @@ class Chaine(unittest.TestCase):
         self.assertIsNone(self.lancer(True, ([], [])))
 
     def test_seul_interactif_ecrit_la_liste_sans_relance(self):
-        from controleurs import donnees
-
         for mod, nom, val in [
             (donnees, "get_shared_index", lambda: (self.oracle, {})),
             (donnees, "reports_dir", lambda: self.tmp),
@@ -1159,13 +1152,11 @@ class Chaine(unittest.TestCase):
             setattr(mod, nom, val)
         deck = self.tmp / "Deck.txt"
         deck.write_text("1 Ours\n1 Forest\n", encoding="utf-8")
-        from controleurs import presse_papier
 
         copies = []
         self.addCleanup(setattr, presse_papier, "copier", presse_papier.copier)
         presse_papier.copier = lambda t: copies.append(t) or "test"
         valides = []  # question « Valider ce deck ? » : non
-        from controleurs import deck as ctrl
 
         self.addCleanup(setattr, ctrl, "valider", ctrl.valider)
         ctrl.valider = lambda path, nom, *a: valides.append((path.name, nom)) and False
@@ -1188,29 +1179,19 @@ class Chaine(unittest.TestCase):
 
 class RelanceTousEtLanceur(unittest.TestCase):
     def test_relance_tous_sans_ecrans_par_defaut(self):
-        from controleurs import relance as rt
-
         cmd = rt.deck_command(Path("decklist/X.txt"), ["--gate"], interactif=False, sans_equilibrage=False)
         self.assertEqual(cmd, ["decklist/X.txt", "--gate", "--no-clipboard"])
 
     def test_relance_tous_ecrans_ou_sans_equilibrage(self):
-        from controleurs import relance as rt
-
         self.assertEqual(
             rt.deck_command(Path("X.txt"), [], interactif=True, sans_equilibrage=True)[-2:],
             ["--sans-equilibrage", "--interactif"],
         )
 
     def test_options_d_historique_ignorees(self):
-        from controleurs import deck as rt
-
-        self.assertTrue({"--interactif", "--sans-equilibrage"} <= rt.DROP)
+        self.assertTrue({"--interactif", "--sans-equilibrage"} <= ctrl.DROP)
 
     def lanceur(self):
-        import importlib.util
-
-        from aide import RACINE
-
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -1233,10 +1214,6 @@ class RelanceTousEtLanceur(unittest.TestCase):
         self.assertIsNone(la.option_values("--landfall ins", lists))  # option sans liste
 
     def test_aide_manabase_et_chaine_documentent_chaque_option(self):
-        import re
-
-        from aide import RACINE
-
         for script, debut, fin in (
             ("manabase.py", "def parser(", "return ap"),
             ("controleurs/deck.py", "def chaine_parser(", "return ap"),

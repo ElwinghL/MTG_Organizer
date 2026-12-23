@@ -4,6 +4,7 @@ run est remplacé par un faux : pas d'index Scryfall ni d'optimisation ; la conf
 (touches b et r) est un fichier temporaire."""
 
 import argparse
+import io
 import json
 import tempfile
 import unittest
@@ -15,7 +16,7 @@ from aide import AVEC_PT
 import manabase as mb
 import vues.terminal as vterm
 from controleurs import config as cf
-from controleurs import ecrans
+from controleurs import deck, ecrans
 
 TERRAINS = ["Island", "Plains", "Watery Grave", "Hallowed Fountain", "Steam Vents", "Sol Ring"]
 CARDS = {
@@ -98,7 +99,6 @@ class Ecran(unittest.TestCase):
 
     def test_nombre_courant_de_terrains_en_tete(self):
         # 33 terrains : Island ×2 retirée et Watery Grave ajoutée -> 32 ; Island décochée -> 34
-        import io
 
         from prompt_toolkit.data_structures import Size
         from prompt_toolkit.input import create_pipe_input
@@ -347,8 +347,6 @@ class Boucle(unittest.TestCase):
     def store(self, args=None):
         """Écritures de l'écran : celles du contrôleur, dans la config de test (cf.CONFIG_FILE) ; le rapport des
         relances n'est pas affiché (les faux résultats de run n'en ont pas)."""
-        from controleurs import deck
-
         st = deck.LandStore("Deck", [], args or argparse.Namespace())
         st.afficher = lambda res: None
         return st

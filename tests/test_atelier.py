@@ -2,6 +2,7 @@
 (controleurs/atelier.py), écrans pilotés au clavier (vues/atelier.py) et boucle du lanceur. Dossiers et index
 factices ; ni réseau, ni données de l'utilisateur."""
 
+import gzip
 import importlib.util
 import io
 import json
@@ -19,6 +20,7 @@ import equilibrage as eq
 import manabase as mb
 from controleurs import atelier as ca
 from controleurs import config, donnees, outils, vault
+from vues import atelier as va
 
 CARTES = {
     c["name"].lower(): c
@@ -331,8 +333,6 @@ class Ecrans(unittest.TestCase):
         from prompt_toolkit.input import create_pipe_input
         from prompt_toolkit.output import DummyOutput
 
-        from vues import atelier as va
-
         with create_pipe_input() as inp:
             inp.send_text(touches)
             return getattr(va, ecran)(*args, pt_input=inp, pt_output=DummyOutput())
@@ -381,9 +381,6 @@ class Ecrans(unittest.TestCase):
 class BoucleDuLanceur(unittest.TestCase):
     def test_bulk_tronque_completion_vide(self):
         # gzip coupé avant sa fin : EOFError, ni OSError ni ValueError ; l'atelier doit démarrer sans complétion
-        import gzip
-
-        from controleurs import donnees
 
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)
@@ -398,7 +395,6 @@ class BoucleDuLanceur(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(la)
-        from vues import atelier as va
 
         messages, crees = [], []
         saisies = iter([("A", "Grandmother Goby"), ("Neuf", "Grandmother Goby")])
@@ -427,7 +423,6 @@ class BoucleDuLanceur(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(la)
-        from vues import atelier as va
 
         ecrite = goby(options=["--sans-categorie", "ramp"])
         enregistrees = []
@@ -457,7 +452,6 @@ class BoucleDuLanceur(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
         la = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(la)
-        from vues import atelier as va
 
         lances = []
         with (

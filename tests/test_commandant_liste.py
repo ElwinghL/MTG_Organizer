@@ -1,6 +1,7 @@
 """Commandant écrit dans la liste (dernier bloc), utilisé faute de --commander : exports Moxfield et autres."""
 
 import contextlib
+import importlib.util
 import io
 import tempfile
 import unittest
@@ -99,8 +100,6 @@ class AutocompletionDuLanceur(unittest.TestCase):
     """« ; » proposé seulement après un commandant qui permet un second, puis les seuls seconds permis."""
 
     def setUp(self):
-        import importlib.util
-
         spec = importlib.util.spec_from_file_location("lanceur", Path(__file__).resolve().parent.parent / "lanceur.py")
         self.la = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.la)

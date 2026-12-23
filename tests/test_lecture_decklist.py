@@ -4,7 +4,9 @@ fixtures/moxfield_sideboard.txt est un vrai export Moxfield (Kenrith) avec sideb
 commandant (il est donné au script par --commander), complété de deux cas :
 une carte à la fois dans le deck et au sideboard (Sol Ring), une carte foil au sideboard."""
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from aide import FIXTURES
 
@@ -57,9 +59,6 @@ class LectureManabase(unittest.TestCase):
         self.assertNotIn("Lightning Bolt", [n for _, n in self.cartes])
 
     def test_maybeboard_sans_deux_points(self):
-        import tempfile
-        from pathlib import Path
-
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
             f.write("1 Sol Ring\nMaybeboard\n1 Mana Crypt\n")
         try:

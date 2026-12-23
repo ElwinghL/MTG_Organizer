@@ -1,13 +1,23 @@
 """Vault Obsidian : lecture des decklists, noms de fichiers, et liste des decks de chaque carte
 et de chaque mot-clé calculée sur TOUTES les decklists (fixtures/vault_deck_a.txt, vault_deck_b.txt)."""
 
+import gzip
+import io
+import json
+import os
 import shutil
+import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
 
 from aide import FIXTURES, index_reel
+from test_rapport_texte import rapport
 
 import scryfall_bulk as sb
 import vault_obsidian as vo
+from controleurs import config as cf
 from controleurs import donnees
 from controleurs import vault as cv
 from vues import notes as vn
@@ -195,8 +205,6 @@ class Roles(unittest.TestCase):
 
 class Presentation(unittest.TestCase):
     def setUp(self):
-        import tempfile
-
         self._cfg = tempfile.TemporaryDirectory()
 
     def tearDown(self):
@@ -242,12 +250,6 @@ class IdentiteDuDeck(unittest.TestCase):
         self.assertEqual(vo.deck_identity([{"type": "Artifact", "identity": ""}], []), "C")
 
     def test_commandant_note_dans_commandants_json(self):
-        import json
-        import tempfile
-        from pathlib import Path
-
-        from controleurs import config as cf
-
         vrai = cf.COMMANDERS_FILE
         with tempfile.TemporaryDirectory() as d:
             cf.COMMANDERS_FILE = Path(d) / "commandants.json"
@@ -259,12 +261,6 @@ class IdentiteDuDeck(unittest.TestCase):
         self.assertEqual((nom, carte), (["Krav, the Unredeemed"], [CARTES["krav, the unredeemed"]]))
 
     def test_partenaires_notes_dans_commandants_json(self):
-        import json
-        import tempfile
-        from pathlib import Path
-
-        from controleurs import config as cf
-
         vrai = cf.COMMANDERS_FILE
         with tempfile.TemporaryDirectory() as d:
             cf.COMMANDERS_FILE = Path(d) / "commandants.json"
@@ -284,8 +280,6 @@ class RapportManabaseJson(unittest.TestCase):
     """La note de rapport et le commandant viennent de rapports/<deck>.manabase.json, plus du texte."""
 
     def data(self, **k):
-        from test_rapport_texte import rapport
-
         return {
             "version": 1,
             "commandant": "Krav, the Unredeemed",
@@ -321,10 +315,6 @@ class RapportManabaseJson(unittest.TestCase):
             self.assertIn(attendu, note)
 
     def test_version_inconnue_arrete(self):
-        import json
-        import tempfile
-        from pathlib import Path
-
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "Deck.manabase.json"
             f.write_text(json.dumps({"version": 2}), encoding="utf-8")
@@ -332,12 +322,6 @@ class RapportManabaseJson(unittest.TestCase):
                 cv.load_manabase_json(f)
 
     def test_commandant_lu_dans_le_json(self):
-        import json
-        import os
-        import tempfile
-        from pathlib import Path
-        from unittest import mock
-
         avant = Path.cwd()
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "rapports").mkdir()
@@ -375,8 +359,6 @@ class ImporteurTTS(unittest.TestCase):
     Commander / Deck / Sideboard séparés par une ligne vide, « A // B » pour une carte double face."""
 
     def liste(self, cartes, commandant=None, side=()):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as cfg:
             L = vn.tts_block(
                 "G", [commandant] if commandant else [], cartes, find, cv.tts_urls("G", None, cfg), side=side
@@ -427,7 +409,6 @@ class ImporteurTTS(unittest.TestCase):
 
     def test_deux_partenaires_hors_de_la_liste(self):
         table = {"G": [["Krav, the Unredeemed", "BBD", "4"], ["Regna, the Redeemer", "BBD", "3"]]}
-        import tempfile
 
         with tempfile.TemporaryDirectory() as cfg:
             L = vn.tts_block(
@@ -520,8 +501,6 @@ class JetonsDuDeck(unittest.TestCase):
         self.assertEqual(self.jetons([(1, "Sol Ring", "CMM", "400"), (1, "Zzz", None, None)]), [])
 
     def test_jetons_dans_le_bloc_sideboard_apres_un_commentaire(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as cfg:
             L = vn.tts_block(
                 "G", [], [(1, "Sol Ring", None, None)], find, cv.tts_urls("G", None, cfg), tokens=["1 Bear (TM19) 8"]
@@ -538,9 +517,6 @@ if __name__ == "__main__":
 
 class DocumentationDuCode(unittest.TestCase):
     def setUp(self):
-        import tempfile
-        from pathlib import Path
-
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
         (self.tmp / "alpha.py").write_text(
@@ -564,8 +540,6 @@ class DocumentationDuCode(unittest.TestCase):
         self.assertIn("| [[Projet/Code/alpha\\|alpha]] | lit les [[wiki]] des decks. |", self.notes["Index du code"])
 
     def test_couleurs_du_graphe_gardent_les_reglages(self):
-        import json
-
         g = self.tmp / ".obsidian" / "graph.json"
         g.parent.mkdir()
         g.write_text(
@@ -591,8 +565,6 @@ class DocumentationDuCode(unittest.TestCase):
         self.assertNotIn("tag:#mtg", q)
 
     def test_s_ouvre_sur_le_graphe_en_gardant_les_panneaux(self):
-        import json
-
         w = self.tmp / ".obsidian" / "workspace.json"
         w.parent.mkdir()
         w.write_text(json.dumps({"left": {"id": "x"}, "main": {"id": "y", "children": []}, "active": "z"}))
@@ -665,9 +637,6 @@ class ImpressionsJouees(unittest.TestCase):
     }
 
     def test_deck_prints_lit_set_et_numero_sideboard_compris(self):
-        import tempfile
-        from pathlib import Path
-
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d, True)
         (d / "A.txt").write_text("1 Bear (M21) 1\n1 Sans Set\n\nSIDEBOARD:\n1 Wolf (MID) 5\n")
@@ -694,13 +663,6 @@ class ImpressionsJouees(unittest.TestCase):
         )
 
     def test_index_des_impressions_une_illustration_par_face(self):
-        import gzip
-        import json
-        import tempfile
-        from pathlib import Path
-
-        import scryfall_bulk as sb
-
         f = Path(tempfile.mkdtemp()) / "bulk.jsonl.gz"
         self.addCleanup(shutil.rmtree, f.parent, True)
         carte = {
@@ -735,9 +697,6 @@ class LiensCodeCartes(unittest.TestCase):
     """Commentaires « # [[Cartes/<note>]] : raison » du code, recopiés dans les notes Code et Cartes."""
 
     def setUp(self):
-        import tempfile
-        from pathlib import Path
-
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
         (self.tmp / "mod.py").write_text(
@@ -773,9 +732,6 @@ class LiensCodeCartes(unittest.TestCase):
 class LiensDesSousDossiers(unittest.TestCase):
     def test_lien_dans_un_controleur_relie_a_la_carte(self):
         # avant : code_files ne lisait que src/*.py, un lien écrit dans un contrôleur n'était relié à rien
-        import tempfile
-        from pathlib import Path
-        from unittest import mock
 
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
@@ -870,9 +826,6 @@ class ReglesMotsCles(unittest.TestCase):
         self.assertIsNone(vo.keyword_rule(CR, "Treasure"))
 
     def test_note_de_mot_cle_sans_lien_wiki(self):
-        import tempfile
-        from pathlib import Path
-
         with tempfile.TemporaryDirectory() as d:
             cv.write_keyword_notes(Path(d), {"Flying": ["Bird"]}, {"Flying": ["A"]}, False, CR)
             t = (Path(d) / "Mots-cles" / "Flying.md").read_text()
@@ -917,10 +870,6 @@ class RapportImpressionsJson(unittest.TestCase):
         self.assertEqual(vn.synth_sets({"version": 1, "rapport": r}), "\n".join(attendu) + "\n")
 
     def test_version_inconnue_arrete(self):
-        import json
-        import tempfile
-        from pathlib import Path
-
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "Deck.homogeneisation.json"
             f.write_text(json.dumps({"version": 2}), encoding="utf-8")
@@ -931,10 +880,6 @@ class RapportImpressionsJson(unittest.TestCase):
 class ResetPrudent(unittest.TestCase):
     def test_sans_deck_le_vault_reste_intact(self):
         # avant : --reset supprimait Decks/, Cartes/... puis s'arrêtait faute de deck, et le vault restait vide
-        import io
-        import tempfile
-        from contextlib import redirect_stderr, redirect_stdout
-        from pathlib import Path
 
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
@@ -950,9 +895,6 @@ class ResetPrudent(unittest.TestCase):
 class EcrituresSuresDuVault(unittest.TestCase):
     def test_interruption_laisse_moxfield_intact(self):
         # avant : write_text tronquait config/moxfield.json si l'écriture était coupée (Ctrl+C, disque plein)
-        import tempfile
-        from pathlib import Path
-        from unittest import mock
 
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
@@ -976,11 +918,6 @@ class HistoriqueDuVault(unittest.TestCase):
     illisibles étaient sautées sans le dire)."""
 
     def setUp(self):
-        import os
-        import tempfile
-        from pathlib import Path
-        from unittest import mock
-
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.tmp = Path(d.name)
