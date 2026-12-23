@@ -17,6 +17,8 @@ ignore = [
     "COM812",  # virgule finale : en conflit avec ruff format (avertissement de ruff)
     "D203",    # paire exclusive avec D211 (pas de ligne vide avant la docstring d'une classe) : D211 gardée
     "D213",    # paire exclusive avec D212 (résumé sur la première ligne) : D212 gardée, style du projet
+    "D205", "D209",  # style du projet : le résumé se poursuit sans ligne vide, les guillemets ferment la dernière ligne
+    "D401",    # mode impératif anglais (« Return ») : sans objet pour des docstrings écrites en français
     "PT",      # règles de pytest : le projet utilise unittest (self.assert*, assertRaises)
     "CPY001",  # pas d'en-tête de licence dans les fichiers, choix du projet
     "PLR2004", # nombres du domaine MTG (99 cartes, 40 terrains, seuils des brackets) : les nommer n'aide pas la lecture
@@ -32,7 +34,7 @@ ignore = [
     "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",                       # 3230
     "ARG001", "ARG002", "ARG005",                                           # 5
     "C901",                                                                 # 42
-    "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D205", "D209", "D212", "D400", "D401", "D403", "D415",  # 1710
+    "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D403", "D415",  # 171 (main f374db3)
     "EXE001",                                                               # 3
     "FBT002", "FBT003",                                                     # 17
     "FURB167",                                                              # 6
@@ -69,6 +71,8 @@ extend-ignore-names = ["L", "N", "K"]
     "FBT003",  # True et False passés tels quels aux fonctions testées
     "SLF001",  # les tests lisent l'état interne des modules testés
     "E402",    # import aide (chemin de src/) avant les modules testés
+    # docstrings : le nom d'un test est une phrase qui dit le comportement vérifié ; la répéter serait du remplissage
+    "D100", "D101", "D102", "D103", "D105", "D106", "D107",
 ]
 "src/controleurs/relance.py" = [
     "BLE001",  # relance de plusieurs decks : un bug sur un deck est affiché (trace) et le deck suivant est traité
