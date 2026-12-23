@@ -3,12 +3,14 @@
 
 import contextlib
 import io
+import json
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
 import aide
+from aide import carte
 
 from controleurs import deck as chaine
 from controleurs import donnees
@@ -134,8 +136,6 @@ class Etapes(unittest.TestCase):
         self.assertEqual(self.etapes[1][-2:], ["--nom", "Deck.txt"])
 
     def test_deux_partenaires_jusqu_a_l_homogeneisation(self):
-        from aide import carte
-
         partner = "Partner (You can have two commanders.)"
         oracle = {
             c["name"].lower(): c
@@ -176,7 +176,6 @@ class EcrituresDeLaManabase(unittest.TestCase):
                 ("Terrains 36\n", "1 Forest\n1 Sol Ring\n"),
             )
             self.assertEqual((report.name, prop.name), ("Deck.manabase.txt", "Deck.manabase_proposee.txt"))
-            import json
 
             self.assertEqual(
                 json.loads((Path(d) / "Deck.manabase.json").read_text(encoding="utf-8")), res["report_json"]

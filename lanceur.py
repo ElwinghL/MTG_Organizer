@@ -26,13 +26,23 @@ import shlex
 import subprocess
 import sys
 import zlib
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 # Les scripts sont dans <racine>/src (sinon, à côté du lanceur).
 HERE = ROOT / "src" if (ROOT / "src").is_dir() else ROOT
 sys.path.insert(0, str(HERE))  # scryfall_bulk, equilibrage... importés par le menu
+import atelier as at
+import fiche as fi
 from atelier import commander_completions, option_values, options_du_parseur
+from controleurs import atelier as ca
+from controleurs import config, deck, donnees
+from controleurs.entrees import ENTREES, PARSEURS
+from equilibrage import CARD_TYPES
+from styles import STYLES
+from vues import atelier as va
+from vues.atelier import espace
 
 # ---------------------------------------------------------------------------
 # Entrées du menu ; leurs options et leurs aides sont lues dans le parseur argparse de chaque entrée
@@ -101,12 +111,10 @@ def load_card_data():
     """Renvoie ({nom : carte} des commandants possibles et des Backgrounds, types de créature, codes de set,
     mots-clés Scryfall). Vides si pas de cache."""
     try:
-        from controleurs.donnees import CACHE_FILE, get_shared_index
-
-        if not CACHE_FILE.exists():
+        if not donnees.CACHE_FILE.exists():
             return {}, [], [], []
         with contextlib.redirect_stdout(io.StringIO()):
-            oracle, _alias = get_shared_index()
+            oracle, _alias = donnees.get_shared_index()
     # bulk illisible (gzip tronqué : EOFError, corrompu : zlib.error) : l'atelier démarre sans complétion
     except (OSError, ValueError, EOFError, zlib.error):
         return {}, [], [], []
@@ -141,8 +149,6 @@ def options(script):
     options à la manabase : elle montre celles de la manabase (avec leur aide), puis les siennes."""
     e = script["entree"]
     if e not in _OPTIONS:
-        from controleurs.entrees import PARSEURS
-
         # l'atelier ajoute --interactif lui-même à la chaîne et à la manabase : inutile de le proposer
         sauf = ("--interactif",) if e in ("chaine", "manabase") else ()
         fabriques = [PARSEURS["manabase"], PARSEURS["chaine"]] if e == "chaine" else [PARSEURS[e]]
@@ -197,8 +203,6 @@ REQUIREMENTS = ROOT / "requirements.txt"
 
 def paquets_manquants(fichier=REQUIREMENTS):
     """Paquets de requirements.txt absents de l'interpréteur courant (nom de distribution, pas de module)."""
-    from importlib.metadata import PackageNotFoundError, version
-
     out = []
     for ligne in Path(fichier).read_text(encoding="utf-8").splitlines():
         nom = re.split(r"[<>=!~ ;\[]", ligne.split("#")[0].strip(), maxsplit=1)[0]
@@ -282,11 +286,9 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
             cands = [("ajouter", ""), ("retirer", "")]
         elif done[0] in ("favori", "interdit", "banni"):
             if done[1] == "retirer":
-                from controleurs.config import load_config
-
                 key = {"favori": "favoris", "interdit": "interdits", "banni": "bannis"}[done[0]]
                 try:
-                    cur = load_config()[key]
+                    cur = config.load_config()[key]
                 except SystemExit:  # sets_config.json invalide : pas de complétion
                     cur = []
                 cands = [(c, "actuellement") for c in cur if c not in done[2:]]
@@ -509,8 +511,6 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
 
     @kb.add("space", filter=has_focus(args_box))
     def _(_event):
-        from vues.atelier import espace
-
         espace(args_box.buffer)
 
     @kb.add("tab", filter=has_focus(args_box))
@@ -552,9 +552,6 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
 
 def valeurs_des_options(ctypes, keywords):
     """{option : valeurs proposées} pour l'autocomplétion des options (outils et fiche de deck)."""
-    from equilibrage import CARD_TYPES
-    from styles import STYLES
-
     return {
         "--tribal": ctypes,
         "--type": CARD_TYPES,
@@ -568,7 +565,6 @@ def run_entry(cmd):
     (diagnostic et trace affichés) revient à l'appelant avec un code au lieu de quitter le lanceur."""
     try:
         # importé ici : une config invalide (sys.exit à l'import) revient au menu au lieu de quitter le lanceur
-        from controleurs.entrees import ENTREES
 
         code = ENTREES[cmd[0]](cmd[1:])
     except SystemExit as e:
@@ -579,8 +575,6 @@ def run_entry(cmd):
         print("\nInterrompu.")
         code = 130
     except Exception as e:
-        from controleurs import deck
-
         deck.unexpected_error(f"Entrée « {cmd[0]} »", e)
         code = 1
     return code or 0
@@ -592,7 +586,6 @@ def main(argv=None):
         sys.exit(1)
     if argv and not argv[0].startswith("-"):
         # sans menu : lanceur.py <entrée> [options]
-        from controleurs.entrees import ENTREES
 
         if argv[0] not in ENTREES:
             sys.exit(f"Entrée inconnue : {argv[0]} (entrées : {', '.join(ENTREES)})")
@@ -604,7 +597,6 @@ def main(argv=None):
 def lancer(cmd):
     """Lance une entrée depuis l'atelier, l'historise (vault, relance) et attend Entrée. Rend False si on quitte."""
     print("\n$ " + preview(cmd) + "\n", flush=True)
-    from controleurs import deck
 
     deck.log(cmd)
     run_entry(cmd)
@@ -618,9 +610,6 @@ def lancer(cmd):
 def infos_deck(nom, oracle, find, cache):
     """Lignes du résumé d'un deck à l'accueil, calculées une fois par passage sur l'accueil (cache)."""
     if nom not in cache:
-        import atelier as at
-        from controleurs import atelier as ca
-
         f = ca.fiche(nom, oracle, find)
         r = ca.resume(nom, find)
         passage = ca.dernier_passage(nom)
@@ -636,11 +625,6 @@ def infos_deck(nom, oracle, find, cache):
 def atelier():
     """Accueil (decks, nouveau deck, Outils) puis fiche du deck choisi ; chaque action revient à la fiche, Échap
     remonte."""
-    import atelier as at
-    import fiche as fi
-    from controleurs import atelier as ca
-    from vues import atelier as va
-
     ca.migrer_si_absent()
     print("Chargement de l'index (noms de cartes)...", flush=True)
     names, ctypes, sets, kws = load_card_data()
@@ -683,10 +667,6 @@ def atelier():
 
 def nouveau_deck(existants, aides, find):
     """Formulaire du nouveau deck jusqu'à un nom et un commandant acceptés (deck créé, nom rendu) ou Échap (None)."""
-    import atelier as at
-    from controleurs import atelier as ca
-    from vues import atelier as va
-
     message = ""
     while True:
         saisie = va.nouveau(aides, message)
@@ -703,11 +683,6 @@ def nouveau_deck(existants, aides, find):
 
 def fiche_deck(nom, oracle, find, aides, *, ajouter=False):
     """Fiche du deck et ses actions (ajout de cartes compris) ; rend False si l'utilisateur quitte l'atelier."""
-    import atelier as at
-    from controleurs import atelier as ca
-    from controleurs.entrees import PARSEURS
-    from vues import atelier as va
-
     session = at.FicheSession(nom, ca.fiche(nom, oracle, find), find, lambda f: ca.enregistrer(nom, f))
     while True:
         action = at.AJOUT[0] if ajouter else va.fiche(session, ca.resume(nom, find)["mvs"], aides)
