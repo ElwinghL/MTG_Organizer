@@ -864,17 +864,11 @@ def build_library(lands_dict, rocks, identity, size):
     for c, q in lands_dict.values():
         for _ in range(q):
             fs = fetch_spec(c)
-            # fetch typée : couleurs imprimées ; la simulation trouve sa cible par les types (dernier champ), et
-            # les couleurs atteignables (TYPED_REACH) lui feraient poser la fetch plus tôt, engagée 30 % du temps
-            cols = (
-                produced_colors(c, identity) | (fs["colors"] & identity)
-                if fs and fs["typed"]
-                else land_colors(c, identity)
-            )
+            # fetch typée : couleurs de ses cibles (TYPED_REACH) ; la simulation la trouve par les types (dernier champ)
             lib.append(
                 (
                     "L",
-                    frozenset(cols),
+                    frozenset(land_colors(c, identity)),
                     "untapped" if is_basic(c) else land_status(c),
                     source_amount(c),
                     "basic" if is_basic(c) else "fetch" if fs else "other",

@@ -187,13 +187,13 @@ class Fetchs(EtatGlobal):
         self.assertEqual(set(mb.fetch_spec(DELTA)["colors"]), {"U"})
 
     def test_fetch_typee_couleurs_des_cibles_du_deck(self):
-        # Hallowed Fountain (Plains Island) au deck : Polluted Delta la cherche, blanc compris ; la simulation
-        # garde les couleurs imprimées (elle trouve la cible par les types)
+        # Hallowed Fountain (Plains Island) au deck : Polluted Delta la cherche, blanc compris, simulation comprise
+        # (elle trouve la cible par les types)
         self.addCleanup(mb.TYPED_REACH.__setitem__, 0, mb.TYPED_REACH[0])
         mb.TYPED_REACH[0] = {"Island": {"W", "U"}, "Plains": {"W", "U"}}
         self.assertEqual(mb.land_colors(DELTA, set("WUBRG")), set("WUB"))
         self.assertEqual(mb.land_colors(WILDS, set("WUB")), set("WUB"))
-        self.assertEqual(mb.build_library({"d": (DELTA, 1)}, [], set("WUBRG"), 1)[0][1], frozenset("UB"))
+        self.assertEqual(mb.build_library({"d": (DELTA, 1)}, [], set("WUBRG"), 1)[0][1], frozenset("WUB"))
 
     def test_pas_un_fetch(self):
         for c in (SHOCK, TRILAND, CITY):
