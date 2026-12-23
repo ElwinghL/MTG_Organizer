@@ -21,6 +21,16 @@ class Messages(unittest.TestCase):
             vm.dire("error", "Identité vide")
         self.assertEqual(out.getvalue(), "Identité vide\n")
 
+    def test_style_des_impressions(self):
+        dire = vm.parleur("impressions")
+        with mock.patch.object(vm, "USE_COLOR", True), contextlib.redirect_stdout(io.StringIO()) as out:
+            dire("warn", "Introuvable")
+            dire("texte", "===")
+        self.assertEqual(out.getvalue(), "\033[33m⚠ Introuvable\033[0m\n===\n")
+        with mock.patch.object(vm, "USE_COLOR", False), contextlib.redirect_stdout(io.StringIO()) as out:
+            dire("error", "Fichier introuvable")
+        self.assertEqual(out.getvalue(), "✗ Fichier introuvable\n")  # le préfixe reste sans couleur, comme avant
+
     def test_niveau_inconnu_refuse(self):
         with self.assertRaises(KeyError):
             vm.dire("avertissement", "x")

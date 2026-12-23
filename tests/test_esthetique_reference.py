@@ -37,7 +37,14 @@ def homogeneiser(cfg):
     for fichier, commandant in COMMANDANTS.items():
         a = hs.parser().parse_args([fichier, "--commandant", commandant])
         with contextlib.redirect_stdout(io.StringIO()):
-            r = hs.homogenise(a, (DECKS / fichier).read_text(encoding="utf-8-sig"), fichier, oracle, data["alias"])
+            r = hs.homogenise(
+                a,
+                (DECKS / fichier).read_text(encoding="utf-8-sig"),
+                fichier,
+                oracle,
+                data["alias"],
+                dire=lambda *_: None,
+            )
         out[fichier] = {"lignes": r["lignes"], "commandants": [list(x) for x in r["commandants"]]}
     return out
 
@@ -45,7 +52,7 @@ def homogeneiser(cfg):
 class ReglagesHistoriques(unittest.TestCase):
     def tearDown(self):
         hs.apply_config(sc.DEFAULTS)
-        hs.build_index({}, {})
+        hs.build_index({}, {}, dire=lambda *_: None)
 
     def test_meme_sortie_qu_avant(self):
         cfg = json.loads((DOSSIER / "reglages_historiques.json").read_text(encoding="utf-8"))

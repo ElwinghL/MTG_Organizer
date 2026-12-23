@@ -131,18 +131,18 @@ class ImpressionsMotif(unittest.TestCase):
 
     def tearDown(self):
         hs.apply_config(sc.DEFAULTS)
-        hs.build_index({}, {})  # vide les tables globales sans lire le vrai index
+        hs.build_index({}, {}, dire=lambda *_: None)  # vide les tables globales sans lire le vrai index
 
     def test_retenues_et_ecartees(self):
-        hs.build_index(self.ORACLE, {}, motif={("mh3", "12"), ("one", "5"), ("snc", "3")})
+        hs.build_index(self.ORACLE, {}, motif={("mh3", "12"), ("one", "5"), ("snc", "3")}, dire=lambda *_: None)
         self.assertEqual(hs.MOTIF_OK["x"], {"mh3": "12"})
         self.assertEqual(hs.MOTIF_OK["a // b"], {"snc": "3"})
         self.assertEqual(hs.MOTIF_OK["a"], {"snc": "3"})  # face avant, comme l'index primary
         self.assertEqual(hs.MOTIF_REJECTED["x"], [("one", "5", "hors critères (foil_seul oui)")])
 
     def test_sans_motif_rien(self):
-        hs.build_index(self.ORACLE, {}, motif={("mh3", "12")})
-        hs.build_index(self.ORACLE, {})
+        hs.build_index(self.ORACLE, {}, motif={("mh3", "12")}, dire=lambda *_: None)
+        hs.build_index(self.ORACLE, {}, dire=lambda *_: None)
         self.assertEqual((hs.MOTIF_OK, hs.MOTIF_REJECTED), ({}, {}))
 
 
@@ -170,7 +170,7 @@ class RestrictionEtCalcul(unittest.TestCase):
 
     def test_calcul_des_sets(self):
         r = hs.choose_coverage(
-            {"A": {"zzz": "1", "yyy": "2"}, "B": {"zzz": "3"}, "C": {}}, {"C": {"xxx": "4"}}, quiet=True
+            {"A": {"zzz": "1", "yyy": "2"}, "B": {"zzz": "3"}, "C": {}}, {"C": {"xxx": "4"}}, dire=lambda *_: None
         )
         self.assertEqual(r["coverage"], {"A": "zzz", "B": "zzz", "C": "xxx"})
         self.assertEqual(r["fallback_used"], {"C"})

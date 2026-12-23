@@ -195,7 +195,7 @@ class HomogeneisationSurUnIndexFactice(unittest.TestCase):
     }
 
     def tearDown(self):
-        hs.build_index({}, {})  # vide les tables globales remplies par l'index factice
+        hs.build_index({}, {}, dire=lambda *_: None)  # vide les tables globales remplies par l'index factice
 
     def test_lignes_commandant_et_decomptes(self):
         import contextlib
@@ -211,14 +211,16 @@ class HomogeneisationSurUnIndexFactice(unittest.TestCase):
                 self.ORACLE,
                 {},
                 fuzzy=lambda n: cherches.append(n),
+                dire=lambda *_: None,
             )
-            hs.bilan_final(res)
+        fin = hs.bilan_final(res)
         self.assertEqual(res["lignes"], ["1 Ours (M21) 1", "1 Inconnue"])  # commandant sorti de la liste
         self.assertEqual(res["commandants"], [("Chef", "M21", "2")])
         self.assertEqual(cherches, ["Inconnue"])  # recherche Scryfall des introuvables
         self.assertEqual((res["changes"], res["inchangees"], res["introuvables"]), (1, 1, 1))
         self.assertEqual(res["rapport_json"]["rapport"], res["rapport"])
         self.assertIsNone(res["illustration"])
+        self.assertEqual(fin[1], ("success", "Terminé : 1 changements, 1 déjà optimales, 1 introuvables."))
 
     def test_deux_partenaires_sortis_de_la_liste(self):
         import contextlib
@@ -226,7 +228,9 @@ class HomogeneisationSurUnIndexFactice(unittest.TestCase):
 
         a = hs.parser().parse_args(["Deck.txt", "--commandant", "Chef ; Tymna"])
         with contextlib.redirect_stdout(io.StringIO()):
-            res = hs.homogenise(a, "1 Chef (M21) 2\n1 Ours (ELD) 9\n1 Tymna\n", "Deck", self.ORACLE, {})
+            res = hs.homogenise(
+                a, "1 Chef (M21) 2\n1 Ours (ELD) 9\n1 Tymna\n", "Deck", self.ORACLE, {}, dire=lambda *_: None
+            )
         self.assertEqual(res["lignes"], ["1 Ours (M21) 1"])
         self.assertEqual(res["commandants"], [("Chef", "M21", "2"), ("Tymna", "M21", "3")])
 
@@ -262,8 +266,8 @@ class SortieDeLHomogeneisation(unittest.TestCase):
         }
         for mod, nom, val in [
             (hs, "homogenise", lambda *a, **k: res),
-            (hs, "bilan_final", lambda r: None),
-            (hs, "afficher_config", lambda: None),
+            (hs, "bilan_final", lambda r: []),
+            (hs, "texte_config", lambda: "config"),
             (donnees, "download_bulk_file", lambda **k: None),
             (donnees, "get_shared_index", lambda: ({}, {})),
             (donnees, "reports_dir", lambda: self.tmp / "rapports"),

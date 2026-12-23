@@ -394,18 +394,26 @@ def homogeneisation(argv):
     """Impressions harmonisées (homogeneise_sets) : rapports/, decklist/, impression du commandant
     (config/commandants.json), presse-papier, puis le vault (sauf --no-vault)."""
     a = hs.parser().parse_args(argv)
+    dire = vm.parleur("impressions")
     # relue à chaque fois : le lanceur enchaîne les entrées dans un processus, la config a pu changer entre deux
     hs.apply_config(config.load_config())
     in_path = Path(a.deck)
     if not in_path.exists():
-        hs.error(f"Fichier introuvable : {in_path}")
+        dire("error", f"Fichier introuvable : {in_path}")
         sys.exit(1)
-    hs.afficher_config()
+    dire("muted", hs.texte_config())
     donnees.download_bulk_file(force_refresh=a.refresh)
     motif = donnees.art_search(a.illustration, refresh=a.refresh) if a.illustration else (None, None)
     oracle, alias = donnees.get_shared_index()
     res = hs.homogenise(
-        a, in_path.read_text(encoding="utf-8"), in_path.stem, oracle, alias, motif, donnees.scryfall_fuzzy_name
+        a,
+        in_path.read_text(encoding="utf-8"),
+        in_path.stem,
+        oracle,
+        alias,
+        motif,
+        donnees.scryfall_fuzzy_name,
+        dire=dire,
     )
     dest = Path(a.sortie) if a.sortie else donnees.decklist_dir()
     dest.mkdir(parents=True, exist_ok=True)
@@ -430,35 +438,40 @@ def homogeneisation(argv):
         config.set_commander(deck, res["commandants"])
     text = "\n".join(res["lignes"]) + "\n"
     donnees.ecrire_texte(path, text)  # decklist/ : jamais laissée vide ou coupée
-    hs.bilan_final(res)
+    for niveau, texte in hs.bilan_final(res):
+        dire(niveau, texte)
     if not a.sans_rapports:
-        hs.info(f"Sets choisis      : {lien(sets_path)}")
-        hs.info(f"Rapport détaillé  : {lien(report_path)}")
+        dire("info", f"Sets choisis      : {lien(sets_path)}")
+        dire("info", f"Rapport détaillé  : {lien(report_path)}")
         if res["illustration"] is not None:
-            hs.info(f"Illustration      : {lien(illus_path)}")
-    hs.info(f"Decklist à jour   : {lien(path)}")
+            dire("info", f"Illustration      : {lien(illus_path)}")
+    dire("info", f"Decklist à jour   : {lien(path)}")
     if not a.no_clipboard:
         how = presse_papier.copier(text)
         if how:
-            hs.success(
+            dire(
+                "success",
                 f"Decklist à jour copiée dans le presse-papier ({len(res['lignes'])} "
-                f"lignes, via {how}) : colle-la directement dans Moxfield."
+                f"lignes, via {how}) : colle-la directement dans Moxfield.",
             )
         else:
-            hs.warn(
-                f"Impossible de copier dans le presse-papier (aucun outil trouvé) : ouvre {path} et copie son contenu."
+            dire(
+                "warn",
+                f"Impossible de copier dans le presse-papier (aucun outil trouvé) : ouvre {path} et copie son contenu.",
             )
     if a.no_vault:
         return
     if copie:  # le deck d'entrée est inchangé ; la copie n'a pas de note dans le vault
-        hs.info("\nVault Obsidian inchangé : la liste d'entrée n'a pas été modifiée (--ecraser pour la remplacer).")
+        dire(
+            "info", "\nVault Obsidian inchangé : la liste d'entrée n'a pas été modifiée (--ecraser pour la remplacer)."
+        )
         return
-    hs.info("\nMise à jour du vault Obsidian ...")
+    dire("info", "\nMise à jour du vault Obsidian ...")
     try:
         vault.main([str(path), "--cartes", "--rulings"])
     except SystemExit as e:
         if e.code not in (None, 0):  # comme avant : decklist/ est écrite, le vault seul a échoué
-            hs.warn(f"Vault Obsidian : échec ({e.code}).")
+            dire("warn", f"Vault Obsidian : échec ({e.code}).")
 
 
 def chaine(argv):

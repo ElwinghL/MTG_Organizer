@@ -100,13 +100,13 @@ class ChoixDesSets(unittest.TestCase):
     """Effet des réglages sur l'homogénéisation (pools et set-cover)."""
 
     def setUp(self):
-        self.addCleanup(hs.build_index, {}, {})
+        self.addCleanup(hs.build_index, {}, {}, dire=lambda *_: None)
         self.addCleanup(hs.apply_config, sc.DEFAULTS)
 
     def index(self, esth, oracle, **sets):
         hs.apply_config(sc.normalise({"esthetique": esth, **sets}))
         with contextlib.redirect_stdout(io.StringIO()):
-            return hs.build_index(oracle, {})
+            return hs.build_index(oracle, {}, dire=lambda *_: None)
 
     def test_niveau_jamais_et_dernier_recours(self):
         oracle = {
@@ -153,9 +153,9 @@ class ChoixDesSets(unittest.TestCase):
         self.index({}, oracle)
         allowed = {"A": {"m20": "1", "m21": "1"}, "B": {"m20": "2", "m21": "2"}}
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(hs.choose_coverage(allowed, {})["chosen_order"], [("m21", 2)])
+            self.assertEqual(hs.choose_coverage(allowed, {}, dire=lambda *_: None)["chosen_order"], [("m21", 2)])
             self.index({"cartes": {"bordure": {"favoriser": ["borderless"]}}}, oracle)
-            self.assertEqual(hs.choose_coverage(allowed, {})["chosen_order"], [("m20", 2)])
+            self.assertEqual(hs.choose_coverage(allowed, {}, dire=lambda *_: None)["chosen_order"], [("m20", 2)])
 
     def test_favori_conditionnel_de_famille(self):
         style = impression("cmm", "9", border_color="borderless", frame_effects=["inverted"])
@@ -181,7 +181,7 @@ class ChoixDesSets(unittest.TestCase):
         self.assertEqual(primary["vase"]["cmm"], "1")
         allowed = {"Caillou": primary["caillou"], "Vase": primary["vase"]}
         with contextlib.redirect_stdout(io.StringIO()):
-            prio = hs.choose_coverage(allowed, {})["priority_coverage"]
+            prio = hs.choose_coverage(allowed, {}, dire=lambda *_: None)["priority_coverage"]
         self.assertEqual(prio, {"Caillou": "cmm", "Vase": "cmm"})  # Vase : set déjà utilisé (reuse_sets)
 
 

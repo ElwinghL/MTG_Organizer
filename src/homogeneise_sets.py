@@ -44,58 +44,12 @@ Aucune dépendance externe (urllib + json suffisent).
 """
 
 import difflib
-import os
 import re
-import sys
 from collections import Counter
 
 import esthetique as es
 import sets_config
 from scryfall_bulk import LINE_RE
-
-# ---------------------------------------------------------------------------
-# Couleurs terminal (ANSI), désactivées automatiquement si la sortie n'est
-# pas un vrai terminal (ex: redirection vers un fichier) ou si NO_COLOR est
-# défini (convention standard : https://no-color.org). Palette volontairement
-# sobre (pas de couleurs saturées/clignotantes) pour rester lisible longtemps.
-# ---------------------------------------------------------------------------
-_USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-
-
-class _C:
-    RESET = "\033[0m" if _USE_COLOR else ""
-    DIM = "\033[2m" if _USE_COLOR else ""
-    BOLD = "\033[1m" if _USE_COLOR else ""
-    CYAN = "\033[36m" if _USE_COLOR else ""  # info
-    YELLOW = "\033[33m" if _USE_COLOR else ""  # warning
-    RED = "\033[31m" if _USE_COLOR else ""  # error
-    GREEN = "\033[32m" if _USE_COLOR else ""  # succès
-
-
-def info(msg, **kw):
-    kw.setdefault("flush", True)
-    print(f"{_C.CYAN}{msg}{_C.RESET}", **kw)
-
-
-def warn(msg, **kw):
-    kw.setdefault("flush", True)
-    print(f"{_C.YELLOW}⚠ {msg}{_C.RESET}", **kw)
-
-
-def error(msg, **kw):
-    kw.setdefault("flush", True)
-    print(f"{_C.RED}✗ {msg}{_C.RESET}", **kw)
-
-
-def success(msg, **kw):
-    kw.setdefault("flush", True)
-    print(f"{_C.BOLD}{_C.GREEN}{msg}{_C.RESET}", **kw)
-
-
-def muted(msg, **kw):
-    kw.setdefault("flush", True)
-    print(f"{_C.DIM}{msg}{_C.RESET}", **kw)
-
 
 # ---------------------------------------------------------------------------
 # Réglages de l'utilisateur (config/sets_config.json), remplis par apply_config : sets favoris, déconseillés
@@ -201,7 +155,7 @@ FORCED_BASICS = {}  # nom de basique (minuscules) -> impressions du set imposé
 # ---------------------------------------------------------------------------
 
 
-def build_index(oracle, alias, motif=None):
+def build_index(oracle, alias, motif=None, *, dire):
     """Vue 'impressions' de l'index partagé (le bulk n'est parsé qu'une fois,
     par scryfall_bulk.py, pour tous les scripts). Ici on applique seulement
     NOS réglages (sets bannis, set préféré, réglages esthétiques) : instantané.
@@ -212,7 +166,7 @@ def build_index(oracle, alias, motif=None):
                    carte (rang « jamais » : aucun pool).
     motif : {(set, numéro)} de --illustration ; remplit MOTIF_OK (impressions motif retenues par les
     mêmes critères que primary) et MOTIF_REJECTED (les autres, avec la raison).
-    oracle, alias : index partagé (controleurs/donnees.py, get_shared_index)."""
+    oracle, alias : index partagé (controleurs/donnees.py, get_shared_index) ; dire(niveau, texte) : messages."""
     _ORACLE_CACHE.clear()
     _ORACLE_CACHE.update(oracle)
     ALIASES.clear()
@@ -311,15 +265,17 @@ def build_index(oracle, alias, motif=None):
                 fallback[k] = prs
                 n_kept += 1
         gardes.append((len(pool), n_kept))
-    muted(
+    dire(
+        "muted",
         "Sets bannis, dernier recours, tout dernier recours : "
         + " ; ".join(f"{n} noms, {k} sans autre option" for n, k in gardes)
-        + "."
+        + ".",
     )
-    muted(
+    dire(
+        "muted",
         f"Vue construite : {n_prints} impressions anglaises, "
         f"{n_fallback} hors du pool principal (réglages esthétiques ou sets déconseillés / bannis), "
-        f"{len(primary)} noms distincts en primary.\n"
+        f"{len(primary)} noms distincts en primary.\n",
     )
     return primary, fallback
 
@@ -525,10 +481,9 @@ def get_shared_index_cached():
     return _ORACLE_CACHE
 
 
-def choose_coverage(card_allowed, card_banned, quiet=False):
+def choose_coverage(card_allowed, card_banned, *, dire):
     """Choix du set de chaque carte : sets préférés, sets déjà utilisés, set-cover glouton, puis repli sur
-    les sets bannis. quiet : sans messages (2e calcul de --illustration, sans le motif)."""
-    _info, _warn, _muted = ((lambda *a, **k: None,) * 3) if quiet else (info, warn, muted)
+    les sets bannis. dire(niveau, texte) : messages (muet pour le 2e calcul de --illustration, sans le motif)."""
     # --- Étape prioritaire : toute carte disponible dans un set préféré
     #     (SOS/STA/SOA) y est assignée directement, avant même de lancer le
     #     set-cover général sur le reste. ---
@@ -560,9 +515,9 @@ def choose_coverage(card_allowed, card_banned, quiet=False):
 
     if priority_coverage:
         counts = Counter(priority_coverage.values())
-        _info(f"\n{len(priority_coverage)} carte(s) assignée(s) en priorité aux sets préférés :")
+        dire("info", f"\n{len(priority_coverage)} carte(s) assignée(s) en priorité aux sets préférés :")
         for set_code, n in counts.most_common():
-            _muted(f"  {set_code.upper():<6} : {n} carte(s)")
+            dire("muted", f"  {set_code.upper():<6} : {n} carte(s)")
 
     priority_coverage.update(reuse_sets(card_allowed, priority_coverage))
 
@@ -572,21 +527,21 @@ def choose_coverage(card_allowed, card_banned, quiet=False):
 
     remaining = {name: sets for name, sets in card_allowed.items() if name not in priority_coverage}
 
-    _info("\nCalcul de la combinaison minimale de sets pour le reste (set-cover glouton)...")
+    dire("info", "\nCalcul de la combinaison minimale de sets pour le reste (set-cover glouton)...")
     chosen_order, coverage = greedy_set_cover(remaining, faveur)
     coverage.update(priority_coverage)  # fusionne : préférés + reste optimisé
 
-    _info("\nSets autorisés retenus (hors préférés), par ordre de sélection :")
+    dire("info", "\nSets autorisés retenus (hors préférés), par ordre de sélection :")
     for set_code, count in chosen_order:
-        _muted(f"  {set_code.upper():<6} couvre {count} carte(s) restante(s) à ce stade")
+        dire("muted", f"  {set_code.upper():<6} couvre {count} carte(s) restante(s) à ce stade")
 
     orphans_with_banned = {name: sets for name, sets in card_banned.items() if name not in coverage and sets}
     banned_chosen_order, banned_coverage = greedy_set_cover(orphans_with_banned)
 
     if banned_coverage:
-        _warn(f"\n{len(banned_coverage)} carte(s) n'existent QUE dans un set banni -> repli accepté sur :")
+        dire("warn", f"\n{len(banned_coverage)} carte(s) n'existent QUE dans un set banni -> repli accepté sur :")
         for set_code, count in banned_chosen_order:
-            _muted(f"  {set_code.upper():<6} (seule option pour {count} carte(s))")
+            dire("muted", f"  {set_code.upper():<6} (seule option pour {count} carte(s))")
 
     fallback_used = set(banned_coverage.keys())
     for name, set_code in banned_coverage.items():
@@ -724,9 +679,9 @@ def parser():
     return ap
 
 
-def afficher_config():
-    """Réglages des sets en tête de l'homogénéisation (appelé par controleurs/deck.py, config appliquée)."""
-    muted(
+def texte_config():
+    """Réglages des sets affichés en tête de l'homogénéisation (par controleurs/deck.py, config appliquée)."""
+    return (
         "Configuration des sets (sets_config.json) : favoris "
         f"{', '.join(s.upper() for s in PREFERRED_SETS) or '—'} ; déconseillés "
         f"{', '.join(sorted(s.upper() for s in BANNED_SETS)) or '—'} ; bannis "
@@ -735,17 +690,17 @@ def afficher_config():
     )
 
 
-def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda name: None):
+def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda name: None, *, dire):
     """Homogénéise une liste (text : contenu déjà lu, stem : nom du deck pour le rapport ; a : parser()). Rend un
     dict : lignes (decklist finale, commandants retirés), commandants ([(nom, set, numéro)], 0 à 2), rapport (données,
     mis en forme par vues/texte.py dans le contrôleur), rapport_json, illustration (lignes ou None), et les décomptes du message de fin
     (bilan_final). Rien n'est écrit : controleurs/deck.py écrit rapports/, decklist/ et config/commandants.json.
     La config des sets est appliquée par l'appelant (apply_config). oracle, alias : index partagé ; motif :
     (date, {(set, numéro)}) de --illustration (donnees.art_search) ; fuzzy(nom) : nom Scryfall le plus proche
-    d'une carte introuvable, ou None (donnees.scryfall_fuzzy_name)."""
+    d'une carte introuvable, ou None (donnees.scryfall_fuzzy_name) ; dire(niveau, texte) : messages de progression."""
     commandant, illustration = a.commandant, a.illustration
     motif_date, motif = motif
-    primary_index, fallback_index = build_index(oracle, alias, motif)
+    primary_index, fallback_index = build_index(oracle, alias, motif, dire=dire)
 
     deck = parse_lines(text)
     total = len(deck)
@@ -754,11 +709,12 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
     to_query = [
         e for e in deck if e["parsed"] and e["name"].lower() not in SKIP_NAMES and e["name"].lower() not in custom_names
     ]
-    info(
+    dire(
+        "info",
         f"{total} lignes au total, {len(to_query)} cartes à traiter "
         f"(repli en dernier recours seulement : "
         f"{', '.join(sorted(s.upper() for s in BANNED_SETS))} "
-        f"+ impressions au cadre non-standard).\n"
+        f"+ impressions au cadre non-standard).\n",
     )
 
     card_allowed = {}
@@ -777,46 +733,50 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
         if (allowed or banned) and name.lower() not in primary_index and name.lower() not in fallback_index:
             real = resolve_alias(name)
             if real:
-                info(f'Renommée/alias : "{name}" → "{real}" (trouvée via un nom alternatif Scryfall)')
+                dire("info", f'Renommée/alias : "{name}" → "{real}" (trouvée via un nom alternatif Scryfall)')
         if not allowed and not banned:
             official = fuzzy(name)
             if official and official.lower() != name.lower():
-                warn(
+                dire(
+                    "warn",
                     f'Introuvable : "{name}" — Scryfall propose : '
                     f'"{official}" (ajoute {{"{name}": "{official}"}} '
-                    f"à RENAME_MAP si c'est bien la même carte)"
+                    f"à RENAME_MAP si c'est bien la même carte)",
                 )
                 continue
             suggestions = suggest_similar_names(all_index_keys, name)
             if suggestions:
-                warn(
+                dire(
+                    "warn",
                     f'Introuvable : "{name}" — as-tu voulu dire : '
                     f"{', '.join(suggestions)} ? (carte probablement "
-                    f"renommée ; ajoute-la à RENAME_MAP si oui)"
+                    f"renommée ; ajoute-la à RENAME_MAP si oui)",
                 )
             else:
-                warn(f"Introuvable dans l'index : \"{name}\" (vérifie l'orthographe exacte)")
+                dire("warn", f"Introuvable dans l'index : \"{name}\" (vérifie l'orthographe exacte)")
 
     without_motif = restricted = None
     if illustration:  # le motif passe avant la réduction des sets ; calcul sans motif pour le rapport
-        without_motif = choose_coverage(card_allowed, card_banned, quiet=True)
+        without_motif = choose_coverage(card_allowed, card_banned, dire=lambda *_: None)
         card_allowed_full = card_allowed
         card_allowed, restricted = restrict_to_motif(card_allowed, MOTIF_OK)
-        info(
+        dire(
+            "info",
             f"Illustration « {illustration} » : {len(restricted)} carte(s) du deck limitée(s) à leurs "
-            f"impressions avec ce motif.\n"
+            f"impressions avec ce motif.\n",
         )
-    res = choose_coverage(card_allowed, card_banned)
+    res = choose_coverage(card_allowed, card_banned, dire=dire)
     coverage, fallback_used = res["coverage"], res["fallback_used"]
     priority_coverage, chosen_order = res["priority_coverage"], res["chosen_order"]
     banned_chosen_order = res["banned_chosen_order"]
 
     total_covered = len(coverage)
     total_cards = len(card_allowed)
-    info(
+    dire(
+        "info",
         f"\n{total_covered}/{total_cards} cartes couvertes au total "
         f"({len(chosen_order)} set(s) autorisé(s) + "
-        f"{len(banned_chosen_order)} set(s) banni(s) en dernier recours)."
+        f"{len(banned_chosen_order)} set(s) banni(s) en dernier recours).",
     )
 
     updated_lines = []
@@ -972,23 +932,31 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
 
 
 def bilan_final(res):
-    """Message de fin (décomptes, basiques) ; les liens des fichiers écrits suivent (controleurs/deck.py)."""
-    print("\n" + "=" * 60)
-    success(
-        f"Terminé : {res['changes']} changements, {res['inchangees']} déjà optimales, "
-        f"{res['introuvables']} introuvables."
-    )
+    """Message de fin, en [(niveau, texte)] (décomptes, basiques) ; controleurs/deck.py l'affiche, puis les liens
+    des fichiers écrits."""
+    lignes = [
+        ("texte", "\n" + "=" * 60),
+        (
+            "success",
+            f"Terminé : {res['changes']} changements, {res['inchangees']} déjà optimales, "
+            f"{res['introuvables']} introuvables.",
+        ),
+    ]
     if FORCED_BASICS or res["basiques_absents"]:
-        info(
-            f"Terrains de base forcés en {LAND_FORCED_SET.upper()} : {res['basiques_changes']} ligne(s) changée(s)"
-            + (
-                f" ; sans impression {LAND_FORCED_SET.upper()} : {', '.join(sorted(res['basiques_absents']))}"
-                if res["basiques_absents"]
-                else ""
+        absents = res["basiques_absents"]
+        lignes.append(
+            (
+                "info",
+                f"Terrains de base forcés en {LAND_FORCED_SET.upper()} : {res['basiques_changes']} ligne(s) changée(s)"
+                + (f" ; sans impression {LAND_FORCED_SET.upper()} : {', '.join(sorted(absents))}" if absents else ""),
             )
         )
     else:
-        warn(
-            f"Aucun terrain de base du set {LAND_FORCED_SET.upper()} trouvé dans "
-            f"le bulk : basiques laissés inchangés (essaie --refresh)."
+        lignes.append(
+            (
+                "warn",
+                f"Aucun terrain de base du set {LAND_FORCED_SET.upper()} trouvé dans "
+                f"le bulk : basiques laissés inchangés (essaie --refresh).",
+            )
         )
+    return lignes

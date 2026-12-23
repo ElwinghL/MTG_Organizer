@@ -7,7 +7,26 @@ import sys
 from pathlib import Path
 
 USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-COULEUR = {"info": "36", "warn": "33", "error": "31;1", "success": "32", "muted": "90"}
+# niveau -> (code ANSI, préfixe) ; un style par script d'origine, gardés pour que les sorties ne changent pas ;
+# « texte » : ligne sans couleur (séparateurs, messages ordinaires).
+STYLES = {
+    "manabase": {
+        "info": ("36", ""),
+        "warn": ("33", ""),
+        "error": ("31;1", ""),
+        "success": ("32", ""),
+        "muted": ("90", ""),
+        "texte": ("", ""),
+    },
+    "impressions": {
+        "info": ("36", ""),
+        "warn": ("33", "⚠ "),
+        "error": ("31", "✗ "),
+        "success": ("1;32", ""),
+        "muted": ("2", ""),
+        "texte": ("", ""),
+    },
+}
 
 
 def couleur(code, s):
@@ -15,9 +34,19 @@ def couleur(code, s):
     return f"\033[{code}m{s}\033[0m" if USE_COLOR else s
 
 
-def dire(niveau, texte):
-    """Affiche un message d'un modèle ; niveau hors de COULEUR : KeyError (faute de frappe dans le modèle)."""
-    print(couleur(COULEUR[niveau], texte), flush=True)
+def parleur(style):
+    """Fonction dire(niveau, texte) qui affiche dans le style donné (clé de STYLES) ; niveau inconnu : KeyError
+    (faute de frappe dans le modèle)."""
+    table = STYLES[style]
+
+    def dire(niveau, texte):
+        code, prefixe = table[niveau]
+        print(couleur(code, prefixe + texte) if code else prefixe + texte, flush=True)
+
+    return dire
+
+
+dire = parleur("manabase")
 
 
 def lien(chemin):
