@@ -423,8 +423,10 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
                 [
                     (
                         "class:foot",
-                        " Entrée = suivant / lancer · Maj+Tab = précédent · Tab = complétion"
-                        " · PgUp/PgDn ou molette = défiler l'aide · F5 = lancer · Échap = accueil ",
+                        (
+                            " Entrée = suivant / lancer · Maj+Tab = précédent · Tab = complétion"
+                            " · PgUp/PgDn ou molette = défiler l'aide · F5 = lancer · Échap = accueil "
+                        ),
                     )
                 ]
             )

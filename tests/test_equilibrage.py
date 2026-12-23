@@ -273,13 +273,17 @@ class CategoriesSansFourchette(unittest.TestCase):
                 "clones",
             ),
             "Stock Up": (
-                "Look at the top five cards of your library. Put two of them into your hand and the "
-                "rest on the bottom of your library in any order.",
+                (
+                    "Look at the top five cards of your library. Put two of them into your hand and the "
+                    "rest on the bottom of your library in any order."
+                ),
                 "selection",
             ),
             "Deflecting Swat": (
-                "If you control a commander, you may cast this spell without paying its mana "
-                "cost.\nYou may choose new targets for target spell or ability.",
+                (
+                    "If you control a commander, you may cast this spell without paying its mana "
+                    "cost.\nYou may choose new targets for target spell or ability."
+                ),
                 "gratuit",
             ),
             "Ephemerate": (
@@ -296,8 +300,10 @@ class CategoriesSansFourchette(unittest.TestCase):
             "Lightning Greaves": ("Equipped creature has shroud and haste.\nEquip {0}", "voltron"),
             "Insurrection": ("Untap all creatures and gain control of them until end of turn.", "vol"),
             "Panharmonicon": (
-                "If an artifact or creature entering causes a triggered ability of a permanent you "
-                "control to trigger, that ability triggers an additional time.",
+                (
+                    "If an artifact or creature entering causes a triggered ability of a permanent you "
+                    "control to trigger, that ability triggers an additional time."
+                ),
                 "doubleurs",
             ),
             "Veyran": ("Whenever you cast an instant or sorcery spell, scry 1.", "spells"),

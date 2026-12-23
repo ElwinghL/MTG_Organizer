@@ -78,8 +78,10 @@ def tts_block(identity, commanders, cards, find, urls, moxfield=None, stem=None,
         url = urls.get(key)
         if not url:
             L += [
-                f"**{label}** : _aucune URL pour ce deck ni pour l'identité « {identity or '?'} » "
-                "dans config/tts.json_",
+                (
+                    f"**{label}** : _aucune URL pour ce deck ni pour l'identité « {identity or '?'} » "
+                    "dans config/tts.json_"
+                ),
                 "",
             ]
             continue
@@ -129,12 +131,14 @@ def synth_manabase(data):
         f"- Identité : {' '.join(r['identite']) or 'aucune'}"
         + (f" · commandant : {data['commandant']}" if data.get("commandant") else ""),
         f"- Score (sorts jouables à la courbe) : {pct(x['score_avant'])} → {pct(x['score_apres'])}",
-        f"- Terrains : {v['terrains']} ({v['basiques']} basiques), conseillé ~{v['terrains_conseilles']} · "
-        f"cailloux / créatures de mana : {v['cailloux']}"
-        f"{', Leyline of the Guildpact ×' + str(v['leyline']) if v['leyline'] else ''}"
-        f"{', médaillons ×' + str(v['medaillons_qte']) + ' (' + ', '.join(v['medaillons']) + ')' if v['medaillons'] else ''}"
-        f" · MV moyenne {v['mv_moyenne']:.2f} · "
-        f"ramp / pioche à bas coût : {v['ramp']}",
+        (
+            f"- Terrains : {v['terrains']} ({v['basiques']} basiques), conseillé ~{v['terrains_conseilles']} · "
+            f"cailloux / créatures de mana : {v['cailloux']}"
+            f"{', Leyline of the Guildpact ×' + str(v['leyline']) if v['leyline'] else ''}"
+            f"{', médaillons ×' + str(v['medaillons_qte']) + ' (' + ', '.join(v['medaillons']) + ')' if v['medaillons'] else ''}"
+            f" · MV moyenne {v['mv_moyenne']:.2f} · "
+            f"ramp / pioche à bas coût : {v['ramp']}"
+        ),
         f"- Taille du deck : {t['cartes']} / {t['cible']}",
         "",
     ]
@@ -270,8 +274,10 @@ def report_note(stem, manabase=None, sets=None, old_manabase=False, old_sets=Fal
             "",
             "# Impressions (sets)",
             "",
-            "_Rapport d'impressions à régénérer : relancer l'homogénéisation sur ce deck "
-            f"(le vault lit `rapports/{stem}.manabase_proposee.homogeneisation.json`)._\n",
+            (
+                "_Rapport d'impressions à régénérer : relancer l'homogénéisation sur ce deck "
+                f"(le vault lit `rapports/{stem}.manabase_proposee.homogeneisation.json`)._\n"
+            ),
         ]
     return "\n".join(body)
 
@@ -346,8 +352,10 @@ def deck_note(
     L += ["## Options utilisées", ""]
     if not hist:
         L += [
-            "_Aucun lancement enregistré pour ce deck (lance-le depuis le lanceur : "
-            "chaque exécution est historisée dans `vault/.historique.jsonl`)._",
+            (
+                "_Aucun lancement enregistré pour ce deck (lance-le depuis le lanceur : "
+                "chaque exécution est historisée dans `vault/.historique.jsonl`)._"
+            ),
             "",
         ]
     else:
@@ -433,8 +441,10 @@ def card_note(c, decks, side_decks, all_kw, played, pindex, rulings=None, in_cod
             L += [" ".join(arts), ""]
         top = Counter(played.values()).most_common(1)
         L += [
-            f"[Scryfall + rulings]({scry_url(c, *top[0][0]) if top else scry_url(c)}) · "
-            f"[EDHREC]({edhrec_url(c['name'])})",
+            (
+                f"[Scryfall + rulings]({scry_url(c, *top[0][0]) if top else scry_url(c)}) · "
+                f"[EDHREC]({edhrec_url(c['name'])})"
+            ),
             "",
         ]
         if c.get("salt") is not None:
@@ -731,8 +741,10 @@ def keyword_notes(kw_cards, kw_decks, with_cards, cr=None):
             "",
             f"# {k}",
             "",
-            f"[Cartes avec ce mot-clé (Scryfall)](https://scryfall.com/search?q={q}) · "
-            f"[EDHREC](https://edhrec.com/search?q={urllib.parse.quote(k)})",
+            (
+                f"[Cartes avec ce mot-clé (Scryfall)](https://scryfall.com/search?q={q}) · "
+                f"[EDHREC](https://edhrec.com/search?q={urllib.parse.quote(k)})"
+            ),
             "",
             "## Règle",
             "",

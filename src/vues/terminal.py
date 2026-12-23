@@ -561,8 +561,10 @@ def choose_categories(rows, pt_input=None, pt_output=None, deck="", msg=""):
         out = [
             (
                 "",
-                "↑↓ naviguer  Espace prise en compte oui/non (une catégorie décochée : ni ajout ni retrait pour elle)  "
-                "Entrée valider et passer aux suggestions  Échap garder le choix actuel",
+                (
+                    "↑↓ naviguer  Espace prise en compte oui/non (une catégorie décochée : ni ajout ni retrait pour elle)  "
+                    "Entrée valider et passer aux suggestions  Échap garder le choix actuel"
+                ),
             )
         ]
         return out + ([("fg:ansired", "\n" + msg)] if msg else [])
@@ -635,9 +637,11 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
         out = [
             (
                 "",
-                "↑↓ naviguer  Espace retirer  c cœur oui/non  → Scryfall  "
-                "Entrée suivant (suggestions si des cartes sont retirées, sinon fin)  "
-                "Échap sortir en gardant les choix validés",
+                (
+                    "↑↓ naviguer  Espace retirer  c cœur oui/non  → Scryfall  "
+                    "Entrée suivant (suggestions si des cartes sont retirées, sinon fin)  "
+                    "Échap sortir en gardant les choix validés"
+                ),
             )
         ]
         if st["msg"]:

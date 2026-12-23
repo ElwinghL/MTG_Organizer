@@ -116,8 +116,10 @@ def accueil(session, infos, pt_input=None, pt_output=None):
                 [
                     (
                         "class:foot",
-                        " ↑↓ choisir · Entrée ouvrir · n nouveau deck · o outils · Échap quitter · * en cours (pas encore dans "
-                        "decklist/) ",
+                        (
+                            " ↑↓ choisir · Entrée ouvrir · n nouveau deck · o outils · Échap quitter · * en cours (pas encore dans "
+                            "decklist/) "
+                        ),
                     )
                 ]
             )
@@ -247,8 +249,10 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
                 [
                     (
                         "class:foot",
-                        " Tab complétion (hors champ : suivant) · ↑↓ champs · Entrée enregistrer le champ · "
-                        "lettre : action (zone Actions) · Échap accueil ",
+                        (
+                            " Tab complétion (hors champ : suivant) · ↑↓ champs · Entrée enregistrer le champ · "
+                            "lettre : action (zone Actions) · Échap accueil "
+                        ),
                     )
                 ]
             )
@@ -436,8 +440,10 @@ def nouveau(aides, message="", pt_input=None, pt_output=None):
                         [
                             (
                                 "class:foot",
-                                " Entrée valider · Tab complétion (commandant, « A ; B » pour deux partenaires) · "
-                                "Échap accueil ",
+                                (
+                                    " Entrée valider · Tab complétion (commandant, « A ; B » pour deux partenaires) · "
+                                    "Échap accueil "
+                                ),
                             )
                         ]
                     )
@@ -585,8 +591,10 @@ def ajout(session, pt_input=None, pt_output=None):
                         [
                             (
                                 "class:foot",
-                                " lettres : filtre · ↑↓ choisir · Tab changer de liste · Entrée ajouter · Suppr retirer · "
-                                "Échap fiche ",
+                                (
+                                    " lettres : filtre · ↑↓ choisir · Tab changer de liste · Entrée ajouter · Suppr retirer · "
+                                    "Échap fiche "
+                                ),
                             )
                         ]
                     )
