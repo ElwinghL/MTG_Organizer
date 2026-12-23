@@ -68,7 +68,7 @@ RULEBREAKERS = {
     # [[Cartes/Byode, Inverse Sun]] : cartes Universes Beyond de toute identité (sans le mot Rulebreaker)
     "Byode, Inverse Sun": _universes_beyond,
     # [[Cartes/Whtz, the Bibliophile]] : Rulebreaker, pas de taille maximale ; aucune carte hors identité
-    "Whtz, the Bibliophile": lambda c: False,
+    "Whtz, the Bibliophile": lambda _c: False,
 }
 
 # Cartes qui brisent une règle du JEU (pas de la construction) : signalées dans le vault, aucun effet sur les
