@@ -183,3 +183,37 @@ class ChoixDesSets(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             prio = hs.choose_coverage(allowed, {})["priority_coverage"]
         self.assertEqual(prio, {"Caillou": "cmm", "Vase": "cmm"})  # Vase : set déjà utilisé (reuse_sets)
+
+
+class Reglage(unittest.TestCase):
+    """Écran de réglage (page d'aperçu) : une valeur change de niveau, les autres réglages restent."""
+
+    def test_valeur_deplacee_puis_retiree(self):
+        esth = es.normalise({"cartes": {"bordure": {"second": ["white", "gold"]}, "cadre": {"jamais": ["future"]}}})
+        esth = es.regler(esth, "cartes", "bordure", "white", "ecarter")
+        self.assertEqual(esth["cartes"]["bordure"], {"second": ["gold"], "ecarter": ["white"]})
+        esth = es.regler(esth, "cartes", "bordure", "gold", None)
+        esth = es.regler(esth, "cartes", "bordure", "white", None)
+        self.assertEqual(esth, {"cartes": {"cadre": {"jamais": ["future"]}}})
+        self.assertEqual(
+            es.regler({}, "basiques", "full_art", "oui", "accepter"), {"basiques": {"full_art": {"accepter": ["oui"]}}}
+        )
+
+    def test_garde_favoris_et_sets_de_la_famille(self):
+        esth = es.normalise({"cailloux": {"favoris": ["plst", "*"], "sets": {"plst": {"cadre": {"accepter": ["*"]}}}}})
+        esth = es.regler(esth, "cailloux", "bordure", "white", "second")
+        self.assertEqual(esth["cailloux"]["favoris"], ["plst", "*"])
+        self.assertIn("sets", esth["cailloux"])
+
+    def test_reglage_inconnu_refuse(self):
+        for args in (
+            ("sorts", "bordure", "x", None),
+            ("cartes", "couleur", "x", None),
+            ("cartes", "bordure", "x", "adorer"),
+        ):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                es.regler({}, *args)
+
+    def test_valeurs_connues(self):
+        v = es.valeurs_connues({"x": {"prints": [impression("m21", "1", frame_effects=["legendary"])]}})
+        self.assertEqual((v["cadre"], v["effets"], v["foil_seul"]), (["2015"], ["legendary"], ["non", "oui"]))

@@ -196,3 +196,37 @@ class Regles:
             isinstance(e, dict) and p.get("set") in e["sets"] and all(v in CRITERES[c](p) for c, v in e["si"].items())
             for e in self.favoris(fam)
         )
+
+
+def regler(esth, fam, crit, valeur, niveau):
+    """Copie de esth où la valeur du critère a ce niveau dans cette famille (niveau None : plus citée, elle hérite
+    de la famille parente). Une liste ou un critère vidé disparaît. Résultat validé par normalise."""
+    if fam not in FAMILLES or crit not in CRITERES or (niveau is not None and niveau not in NIVEAUX):
+        raise ValueError(f"réglage inconnu : {fam} / {crit} / {niveau}")
+    valeur = _texte(valeur, "valeur")
+    out = {f: dict(r) for f, r in esth.items()}
+    niveaux = {n: [v for v in vals if v != valeur] for n, vals in out.get(fam, {}).get(crit, {}).items()}
+    if niveau:
+        niveaux.setdefault(niveau, []).append(valeur)
+    niveaux = {n: vals for n, vals in niveaux.items() if vals}
+    famille_ = out.setdefault(fam, {})
+    if niveaux:
+        famille_[crit] = niveaux
+    else:
+        famille_.pop(crit, None)
+    if not famille_:
+        del out[fam]
+    return normalise(out)
+
+
+def valeurs_connues(oracle):
+    """{critère: valeurs triées} rencontrées dans les impressions de l'index (pour l'écran de réglage)."""
+    out = {c: set() for c in CRITERES}
+    for info in oracle.values():
+        for p in info.get("prints", ()):
+            for c, f in CRITERES.items():
+                out[c].update(v for v in f(p) if v)
+    return {
+        c: sorted(v | ({"oui", "non"} if c in ("full_art", "textless", "foil_seul", "numerique") else set()))
+        for c, v in out.items()
+    }

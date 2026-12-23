@@ -31,3 +31,10 @@ button:hover{background:#444}
 .pr img{width:122px;height:170px;border-radius:6px;border:3px solid #555;display:block}
 .pr.ok img{border-color:#3fb950} .pr.mid img{border-color:#e3a008} .pr.bad img{border-color:#f85149;opacity:.8}
 .pr.cur img{outline:3px solid #8ab4f8} .pr .lbl{color:#aaa}
+.fam{flex-basis:100%} .fam .sec small{color:#777;font-weight:400}
+.crit{margin:4px 0;padding:4px 8px;background:#26292e;border-radius:6px} .crit summary{cursor:pointer;font-size:13px}
+.crit summary small{color:#999} .vals{display:flex;flex-wrap:wrap;gap:6px;padding:6px 0}
+.val{font-size:12px;padding:2px 6px;border-radius:5px;border-left:4px solid #555;background:#1d1f23;display:flex;gap:4px;align-items:center}
+.val select{background:#333;color:#ddd;border:1px solid #555;border-radius:4px;font-size:11px}
+.n-favoriser{border-color:#ffd700} .n-accepter{border-color:#3fb950} .n-second{border-color:#e3a008}
+.n-ecarter,.n-dernier{border-color:#f85149} .n-jamais{border-color:#000;opacity:.7}

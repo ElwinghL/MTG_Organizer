@@ -139,7 +139,7 @@ Avec `--interactif` (lanceur, `lanceur.py relance --interactif`, à chaque passa
 
 #### Réglages esthétiques des impressions
 
-Clé `esthetique` de `config/sets_config.json`, à modifier à la main pour l'instant (un JSON invalide, une famille, un critère ou un niveau inconnu arrête les scripts avec un message). Pour chaque **critère**, une liste de valeurs par **niveau** ; une valeur non citée est acceptée, `"*"` vaut pour toutes les valeurs non citées :
+Clé `esthetique` de `config/sets_config.json`, réglée dans la page d'aperçu (entrée `apercu`, choix « Réglages esthétiques » dans la liste des decks : une liste déroulante par valeur connue de chaque critère, par famille) ou à la main ; `favoris` et `sets` des familles se règlent seulement à la main (un JSON invalide, une famille, un critère ou un niveau inconnu arrête les scripts avec un message). Pour chaque **critère**, une liste de valeurs par **niveau** ; une valeur non citée est acceptée, `"*"` vaut pour toutes les valeurs non citées :
 
 | Niveau | Effet |
 | --- | --- |
@@ -273,7 +273,7 @@ Le dossier est lu en place : une modification de l'extension s'applique au recha
 
 | Entrée | Rôle |
 |---|---|
-| `apercu` | Page locale des impressions d'un deck, en deux colonnes (deck à gauche, choix à droite) : origine de chaque impression (choisie, forcée, préférée, algo), choix d'une autre impression pour tous les decks (celle du commandant va dans `config/commandants.json`), ★ favori / neutre / ⚠ déconseillé / ⛔ banni par set. Mode « Jetons » : forcer l'impression d'un jeton sur tous les decks, ou laisser le choix automatique |
+| `apercu` | Page locale des impressions d'un deck, en deux colonnes (deck à gauche, choix à droite) : origine de chaque impression (choisie, forcée, préférée, algo), choix d'une autre impression pour tous les decks (celle du commandant va dans `config/commandants.json`), ★ favori / neutre / ⚠ déconseillé / ⛔ banni par set. Mode « Jetons » : forcer l'impression d'un jeton sur tous les decks, ou laisser le choix automatique. Mode « Réglages esthétiques » : niveau de chaque valeur des critères, par famille (voir [Réglages esthétiques](#réglages-esthétiques-des-impressions)) |
 | `chaine` | Enchaîne manabase, équilibrage, impressions et vault (voir [La chaîne principale](#la-chaîne-principale)) |
 | `equilibrage` | Comptes par fonction et retraits / ajouts proposés (voir [Équilibrage du deck](#équilibrage-du-deck)) |
 | `tts` | Copie le dos de carte d'un deck, puis, à chaque Entrée, sa liste pour l'importeur de Tabletop Simulator et la commande `playmat` |

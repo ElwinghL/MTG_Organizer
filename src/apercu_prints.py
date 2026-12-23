@@ -150,3 +150,9 @@ def deck_page(deck, cards, pindex, cfg, commanders=(), side=frozenset(), tokens=
         for key, name, s, n in tokens
     ]
     return {"deck": deck.stem, "sections": sections, "jetons": jetons}
+
+
+def page_esthetique(cfg, valeurs):
+    """Écran des réglages esthétiques : niveaux, familles (et leur parente), valeurs connues de chaque critère
+    (esthetique.valeurs_connues) et réglages actuels de l'utilisateur."""
+    return {"niveaux": list(es.NIVEAUX), "familles": es.FAMILLES, "criteres": valeurs, "reglages": cfg["esthetique"]}

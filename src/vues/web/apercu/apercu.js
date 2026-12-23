@@ -3,6 +3,7 @@
 "use strict";
 
 const JETONS = "__jetons__";
+const REGLAGES = "__reglages__";
 let S = null;           // session : {token, premier, decks, etats, origines}
 let DECK = null;        // deck affiché (null en mode Jetons)
 let current = null;     // tuile dont le panneau est ouvert
@@ -86,6 +87,80 @@ async function pageJetons() {
         const note = j.variantes ? " · " + j.variantes + " impressions selon le deck" : "";
         g.append(tuileJeton(j, j.decks.length + " deck(s)" + note, j.decks.join(", ")));
     }
+}
+
+// Niveau donné à une valeur par la famille elle-même, ou null
+function niveauPropre(reglages, fam, crit, v) {
+    const niveaux = (reglages[fam] || {})[crit] || {};
+    return Object.keys(niveaux).find(n => niveaux[n].includes(v)) || null;
+}
+
+// Niveau qui s'applique sans réglage propre de la valeur, comme esthetique.Regles.niveau : la valeur dans les
+// familles parentes (la plus proche d'abord), sinon « * » dans la famille puis ses parentes ; null : acceptée
+function niveauHerite(E, fam, crit, v) {
+    const chaine = [];
+    for (let f = fam; f; f = E.familles[f]) chaine.push(f);
+    for (const [val, familles] of [[v, chaine.slice(1)], ["*", chaine]]) {
+        if (val === "*" && v === "*") continue;
+        for (const f of familles) {
+            const n = niveauPropre(E.reglages, f, crit, val);
+            if (n) return n + " (" + (val === "*" ? "* " : "") + f + ")";
+        }
+    }
+    return null;
+}
+
+// Écran des réglages esthétiques : une liste déroulante par valeur connue de chaque critère, par famille
+function rendreReglages(E) {
+    const g = document.getElementById("grille");
+    const haut = g.scrollTop;
+    // blocs ouverts par l'utilisateur : restent ouverts après un changement
+    const ouverts = new Set([...g.querySelectorAll("details.crit[open]")].map(d => d.dataset.cle));
+    g.replaceChildren(el("p", { class: "intro" }, "Réglages esthétiques (config/sets_config.json, « esthetique ») : ",
+        "pour chaque valeur, son niveau dans la famille ; « — » : celui de la famille parente, sinon accepté. ",
+        "Effet à la prochaine homogénéisation. Les favoris et réglages par set des familles se règlent dans le fichier."));
+    for (const fam of Object.keys(E.familles)) {
+        const parente = E.familles[fam];
+        const bloc = el("div", { class: "fam" }, el("h2", { class: "sec" }, fam, parente && el("small", null,
+            " hérite de " + parente)));
+        for (const [crit, valeurs] of Object.entries(E.criteres)) {
+            const propres = (E.reglages[fam] || {})[crit];
+            const cle = fam + "/" + crit;
+            const det = el("details", { class: "crit", "data-cle": cle, open: propres || ouverts.has(cle) ? "" : null },
+                el("summary", null, crit,
+                propres && el("small", null, " · " + Object.entries(propres).map(([n, v]) => n + " : " +
+                    v.join(", ")).join(" ; "))));
+            const vals = valeurs.includes("*") ? valeurs : ["*", ...valeurs];
+            det.append(el("div", { class: "vals" }, ...vals.map(v => {
+                const propre = niveauPropre(E.reglages, fam, crit, v), herite = niveauHerite(E, fam, crit, v);
+                const select = el("select", { "data-fam": fam, "data-crit": crit, "data-val": v },
+                    el("option", { value: "" }, "— " + (herite || "accepter")),
+                    ...E.niveaux.map(n => el("option", { selected: n === propre }, n)));
+                const effectif = (propre || herite || "accepter").split(" ")[0];
+                return el("label", { class: "val n-" + effectif }, v === "*" ? "* (autres)" : v, select);
+            })));
+            bloc.append(det);
+        }
+        g.append(bloc);
+    }
+    g.scrollTop = haut;
+}
+
+async function pageReglages() {
+    document.title = "Impressions : réglages esthétiques";
+    const E = await api("/api/esthetique");
+    rendreReglages(E);
+    document.getElementById("grille").addEventListener("change", async e => {
+        const s = e.target.closest("select[data-fam]");
+        if (!s) return;
+        try {
+            E.reglages = await api("/api/esthetique", { famille: s.dataset.fam, critere: s.dataset.crit,
+                valeur: s.dataset.val, niveau: s.value || null });
+            msg(s.dataset.fam + " · " + s.dataset.crit + " · " + s.dataset.val + " → " + (s.value || "hérité") +
+                " (enregistré ; effet à la prochaine homogénéisation)");
+        } catch (err) { msg("Erreur : " + err.message); }
+        rendreReglages(E);
+    });
 }
 
 async function showPrints(tile) {
@@ -176,16 +251,19 @@ async function init() {
         return;
     }
     const q = new URLSearchParams(location.search);
-    const jetons = q.get("mode") === "jetons";
-    DECK = jetons ? null : (q.get("deck") || S.premier);
+    const mode = q.get("mode");
+    const jetons = mode === "jetons", reglages = mode === "reglages";
+    DECK = jetons || reglages ? null : (q.get("deck") || S.premier);
     const select = document.getElementById("deck");
     select.append(...S.decks.map(d => el("option", { selected: d === DECK }, d)),
-        el("option", { value: JETONS, selected: jetons }, "Jetons (tous les decks)"));
+        el("option", { value: JETONS, selected: jetons }, "Jetons (tous les decks)"),
+        el("option", { value: REGLAGES, selected: reglages }, "Réglages esthétiques"));
     select.addEventListener("change", e => {
-        location = e.target.value === JETONS ? "/?mode=jetons" : "/?deck=" + encodeURIComponent(e.target.value);
+        const v = e.target.value;
+        location = v === JETONS ? "/?mode=jetons" : v === REGLAGES ? "/?mode=reglages" : "/?deck=" + encodeURIComponent(v);
     });
     try {
-        await (jetons ? pageJetons() : pageDeck(DECK));
+        await (jetons ? pageJetons() : reglages ? pageReglages() : pageDeck(DECK));
     } catch (e) { msg("Erreur : " + e.message); }
 }
 

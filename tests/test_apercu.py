@@ -309,6 +309,22 @@ class Serveur(unittest.TestCase):
         self.assertEqual(self.post("/api/set", {"set": "STA", "state": "favori"})[0], 200)
         self.assertIn("sta", json.loads(self.cfg.read_text(encoding="utf-8"))["favoris"])
 
+    def test_reglages_esthetiques(self):
+        page = json.loads(self.req("GET", "/api/esthetique", token=self.token)[1])
+        self.assertEqual((page["reglages"], page["criteres"]["numerique"]), (sc.DEFAULTS["esthetique"], ["non", "oui"]))
+        for body in (
+            {"famille": "sorts", "critere": "bordure", "valeur": "black", "niveau": "accepter"},
+            {"famille": "cartes", "critere": "bordure", "valeur": "black", "niveau": "adorer"},
+            {"famille": "cartes", "critere": "bordure", "valeur": "black"},
+        ):
+            self.assertEqual(self.post("/api/esthetique", body)[0], 400, body)
+        self.assertFalse(self.cfg.exists())
+        body = {"famille": "terrains", "critere": "bordure", "valeur": "Borderless", "niveau": "ecarter"}
+        self.assertEqual(self.post("/api/esthetique", body)[0], 200)
+        esth = json.loads(self.cfg.read_text(encoding="utf-8"))["esthetique"]
+        self.assertEqual(esth["terrains"], {"bordure": {"ecarter": ["borderless"]}})
+        self.assertEqual(esth["cartes"], sc.DEFAULTS["esthetique"]["cartes"])  # le reste est gardé
+
     def test_jeton(self):
         for body in ({"key": "z"}, {"key": "k", "set": "tsnc", "num": "1"}):
             self.assertEqual(self.post("/api/token", body)[0], 400, body)

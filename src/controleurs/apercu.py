@@ -133,6 +133,12 @@ def make_server(first, find, pindex, port, tok):
     lock = threading.Lock()
 
     oracle = tok[0]
+    valeurs = []  # valeurs connues des critères esthétiques : calculées au premier affichage de l'écran
+
+    def valeurs_connues():
+        if not valeurs:
+            valeurs.append(es.valeurs_connues(oracle))
+        return valeurs[0]
 
     def deck_commanders(deck):
         return cv.deck_commander(deck.stem, None, cv.last_manabase_cmd(deck), oracle, find)[0]
@@ -197,6 +203,8 @@ def make_server(first, find, pindex, port, tok):
                 )
             if u.path.startswith("/api/") and self.headers.get("X-Token") != token:
                 return self._send(403, "refusé", "text/plain")
+            if u.path == "/api/esthetique":
+                return self._json(ap.page_esthetique(config.load_config(), valeurs_connues()))
             if u.path == "/api/jetons":
                 cfg = config.load_config()
                 regles = es.Regles(cfg["esthetique"])
@@ -269,6 +277,15 @@ def make_server(first, find, pindex, port, tok):
                         sc.set_state(cfg, code, state)
                         config.save_config(cfg)
                     return self._send(200, "{}", "application/json")
+                if self.path == "/api/esthetique":
+                    niveau = data["niveau"]
+                    with lock:
+                        cfg = config.load_config()
+                        cfg["esthetique"] = es.regler(
+                            cfg["esthetique"], str(data["famille"]), str(data["critere"]), str(data["valeur"]), niveau
+                        )
+                        config.save_config(cfg)
+                    return self._json(cfg["esthetique"])
                 if self.path == "/api/token":
                     key, tprints = str(data["key"]), tok[2]
                     if key not in tprints:
