@@ -64,8 +64,8 @@ extend-ignore-names = ["L", "N", "K"]
     "SLF001",  # les tests lisent l'état interne des modules testés
     "E402",    # import aide (chemin de src/) avant les modules testés
 ]
-"src/controleurs/deck.py" = [
-    "BLE001",  # chaîne de plusieurs decks : un bug sur un deck est affiché (trace) et le deck suivant est traité
+"src/controleurs/relance.py" = [
+    "BLE001",  # relance de plusieurs decks : un bug sur un deck est affiché (trace) et le deck suivant est traité
 ]
 "src/controleurs/donnees.py" = [
     "BLE001",  # diagnostic (--diagnostic) : chaque sonde rapporte toute erreur au lieu d'arrêter les suivantes

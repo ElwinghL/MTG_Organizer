@@ -5,14 +5,14 @@ Aucun fichier de src/ ne se lance seul ; chaque entrée prend la liste des optio
 import equilibrage as eq
 import homogeneise_sets as hs
 import manabase as mb
-from controleurs import apercu, deck, doc, donnees, outils, tts, vault
+from controleurs import apercu, deck, doc, donnees, outils, relance, tts, vault
 
 ENTREES = {
     "chaine": deck.chaine,
     "manabase": deck.manabase,
     "equilibrage": deck.equilibrage,
     "homogeneise": deck.homogeneisation,
-    "relance": deck.relance,
+    "relance": relance.relance,
     "vault": vault.main,
     "tts": tts.main,
     "sets": outils.sets,
@@ -30,7 +30,7 @@ PARSEURS = {
     "manabase": mb.parser,
     "equilibrage": eq.parser,
     "homogeneise": hs.parser,
-    "relance": deck.relance_parser,
+    "relance": relance.parser,
     "vault": vault.parser,
     "tts": tts.parser,
     "sets": outils.sets_parser,

@@ -1187,16 +1187,19 @@ class Chaine(unittest.TestCase):
 
 
 class RelanceTousEtLanceur(unittest.TestCase):
-    def test_relance_tous_interactif_par_defaut(self):
-        from controleurs import deck as rt
+    def test_relance_tous_sans_ecrans_par_defaut(self):
+        from controleurs import relance as rt
 
-        cmd = rt.deck_command(Path("decklist/X.txt"), ["--landfall"], False)
-        self.assertEqual(cmd, ["decklist/X.txt", "--landfall", "--no-clipboard", "--interactif"])
+        cmd = rt.deck_command(Path("decklist/X.txt"), ["--gate"], interactif=False, sans_equilibrage=False)
+        self.assertEqual(cmd, ["decklist/X.txt", "--gate", "--no-clipboard"])
 
-    def test_relance_tous_sans_equilibrage(self):
-        from controleurs import deck as rt
+    def test_relance_tous_ecrans_ou_sans_equilibrage(self):
+        from controleurs import relance as rt
 
-        self.assertEqual(rt.deck_command(Path("decklist/X.txt"), [], True)[-1], "--sans-equilibrage")
+        self.assertEqual(
+            rt.deck_command(Path("X.txt"), [], interactif=True, sans_equilibrage=True)[-2:],
+            ["--sans-equilibrage", "--interactif"],
+        )
 
     def test_options_d_historique_ignorees(self):
         from controleurs import deck as rt

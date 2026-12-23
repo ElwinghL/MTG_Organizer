@@ -168,6 +168,14 @@ def commanders(cards, alias, text):
         sys.exit(str(e))
 
 
+def commandants_de_la_chaine(path, argv):
+    """Commandants d'un deck comme la chaîne les lit (relance) : --commander des options, sinon celui de la liste."""
+    a, _ = chaine_parser().parse_known_args([str(path), *argv])
+    oracle, alias = donnees.get_shared_index()
+    cards = _cards(oracle)
+    return commanders(cards, alias, a.commander or commander_from_list(path, cards, alias))
+
+
 def commander_option(cmds):
     """Valeur de --commandant (homogénéisation) : « A », ou « A ; B » pour des partenaires."""
     return ["--commandant", " ; ".join(m["name"] for m in cmds)] if cmds else []
@@ -278,8 +286,6 @@ class EqStore:
     def memoriser_categories(stem, sans) -> str | None:
         """Catégories désactivées à l'écran : écrites dans la fiche du deck (config/decks.json), relues par
         l'atelier et la relance ; rend un message si le deck n'a pas de fiche."""
-        import fiche
-
         decks = config.load_decks()
         if stem not in decks:
             return f"{stem} n'a pas de fiche (config/decks.json) : catégories valables pour ce lancement seulement."
@@ -489,14 +495,21 @@ def chaine(argv):
     if a.no_homogeneise:
         print("Les cartes ajoutées n'ont pas de set : lance l'homogénéisation pour harmoniser les impressions.")
         return 0
-    print(f"\nHomogénéisation des impressions ({prop.name}) ...\n", flush=True)
-    homogeneisation(
-        [str(prop), "--nom", deck.name]
-        + commander_option(cmds)
-        + (["--no-clipboard"] if a.no_clipboard else [])
-        + (["--no-vault"] if a.no_vault else [])
-    )
+    impressions(prop, deck.name, cmds, no_clipboard=a.no_clipboard, no_vault=a.no_vault)
     return 0
+
+
+def impressions(source, nom, cmds, *, no_clipboard, no_vault, ecraser=False):
+    """Dernière étape de la chaîne (et de la relance) : impressions de source vers decklist/<nom>, puis le vault sauf
+    no_vault. ecraser : source est decklist/<nom> elle-même (relance --impressions), réécrite sur place."""
+    print(f"\nHomogénéisation des impressions ({Path(source).name}) ...\n", flush=True)
+    homogeneisation(
+        [str(source), "--nom", nom]
+        + (["--ecraser"] if ecraser else [])
+        + commander_option(cmds)
+        + (["--no-clipboard"] if no_clipboard else [])
+        + (["--no-vault"] if no_vault else [])
+    )
 
 
 # --- Relance de tous les decks de decklist/ ---------------------------------------------------------------------
@@ -509,21 +522,6 @@ DROP = {
     "--interactif",
     "--sans-equilibrage",  # équilibrage : décidé par --sans-equilibrage ici
 }
-RELANCE_DOC = """Relance la chaîne complète (manabase -> équilibrage -> impressions -> vault Obsidian) sur TOUS les
-decks de decklist/.
-
-Pour chaque deck, reprend les options de sa fiche (config/decks.json : commandant, buts, --gate, --sans-basiques...,
-réglés dans l'atelier). Un deck sans fiche reprend celles de son dernier lancement (vault/.historique.jsonl), sinon
-aucune (le commandant est alors déduit par la manabase) ; signalé dans la liste. Sans config/decks.json : arrêt.
-
-  --seulement / --sauf   filtre sur le nom du deck (sans .txt, sous-chaîne, insensible à la casse)
-  --dry                  affiche les commandes sans rien lancer
-  --opts "..."           options ajoutées à TOUS les decks (ex. "--sans-degats")
-  --stop                 s'arrête au premier échec (défaut : continue et récapitule)
-  --sans-equilibrage     saute l'équilibrage et tous les écrans ; sinon, pour chaque deck, terrains puis
-                         retraits / ajouts à cocher (Échap : aucun)
-Le presse-papier n'est jamais touché ; l'historique est complété à chaque relance.
-"""
 # entrées du lanceur qui portent les options d'un deck : nom d'entrée (historique récent) ou script (avant)
 _DECK_ENTRIES = ("chaine", "manabase", "chaine.py", "manabase.py")
 
@@ -587,108 +585,3 @@ def log(cmd):
             "ces options.",
             file=sys.stderr,
         )
-
-
-def deck_command(deck, full, sans_equilibrage):
-    """Options de la chaîne pour un deck : écrans à cocher sauf avec --sans-equilibrage."""
-    return [str(deck), *full, "--no-clipboard", "--sans-equilibrage" if sans_equilibrage else "--interactif"]
-
-
-def relance_parser():
-    """Options de l'entrée « relance » (leur aide est aussi celle du menu du lanceur)."""
-    ap = argparse.ArgumentParser(
-        prog="lanceur.py relance", description=RELANCE_DOC, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    ap.add_argument(
-        "--dry", action="store_true", help="Affiche ce qui serait relancé (decks et options) sans rien exécuter"
-    )
-    ap.add_argument(
-        "--seulement", nargs="+", default=[], metavar="NOM", help="Seulement les decks dont le nom contient ce texte"
-    )
-    ap.add_argument("--sauf", nargs="+", default=[], metavar="NOM", help="Tous sauf ceux dont le nom contient ce texte")
-    ap.add_argument(
-        "--opts", default="", metavar='"OPTIONS"', help='Options ajoutées à tous les decks, ex. "--sans-degats"'
-    )
-    ap.add_argument("--stop", action="store_true", help="S'arrête au premier échec (sinon continue et récapitule)")
-    ap.add_argument("--sans-equilibrage", action="store_true", help="Saute l'équilibrage (sinon interactif)")
-    return ap
-
-
-def relance(argv):
-    import shlex
-    import time
-
-    ap = relance_parser()
-    args, i = [], 0
-    while i < len(argv):  # --opts "--x" : valeur commençant par -- acceptée
-        if argv[i] == "--opts" and i + 1 < len(argv):
-            args.append("--opts=" + argv[i + 1])
-            i += 2
-        else:
-            args.append(argv[i])
-            i += 1
-    a = ap.parse_args(args)
-
-    decks = sorted(p for p in (ROOT / "decklist").glob("*.txt") if p.is_file())
-    if a.seulement:
-        decks = [d for d in decks if any(s.lower() in d.stem.lower() for s in a.seulement)]
-    if a.sauf:
-        decks = [d for d in decks if not any(s.lower() in d.stem.lower() for s in a.sauf)]
-    if not decks:
-        print("Aucun deck à traiter dans decklist/.")
-        return 1
-    if not config.DECKS_FILE.exists():
-        # sans fiches, tous les decks repartiraient sans option et decklist/ et le vault seraient réécrits ainsi
-        sys.exit(f"{config.DECKS_FILE} absent : ouvre l'atelier (lanceur.py) ou lance « lanceur.py fiches » d'abord.")
-    fiches = config.load_decks()
-    hist = load_history()
-    extra = shlex.split(a.opts)
-    plan = []
-    for d in decks:
-        if d.stem in fiches:
-            opts, tag = fiche.options(fiches[d.stem]), ""
-        else:  # deck arrivé après la migration : son dernier lancement vaut mieux que rien
-            opts = last_manabase(hist, d)
-            tag = (
-                "   [sans fiche : options de l'historique]"
-                if opts is not None
-                else "   [ni fiche ni historique : options par défaut]"
-            )
-        plan.append((d, tag, merge_options(opts or [], extra)))
-    print(f"{len(plan)} deck(s) à relancer (chaîne complète) :\n")
-    for d, tag, full in plan:
-        print(f"  • {d.stem:<40} {' '.join(shlex.quote(x) for x in full)}{tag}")
-    if a.dry:
-        return 0
-
-    res, t0 = [], time.time()
-    for n, (d, _opts, full) in enumerate(plan, 1):
-        argv_deck = deck_command(d, full, a.sans_equilibrage)
-        print(
-            f"\n{'=' * 78}\n[{n}/{len(plan)}] {d.stem}\n$ lanceur.py chaine {d.name} "
-            f"{' '.join(shlex.quote(x) for x in full)}\n{'=' * 78}",
-            flush=True,
-        )
-        log(["chaine"] + [x for x in argv_deck if x != "--no-clipboard"])
-        t = time.time()
-        try:
-            chaine(argv_deck)
-            st = "ok"
-        except SystemExit as e:  # un deck en échec n'arrête pas les suivants (sauf --stop)
-            st = "ok" if e.code in (None, 0) else f"ÉCHEC ({e.code})"
-        except KeyboardInterrupt:
-            print("\nInterrompu.")
-            res.append((d.stem, "interrompu", time.time() - t))
-            break
-        except Exception as e:  # bug : trace affichée, le deck suivant est traité quand même
-            st = unexpected_error(d.stem, e)
-        res.append((d.stem, st, time.time() - t))
-        if st != "ok" and a.stop:
-            break
-
-    print(f"\n{'=' * 78}\nRécapitulatif ({time.time() - t0:.0f} s)\n{'=' * 78}")
-    for name, st, dt in res:
-        print(f"  {'✔' if st == 'ok' else '✘'} {name:<40} {st:<16} {dt:5.0f} s")
-    nok = sum(1 for _, s, _ in res if s == "ok")
-    print(f"\n{nok}/{len(plan)} deck(s) traité(s) avec succès.")
-    return 0 if nok == len(plan) else 1

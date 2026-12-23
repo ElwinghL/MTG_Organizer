@@ -50,7 +50,8 @@ SCRIPTS = [
         "entree": "relance",
         "label": "Relancer tous les decks",
         "desc": "Rejoue la chaîne complète (manabase -> équilibrage -> impressions -> vault) sur tous les decks de decklist/, "
-        "avec les options de leur fiche (config/decks.json).",
+        "avec les options de leur fiche (config/decks.json), plusieurs decks à la fois et sans écrans "
+        "(--interactif : un par un, avec les écrans ; --impressions : impressions seules).",
     },
     {
         "entree": "cartes-custom",
