@@ -125,7 +125,7 @@ def group_p(g, N, k_eff, caps=None, cmd_src=None, k_fetch=None):
     return p
 
 
-def exact_score(groups, N, k_eff, colors_only=True, caps=None, cmd_src=None, k_fetch=None):
+def exact_score(groups, N, k_eff, *, colors_only=True, caps=None, cmd_src=None, k_fetch=None):
     """Score moyen pondéré (0..1) : probabilité de pouvoir jouer chaque sort coloré à sa courbe (group_p)."""
     tot_w = 0.0
     tot = 0.0

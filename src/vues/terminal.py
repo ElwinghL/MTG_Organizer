@@ -174,6 +174,7 @@ def choose(
     total,
     target,
     on_ban,
+    *,
     pt_input=None,
     pt_output=None,
     open_url=None,

@@ -13,7 +13,7 @@ def avertissement(commit, date):
     )
 
 
-def lien_module(m, modules, table=False):
+def lien_module(m, modules, *, table=False):
     """Lien vers la note de code du module ; un fichier sans note (tests) reste en texte."""
     if m not in modules:
         return f"`{m}`"

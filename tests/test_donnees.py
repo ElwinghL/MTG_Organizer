@@ -232,7 +232,7 @@ class IndexEnMemoire(unittest.TestCase):
         donnees._INDEX = {}
         self.lectures = 0
 
-        def lire(*_):  # index sur disque : relu en entier à chaque lecture
+        def lire(*_a, **_k):  # index sur disque : relu en entier à chaque lecture
             self.lectures += 1
             return {"sol ring": {"name": "Sol Ring", "text": "", "type": "Artifact"}}, {"anneau": "sol ring"}
 

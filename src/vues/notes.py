@@ -250,7 +250,7 @@ def print_label(pr, pindex):
     return f"[{name} ({code})]({scry_url({}, *pr)})" if name else f"[{code}]({scry_url({}, *pr)})"
 
 
-def report_note(stem, manabase=None, sets=None, old_manabase=False, old_sets=False):
+def report_note(stem, manabase=None, sets=None, *, old_manabase=False, old_sets=False):
     """Note Decks/Rapports/<deck> - rapport.md : synthèses lues dans les rapports JSON (manabase, sets : données
     chargées) ; old_* : seul un rapport texte d'avant le JSON existe (pas de relecture du texte)."""
     body = [

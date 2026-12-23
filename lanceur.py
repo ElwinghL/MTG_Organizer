@@ -676,7 +676,7 @@ def atelier():
                 continue
             ajouter = True  # un deck neuf commence par ses cartes
         choisi = nom
-        if not fiche_deck(nom, oracle, find, aides, ajouter):
+        if not fiche_deck(nom, oracle, find, aides, ajouter=ajouter):
             return
 
 
@@ -700,7 +700,7 @@ def nouveau_deck(existants, aides, find):
             return nom
 
 
-def fiche_deck(nom, oracle, find, aides, ajouter=False):
+def fiche_deck(nom, oracle, find, aides, *, ajouter=False):
     """Fiche du deck et ses actions (ajout de cartes compris) ; rend False si l'utilisateur quitte l'atelier."""
     import atelier as at
     from controleurs import atelier as ca

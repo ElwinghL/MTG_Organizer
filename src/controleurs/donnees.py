@@ -126,7 +126,7 @@ def _read_meta():
         return {}
 
 
-def download_bulk_file(force_refresh=False, force=False):
+def download_bulk_file(*, force_refresh=False, force=False):
     """Télécharge le bulk si absent.
     - cache présent, sans option : réutilisé tel quel ;
     - force_refresh : retélécharge seulement si Scryfall a une version plus récente ;
@@ -195,7 +195,7 @@ RULINGS_META = RULINGS_FILE.with_name(RULINGS_FILE.name + ".meta.json")
 ART_CACHE_FILE = CACHE_FILE.with_name("illustrations.json")
 
 
-def art_search(word, refresh=False):
+def art_search(word, *, refresh=False):
     """(date, {(set, numéro)}) des impressions dont l'illustration porte l'étiquette Scryfall art:<mot>
     (Tagger : uniquement via l'API en ligne). Gardé dans illustrations.json : un mot déjà cherché ne
     repart pas en ligne, sauf refresh."""
@@ -293,7 +293,7 @@ def download_comp_rules():
     return COMP_RULES_FILE.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
 
 
-def download_rulings(force=False):
+def download_rulings(*, force=False):
     """Télécharge le bulk « rulings » de Scryfall (UN seul fichier pour toutes les cartes)
     et le met en cache. Retélécharge seulement si Scryfall a une version plus récente.
     Renvoie {oracle_id: [{"date", "text"}]} ou None en cas d'échec."""
@@ -431,7 +431,7 @@ def _index_path(name):
     return CACHE_FILE.with_name(f"{CACHE_FILE.name}.{name}.idx")
 
 
-def load_index(name, signature, lecture_seule=False):
+def load_index(name, signature, *, lecture_seule=False):
     """Renvoie l'index mis en cache, ou None s'il est absent / périmé (bulk modifié, ou code/réglages différents).
     Illisible (fichier coupé, abîmé) : message puis None, l'appelant le reconstruit ; en lecture seule, RuntimeError
     (un test sur l'index réel doit échouer, pas être ignoré comme si l'index manquait)."""
@@ -540,7 +540,7 @@ def _index_key(sig):
     )
 
 
-def get_shared_index(force=False, lecture_seule=False):
+def get_shared_index(*, force=False, lecture_seule=False):
     """Renvoie (oracle, alias) + complément MTGJSON + cartes personnalisées. Reconstruit seulement si le bulk a
     changé (ou si force=True). Télécharge le bulk s'il est absent.
     lecture_seule : None plutôt que télécharger ou reconstruire (les tests sur l'index réel ne doivent jamais
@@ -557,7 +557,7 @@ def get_shared_index(force=False, lecture_seule=False):
     if key in _INDEX and not force:
         oracle, alias = _INDEX[key]
         return dict(oracle), dict(alias)
-    data = None if force else load_index("shared", sig, lecture_seule)
+    data = None if force else load_index("shared", sig, lecture_seule=lecture_seule)
     if data is None and lecture_seule:
         return None
     if data is not None:
@@ -657,7 +657,7 @@ def load_complement():
     return data
 
 
-def ensure_complement(refresh=False, force=False):
+def ensure_complement(*, refresh=False, force=False):
     """Construit le complément s'il est absent ; avec refresh, le reconstruit si MTGJSON a une nouvelle version ;
     avec force, sans condition. AtomicCards (26 Mo compressé) n'est gardé que le temps de la construction."""
     current = load_complement()

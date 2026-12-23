@@ -28,7 +28,7 @@ VAULT_DIR = ROOT / "vault"
 RAPPORTS_DIRS = (ROOT / "rapports", Path("rapports"))  # dépôt, puis dossier courant
 
 
-def parse_deck(path, side=False):
+def parse_deck(path, *, side=False):
     """Cartes du deck (q, nom, set, num), ou avec side=True celles après SIDEBOARD: / MAYBEBOARD: (hors du deck)."""
     return vo.deck_lines(Path(path).read_text(encoding="utf-8"), side)
 
@@ -658,8 +658,8 @@ def main(argv=None):
                 stem,
                 load_manabase_json(rap) if rap else None,
                 load_report_json(hom, vo.HOMOGENEISATION_JSON_VERSION, "relancer l'homogénéisation") if hom else None,
-                bool(old_txt),
-                bool(sets_p),
+                old_manabase=bool(old_txt),
+                old_sets=bool(sets_p),
             )
             (vault / "Decks" / "Rapports").mkdir(exist_ok=True)
             (vault / "Decks" / "Rapports" / f"{rn}.md").write_text(body, encoding="utf-8")

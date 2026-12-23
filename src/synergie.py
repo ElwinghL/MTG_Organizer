@@ -179,15 +179,15 @@ def traits(c, themes=()):
     }
 
 
-def relevance(c, prof, basic_counts=None, two_way=False, themes=()):
+def relevance(c, prof, basic_counts=None, *, two_way=False, themes=()):
     """(score, [étiquettes]) : part du deck qui répond à ce que demande la carte, poids de SIGNALS ; two_way : aussi
     ce que la carte apporte à ce que le deck demande (son type de créature tribal ou cité, ses motifs). Plus la
     notoriété EDHREC (au plus 1) pour départager. basic_counts : {type de basique : copies au deck}.
     themes : motifs du plan déclaré du deck (equilibrage.theme_patterns : --mot-cle, --landfall...), un seul bonus."""
-    return score(traits(c, themes), prof, basic_counts, two_way)
+    return score(traits(c, themes), prof, basic_counts, two_way=two_way)
 
 
-def score(tr, prof, basic_counts=None, two_way=False):
+def score(tr, prof, basic_counts=None, *, two_way=False):
     """relevance sur les traits d'une carte (traits) : sans regex sur la carte, rapide sur tout l'index."""
     t = tr["t"]
     score, why = 0.0, []
