@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -182,19 +183,15 @@ def deck_membership(deck_files, find, all_kw):
 
 
 BULK_RULINGS = {}  # {oracle_id: [rulings]} chargé une fois (fichier bulk)
-_API_LOCK = None
+_API_LOCK = threading.Lock()  # créé à l'import : une création paresseuse pouvait en donner un par fil
 _API_LAST = [0.0]
 _WARNED = []
 
 
 def _api_wait():
     """Cadence globale (tous fils confondus) : une requête toutes les 0,15 s au plus."""
-    import threading
     import time
 
-    global _API_LOCK
-    if _API_LOCK is None:
-        _API_LOCK = threading.Lock()
     with _API_LOCK:
         d = _API_LAST[0] + 0.15 - time.time()
         if d > 0:
@@ -735,8 +732,8 @@ def main(argv=None):
                 if st and num:
                     prints_of.setdefault(n, {})[d] = (st.lower(), num)
         if args.rulings:
-            global BULK_RULINGS
-            BULK_RULINGS = donnees.download_rulings() or {}
+            BULK_RULINGS.clear()
+            BULK_RULINGS.update(donnees.download_rulings() or {})
             if BULK_RULINGS:
                 print(f"  {len(BULK_RULINGS)} cartes avec rulings (bulk) : aucune requête par carte.")
             else:
