@@ -74,11 +74,11 @@ def accueil(session, infos, pt_input=None, pt_output=None):
     kb = KeyBindings()
 
     @kb.add("up")
-    def _(e):
+    def _(_e):
         session.bouger(-1)
 
     @kb.add("down")
-    def _(e):
+    def _(_e):
         session.bouger(1)
 
     @kb.add("enter")
@@ -157,19 +157,19 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
     sel = {"but": 0}
 
     class Commandants(Completer):
-        def get_completions(self, document, complete_event):
+        def get_completions(self, document, _complete_event):
             texte = document.text_before_cursor
             for insere, vu in at.commander_completions(texte.strip("\"'"), aides["commandants"]):
                 yield Completion(insere, start_position=-len(texte), display=vu)
 
     class Buts(Completer):
-        def get_completions(self, document, complete_event):
+        def get_completions(self, document, _complete_event):
             texte = document.text_before_cursor
             for insere, vu in at.completions_but(texte, aides["types"], aides["mots"]):
                 yield Completion(insere, start_position=-len(texte), display=vu)
 
     class Options(Completer):
-        def get_completions(self, document, complete_event):
+        def get_completions(self, document, _complete_event):
             avant = document.text_before_cursor
             vals = at.option_values(avant, aides["valeurs"])
             if vals:
@@ -304,35 +304,35 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
         suivant(e, 1)
 
     @kb.add("enter", filter=has_focus(cmd_box))
-    def _(e):
+    def _(_e):
         if not completion_ouverte(cmd_box):
             session.commandant(cmd_box.text)
             cmd_box.text = " ; ".join(session.fiche["commandant"])
 
     @kb.add("enter", filter=has_focus(but_box))
-    def _(e):
+    def _(_e):
         if not completion_ouverte(but_box) and session.ajouter_but(but_box.text):
             but_box.text = ""
 
     @kb.add("enter", filter=has_focus(opt_box))
-    def _(e):
+    def _(_e):
         if not completion_ouverte(opt_box):
             session.options(opt_box.text)
 
     @kb.add("space", filter=has_focus(opt_box))
-    def _(e):
+    def _(_e):
         espace(opt_box.buffer)
 
     @kb.add("up", filter=has_focus(buts_win))
-    def _(e):
+    def _(_e):
         sel["but"] = max(sel["but"] - 1, 0)
 
     @kb.add("down", filter=has_focus(buts_win))
-    def _(e):
+    def _(_e):
         sel["but"] = min(sel["but"] + 1, max(len(session.fiche["buts"]) - 1, 0))
 
     @kb.add("delete", filter=has_focus(buts_win))
-    def _(e):
+    def _(_e):
         session.retirer_but(sel["but"])
 
     for touche in [at.AJOUT[0], *at.ACTIONS]:
@@ -379,7 +379,7 @@ def nouveau(aides, message="", pt_input=None, pt_output=None):
     res = {"r": None}
 
     class Commandants(Completer):
-        def get_completions(self, document, complete_event):
+        def get_completions(self, document, _complete_event):
             texte = document.text_before_cursor
             for insere, vu in at.commander_completions(texte.strip("\"'"), aides["commandants"]):
                 yield Completion(insere, start_position=-len(texte), display=vu)
@@ -402,7 +402,7 @@ def nouveau(aides, message="", pt_input=None, pt_output=None):
         e.app.layout.focus(cmd_box)
 
     @kb.add("tab", filter=has_focus(cmd_box))
-    def _(e):
+    def _(_e):
         b = cmd_box.buffer
         if b.complete_state:
             b.complete_next()
@@ -522,35 +522,35 @@ def ajout(session, pt_input=None, pt_output=None):
     kb = KeyBindings()
 
     @kb.add("up")
-    def _(e):
+    def _(_e):
         session.bouger(-1)
 
     @kb.add("down")
-    def _(e):
+    def _(_e):
         session.bouger(1)
 
     @kb.add("pageup")
-    def _(e):
+    def _(_e):
         session.bouger(-15)
 
     @kb.add("pagedown")
-    def _(e):
+    def _(_e):
         session.bouger(15)
 
     @kb.add("tab")
-    def _(e):
+    def _(_e):
         session.changer_de_liste()
 
     @kb.add("enter")
-    def _(e):
+    def _(_e):
         session.ajouter()
 
     @kb.add("delete")
-    def _(e):
+    def _(_e):
         session.retirer()
 
     @kb.add("backspace")
-    def _(e):
+    def _(_e):
         session.taper(session.filtre[:-1])
 
     @kb.add(Keys.Any)

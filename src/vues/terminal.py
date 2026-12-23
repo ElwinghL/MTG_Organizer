@@ -351,23 +351,23 @@ def choose(
     normal = ~finding  # en recherche, b, e, r... s'écrivent au lieu d'agir
 
     @kb.add("up")
-    def _(e):
+    def _(_e):
         move(-1)
 
     @kb.add("down")
-    def _(e):
+    def _(_e):
         move(1)
 
     @kb.add("pageup")  # terrains utilitaires : des centaines de lignes
-    def _(e):
+    def _(_e):
         move(-20)
 
     @kb.add("pagedown")
-    def _(e):
+    def _(_e):
         move(20)
 
     @kb.add("f", filter=normal)
-    def _(e):
+    def _(_e):
         st["find"], st["msg"] = True, ""
 
     @kb.add(Keys.Any, filter=finding)
@@ -377,22 +377,22 @@ def choose(
             snap()
 
     @kb.add("backspace", filter=finding)
-    def _(e):
+    def _(_e):
         st["q"] = st["q"][:-1]
         snap()
 
     @kb.add("enter", filter=finding)
-    def _(e):
+    def _(_e):
         st["find"] = False
         if not visible():  # rien trouvé : le filtre ne masquerait que tout
             st["msg"], st["q"] = f"Aucune ligne pour « {st['q']} » : filtre effacé.", ""
 
     @kb.add("escape", filter=finding)
-    def _(e):
+    def _(_e):
         st["find"], st["q"] = False, ""
 
     @kb.add("space", filter=normal)
-    def _(e):
+    def _(_e):
         if rows and rows[st["i"]][0] == "imposed":
             st["msg"] = "Terrain imposé : r pour le retirer de ce deck."
         elif rows and rows[st["i"]][0] == "locked":
@@ -407,12 +407,12 @@ def choose(
             st["msg"] = ""
 
     @kb.add("right", filter=normal)
-    def _(e):
+    def _(_e):
         if rows and rows[st["i"]][0] != "option":
             open_url(scry_url({"name": rows[st["i"]][1]["name"]}))
 
     @kb.add("b", filter=normal)
-    def _(e):
+    def _(_e):
         if not rows or rows[st["i"]][0] == "option":
             return
         name = rows.pop(st["i"])[1]["name"]
@@ -424,7 +424,7 @@ def choose(
     if on_core:
 
         @kb.add("c", filter=normal)
-        def _(e):
+        def _(_e):
             if not rows:
                 return
             kind, p = rows[st["i"]]
@@ -440,7 +440,7 @@ def choose(
     if on_exclude:
 
         @kb.add("e", filter=normal)
-        def _(e):
+        def _(_e):
             if not rows:
                 return
             kind, p = rows[st["i"]]
@@ -456,7 +456,7 @@ def choose(
     if on_retire:
 
         @kb.add("r", filter=normal)
-        def _(e):
+        def _(_e):
             if not rows:
                 return
             kind, p = rows[st["i"]]
@@ -471,7 +471,7 @@ def choose(
     if on_unlock:
 
         @kb.add("d", filter=normal)
-        def _(e):
+        def _(_e):
             if not rows:
                 return
             kind, p = rows[st["i"]]
@@ -492,14 +492,14 @@ def choose(
         return None
 
     @kb.add("+", filter=normal)
-    def _(e):
+    def _(_e):
         p = basic_row()
         if p:
             p["qty"] += 1
             st["msg"] = ""
 
     @kb.add("-", filter=normal)
-    def _(e):
+    def _(_e):
         p = basic_row()
         if p and p["qty"] > 0:
             p["qty"] -= 1
@@ -512,7 +512,7 @@ def choose(
     if on_floor:
 
         @kb.add("p", filter=normal)
-        def _(e):
+        def _(_e):
             p = basic_row()
             if p:
                 p["floor"] = p["qty"]
@@ -573,15 +573,15 @@ def choose_categories(rows, pt_input=None, pt_output=None, deck="", msg=""):
     kb = pt.KeyBindings()
 
     @kb.add("up")
-    def _(e):
+    def _(_e):
         st["i"] = max(0, st["i"] - 1)
 
     @kb.add("down")
-    def _(e):
+    def _(_e):
         st["i"] = min(len(rows) - 1, st["i"] + 1)
 
     @kb.add("space")
-    def _(e):
+    def _(_e):
         off.symmetric_difference_update({rows[st["i"]]["cle"]})
 
     @kb.add("enter")
@@ -652,11 +652,11 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
     kb = pt.KeyBindings()
 
     @kb.add("up")
-    def _(e):
+    def _(_e):
         st["i"] = max(0, st["i"] - 1)
 
     @kb.add("down")
-    def _(e):
+    def _(_e):
         st["i"] = min(len(rows) - 1, st["i"] + 1)
 
     def toggle_core(name):
@@ -668,7 +668,7 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
         )
 
     @kb.add("space")
-    def _(e):
+    def _(_e):
         name = rows[st["i"]][1]["name"]
         if name.lower() in core:
             # retirer une carte du cœur la rend seulement proposable au retrait : le bilan suivant décide
@@ -677,11 +677,11 @@ def choose_deck(rows, core, on_core, pt_input=None, pt_output=None, open_url=Non
             marked.symmetric_difference_update({name})
 
     @kb.add("right")
-    def _(e):
+    def _(_e):
         open_url(scry_url({"name": rows[st["i"]][1]["name"]}))
 
     @kb.add("c")
-    def _(e):
+    def _(_e):
         toggle_core(rows[st["i"]][1]["name"])
 
     @kb.add("enter")

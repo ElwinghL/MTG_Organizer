@@ -303,7 +303,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
     value_lists = valeurs_des_options(ctypes, keywords)
 
     class ArgsCompleter(Completer):
-        def get_completions(self, document, complete_event):
+        def get_completions(self, document, _complete_event):
             before = document.text_before_cursor
             if cur()["entree"] == "sets":
                 yield from sets_config_completions(before)
@@ -467,12 +467,12 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         event.app.exit()
 
     @kb.add("up", filter=has_focus(script_list))
-    def _(event):
+    def _(_event):
         sel["i"] = (sel["i"] - 1) % len(SCRIPTS)
         args_box.text = ""
 
     @kb.add("down", filter=has_focus(script_list))
-    def _(event):
+    def _(_event):
         sel["i"] = (sel["i"] + 1) % len(SCRIPTS)
         args_box.text = ""
 
@@ -494,12 +494,12 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
 
     @kb.add("pagedown")
     @kb.add("c-down")
-    def _(event):
+    def _(_event):
         scroll_help(8)
 
     @kb.add("pageup")
     @kb.add("c-up")
-    def _(event):
+    def _(_event):
         scroll_help(-8)
 
     @kb.add("s-tab")
@@ -507,13 +507,13 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         focus_next(event.app, -1)
 
     @kb.add("space", filter=has_focus(args_box))
-    def _(event):
+    def _(_event):
         from vues.atelier import espace
 
         espace(args_box.buffer)
 
     @kb.add("tab", filter=has_focus(args_box))
-    def _(event):
+    def _(_event):
         buf = args_box.buffer
         if buf.complete_state:
             buf.complete_next()
