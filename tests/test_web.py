@@ -4,8 +4,10 @@
 import http.client
 import json
 import os
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,7 +17,8 @@ from aide import carte
 
 import atelier as at
 from controleurs import atelier as ca
-from controleurs import config, donnees, serveur, vault, web
+from controleurs import config, deck, donnees, serveur, vault, web
+from controleurs.entrees import PARSEURS
 
 
 def lancer(test, server):
@@ -133,8 +136,8 @@ CARTES = {
 GOBY = {"commandant": ["Grandmother Goby"], "buts": [], "options": []}
 
 
-class PageAtelier(unittest.TestCase):
-    """Accueil (decks de decklist/ et de originaux/, nouveau deck) et fiche d'un deck ; dossiers temporaires."""
+class Dossiers(unittest.TestCase):
+    """Dossiers temporaires (decklist/, originaux/, rapports/, config/decks.json) et serveur de la page."""
 
     def setUp(self):
         d = tempfile.TemporaryDirectory()
@@ -164,7 +167,10 @@ class PageAtelier(unittest.TestCase):
             self.addCleanup(p.stop)
         cartes = {k: {**c, "prints": [], "kw": []} for k, c in CARTES.items()}  # champs lus par aides_cartes
         aides = ca.aides(at.aides_cartes(cartes))
-        self.port = lancer(self, web.make_server(0, CARTES, lambda n: CARTES.get(n.lower()), aides))
+        server = web.make_server(0, CARTES, lambda n: CARTES.get(n.lower()), aides)
+        self.addCleanup(server.actions.arreter)
+        self.actions = server.actions
+        self.port = lancer(self, server)
         self.token = jeton(self.port)
 
     def api(self, chemin, body=None):
@@ -174,6 +180,10 @@ class PageAtelier(unittest.TestCase):
 
     def fiches(self):
         return json.loads(self.decks.read_text(encoding="utf-8"))
+
+
+class PageAtelier(Dossiers):
+    """Accueil (decks de decklist/ et de originaux/, nouveau deck) et fiche d'un deck ; dossiers temporaires."""
 
     def test_liste_des_decks(self):
         st, _t, corps = req(self.port, "GET", "/api/decks", token=jeton(self.port))
@@ -222,9 +232,9 @@ class PageAtelier(unittest.TestCase):
 
     def test_deck_ou_champ_inconnu_refuse(self):
         # le nom du deck sert à construire des chemins : seul un deck de la liste passe
-        for deck in ("../config/decks", "Absent"):
-            self.assertEqual(self.api(f"/api/fiche?deck={deck}"), (400, f"deck inconnu : {deck}"))
-            self.assertEqual(self.api("/api/fiche", {"deck": deck, "champ": "but", "valeur": "x"})[0], 400)
+        for nom in ("../config/decks", "Absent"):
+            self.assertEqual(self.api(f"/api/fiche?deck={nom}"), (400, f"deck inconnu : {nom}"))
+            self.assertEqual(self.api("/api/fiche", {"deck": nom, "champ": "but", "valeur": "x"})[0], 400)
         self.assertEqual(self.api("/api/fiche", {"deck": "Final", "champ": "fichier", "valeur": "x"})[0], 400)
         self.assertEqual(self.api("/api/fiche", {"deck": "Final", "champ": "retirer", "valeur": "un"})[0], 400)
         self.assertEqual(self.fiches(), {"Final": GOBY})
@@ -306,3 +316,79 @@ class PageAtelier(unittest.TestCase):
             self.assertEqual(st, 400, corps)
             self.assertIn(erreur, texte)
         self.assertEqual(liste.read_text(encoding="utf-8"), "1 Sol Ring\n")
+
+
+# faux lanceur.py : écrit sa ligne, attend ATTENTE secondes, sort en échec (3) pour l'équilibrage
+FAUX_LANCEUR = [
+    sys.executable,
+    "-c",
+    "import os, sys, time; print('lignes', sys.argv[1:]); time.sleep(float(os.environ.get('ATTENTE', '0')));"
+    " sys.exit(3 if sys.argv[1] == 'equilibrage' else 0)",
+]
+
+
+class Actions(Dossiers):
+    """Actions de la fiche : sous-processus (faux lanceur.py), journal suivi, une à la fois par deck."""
+
+    def setUp(self):
+        super().setUp()
+        self.historique = []
+        for p in (
+            mock.patch.object(web, "LANCER", FAUX_LANCEUR),
+            mock.patch.object(deck, "log", self.historique.append),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def lancer_action(self, action, presse_papier=False):
+        st, j = self.api("/api/action", {"deck": "Final", "action": action, "presse_papier": presse_papier})
+        self.assertEqual(st, 200, j)
+        fin = time.monotonic() + 10
+        while not j["fini"] and time.monotonic() < fin:
+            time.sleep(0.05)
+            j = self.api("/api/journal?deck=Final")[1]
+        return j
+
+    def test_parseurs_des_actions_ceux_des_entrees(self):
+        self.assertEqual(web.PARSEURS_ACTIONS, {e: PARSEURS[e] for e, _l in at.ACTIONS.values()})
+
+    def test_action_lancee_et_suivie(self):
+        self.assertEqual(self.api("/api/journal?deck=Final"), (200, {}))
+        j = self.lancer_action("c")
+        self.assertEqual((j["fini"], j["code"]), (True, 0))
+        liste = str(self.racine / "originaux" / "Final.txt")
+        self.assertIn(f"'chaine', '{liste}', '--commander', 'Grandmother Goby', '--no-clipboard'", j["texte"])
+        self.assertNotIn("--interactif", j["texte"])  # pas d'écrans à cocher dans le navigateur
+        self.assertTrue(j["cmd"].startswith("lanceur.py chaine "))
+        self.assertEqual(self.historique, [["chaine", liste, "--commander", "Grandmother Goby"]])
+
+    def test_presse_papier_et_code_de_sortie(self):
+        j = self.lancer_action("v", presse_papier=True)
+        self.assertNotIn("--no-clipboard", j["texte"])
+        j = self.lancer_action("m")  # la manabase ne copie jamais : pas d'option --no-clipboard
+        self.assertNotIn("--no-clipboard", j["texte"])
+        self.assertEqual(j["code"], 0)
+        self.assertEqual(self.lancer_action("e")["code"], 3)
+
+    def test_une_action_a_la_fois_par_deck_puis_arret(self):
+        with mock.patch.dict(os.environ, {"ATTENTE": "30"}):
+            self.assertEqual(self.api("/api/action", {"deck": "Final", "action": "t", "presse_papier": False})[0], 200)
+            st, texte = self.api("/api/action", {"deck": "Final", "action": "c", "presse_papier": False})
+        self.assertEqual(st, 400)
+        self.assertIn("tourne déjà", texte)
+        self.assertFalse(self.api("/api/journal?deck=Final")[1]["fini"])
+        proc = self.actions.en_cours["Final"][1]
+        self.actions.arreter()  # arrêt du serveur : l'action en cours est arrêtée
+        self.assertIsNotNone(proc.poll())
+        self.assertEqual(len(self.historique), 1)
+
+    def test_action_refusee(self):
+        for corps, erreur in (
+            ({"deck": "Final", "action": "x", "presse_papier": False}, "action inconnue"),
+            ({"deck": "Final", "action": "c", "presse_papier": "non"}, "presse_papier"),
+            ({"deck": "../config/decks", "action": "c", "presse_papier": False}, "deck inconnu"),
+        ):
+            st, texte = self.api("/api/action", corps)
+            self.assertEqual(st, 400, corps)
+            self.assertIn(erreur, texte)
+        self.assertEqual(self.historique, [])

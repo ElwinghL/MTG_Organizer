@@ -4,6 +4,8 @@
 
 let DECK = null;    // deck de la fiche ou de l'ajout affiché
 let AJOUT = false;  // vue : ajout de cartes (sinon fiche)
+let ACTIONS = [];   // [[touche, libellé]] des actions de la fiche (session)
+let suivi = null;   // minuterie qui relit le journal de l'action en cours
 
 const $ = id => document.getElementById(id);
 
@@ -45,6 +47,29 @@ function afficherFiche(f) {
         el("li", null, b, el("button", { type: "button", "data-i": i }, "Retirer"))) : [el("li", null, "(aucun but)")]));
 }
 
+// journal de la dernière action du deck : relu chaque seconde tant qu'elle tourne, puis la fiche est relue (l'action
+// a pu changer la liste, le dernier passage ou les options)
+function afficherJournal(j) {
+    const etat = $("action-etat");
+    for (const b of $("actions").children) b.disabled = Boolean(j.cmd) && !j.fini;
+    $("journal").hidden = !j.cmd;
+    if (!j.cmd) { etat.textContent = ""; return; }
+    $("journal").textContent = j.texte;
+    $("journal").scrollTop = $("journal").scrollHeight;
+    etat.className = j.fini ? (j.code === 0 ? "ok" : "echec") : "";
+    etat.textContent = "$ " + j.cmd + (j.fini ? (j.code === 0 ? "  ✔ terminé" : "  ✘ échec (code " + j.code + ")") : "  … en cours");
+}
+
+async function suivre() {
+    clearTimeout(suivi);
+    const deck = DECK;
+    const j = await api("/api/journal?deck=" + encodeURIComponent(deck));
+    if (deck !== DECK || AJOUT) return;  // vue changée entre-temps
+    afficherJournal(j);
+    if (j.cmd && !j.fini) suivi = setTimeout(() => suivre().catch(erreur), 1000);
+    else if (j.fini) afficherFiche(await api("/api/fiche?deck=" + encodeURIComponent(deck)));
+}
+
 async function changer(champ, valeur) {
     const f = await api("/api/fiche", { deck: DECK, champ: champ, valeur: valeur });
     afficherFiche(f);
@@ -84,6 +109,7 @@ async function chargerAjout() {
 
 async function route() {
     msg("");
+    clearTimeout(suivi);
     const m = location.hash.match(/^#(deck|ajout)=(.+)$/);
     DECK = m ? decodeURIComponent(m[2]) : null;
     AJOUT = m !== null && m[1] === "ajout";
@@ -103,6 +129,7 @@ async function route() {
         } else {
             $("vers-ajout").href = lienAjout(DECK);
             afficherFiche(await api("/api/fiche?deck=" + encodeURIComponent(DECK)));
+            await suivre();
         }
     } catch (e) { erreur(e); }
 }
@@ -161,9 +188,18 @@ async function init() {
         } catch (e) { erreur(e); }
     });
     window.addEventListener("hashchange", route);
+    $("actions").addEventListener("click", async ev => {
+        const t = ev.target.dataset.action;
+        if (t === undefined) return;
+        try {
+            afficherJournal(await api("/api/action", { deck: DECK, action: t, presse_papier: $("presse-papier").checked }));
+            await suivre();
+        } catch (e) { erreur(e); }
+    });
     try {
-        await session();
+        ACTIONS = (await session()).actions;
     } catch (e) { erreur(e); return; }
+    $("actions").replaceChildren(...ACTIONS.map(([t, lab]) => el("button", { type: "button", "data-action": t }, lab)));
     await route();
 }
 

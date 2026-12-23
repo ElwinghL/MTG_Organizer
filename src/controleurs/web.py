@@ -6,6 +6,8 @@ Fiche d'un deck : commandant, buts, options et résumé de la liste ; chaque cha
 dans config/decks.json, comme dans l'atelier du terminal.
 Ajout de cartes : les cartes jouables (rang EDHREC, filtre par nom) et la synergie avec le deck ; chaque ajout ou
 retrait réécrit originaux/<deck>.txt, comme dans l'atelier du terminal.
+Actions de la fiche (chaîne, manabase, équilibrage, validation, TTS) : sans les écrans à cocher, chacune dans un
+processus lanceur.py dont la page suit la sortie ; une action à la fois par deck ; copie dans le presse-papier au choix.
 La page est faite de fichiers statiques (src/vues/web/atelier/) ; le serveur (controleurs/serveur.py) ne fournit
 que des données JSON.
 
@@ -16,12 +18,20 @@ Utilisation :
 
 import argparse
 import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
 import threading
 from pathlib import Path
 
 import atelier as at
+import equilibrage as eq
+import homogeneise_sets as hs
+import manabase as mb
 from controleurs import atelier as ca
-from controleurs import serveur
+from controleurs import deck, relance, serveur, tts
 
 WEB = Path(__file__).resolve().parent.parent / "vues" / "web"
 STATIC = {
@@ -30,6 +40,16 @@ STATIC = {
     "/atelier.js": WEB / "atelier" / "atelier.js",
     "/commun.js": WEB / "commun.js",
 }
+# parseur de l'entrée de chaque action de la fiche, comme controleurs/entrees.PARSEURS (qui importe ce module : le
+# lire ici ferait une importation circulaire ; tests/test_web.py vérifie qu'ils sont les mêmes)
+PARSEURS_ACTIONS = {
+    "chaine": deck.chaine_parser,
+    "manabase": mb.parser,
+    "equilibrage": eq.parser,
+    "homogeneise": hs.parser,
+    "tts": tts.parser,
+}
+LANCER = [sys.executable, str(relance.LANCEUR)]  # une action : ce préfixe, puis sa ligne (atelier.commande)
 # champ envoyé par la page -> méthode de atelier.FicheSession
 CHAMPS = {"commandant": "commandant", "but": "ajouter_but", "retirer": "retirer_but", "options": "options"}
 
@@ -102,9 +122,68 @@ def page_ajout(s):
     }
 
 
+class Actions:
+    """Actions de la fiche, chacune dans un processus lanceur.py dont la sortie va dans un journal par deck (dossier
+    temporaire du serveur), relu par la page ; une action à la fois par deck."""
+
+    def __init__(self) -> None:
+        self.dossier = tempfile.TemporaryDirectory(prefix="atelier-web-")
+        self.en_cours = {}  # deck -> (ligne lancée, processus)
+        self.verrou = threading.Lock()
+
+    def _journal(self, nom):
+        return Path(self.dossier.name) / f"{nom}.log"  # nom : deck de la liste (deck_connu), sans /
+
+    def lancer(self, nom, cmd):
+        with self.verrou:
+            if nom in self.en_cours and self.en_cours[nom][1].poll() is None:
+                raise ValueError(f"une action tourne déjà pour {nom} : attends sa fin")
+            # sortie non tamponnée : la page la voit au fil de l'action, pas seulement à la fin
+            env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+            with self._journal(nom).open("w", encoding="utf-8") as out:
+                proc = subprocess.Popen(  # ligne construite par atelier.commande, jamais par la page
+                    [*LANCER, *cmd], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env
+                )
+            self.en_cours[nom] = (cmd, proc)
+
+    def etat(self, nom):
+        """{"cmd", "texte", "fini", "code"} de la dernière action du deck ; {} s'il n'y en a pas eu."""
+        if nom not in self.en_cours:
+            return {}
+        cmd, proc = self.en_cours[nom]
+        code = proc.poll()
+        texte = self._journal(nom).read_text(encoding="utf-8", errors="replace")
+        return {"cmd": "lanceur.py " + shlex.join(cmd), "texte": texte, "fini": code is not None, "code": code}
+
+    def arreter(self):
+        """Arrête les actions encore en cours (arrêt du serveur) et efface les journaux."""
+        procs = [p for _c, p in self.en_cours.values() if p.poll() is None]
+        for p in procs:
+            p.terminate()
+        for p in procs:
+            p.wait()
+        self.dossier.cleanup()
+
+
+def commande_action(action, nom, f, presse_papier):
+    """Ligne de l'action de la fiche (atelier.commande), sans écrans à cocher ; sans presse-papier : --no-clipboard
+    pour les entrées qui copient."""
+    if action not in at.ACTIONS:
+        raise ValueError(f"action inconnue : {action}")
+    if not isinstance(presse_papier, bool):
+        raise TypeError("presse_papier : true ou false")
+    entree = at.ACTIONS[action][0]
+    ap = PARSEURS_ACTIONS[entree]()
+    cmd = at.commande(action, f, ca.chemin(nom, entree), ap, interactif=False)
+    if not presse_papier and "--no-clipboard" in ap._option_string_actions:
+        cmd.append("--no-clipboard")
+    return cmd
+
+
 def make_server(port, oracle, find, aides):
     """Serveur de la page, pas encore lancé (port libre à partir de port) ; oracle, find : index partagé ;
-    aides : controleurs.atelier.aides (autocomplétion des champs)."""
+    aides : controleurs.atelier.aides (autocomplétion des champs). server.actions : les actions lancées (Actions),
+    à arrêter avec le serveur."""
     # config/decks.json est relu puis réécrit en entier à chaque changement : deux requêtes à la fois perdraient
     # l'une des deux fiches
     verrou = threading.Lock()
@@ -112,6 +191,7 @@ def make_server(port, oracle, find, aides):
     # synergie (syn.TRIBAL) ; deux decks à la fois demanderaient de les rendre propres à chaque session
     ajout = {"cle": None, "session": None}
     verrou_ajout = threading.Lock()
+    actions = Actions()
 
     def session_ajout(nom, filtre):
         """Session d'ajout du deck, refaite si le deck ou sa fiche ont changé, relue si sa liste a changé hors de la
@@ -135,6 +215,8 @@ def make_server(port, oracle, find, aides):
         if chemin == "/api/fiche":
             nom = deck_connu(q["deck"])
             return page_fiche(nom, ca.fiche(nom, oracle, find), find)
+        if chemin == "/api/journal":
+            return actions.etat(deck_connu(q["deck"]))
         if chemin == "/api/ajout":
             nom = deck_connu(q["deck"])
             with verrou_ajout:
@@ -159,6 +241,12 @@ def make_server(port, oracle, find, aides):
                 s = session_ajout(nom, str(data.get("filtre", "")))
                 ok = s.changer(str(data["carte"]), delta)
                 return {**page_ajout(s), "ok": ok}
+        if chemin == "/api/action":
+            nom = deck_connu(str(data["deck"]))
+            cmd = commande_action(data["action"], nom, ca.fiche(nom, oracle, find), data["presse_papier"])
+            actions.lancer(nom, cmd)
+            deck.log([x for x in cmd if x != "--no-clipboard"])  # historique (vault, relance), comme l'atelier
+            return actions.etat(nom)
         if chemin == "/api/nouveau":
             with verrou:
                 existants = [d["nom"] for d in ca.liste_decks()]
@@ -167,7 +255,11 @@ def make_server(port, oracle, find, aides):
             return {"nom": nom}
         return None
 
-    return serveur.creer(port, STATIC, get, post)
+    server = serveur.creer(
+        port, STATIC, get, post, session=lambda: {"actions": [[t, lab] for t, (_e, lab) in at.ACTIONS.items()]}
+    )
+    server.actions = actions
+    return server
 
 
 def parser():
@@ -184,4 +276,8 @@ def main(argv=None):
     ca.migrer_si_absent()
     print("Chargement de l'index (noms de cartes)...", flush=True)
     oracle, _alias, find = ca.index()
-    serveur.servir(make_server(args.port, oracle, find, ca.aides(at.aides_cartes(oracle))), "Atelier")
+    server = make_server(args.port, oracle, find, ca.aides(at.aides_cartes(oracle)))
+    try:
+        serveur.servir(server, "Atelier")
+    finally:
+        server.actions.arreter()

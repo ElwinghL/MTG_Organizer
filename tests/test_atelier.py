@@ -92,6 +92,10 @@ class Commande(unittest.TestCase):
         self.assertEqual(
             at.commande("m", f, "originaux/G.txt", mb.parser())[-3:], ["Merfolk", "--gate", "--interactif"]
         )
+        # atelier du navigateur : sans les écrans à cocher
+        self.assertEqual(
+            at.commande("m", f, "originaux/G.txt", mb.parser(), interactif=False)[-2:], ["Merfolk", "--gate"]
+        )
         self.assertEqual(
             at.commande("v", f, "decklist/G.txt", None),
             ["homogeneise", "decklist/G.txt", "--commandant", "Grandmother Goby"],

@@ -239,13 +239,14 @@ def pour_parseur(argv, ap):
     return [w for g in fi._groupes(argv) if g[0] in connues for w in g]
 
 
-def commande(action, fiche, chemin, ap):
-    """[entrée, deck, options...] lancée pour la touche action de la fiche ; ap : parseur de l'entrée."""
+def commande(action, fiche, chemin, ap, *, interactif=True):
+    """[entrée, deck, options...] lancée pour la touche action de la fiche ; ap : parseur de l'entrée ;
+    interactif=False : sans les écrans à cocher (atelier du navigateur, qui n'a pas de terminal)."""
     entree = ACTIONS[action][0]
     if entree == "homogeneise":  # l'homogénéisation nomme son option --commandant
         return [entree, str(chemin), "--commandant", " ; ".join(fiche["commandant"])]
     argv = pour_parseur(fi.options(fiche), ap)
-    return [entree, str(chemin), *argv, *(["--interactif"] if entree in INTERACTIF else [])]
+    return [entree, str(chemin), *argv, *(["--interactif"] if interactif and entree in INTERACTIF else [])]
 
 
 class AccueilSession:

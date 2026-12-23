@@ -20,3 +20,8 @@ button:hover{background:#444}
 #ajout td{padding:2px 12px 2px 0;font-size:13px} #ajout td.dim{color:#999}
 #ajout tr.au-deck td:first-child{color:#3fb950}
 #ajout button{font-size:12px;padding:0 6px}
+#actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px} #actions button{padding:4px 10px}
+#presse-papier{min-width:0}
+#journal{background:#111;border:1px solid #333;border-radius:6px;padding:8px;max-height:50vh;overflow:auto;
+    font-size:12px;white-space:pre-wrap}
+.ok{color:#3fb950} .echec{color:#f85149}
