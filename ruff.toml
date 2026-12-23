@@ -19,6 +19,7 @@ ignore = [
     "D213",    # paire exclusive avec D212 (résumé sur la première ligne) : D212 gardée, style du projet
     "D205", "D209",  # style du projet : le résumé se poursuit sans ligne vide, les guillemets ferment la dernière ligne
     "D401",    # mode impératif anglais (« Return ») : sans objet pour des docstrings écrites en français
+    "D403",    # une docstring commence souvent par le nom du paramètre qu'elle décrit, en minuscules comme dans le code
     "PT",      # règles de pytest : le projet utilise unittest (self.assert*, assertRaises)
     "CPY001",  # pas d'en-tête de licence dans les fichiers, choix du projet
     "PLR2004", # nombres du domaine MTG (99 cartes, 40 terrains, seuils des brackets) : les nommer n'aide pas la lecture
@@ -34,7 +35,7 @@ ignore = [
     "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",                       # 3230
     "ARG001", "ARG002", "ARG005",                                           # 5
     "C901",                                                                 # 42
-    "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D403", "D415",  # 159 (main 207744f)
+    "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D415",  # 137 (main 207744f)
     "EXE001",                                                               # 3
     "FBT002", "FBT003",                                                     # 17
     "FURB167",                                                              # 6
