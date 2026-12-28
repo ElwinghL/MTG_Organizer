@@ -274,12 +274,27 @@ def coeur(ctx, essentielles, n, find, synergie=at.synergie):
 
 def complement(cartes, cmds, oracle, alias, opts, prefs, stem, taille=99):
     """Sorts qui complètent cartes (essentielles et cœur) jusqu'à taille moins les terrains conseillés : les ajouts
-    de l'équilibrage (synergie, puis catégories à combler). Sans eux, la manabase comblerait la liste courte avec
-    des terrains (79 pour Karador : la synergie landfall lève son plafond). opts : options de l'équilibrage."""
+    de l'équilibrage (synergie, puis catégories à combler), sans dépasser le maximum d'une catégorie (bilan de
+    l'équilibrage) ; moins de places remplies si les ajouts ne suffisent pas. Sans complément, la manabase
+    comblerait la liste courte avec des terrains (79 pour Karador : la synergie landfall lève son plafond).
+    opts : options de l'équilibrage."""
     entries = mb.parse_lines("\n".join(lignes(cartes)))
     places = taille - mb.list_needs(entries, cmds, oracle, alias, taille)["terrains"] - len(cartes)
-    _, ajouts, *_ = eq.analyse(entries, cmds, oracle, alias, opts, taille, prefs, stem)
-    return [mb.find_card(oracle, alias, a["name"]) for a in ajouts][: max(0, places)]
+    b, ajouts, *_ = eq.analyse(entries, cmds, oracle, alias, opts, taille, prefs, stem)
+    # un ajout qui ferait passer une catégorie au-dessus de son maximum est sauté : pris dans l'ordre (synergie
+    # d'abord), les ajouts donnaient 15 à 18 cartes de ramp et de pioche pour 10 à 12
+    reste = {k: v["max"] - v["n"] for k, v in b.items() if v["max"] is not None}
+    out = []
+    for a in ajouts:
+        if len(out) >= places:
+            break
+        if any(reste.get(k, 1) <= 0 for k in a["cats"]):
+            continue
+        for k in a["cats"]:
+            if k in reste:
+                reste[k] -= 1
+        out.append(mb.find_card(oracle, alias, a["name"]))
+    return out
 
 
 def lignes(cartes):

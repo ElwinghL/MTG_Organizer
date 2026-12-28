@@ -88,16 +88,20 @@ class Coeur(unittest.TestCase):
     def test_moins_de_n_si_plus_de_suggestion(self):
         self.assertEqual(gen.coeur(None, [], 5, lambda n: None, lambda ctx, cartes: []), [])
 
-    def test_complement_jusqu_aux_places_des_sorts(self):
-        # sans complément, la manabase comblait la liste courte avec des terrains (79 pour Karador)
-        index = {n.lower(): carte(n, "Instant", "") for n in ("C1", "C2", "A1", "A2", "A3")}
-        ajouts = [{"name": n} for n in ("A1", "A2", "A3")]
+    def test_complement_jusqu_aux_places_des_sorts_sans_depasser_un_maximum(self):
+        # sans complément, la manabase comblait la liste courte avec des terrains (79 pour Karador) ; pris sans
+        # borne, les ajouts donnaient 15 à 18 cartes de ramp pour 10 à 12
+        index = {n.lower(): carte(n, "Instant", "") for n in ("C1", "C2", "A1", "A2", "A3", "A4")}
+        b = {"ramp": {"n": 11, "max": 12}, "utilitaire": {"n": 0, "max": None}}
+        ajouts = [{"name": "A1", "cats": ["ramp"]}, {"name": "A2", "cats": ["ramp", "pioche"]}]
+        ajouts += [{"name": "A3", "cats": ["utilitaire"]}, {"name": "A4", "cats": []}]
         with (
             mock.patch.object(gen.mb, "list_needs", return_value={"terrains": 95}),
-            mock.patch.object(gen.eq, "analyse", return_value=(None, ajouts, [], [], [], 2)) as analyse,
+            mock.patch.object(gen.eq, "analyse", return_value=(b, ajouts, [], [], [], 2)) as analyse,
         ):
             out = gen.complement([index["c1"], index["c2"]], [], index, {}, None, {}, "deck")
-        self.assertEqual([c["name"] for c in out], ["A1", "A2"])  # 99 - 95 terrains - 2 cartes
+        # 99 - 95 terrains - 2 cartes = 2 places ; A2 sautée : la ramp atteint son maximum avec A1
+        self.assertEqual([c["name"] for c in out], ["A1", "A3"])
         self.assertEqual([e["name"] for e in analyse.call_args.args[0]], ["C1", "C2"])
 
     def test_lignes(self):
