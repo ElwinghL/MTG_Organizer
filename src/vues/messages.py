@@ -49,6 +49,12 @@ def parleur(style):
 dire = parleur("manabase")
 
 
+def ecrire(texte="", fin="\n"):
+    """Ligne déjà mise en forme par un contrôleur (plusieurs couleurs, progression sur place avec fin="") ;
+    avec dire, seule sortie console du programme."""
+    print(texte, end=fin, flush=True)
+
+
 def lien(chemin):
     """Chemin cliquable (lien OSC 8 vers file://) si la sortie est un terminal, sinon le texte seul :
     rapports, presse-papier et sorties redirigées restent sans séquence d'échappement."""

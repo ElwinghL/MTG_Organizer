@@ -25,6 +25,7 @@ from pathlib import Path
 import doc_projet as dp
 import esthetique as es
 import vault_obsidian as vo
+import vues.messages as vm
 from controleurs import config, donnees
 from controleurs.donnees import ROOT
 from erreurs import EntreeInvalideError
@@ -111,7 +112,7 @@ def tts_urls(identity, stem, config_dir):
             **{k: v for k, v in conf.get(stem or "", {}).items() if v},
         }
     except (ValueError, OSError) as e:
-        print(f"  config/tts.json illisible ({e.__class__.__name__}: {e}) : section TTS sans images.")
+        vm.ecrire(f"  config/tts.json illisible ({e.__class__.__name__}: {e}) : section TTS sans images.")
         return {}
 
 
@@ -216,7 +217,7 @@ def fetch_rulings(card, cache):
             return BULK_RULINGS.get(card["oid"], [])
         if not _WARNED:
             _WARNED.append(1)
-            print(
+            vm.ecrire(
                 "  ⚠ l'index n'a pas les identifiants Oracle : supprime scryfall_data/*.idx "
                 "(ou lance « Données Scryfall ») pour le reconstruire ; rulings ignorés sans eux."
             )
@@ -260,7 +261,7 @@ def fetch_rulings(card, cache):
             time.sleep(1)
         else:
             return res
-    print(f"  rulings indisponibles pour {card['name']} ({last_err.__class__.__name__}: {last_err})")
+    vm.ecrire(f"  rulings indisponibles pour {card['name']} ({last_err.__class__.__name__}: {last_err})")
     return None
 
 
@@ -387,7 +388,9 @@ def recopie_doc(vault):
         subprocess.run([*git, "fetch", "-q", "origin", "doc"], check=True, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.SubprocessError) as e:
         detail = (getattr(e, "stderr", None) or str(e)).strip()
-        print(f"Documentation du projet non recopiée (git fetch origin doc : {detail}) : {dp.DOSSIER}/ gardé tel quel")
+        vm.ecrire(
+            f"Documentation du projet non recopiée (git fetch origin doc : {detail}) : {dp.DOSSIER}/ gardé tel quel"
+        )
         return
     archive = subprocess.run([*git, "archive", "--format=tar", "FETCH_HEAD"], check=True, capture_output=True).stdout
     d, neuf, ancien = (vault / n for n in (dp.DOSSIER, f".{dp.DOSSIER}.neuf", f".{dp.DOSSIER}.ancien"))
@@ -402,7 +405,7 @@ def recopie_doc(vault):
     neuf.rename(d)
     if ancien.exists():
         shutil.rmtree(ancien)
-    print(f"Documentation du projet recopiée dans {lien(d)}")
+    vm.ecrire(f"Documentation du projet recopiée dans {lien(d)}")
 
 
 def _write_notes(d, notes):
@@ -414,19 +417,19 @@ def _write_notes(d, notes):
 def write_keyword_notes(vault, kw_cards, kw_decks, with_cards, cr=None):
     notes = vn.keyword_notes(kw_cards, kw_decks, with_cards, cr)
     _write_notes(vault / "Mots-cles", notes)
-    print(f"{len(notes)} note(s) de mot-clé dans {lien(vault / 'Mots-cles')}")
+    vm.ecrire(f"{len(notes)} note(s) de mot-clé dans {lien(vault / 'Mots-cles')}")
 
 
 def write_type_notes(vault, card_decks, find, with_cards):
     notes = vn.type_notes(card_decks, find, with_cards)
     _write_notes(vault / "Types", notes)
-    print(f"{len(notes)} note(s) de type dans {lien(vault / 'Types')}")
+    vm.ecrire(f"{len(notes)} note(s) de type dans {lien(vault / 'Types')}")
 
 
 def write_creature_type_notes(vault, card_decks, find, with_cards):
     notes = vn.creature_type_notes(card_decks, find, with_cards)
     _write_notes(vault / "Types-creatures", notes)
-    print(f"{len(notes)} note(s) de type de créature dans {lien(vault / 'Types-creatures')}")
+    vm.ecrire(f"{len(notes)} note(s) de type de créature dans {lien(vault / 'Types-creatures')}")
 
 
 def _update_obsidian_json(path, change, what):
@@ -435,7 +438,7 @@ def _update_obsidian_json(path, change, what):
     try:
         cfg = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     except ValueError:
-        print(f"{path} illisible : {what}.")
+        vm.ecrire(f"{path} illisible : {what}.")
         return
     donnees.ecrire_texte(path, json.dumps(change(cfg), indent=2, ensure_ascii=False) + "\n")
 
@@ -509,10 +512,10 @@ def main(argv=None):
         if args.reset_historique:
             gen.append(vroot / ".historique.jsonl")
         present = [p for p in gen if p.exists()]
-        print("RESET du vault : seront supprimés (puis régénérés) :")
+        vm.ecrire("RESET du vault : seront supprimés (puis régénérés) :")
         for p in present:
-            print(f"  - {p}")
-        print(
+            vm.ecrire(f"  - {p}")
+        vm.ecrire(
             "Jamais touchés : tes autres dossiers/notes (ex. Notes/), .obsidian/"
             + ("" if args.reset_historique else ", l'historique des options (.historique.jsonl)")
             + "."
@@ -523,7 +526,7 @@ def main(argv=None):
             except EOFError:
                 rep = ""
             if rep not in ("o", "oui", "y", "yes"):
-                print("Annulé.")
+                vm.ecrire("Annulé.")
                 sys.exit(0)
         args.cartes = args.rulings = True  # reconstruction complète : rulings recopiés comme dans la chaîne
         if not args.decks and args.scan is None:
@@ -554,9 +557,9 @@ def main(argv=None):
     skipped = [d for d in decks if vo.is_report(d)]
     args.decks = [d for d in decks if not vo.is_report(d) and Path(d).is_file() and len(parse_deck(d)) >= 3]
     if skipped:
-        print(f"{len(skipped)} rapport(s) ignoré(s) comme decks (leur synthèse est dans la note du deck)")
+        vm.ecrire(f"{len(skipped)} rapport(s) ignoré(s) comme decks (leur synthèse est dans la note du deck)")
     if args.scan is not None or len(decks) > 1:
-        print(f"{len(args.decks)} decklist(s) à traiter")
+        vm.ecrire(f"{len(args.decks)} decklist(s) à traiter")
     if not args.decks:
         ap.error("indique au moins un deck, ou utilise --scan")
     if args.moxfield:
@@ -566,14 +569,14 @@ def main(argv=None):
             moxfield_links(ROOT / "config", Path(args.decks[0]).stem, args.moxfield)
         except ValueError as e:
             ap.error(str(e))
-        print(f"Lien Moxfield enregistré pour {Path(args.decks[0]).stem}")
+        vm.ecrire(f"Lien Moxfield enregistré pour {Path(args.decks[0]).stem}")
     moxfield = moxfield_links(ROOT / "config")
 
     oracle, alias = donnees.get_shared_index()  # télécharge le bulk s'il manque
     tokens = donnees.get_token_index()
     real = [c for c in oracle.values() if not c.get("custom")]
     if real and not all("oid" in c and "kw" in c for c in real[:200]):
-        print("Index Scryfall ancien (sans identifiants Oracle / mots-clés) : reconstruction forcée.")
+        vm.ecrire("Index Scryfall ancien (sans identifiants Oracle / mots-clés) : reconstruction forcée.")
         oracle, alias = donnees.get_shared_index(force=True)
 
     def find(n):
@@ -596,16 +599,18 @@ def main(argv=None):
 
     miss = unknown_cards()
     if miss:
-        print(f"{len(miss)} carte(s) introuvable(s) dans l'index : recherche d'une version plus récente de Scryfall...")
+        vm.ecrire(
+            f"{len(miss)} carte(s) introuvable(s) dans l'index : recherche d'une version plus récente de Scryfall..."
+        )
         try:
             donnees.download_bulk_file(force_refresh=True)
             oracle, alias = donnees.get_shared_index()
         # réseau (réponse coupée : HTTPException), téléchargement tronqué, bulk relu tronqué (EOFError) ou corrompu
         # (zlib.error) : on garde l'index actuel
         except (OSError, ValueError, EOFError, zlib.error, http.client.HTTPException) as e:
-            print(f"  mise à jour impossible ({e.__class__.__name__}: {e}).")
+            vm.ecrire(f"  mise à jour impossible ({e.__class__.__name__}: {e}).")
         still = unknown_cards()
-        print(f"  {len(miss) - len(still)} carte(s) retrouvée(s) ; {len(still)} toujours introuvable(s).")
+        vm.ecrire(f"  {len(miss) - len(still)} carte(s) retrouvée(s) ; {len(still)} toujours introuvable(s).")
 
     # lu avant le reset : un cache illisible arrête le vault avant toute suppression
     rcache_p = ROOT / "scryfall_data" / "rulings_cache.json"
@@ -702,7 +707,7 @@ def main(argv=None):
         for _q, name, _s, _n in sorted(side, key=lambda x: x[1].lower()):
             used.setdefault(name, []).append(stem)
         (vault / "Decks" / f"{vo.safe(stem)}.md").write_text("\n".join(L), encoding="utf-8")
-        print(f"Note du deck : {lien(vault / 'Decks' / (vo.safe(stem) + '.md'))}")
+        vm.ecrire(f"Note du deck : {lien(vault / 'Decks' / (vo.safe(stem) + '.md'))}")
 
     dl = ROOT / "decklist"
     every_deck = list(
@@ -738,7 +743,7 @@ def main(argv=None):
             BULK_RULINGS.clear()
             BULK_RULINGS.update(donnees.download_rulings() or {})
             if BULK_RULINGS:
-                print(f"  {len(BULK_RULINGS)} cartes avec rulings (bulk) : aucune requête par carte.")
+                vm.ecrire(f"  {len(BULK_RULINGS)} cartes avec rulings (bulk) : aucune requête par carte.")
             else:
                 # repli : API carte par carte, en parallèle (5 fils, ~10 requêtes/s max)
 
@@ -747,7 +752,7 @@ def main(argv=None):
                     for n in used
                     if find(n) and not find(n).get("custom") and find(n)["name"].lower() not in rcache
                 ]
-                print(f"  Repli API : {len(todo)} carte(s) à interroger (3 en parallèle, cadence limitée)...")
+                vm.ecrire(f"  Repli API : {len(todo)} carte(s) à interroger (3 en parallèle, cadence limitée)...")
                 with ThreadPoolExecutor(max_workers=3) as ex:
                     list(ex.map(lambda cc: fetch_rulings(cc, rcache), todo))
         written = set()
@@ -770,7 +775,7 @@ def main(argv=None):
             (vault / "Cartes" / f"{vo.safe(c['name'])}.md").write_text(txt, encoding="utf-8")
         if args.rulings:
             donnees.ecrire_texte(rcache_p, json.dumps(rcache, ensure_ascii=False))
-        print(f"{len(written)} note(s) de carte dans {lien(vault / 'Cartes')}")
+        vm.ecrire(f"{len(written)} note(s) de carte dans {lien(vault / 'Cartes')}")
     if (vault / "Code").is_dir():  # notes du code générées en local avant Projet/ : remplacées par Projet/Code/
         shutil.rmtree(vault / "Code")
     recopie_doc(vault)

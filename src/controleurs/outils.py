@@ -11,6 +11,7 @@ import sys
 import fiche
 import sets_config as sc
 import vault_obsidian as vo
+import vues.messages as vm
 from cartes_custom import COLORS
 from controleurs import config, deck, donnees, vault
 
@@ -19,16 +20,16 @@ def cartes_custom(_argv=()):
     """Entrée « Cartes personnalisées » du lanceur : liste et vérifie custom/ (aucune option)."""
     folder = donnees.ROOT / donnees.CUSTOM_DIRNAME
     cards, errors = donnees.load_custom_cards(folder)
-    print(f"Dossier : {folder}")
+    vm.ecrire(f"Dossier : {folder}")
     if not folder.is_dir():
-        print("Le dossier custom/ n'existe pas : crée-le et ajoutes-y tes cartes (.txt).")
+        vm.ecrire("Le dossier custom/ n'existe pas : crée-le et ajoutes-y tes cartes (.txt).")
         return 1
     for info in cards.values():
         ident = "".join(c for c in COLORS if c in info["identity"]) or "incolore"
-        print(f"  {info['name']:<24} {info['cost']:<14} MV {info['cmc']}  {ident:<6} {info['type']}")
+        vm.ecrire(f"  {info['name']:<24} {info['cost']:<14} MV {info['cmc']}  {ident:<6} {info['type']}")
     for e in errors:
-        print(f"  ERREUR  {e}")
-    print(f"{len(cards)} carte(s) personnalisée(s), {len(errors)} erreur(s).")
+        vm.ecrire(f"  ERREUR  {e}")
+    vm.ecrire(f"{len(cards)} carte(s) personnalisée(s), {len(errors)} erreur(s).")
     return 1 if errors else 0
 
 
@@ -38,20 +39,20 @@ def known_set_codes():
     Index Scryfall seul, lu sans message : les cartes maison et le complément n'ont pas de set."""
     index = donnees.load_index("shared", donnees.shared_signature(), lecture_seule=True)
     if index is None:
-        print("Codes non vérifiés : index Scryfall absent ou périmé (lanceur.py scryfall).")
+        vm.ecrire("Codes non vérifiés : index Scryfall absent ou périmé (lanceur.py scryfall).")
         return None
     return {p["set"] for ci in index[0].values() for p in ci["prints"]}
 
 
 def show(cfg):
-    print(
+    vm.ecrire(
         f"Fichier : {config.CONFIG_FILE}"
         f"{'' if config.CONFIG_FILE.exists() else '  (pas encore créé : valeurs par défaut)'}"
     )
-    print("Favoris (priorité décroissante) : " + (", ".join(s.upper() for s in cfg["favoris"]) or "—"))
-    print("Interdits (dernier recours)     : " + (", ".join(s.upper() for s in cfg["interdits"]) or "—"))
-    print("Bannis (dernier recours absolu)  : " + (", ".join(s.upper() for s in cfg["bannis"]) or "—"))
-    print(f"Set des terrains de base        : {cfg['terrains'].upper()}")
+    vm.ecrire("Favoris (priorité décroissante) : " + (", ".join(s.upper() for s in cfg["favoris"]) or "—"))
+    vm.ecrire("Interdits (dernier recours)     : " + (", ".join(s.upper() for s in cfg["interdits"]) or "—"))
+    vm.ecrire("Bannis (dernier recours absolu)  : " + (", ".join(s.upper() for s in cfg["bannis"]) or "—"))
+    vm.ecrire(f"Set des terrains de base        : {cfg['terrains'].upper()}")
 
 
 def sets_parser():
@@ -102,7 +103,7 @@ def sets(argv=None):
     """Entrée « sets » : éditeur de config/sets_config.json (favoris, interdits, bannis, terrains)."""
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] == "aide":
-        print(sc.__doc__)
+        vm.ecrire(sc.__doc__)
         return 0
     a = sets_parser().parse_args([w.lower() for w in argv[:2]] + argv[2:])  # commande et action, sans casse
     cfg = config.load_config()
@@ -110,36 +111,36 @@ def sets(argv=None):
         show(cfg)
     elif a.cmd in ("reinitialiser", "reset"):
         config.save_config(sc.reinitialiser(cfg))
-        print("Configuration réinitialisée.")
+        vm.ecrire("Configuration réinitialisée.")
         show(config.load_config())
     elif a.cmd in ("terrains", "terrain"):
         cfg["terrains"] = a.code.strip().lower()
         config.save_config(cfg)
-        print(f"Set des terrains de base : {cfg['terrains'].upper()}")
+        vm.ecrire(f"Set des terrains de base : {cfg['terrains'].upper()}")
     else:
         codes = sc.normalise_codes(a.codes)
         if not codes:
-            print("Aucun code de set donné.")
+            vm.ecrire("Aucun code de set donné.")
             return 1
         if a.action in ("ajouter", "add"):
             known = known_set_codes()
             cfg, retraits = sc.ajouter_sets(cfg, a.cle, codes, a.position)
             for c in codes:
                 if known is not None and c not in known:
-                    print(f"⚠ « {c} » n'existe pas dans le cache Scryfall (ajouté quand même).")
+                    vm.ecrire(f"⚠ « {c} » n'existe pas dans le cache Scryfall (ajouté quand même).")
                 for k in retraits[c]:
-                    print(f"  {c.upper()} retiré de la liste « {k} ».")
-                print(f"  {c.upper()} ajouté aux {a.cle}.")
+                    vm.ecrire(f"  {c.upper()} retiré de la liste « {k} ».")
+                vm.ecrire(f"  {c.upper()} ajouté aux {a.cle}.")
         else:
             cfg, retires = sc.retirer_sets(cfg, a.cle, codes)
             for c in codes:
-                print(
+                vm.ecrire(
                     f"  {c.upper()} retiré des {a.cle}."
                     if c in retires
                     else f"  {c.upper()} n'était pas dans les {a.cle}."
                 )
         config.save_config(cfg)
-        print()
+        vm.ecrire()
         show(cfg)
     return 0
 
@@ -184,14 +185,14 @@ def fiches(argv=None):
         try:
             fiche.valider(f, find)
         except ValueError as e:
-            print(f"  {deck_file.stem} : fiche refusée ({e})")
+            vm.ecrire(f"  {deck_file.stem} : fiche refusée ({e})")
             erreurs += 1
             continue
         nouvelles[deck_file.stem] = f
-        print(f"  {deck_file.stem} : {shlex.join(fiche.options(f))}")
+        vm.ecrire(f"  {deck_file.stem} : {shlex.join(fiche.options(f))}")
     if nouvelles and not a.dry:
         config.save_decks({**decks, **nouvelles})
-    print(
+    vm.ecrire(
         f"{len(nouvelles)} fiche(s) {'à créer' if a.dry else 'créée(s)'} dans {config.DECKS_FILE}, "
         f"{len(decks)} déjà présente(s), {erreurs} refusée(s)."
     )
