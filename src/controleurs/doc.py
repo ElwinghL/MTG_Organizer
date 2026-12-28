@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import doc_projet as dp
+import vues.messages as vm
 from controleurs import vault as cv
 from controleurs.donnees import ROOT
 
@@ -51,4 +52,4 @@ def main(argv=None):
     for rel, txt in notes.items():
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
         (out / rel).write_text(txt, encoding="utf-8")
-    print(f"{len(notes)} note(s) de documentation dans {out}")
+    vm.ecrire(f"{len(notes)} note(s) de documentation dans {out}")

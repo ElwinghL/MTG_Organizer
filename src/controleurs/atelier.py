@@ -11,6 +11,7 @@ import equilibrage as eq
 import fiche as fi
 import manabase as mb
 import vault_obsidian as vo
+import vues.messages as vm
 from controleurs import config, deck, donnees, outils, vault
 
 ORIGINAUX_DIRNAME = "originaux"
@@ -59,7 +60,7 @@ def migrer_si_absent():
     menu (entrée fiches), sinon cette mémoire serait perdue. Rend True si la migration a eu lieu."""
     if config.DECKS_FILE.exists():
         return False
-    print("Première ouverture de l'atelier : création des fiches de deck (config/decks.json)...", flush=True)
+    vm.ecrire("Première ouverture de l'atelier : création des fiches de deck (config/decks.json)...")
     outils.fiches([])
     return True
 

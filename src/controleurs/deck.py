@@ -145,7 +145,7 @@ def commander_from_list(path, cards, alias):
     sinon. Annoncé : c'est une déduction, --commander la remplace."""
     name = mb.commander_in_list(read_entries(path), cards, alias)
     if name:
-        print(f"Commandant lu dans la liste : {name} (--commander pour en donner un autre).")
+        vm.ecrire(f"Commandant lu dans la liste : {name} (--commander pour en donner un autre).")
     return name
 
 
@@ -197,9 +197,8 @@ def unexpected_error(what, exc):
     signalement ; l'appelant reprend (menu, deck suivant). Les erreurs prévues arrêtent par sys.exit(message)."""
     import traceback
 
-    print(
-        f"\n{what} : erreur inattendue, {type(exc).__name__} : {exc}\nTrace à joindre au signalement du problème :",
-        file=sys.stderr,
+    vm.erreur(
+        f"\n{what} : erreur inattendue, {type(exc).__name__} : {exc}\nTrace à joindre au signalement du problème :"
     )
     traceback.print_exception(exc)
     return f"ÉCHEC ({type(exc).__name__} : {exc})"
@@ -222,10 +221,10 @@ def valider(path, deck_name, cmds, no_clipboard=False, ask=input):
 
 def afficher_manabase(res):
     """Rapport de la manabase dans la console (après chaque passage, relances de l'écran des terrains comprises)."""
-    print()  # sépare le rapport des messages de progression
+    vm.ecrire()  # sépare le rapport des messages de progression
     for s, colr, ou in vt.manabase_lignes(res["report_json"]["rapport"]):
         if ou != "fichier":
-            print(vm.couleur(colr, s) if colr else s, flush=True)
+            vm.ecrire(vm.couleur(colr, s) if colr else s)
 
 
 class LandStore:
@@ -316,7 +315,7 @@ def equilibrer(path, stem, cmds, cards, alias, opts, target, interactive):
     report.with_suffix(".json").write_text(
         json.dumps(eq.report_json(data, cmds, opts), ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
     )
-    print(f"Rapport d'équilibrage : {lien(report)}")
+    vm.ecrire(f"Rapport d'équilibrage : {lien(report)}")
     if not interactive:
         return None
     ecrans.equilibrage(s)
@@ -325,7 +324,7 @@ def equilibrer(path, stem, cmds, cards, alias, opts, target, interactive):
         return None
     new = rep_dir / f"{stem}.equilibrage_propose.txt"
     new.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"Équilibrage : liste modifiée ({s.total} cartes pour {target}) -> {lien(new)}")
+    vm.ecrire(f"Équilibrage : liste modifiée ({s.total} cartes pour {target}) -> {lien(new)}")
     return new
 
 
@@ -356,7 +355,7 @@ def manabase(argv):
         ecrans.terrains(s)
         res = s.res
     report, prop = write_manabase(stem, res)
-    print()
+    vm.ecrire()
     vm.dire("success", f"Rapport : {lien(report)}")
     vm.dire("success", f"Liste proposée : {lien(prop)}")
     if args.interactif and not args.chaine and not valider(prop, deck_name, res["cmds"]):
@@ -376,15 +375,15 @@ def equilibrage(argv):
         a.commander = commander_from_list(deck_path, oracle, alias)
     cmds = commanders(_cards(oracle), alias, a.commander)
     new = equilibrer(deck_path, deck_path.stem, cmds, oracle, alias, a, a.taille, a.interactif)
-    print((donnees.reports_dir() / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
+    vm.ecrire((donnees.reports_dir() / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
     if new:
-        print(f"Liste modifiée : {lien(new)} (decklist/ inchangé)")
+        vm.ecrire(f"Liste modifiée : {lien(new)} (decklist/ inchangé)")
         # homogénéisation validée : elle écrit decklist/ et copie elle-même la liste finale
         if a.interactif and valider(new, deck_path.name, cmds, a.no_clipboard):
             return 0
     if not a.no_clipboard:  # liste finale : la modifiée, sinon celle analysée
         how = presse_papier.copier((new or deck_path).read_text(encoding="utf-8"))
-        print(
+        vm.ecrire(
             f"Liste copiée dans le presse-papier ({how})." if how else "Presse-papier indisponible : liste non copiée."
         )
     return 0
@@ -490,7 +489,7 @@ def chaine(argv):
     cards = _cards(oracle)
     cmds = commanders(cards, alias, a.commander)
     if not a.sans_equilibrage:
-        print("\nÉquilibrage du deck ...\n", flush=True)
+        vm.ecrire("\nÉquilibrage du deck ...\n")
         target = a.taille or deck_size(prop, cmds, cards, alias)
         new = equilibrer(prop, deck.stem, cmds, cards, alias, a, target, a.interactif)
         # Échap dans l'équilibrage avec des cartes en trop : la manabase (écran des terrains, case « Garder ces
@@ -503,21 +502,19 @@ def chaine(argv):
             avant, apres = (mb.list_needs(read_entries(x), cmds, cards, alias, target) for x in (prop, new or prop))
             why = (mb.needs_change(avant, apres) if new is not None else []) + over
             if why:
-                print(
+                vm.ecrire(
                     f"\nCourbe changée ou deck trop long ({' ; '.join(why)}) : relance de la manabase sur "
-                    f"{(new or prop).name} ...\n",
-                    flush=True,
+                    f"{(new or prop).name} ...\n"
                 )
                 manabase(["--chaine", str(new or prop), *fwd, "--nom", deck.name])
             else:
-                print(
+                vm.ecrire(
                     f"\nCourbe presque inchangée (MV moyenne {avant['avg_mv']:.2f} → {apres['avg_mv']:.2f}, "
-                    f"{apres['terrains']} terrains conseillés) : manabase gardée.\n",
-                    flush=True,
+                    f"{apres['terrains']} terrains conseillés) : manabase gardée.\n"
                 )
                 prop.write_text(new.read_text(encoding="utf-8"), encoding="utf-8")
     if a.no_homogeneise:
-        print("Les cartes ajoutées n'ont pas de set : lance l'homogénéisation pour harmoniser les impressions.")
+        vm.ecrire("Les cartes ajoutées n'ont pas de set : lance l'homogénéisation pour harmoniser les impressions.")
         return 0
     impressions(prop, deck.name, cmds, no_clipboard=a.no_clipboard, no_vault=a.no_vault)
     return 0
@@ -526,7 +523,7 @@ def chaine(argv):
 def impressions(source, nom, cmds, *, no_clipboard, no_vault, ecraser=False):
     """Dernière étape de la chaîne (et de la relance) : impressions de source vers decklist/<nom>, puis le vault sauf
     no_vault. ecraser : source est decklist/<nom> elle-même (relance --impressions), réécrite sur place."""
-    print(f"\nHomogénéisation des impressions ({Path(source).name}) ...\n", flush=True)
+    vm.ecrire(f"\nHomogénéisation des impressions ({Path(source).name}) ...\n")
     homogeneisation(
         [str(source), "--nom", nom]
         + (["--ecraser"] if ecraser else [])
@@ -604,8 +601,6 @@ def log(cmd):
                 + "\n"
             )
     except OSError as e:  # le lancement continue ; seule la relance perdra ces options
-        print(
-            f"Attention : lancement non historisé dans {HISTORY_FILE} ({e}) ; la relance ne retrouvera pas "
-            "ces options.",
-            file=sys.stderr,
+        vm.erreur(
+            f"Attention : lancement non historisé dans {HISTORY_FILE} ({e}) ; la relance ne retrouvera pas ces options."
         )

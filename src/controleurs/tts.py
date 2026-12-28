@@ -21,6 +21,7 @@ import sys
 
 import esthetique as es
 import vault_obsidian as vo
+import vues.messages as vm
 from controleurs import config, donnees, presse_papier
 from controleurs import vault as cv
 from controleurs.donnees import ROOT
@@ -30,12 +31,12 @@ def choose_deck(files):
     if not files:
         sys.exit("Aucun deck dans decklist/.")
     for i, p in enumerate(files, 1):
-        print(f"  {i:>2}. {p.stem}")
+        vm.ecrire(f"  {i:>2}. {p.stem}")
     while True:
         rep = input("Numéro du deck : ").strip()
         if rep.isdigit() and 1 <= int(rep) <= len(files):
             return files[int(rep) - 1]
-        print(f"Entre un numéro entre 1 et {len(files)}.")
+        vm.ecrire(f"Entre un numéro entre 1 et {len(files)}.")
 
 
 def steps(deck_file, explicit_commander=None):
@@ -102,15 +103,15 @@ def main(argv=None):
             try:
                 input("\nEntrée pour l'étape suivante (Ctrl+C pour arrêter)... ")
             except (EOFError, KeyboardInterrupt):
-                print()
+                vm.ecrire()
                 return 0
         if text is None:
-            print(label)
+            vm.ecrire(label)
         elif a.no_clipboard:
-            print(f"{label} :\n{text}")
+            vm.ecrire(f"{label} :\n{text}")
         else:
             how = presse_papier.copier(text)
-            print(
+            vm.ecrire(
                 f"{label} : copié dans le presse-papier ({how})."
                 if how
                 else f"{label} : copie impossible (aucun outil de presse-papier), le voici :\n{text}"

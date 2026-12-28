@@ -113,5 +113,20 @@ class EntreesDuLanceur(unittest.TestCase):
         self.assertIn("Traceback", err.getvalue())
 
 
+class ModelesSansConsole(unittest.TestCase):
+    def test_aucune_entree_sortie_console_dans_les_modeles(self):
+        # les modèles (src/*.py) calculent : ils parlent par la fonction dire que le contrôleur leur passe et signalent
+        # une entrée refusée par EntreeInvalideError ; console, saisie et couleurs restent aux contrôleurs et à la vue
+        interdits = {"print", "input", "sys.exit", "sys.stdout", "sys.stderr"}
+        trouves = []
+        for p in sorted((RACINE / "src").glob("*.py")):
+            for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+                if isinstance(n, (ast.Name, ast.Attribute)) and ast.unparse(n) in interdits:
+                    trouves.append(f"{p.name}:{n.lineno} {ast.unparse(n)}")
+                elif isinstance(n, ast.Constant) and isinstance(n.value, str) and "\x1b" in n.value:
+                    trouves.append(f"{p.name}:{n.lineno} séquence ANSI")
+        self.assertEqual(trouves, [])
+
+
 if __name__ == "__main__":
     unittest.main()

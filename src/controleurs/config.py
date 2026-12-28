@@ -11,6 +11,7 @@ import sys
 import choix_cartes as cc
 import fiche
 import sets_config as sc
+import vues.messages as vm
 from controleurs.donnees import ROOT, ecrire_texte
 
 CONFIG_FILE = ROOT / "config" / "sets_config.json"
@@ -146,7 +147,7 @@ def migrate():
         )
     _write(choix_file(), {**new, **moved})
     _write(CONFIG_FILE, {k: v for k, v in old.items() if k not in moved})
-    print(f"Choix de cartes ({', '.join(moved)}) déplacés de {CONFIG_FILE.name} vers {choix_file().name}.", flush=True)
+    vm.ecrire(f"Choix de cartes ({', '.join(moved)}) déplacés de {CONFIG_FILE.name} vers {choix_file().name}.")
 
 
 def load_choix():

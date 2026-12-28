@@ -36,6 +36,7 @@ from controleurs import atelier as ca
 from controleurs import config, deck
 from controleurs.entrees import ENTREES, PARSEURS
 from vues import atelier as va
+from vues import messages as vm
 from vues.atelier import espace
 
 # ---------------------------------------------------------------------------
@@ -196,19 +197,17 @@ def verifier_installation():
     if not in_venv():
         if venv_python().exists():
             _reexec(venv_python())
-        print(
+        vm.erreur(
             f"Le projet se lance dans son environnement virtuel (.venv), absent.\n"
-            f"Crée-le depuis la racine du dépôt : {installer}\npuis lance : {python} lanceur.py",
-            file=sys.stderr,
+            f"Crée-le depuis la racine du dépôt : {installer}\npuis lance : {python} lanceur.py"
         )
         return False
     manque = paquets_manquants()
     if not manque:
         return True
-    print(
+    vm.erreur(
         f"Paquets manquants : {', '.join(manque)}.\nInstalle-les depuis la racine du dépôt : {installer}\n"
-        f"puis lance : {python} lanceur.py",
-        file=sys.stderr,
+        f"puis lance : {python} lanceur.py"
     )
     return False
 
@@ -529,10 +528,10 @@ def run_entry(cmd):
         code = ENTREES[cmd[0]](cmd[1:])
     except SystemExit as e:
         if isinstance(e.code, str):
-            print(e.code, file=sys.stderr)
+            vm.erreur(e.code)
         code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
     except KeyboardInterrupt:
-        print("\nInterrompu.")
+        vm.ecrire("\nInterrompu.")
         code = 130
     except Exception as e:
         deck.unexpected_error(f"Entrée « {cmd[0]} »", e)
@@ -556,7 +555,7 @@ def main(argv=None):
 
 def lancer(cmd):
     """Lance une entrée depuis l'atelier, l'historise (vault, relance) et attend Entrée. Rend False si on quitte."""
-    print("\n$ " + preview(cmd) + "\n", flush=True)
+    vm.ecrire("\n$ " + preview(cmd) + "\n")
 
     deck.log(cmd)
     run_entry(cmd)
@@ -586,7 +585,7 @@ def atelier():
     """Accueil (decks, nouveau deck, Outils) puis fiche du deck choisi ; chaque action revient à la fiche, Échap
     remonte."""
     ca.migrer_si_absent()
-    print("Chargement de l'index (noms de cartes)...", flush=True)
+    vm.ecrire("Chargement de l'index (noms de cartes)...")
     names, ctypes, sets, kws = cartes = ca.load_card_data()
     oracle, _alias, find = ca.index()
     aides = ca.aides(cartes)
@@ -646,7 +645,7 @@ def fiche_deck(nom, oracle, find, aides, *, ajouter=False):
         if action is None:
             return True
         if action == at.AJOUT[0]:
-            print("Préparation de l'ajout de cartes (synergie)...", flush=True)
+            vm.ecrire("Préparation de l'ajout de cartes (synergie)...")
             va.ajout(ca.ajout(nom, session.fiche, oracle, find))
             continue
         entree = at.ACTIONS[action][0]

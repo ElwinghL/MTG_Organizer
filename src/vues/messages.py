@@ -55,6 +55,11 @@ def ecrire(texte="", fin="\n"):
     print(texte, end=fin, flush=True)
 
 
+def erreur(texte):
+    """Message d'arrêt ou d'échec sur la sortie d'erreur (trace d'exception, environnement absent)."""
+    print(texte, file=sys.stderr, flush=True)
+
+
 def lien(chemin):
     """Chemin cliquable (lien OSC 8 vers file://) si la sortie est un terminal, sinon le texte seul :
     rapports, presse-papier et sorties redirigées restent sans séquence d'échappement."""

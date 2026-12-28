@@ -1,6 +1,7 @@
 """Contrôleurs des écrans à cocher en terminal : modèle (LandSession, EquilibrageSession) <-> vue (vues/terminal.py).
 Les vues sont appelées par le module (vterm.choose) : les tests les remplacent là."""
 
+import vues.messages as vm
 import vues.terminal as vterm
 
 
@@ -50,7 +51,7 @@ def categories(s):
     if sans is not None:
         msg = s.set_categories(sans)
         if msg:
-            print(msg)
+            vm.ecrire(msg)
 
 
 def equilibrage(s):

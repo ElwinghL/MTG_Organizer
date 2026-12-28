@@ -13,6 +13,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import vues.messages as vm
+
 TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -104,11 +106,11 @@ def servir(server, titre, chemin="/", details=""):
     """Ouvre la page du serveur (chemin : avec sa requête) dans le navigateur et le fait tourner jusqu'à Ctrl+C ;
     details : lignes affichées avant « Ctrl+C pour arrêter. »."""
     url = f"http://127.0.0.1:{server.server_address[1]}{chemin}"
-    print(f"\n{titre} : {url}\n{details}Ctrl+C pour arrêter.", flush=True)
+    vm.ecrire(f"\n{titre} : {url}\n{details}Ctrl+C pour arrêter.")
     webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nServeur arrêté.")
+        vm.ecrire("\nServeur arrêté.")
     finally:
         server.server_close()

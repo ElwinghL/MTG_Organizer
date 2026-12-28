@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import fiche
+import vues.messages as vm
 from controleurs import config, deck, donnees, vault
 
 DOC = """Relance la chaîne complète (manabase -> équilibrage -> impressions -> vault Obsidian) sur TOUS les
@@ -149,7 +150,7 @@ _EN_COURS = set()  # processus des decks en cours : Ctrl+C les arrête tous
 def en_parallele(plan, a):
     """Chaîne sans écrans ni impressions de chaque deck, plusieurs à la fois ; rend {deck: statut}."""
     n = degre(len(plan), os.cpu_count() or 1, memoire_disponible())
-    print(f"\n{n} deck(s) à la fois (sortie de chacun : rapports/<deck>.relance.log).\n", flush=True)
+    vm.ecrire(f"\n{n} deck(s) à la fois (sortie de chacun : rapports/<deck>.relance.log).\n")
     donnees.get_shared_index()  # index construit ici une fois, jamais par plusieurs chaînes à la fois
     rapports = donnees.reports_dir()
     arret = threading.Event()
@@ -163,7 +164,7 @@ def en_parallele(plan, a):
         code = lancer_deck(cmd, rapports / f"{d.stem}.relance.log")
         st = "ok" if code == 0 else f"ÉCHEC ({code})"
         res[d] = (st, time.time() - t)
-        print(f"  {'✔' if st == 'ok' else '✘'} {d.stem:<40} {st:<16} {time.time() - t:5.0f} s", flush=True)
+        vm.ecrire(f"  {'✔' if st == 'ok' else '✘'} {d.stem:<40} {st:<16} {time.time() - t:5.0f} s")
         if st != "ok" and a.stop:
             arret.set()
 
@@ -176,7 +177,7 @@ def en_parallele(plan, a):
             arret.set()
             for p in list(_EN_COURS):
                 p.terminate()
-            print("\nInterrompu.")
+            vm.ecrire("\nInterrompu.")
             ex.shutdown(cancel_futures=True)
             return res, True
     return res, False
@@ -194,12 +195,12 @@ def relance(argv):
     a = parser().parse_args(args)
     plan = planifier(a)
     if not plan:
-        print("Aucun deck à traiter dans decklist/.")
+        vm.ecrire("Aucun deck à traiter dans decklist/.")
         return 1
     quoi = "impressions" if a.impressions else "chaîne complète"
-    print(f"{len(plan)} deck(s) à relancer ({quoi}) :\n")
+    vm.ecrire(f"{len(plan)} deck(s) à relancer ({quoi}) :\n")
     for d, tag, full in plan:
-        print(f"  • {d.stem:<40} {' '.join(shlex.quote(x) for x in full)}{tag}")
+        vm.ecrire(f"  • {d.stem:<40} {' '.join(shlex.quote(x) for x in full)}{tag}")
     if a.dry:
         return 0
 
@@ -218,13 +219,13 @@ def relance(argv):
     if not a.interactif and not interrompu:
         res, vault_st = finir(plan, res, a)
 
-    print(f"\n{'=' * 78}\nRécapitulatif ({time.time() - t0:.0f} s)\n{'=' * 78}")
+    vm.ecrire(f"\n{'=' * 78}\nRécapitulatif ({time.time() - t0:.0f} s)\n{'=' * 78}")
     for d, (st, dt) in ((d, res[d]) for d, _t, _f in plan if d in res):
-        print(f"  {'✔' if st == 'ok' else '✘'} {d.stem:<40} {st:<16} {dt:5.0f} s")
+        vm.ecrire(f"  {'✔' if st == 'ok' else '✘'} {d.stem:<40} {st:<16} {dt:5.0f} s")
     if vault_st != "ok":  # decklist/ est à jour, seul le vault a échoué : la relance n'a pas tout fait
-        print(f"  ✘ {'(vault Obsidian)':<40} {vault_st}")
+        vm.ecrire(f"  ✘ {'(vault Obsidian)':<40} {vault_st}")
     nok = sum(1 for st, _ in res.values() if st == "ok")
-    print(f"\n{nok}/{len(plan)} deck(s) traité(s) avec succès.")
+    vm.ecrire(f"\n{nok}/{len(plan)} deck(s) traité(s) avec succès.")
     return 0 if nok == len(plan) and vault_st == "ok" else 1
 
 
@@ -255,13 +256,13 @@ def finir(plan, res, a):
         except Exception as e:  # bug : trace affichée, le deck suivant est traité quand même
             res[d] = (deck.unexpected_error(d.stem, e), res[d][1] + time.time() - t)
     if faits:
-        print("\nMise à jour du vault Obsidian ...", flush=True)
+        vm.ecrire("\nMise à jour du vault Obsidian ...")
         try:
             vault.main([*(str(d) for d in faits), "--cartes", "--rulings"])
         except SystemExit as e:
             if e.code not in (None, 0):  # decklist/ est écrite, le vault seul a échoué
                 vault_st = f"ÉCHEC ({e.code})"
-                print(f"Vault Obsidian : échec ({e.code}).", file=sys.stderr)
+                vm.erreur(f"Vault Obsidian : échec ({e.code}).")
     return res, vault_st
 
 
@@ -270,10 +271,9 @@ def un_par_un(plan, a):
     res = {}
     for n, (d, _tag, full) in enumerate(plan, 1):
         argv_deck = deck_command(d, full, interactif=True, sans_equilibrage=a.sans_equilibrage)
-        print(
+        vm.ecrire(
             f"\n{'=' * 78}\n[{n}/{len(plan)}] {d.stem}\n$ lanceur.py chaine {d.name} "
-            f"{' '.join(shlex.quote(x) for x in full)}\n{'=' * 78}",
-            flush=True,
+            f"{' '.join(shlex.quote(x) for x in full)}\n{'=' * 78}"
         )
         t = time.time()
         try:
@@ -282,7 +282,7 @@ def un_par_un(plan, a):
         except SystemExit as e:  # un deck en échec n'arrête pas les suivants (sauf --stop)
             st = "ok" if e.code in (None, 0) else f"ÉCHEC ({e.code})"
         except KeyboardInterrupt:
-            print("\nInterrompu.")
+            vm.ecrire("\nInterrompu.")
             res[d] = ("interrompu", time.time() - t)
             return res, True
         except Exception as e:  # bug : trace affichée, le deck suivant est traité quand même

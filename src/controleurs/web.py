@@ -30,6 +30,7 @@ import atelier as at
 import equilibrage as eq
 import homogeneise_sets as hs
 import manabase as mb
+import vues.messages as vm
 from controleurs import atelier as ca
 from controleurs import deck, relance, serveur, tts
 
@@ -276,7 +277,7 @@ def parser():
 def main(argv=None):
     args = parser().parse_args(argv)
     ca.migrer_si_absent()
-    print("Chargement de l'index (noms de cartes)...", flush=True)
+    vm.ecrire("Chargement de l'index (noms de cartes)...")
     oracle, _alias, find = ca.index()
     server = make_server(args.port, oracle, find, ca.aides(at.aides_cartes(oracle)))
     try:
