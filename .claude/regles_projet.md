@@ -29,7 +29,7 @@
 - Each agent works in its own worktree, one branch per chantier: Agent principal in `.claude/chantiers/agent-principal`, Utilitaire in `.claude/chantiers/utilitaire` (`git worktree add <path> <branch>`). The worktree stays between chantiers.
 - The launcher only runs with `.venv` at the root of its tree: in a worktree, link the main folder's one (`ln -s <main folder>/.venv <worktree>/.venv`).
 - The user's data (`decklist/`, `config/`, `vault/`...) exists only in the main folder: read it by explicit path, never write into it.
-- Temporary files (snapshots, measures, outputs, diffs to review) go to `.claude/chantiers/tmp/<session>/` of the main folder (gitignored), not the scratchpad: `/tmp` holds only 2.7 GB. Each session uses its own subfolder (`todo`, `agent-principal`, `utilitaire`) and deletes its snapshots after use.
+- Temporary files (snapshots, measures, outputs, diffs to review) go to `.claude/chantiers/tmp/<session>/` of the main folder (gitignored), not the scratchpad: `/tmp` holds only 2.7 GB. Each session uses its own subfolder (`todo`, `agent-principal`, `utilitaire`) and deletes its snapshots after use. That folder is inside the main repository: run `git init -q` in each tree or snapshot placed there before running anything in it, or a git command run inside it (the vault runs `git -C <tree> fetch origin doc`) reaches the main folder's `.git`, and `git archive` there yields only an empty subfolder.
 
 ## Subagents
 - One subagent at a time is always allowed, without asking first. Never more than one at once.
