@@ -47,14 +47,15 @@
 
 ## Checks
 - Tests: run them after any change in `src/`, with both interpreters (offline): `.venv/bin/python -m unittest discover -s tests -t tests` (the project venv), then `env -u VIRTUAL_ENV /usr/bin/python3 -m unittest discover -s tests -t tests` (system Python, without the venv packages: checks that `src/` needs only the standard library). Sessions started from the editor have `VIRTUAL_ENV` set, so a bare `python3` is the venv Python. Also run `.venv/bin/ruff check --ignore-noqa src lanceur.py tests` (blocking in CI: fix every warning in the code you touched; `# noqa` is forbidden and has no effect, an exception goes in `per-file-ignores` of `ruff.toml` with its reason), then `.venv/bin/ruff format src lanceur.py tests` (blocking in CI as `ruff format --check`) and the coverage: `.venv/bin/coverage run -m unittest discover -s tests -t tests`, then `.venv/bin/coverage report` (`.coveragerc` sets the threshold, 75 % with branches; below it, CI fails: add behavior tests, never filler).
-- Before reporting a behavior change on decks, compare outputs written to the scratchpad (`--sortie`, `--vault`), not the user's files.
-- Never commit if the tests fail on the content being committed (staged snapshot, e.g. `git checkout-index -a --prefix=<scratch>/`): refuse the commit, even when asked, report the failing tests and fix them first.
+- Before reporting a behavior change on decks, compare outputs written to `<main folder>/.claude/chantiers/tmp/<session>/` (`--sortie`, `--vault`), not the user's files.
+- Never commit if the tests fail on the content being committed (staged snapshot, e.g. `git checkout-index -a --prefix=<main folder>/.claude/chantiers/tmp/<session>/<snapshot>/`): refuse the commit, even when asked, report the failing tests and fix them first.
 
 ## Worktrees (ESSENTIAL)
 - The main folder of the repository stays on `main`: the user runs the stable app there. Never switch its branch or edit tracked files there. Only the TODO session updates it, by fast-forward (`git merge --ff-only origin/main`) after a merge into `main`, and only if its tree is clean.
 - Each agent works in its own worktree, one branch per chantier: Agent principal in `.claude/chantiers/agent-principal`, Utilitaire in `.claude/chantiers/utilitaire` (`git worktree add <path> <branch>`). The worktree stays between chantiers.
 - The launcher only runs with `.venv` at the root of its tree: in a worktree, link the main folder's one (`ln -s <main folder>/.venv <worktree>/.venv`).
-- The user's data (`decklist/`, `config/`, `vault/`...) exists only in the main folder: read it by explicit path, write outputs to the scratchpad, never into the main folder.
+- The user's data (`decklist/`, `config/`, `vault/`...) exists only in the main folder: read it by explicit path, never write into it.
+- Temporary files (snapshots, measures, outputs, diffs to review) go to `.claude/chantiers/tmp/<session>/` of the main folder (gitignored), not the scratchpad: `/tmp` holds only 2.7 GB. Each session uses its own subfolder (`todo`, `agent-principal`, `utilitaire`) and deletes its snapshots after use.
 
 ## Subagents
 - One subagent at a time is always allowed, without asking first. Never more than one at once.
