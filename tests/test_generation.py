@@ -25,11 +25,17 @@ class MotsDuTexte(unittest.TestCase):
         self.assertEqual(
             buts(texte),
             [
-                {"sorte": "style", "nom": "blink"},
+                {"sorte": "style", "nom": "etb"},
                 {"sorte": "tribal", "nom": "Bear"},
+                {"sorte": "style", "nom": "blink"},
                 {"sorte": "style", "nom": "tokens"},
             ],
         )
+
+    def test_blink_et_etb(self):
+        # le style etb (doubleurs d'effets d'entrée) n'absorbe pas « blink » : le joueur qui le nomme garde ce style
+        self.assertEqual(buts("blink"), [{"sorte": "style", "nom": "blink"}])
+        self.assertEqual(buts("la duplication d'effets d'entrée"), [{"sorte": "style", "nom": "etb"}])
 
     def test_sans_casse_ni_accents_et_en_anglais(self):
         self.assertEqual(buts("JETONS ÉLFES"), [{"sorte": "style", "nom": "tokens"}, {"sorte": "tribal", "nom": "Elf"}])

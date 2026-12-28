@@ -36,6 +36,8 @@ LIFEGAIN_RE = re.compile(
 )
 
 # nom anglais (vocabulaire courant des tags) : (libellé, motifs du texte, motifs du coût et de la ligne de type)
+_BLINK = [R["Blink"], r"\bexile [^.]*\breturn (?:it|that card|them|those cards) to the battlefield", r"\bflicker"]
+
 STYLES = {
     "aristocrats": (
         "Aristocrates",
@@ -58,9 +60,17 @@ STYLES = {
         [],
     ),
     "reanimator": ("Réanimation", [r"graveyards? (?:on)?to the battlefield", r"\bunearth\b"], []),
-    "blink": (
-        "Blink (exil puis retour)",
-        [R["Blink"], r"\bexile [^.]*\breturn (?:it|that card|them|those cards) to the battlefield", r"\bflicker"],
+    "blink": ("Blink (exil puis retour)", _BLINK, []),
+    # faire entrer des créatures le plus souvent possible : blink, doubleurs d'effets d'entrée (Panharmonicon,
+    # Yarok) et récompenses de chaque créature qui entre (Cathars' Crusade) ; « When this creature enters » seul
+    # n'en est pas (des milliers de cartes)
+    "etb": (
+        "Effets d'entrée (blink, doubleurs)",
+        [
+            *_BLINK,
+            r"\bentering\b[^.]*\bcauses? (?:a|an) triggered abilit(?:y|ies)[^.]*\btriggers? an additional time",
+            r"\bwhenever (?:a|an|another|one or more)(?: other)?(?: nontoken)? creatures?(?: you control)? enters?\b",
+        ],
         [],
     ),
     "stax": ("Stax (verrous)", [R["Stax"], r"\b(?:players|your opponents|each opponent) can't\b"], []),

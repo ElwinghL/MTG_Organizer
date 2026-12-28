@@ -21,6 +21,7 @@ TEMOINS = {
     "tokens": "Anointed Procession",
     "reanimator": "Reanimate",
     "blink": "Conjurer's Closet",
+    "etb": "Panharmonicon",
     "stax": "Rule of Law",
     "wheels": "Wheel of Fortune",
     "theft": "Threaten",
@@ -118,6 +119,23 @@ class Recettes(unittest.TestCase):
                 self.assertTrue(styles.theme_hit(carte("C", "Sorcery", texte), landfall))
         rampe = "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
         self.assertFalse(styles.theme_hit(carte("Rampe", "Sorcery", rampe), landfall))
+
+    def test_etb_blink_doubleurs_et_recompenses(self):
+        # « duplication d'effets d'entrée » (génération) n'avait aucun style : Panharmonicon restait hors thème
+        etb = styles.patterns(["etb"])
+        for texte in (
+            "If an artifact or creature entering the battlefield causes a triggered ability of a permanent you control "
+            "to trigger, that ability triggers an additional time.",  # Panharmonicon
+            "Whenever another creature you control enters, put a +1/+1 counter on each creature you control.",
+            "{1}, {T}: Exile target creature you control, then return that card to the battlefield under your "
+            "control.",  # Conjurer's Closet : blink
+        ):
+            with self.subTest(texte=texte):
+                self.assertTrue(styles.theme_hit(carte("C", "Artifact", texte), etb))
+        self.assertFalse(styles.theme_hit(carte("Seule", "Creature", "When this creature enters, draw a card."), etb))
+        self.assertFalse(
+            styles.theme_hit(carte("Terrain", "Artifact", "Whenever a land you control enters, scry 1."), etb)
+        )
 
     def test_sans_style_theme_inchange(self):
         self.assertEqual(eq.theme_patterns(opts()), [])
