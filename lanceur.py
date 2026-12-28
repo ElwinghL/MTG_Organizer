@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent
 HERE = ROOT / "src" if (ROOT / "src").is_dir() else ROOT
 sys.path.insert(0, str(HERE))  # scryfall_bulk, equilibrage... importés par le menu
 import atelier as at
+import generation as gen
 from atelier import commander_completions, option_values
 from controleurs import atelier as ca
 from controleurs import config, deck
@@ -587,7 +588,7 @@ def atelier():
     ca.migrer_si_absent()
     vm.ecrire("Chargement de l'index (noms de cartes)...")
     names, ctypes, sets, kws = cartes = ca.load_card_data()
-    oracle, _alias, find = ca.index()
+    oracle, alias, find = ca.index()
     aides = ca.aides(cartes)
     outils, choisi = {}, None
     while True:
@@ -611,7 +612,7 @@ def atelier():
             continue
         ajouter = False
         if kind == "nouveau":
-            nom = nouveau_deck([d["nom"] for d in decks], aides, find)
+            nom = nouveau_deck([d["nom"] for d in decks], aides, oracle, alias, find)
             if nom is None:
                 continue
             ajouter = True  # un deck neuf commence par ses cartes
@@ -620,16 +621,27 @@ def atelier():
             return
 
 
-def nouveau_deck(existants, aides, find):
-    """Formulaire du nouveau deck jusqu'à un nom et un commandant acceptés (deck créé, nom rendu) ou Échap (None)."""
+def nouveau_deck(existants, aides, oracle, alias, find):
+    """Formulaire du nouveau deck jusqu'à un nom et un commandant acceptés (deck créé, nom rendu) ou Échap (None).
+    Mécanique ou cartes essentielles remplies : deck généré (controleurs.atelier.generer), créé seulement si le
+    joueur valide la proposition."""
     message = ""
     while True:
         saisie = va.nouveau(aides, message)
         if saisie is None:
             return None
+        nom_tape, commandant, mecanique, essentielles = saisie
         try:
-            nom, f = at.nouveau_deck(*saisie, existants, find)
-            ca.creer(nom, f)
+            nom, f = at.nouveau_deck(nom_tape, commandant, existants, find)
+            lignes = []
+            if mecanique.strip() or essentielles.strip():
+                vm.ecrire("Génération du deck (synergie, puis complément des sorts)...")
+                f, cartes = ca.generer(nom, f, mecanique, essentielles, oracle, alias, find, aides)
+                if not va.generation(f, cartes):
+                    message = "génération annulée : rien n'a été écrit"
+                    continue
+                lignes = gen.lignes(cartes)
+            ca.creer(nom, f, lignes)
         except ValueError as e:
             message = str(e)
         else:

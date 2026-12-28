@@ -355,8 +355,15 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
     return res["action"]
 
 
+FACULTATIF = (
+    " Facultatif, pour générer le deck : la mécanique en quelques mots, les cartes essentielles « A ; B »"
+    " (rien n'est écrit avant ta validation)"
+)
+
+
 def nouveau(aides, message="", pt_input=None, pt_output=None):
-    """Formulaire du nouveau deck : (nom, commandant tapé) ou None (Échap). message : refus précédent."""
+    """Formulaire du nouveau deck : (nom, commandant, mécanique, cartes essentielles) tapés, ou None (Échap) ;
+    mécanique et cartes essentielles sont facultatives (remplies : deck généré). message : refus précédent."""
     from prompt_toolkit import Application
     from prompt_toolkit.completion import Completer, Completion
     from prompt_toolkit.filters import has_focus
@@ -386,12 +393,19 @@ def nouveau(aides, message="", pt_input=None, pt_output=None):
         prompt="  ",
         style="class:input",
     )
+    meca_box = TextArea(height=2, multiline=False, wrap_lines=True, prompt="  ", style="class:input")
+    ess_box = TextArea(height=1, multiline=False, wrap_lines=False, prompt="  ", style="class:input")
     kb = KeyBindings()
 
     @kb.add("enter", filter=has_focus(nom_box))
     @kb.add("tab", filter=has_focus(nom_box))
     def _(e):
         e.app.layout.focus(cmd_box)
+
+    @kb.add("enter", filter=has_focus(meca_box))
+    @kb.add("tab", filter=has_focus(meca_box))
+    def _(e):
+        e.app.layout.focus(ess_box)
 
     @kb.add("tab", filter=has_focus(cmd_box))
     def _(_e):
@@ -411,7 +425,11 @@ def nouveau(aides, message="", pt_input=None, pt_output=None):
         if b.complete_state and b.complete_state.current_completion:
             b.complete_state = None  # valide la complétion choisie
             return
-        res["r"] = (nom_box.text, cmd_box.text)
+        e.app.layout.focus(meca_box)
+
+    @kb.add("enter", filter=has_focus(ess_box))
+    def _(e):
+        res["r"] = (nom_box.text, cmd_box.text, meca_box.text, ess_box.text)
         e.app.exit()
 
     @kb.add("escape", eager=True)
@@ -424,6 +442,9 @@ def nouveau(aides, message="", pt_input=None, pt_output=None):
             Window(FormattedTextControl(FormattedText([("class:h1", " Nouveau deck\n")])), height=1),
             VSplit([Window(FormattedTextControl(" Nom "), width=14), nom_box]),
             VSplit([Window(FormattedTextControl(" Commandant "), width=14), cmd_box]),
+            Window(FormattedTextControl(FormattedText([("class:desc", FACULTATIF)])), height=1),
+            VSplit([Window(FormattedTextControl(" Mécanique "), width=14), meca_box]),
+            VSplit([Window(FormattedTextControl(" Essentielles "), width=14), ess_box]),
             Window(FormattedTextControl(FormattedText([("class:warn", f" {message}" if message else "")])), height=1),
             Window(),
             Window(
@@ -433,8 +454,8 @@ def nouveau(aides, message="", pt_input=None, pt_output=None):
                             (
                                 "class:foot",
                                 (
-                                    " Entrée valider · Tab complétion (commandant, « A ; B » pour deux partenaires) · "
-                                    "Échap accueil "
+                                    " Entrée champ suivant, puis valider · Tab complétion (commandant, « A ; B » pour "
+                                    "deux partenaires) · Échap accueil "
                                 ),
                             )
                         ]
@@ -450,6 +471,61 @@ def nouveau(aides, message="", pt_input=None, pt_output=None):
     )
     Application(
         layout=Layout(racine, focused_element=nom_box),
+        key_bindings=kb,
+        style=Style.from_dict(STYLE),
+        full_screen=True,
+        input=pt_input,
+        output=pt_output,
+    ).run()
+    return res["r"]
+
+
+def generation(fiche, cartes, pt_input=None, pt_output=None):
+    """Proposition du deck généré (buts de la fiche, cartes) : True (Entrée : créer le deck), False (Échap : retour
+    au formulaire, rien d'écrit). ↑↓ font défiler la liste."""
+    from prompt_toolkit import Application
+    from prompt_toolkit.formatted_text import FormattedText
+    from prompt_toolkit.key_binding import KeyBindings
+    from prompt_toolkit.layout import HSplit, Layout, Window
+    from prompt_toolkit.layout.controls import FormattedTextControl
+    from prompt_toolkit.styles import Style
+    from prompt_toolkit.widgets import TextArea
+
+    res = {"r": False}
+    buts = ", ".join(at.but_texte(b) for b in fiche["buts"]) or "aucun (ajoute-les dans la fiche)"
+    liste = TextArea(
+        text="\n".join(f"{i:>3}  {c['name']}" for i, c in enumerate(cartes, 1)), read_only=True, scrollbar=True
+    )
+    kb = KeyBindings()
+
+    @kb.add("enter")
+    def _(e):
+        res["r"] = True
+        e.app.exit()
+
+    @kb.add("escape", eager=True)
+    @kb.add("c-c")
+    def _(e):
+        e.app.exit()
+
+    entete = [
+        ("class:h1", " Deck généré\n"),
+        ("class:label", " Buts : "),
+        ("", f"{buts}\n"),
+        ("class:desc", f" {len(cartes)} sorts ; la chaîne pose ensuite les terrains\n"),
+    ]
+    pied = " Entrée créer le deck (puis ajout de cartes) · ↑↓ défiler · Échap revenir au formulaire "
+    Application(
+        layout=Layout(
+            HSplit(
+                [
+                    Window(FormattedTextControl(FormattedText(entete)), height=4),
+                    liste,
+                    Window(FormattedTextControl(FormattedText([("class:foot", pied)])), height=1),
+                ]
+            ),
+            focused_element=liste,
+        ),
         key_bindings=kb,
         style=Style.from_dict(STYLE),
         full_screen=True,

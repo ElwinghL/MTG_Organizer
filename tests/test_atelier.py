@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from aide import AVEC_PT, RACINE, carte
+from test_decks_reference import prefs_vides
 
 import atelier as at
 import equilibrage as eq
@@ -317,6 +318,23 @@ class Dossiers(unittest.TestCase):
             json.loads(self.decks.read_text(encoding="utf-8")), {"Final": goby(), "en_cours": goby(options=["--gate"])}
         )
 
+    def test_creation_d_un_deck_genere(self):
+        ca.creer("Genere", goby(), ["1 Sol Ring", "1 Wrath of God"])
+        self.assertEqual(
+            (self.racine / "originaux" / "Genere.txt").read_text(encoding="utf-8"), "1 Sol Ring\n1 Wrath of God\n"
+        )
+
+    def test_generer_buts_essentielles_et_complement(self):
+        aides = {"types": ["Bear", "Goblin"], "mots": []}
+        with mock.patch.object(config, "load_choix", return_value=prefs_vides()):
+            f, cartes = ca.generer("G", goby(), "Des ours", "Sol Ring", CARTES, {}, find, aides)
+            self.assertEqual(f["buts"], [{"sorte": "tribal", "nom": "Bear"}])
+            self.assertEqual(cartes[0]["name"], "Sol Ring")  # les essentielles d'abord
+            self.assertEqual(len({c["name"] for c in cartes}), len(cartes))
+            self.assertFalse(any(eq.is_land_card(c) for c in cartes))  # la chaîne pose les terrains
+            with self.assertRaisesRegex(ValueError, "hors de l'identité"):
+                ca.generer("G", goby(), "", "Llanowar Elves", CARTES, {}, find, aides)
+
     def test_creation_puis_ajout_ecrit_dans_originaux(self):
         ca.creer("Neuf", goby())
         self.assertEqual((self.racine / "originaux" / "Neuf.txt").read_text(encoding="utf-8"), "")
@@ -369,9 +387,20 @@ class Ecrans(unittest.TestCase):
     def test_nouveau(self):
         aides = {"commandants": {"Grandmother Goby": CARTES["grandmother goby"]}}
         self.assertEqual(
-            self.piloter("nouveau", "Goby\rGrandmother Goby\r\x1b", aides, "refus"), ("Goby", "Grandmother Goby")
+            self.piloter("nouveau", "Goby\rGrandmother Goby\r\r\r", aides, "refus"),
+            ("Goby", "Grandmother Goby", "", ""),
+        )
+        self.assertEqual(
+            self.piloter("nouveau", "Goby\rGrandmother Goby\rdes ours\rSol Ring\r", aides),
+            ("Goby", "Grandmother Goby", "des ours", "Sol Ring"),
         )
         self.assertIsNone(self.piloter("nouveau", "\x1b", aides))
+
+    def test_generation(self):
+        cartes = [CARTES["sol ring"], CARTES["wrath of god"]]
+        f = goby(buts=[{"sorte": "tribal", "nom": "Bear"}])
+        self.assertTrue(self.piloter("generation", "\x1b[B\r", f, cartes))
+        self.assertFalse(self.piloter("generation", "\x1b", f, cartes))
 
     def test_ajout_au_clavier(self):
         ecrites = []
@@ -401,6 +430,28 @@ class Ecrans(unittest.TestCase):
 
 
 class BoucleDuLanceur(unittest.TestCase):
+    def test_nouveau_deck_genere_ecrit_seulement_apres_validation(self):
+        spec = importlib.util.spec_from_file_location("lanceur", RACINE / "lanceur.py")
+        la = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(la)
+
+        messages, crees = [], []
+        f = goby(buts=[{"sorte": "tribal", "nom": "Bear"}])
+        with (
+            mock.patch.object(
+                va,
+                "nouveau",
+                side_effect=lambda aides, m: messages.append(m) or ("Neuf", "Grandmother Goby", "ours", ""),
+            ),
+            mock.patch.object(ca, "generer", return_value=(f, [CARTES["sol ring"]])),
+            mock.patch.object(va, "generation", side_effect=[False, True]),
+            mock.patch.object(ca, "creer", side_effect=lambda nom, f, lignes: crees.append((nom, f, lignes))),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(la.nouveau_deck([], {}, CARTES, {}, find), "Neuf")
+        self.assertEqual(messages, ["", "génération annulée : rien n'a été écrit"])  # Échap : rien d'écrit
+        self.assertEqual(crees, [("Neuf", f, ["1 Sol Ring"])])
+
     def test_bulk_tronque_completion_vide(self):
         # gzip coupé avant sa fin : EOFError, ni OSError ni ValueError ; l'atelier doit démarrer sans complétion
 
@@ -419,14 +470,14 @@ class BoucleDuLanceur(unittest.TestCase):
         spec.loader.exec_module(la)
 
         messages, crees = [], []
-        saisies = iter([("A", "Grandmother Goby"), ("Neuf", "Grandmother Goby")])
+        saisies = iter([("A", "Grandmother Goby", "", ""), ("Neuf", "Grandmother Goby", "", "")])
         with (
             mock.patch.object(va, "nouveau", side_effect=lambda aides, m: messages.append(m) or next(saisies)),
-            mock.patch.object(ca, "creer", side_effect=lambda nom, f: crees.append((nom, f))),
+            mock.patch.object(ca, "creer", side_effect=lambda nom, f, lignes: crees.append((nom, f, lignes))),
         ):
-            self.assertEqual(la.nouveau_deck(["A"], {}, find), "Neuf")
+            self.assertEqual(la.nouveau_deck(["A"], {}, CARTES, {}, find), "Neuf")
         self.assertEqual(messages, ["", "le deck A existe déjà"])
-        self.assertEqual(crees, [("Neuf", goby())])
+        self.assertEqual(crees, [("Neuf", goby(), [])])
         with (
             mock.patch.object(ca, "fiche", return_value=goby()),
             mock.patch.object(ca, "resume", return_value={"mvs": []}),

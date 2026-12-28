@@ -9,7 +9,9 @@ import zlib
 import atelier as at
 import equilibrage as eq
 import fiche as fi
+import generation as gen
 import manabase as mb
+import regles_speciales as rs
 import vault_obsidian as vo
 import vues.messages as vm
 from controleurs import config, deck, donnees, outils, vault
@@ -125,13 +127,31 @@ def enregistrer(nom, f):
     config.save_decks(decks)
 
 
-def creer(nom, f):
-    """Nouveau deck : originaux/<nom>.txt vide (la liste se construit dans l'atelier) et sa fiche dans decks.json."""
+def creer(nom, f, lignes=()):
+    """Nouveau deck : originaux/<nom>.txt (vide, la liste se construit dans l'atelier, ou les lignes générées) et
+    sa fiche dans decks.json."""
     p = _dossier(ORIGINAUX_DIRNAME) / f"{nom}.txt"
     if p.exists():  # nouveau_deck l'a vérifié ; un fichier apparu depuis ne doit pas être écrasé
         raise ValueError(f"{p} existe déjà")
-    donnees.ecrire_texte(p, "")
+    donnees.ecrire_texte(p, "".join(f"{x}\n" for x in lignes))
     enregistrer(nom, f)
+
+
+def generer(nom, f, texte, essentielles, oracle, alias, find, aides):
+    """(fiche, cartes) d'un deck généré (generation.py) : buts tirés de texte, cartes essentielles (« A ; B »),
+    cœur par synergie et complément des sorts ; rien n'est écrit (le joueur valide d'abord). ValueError (raison)
+    pour une carte essentielle refusée. aides : controleurs.atelier.aides (types de créature, mots-clés)."""
+    f = {**f, "buts": gen.mots_du_texte(texte, aides["types"], aides["mots"])}
+    cmds = [find(n) for n in f["commandant"]]
+    noms = [n.strip().strip("\"'") for n in essentielles.split(";") if n.strip().strip("\"'")]
+    cartes = gen.cartes_essentielles(noms, find, rs.identity(cmds) & set("WUBRG"))
+    ap = eq.parser()
+    opts = ap.parse_args([f"{nom}.txt", *at.pour_parseur(fi.options(f), ap)])
+    prefs = config.load_choix()
+    ctx = at.contexte_synergie(opts, cmds, oracle, prefs, nom)
+    cartes += gen.coeur(ctx, cartes, gen.TAILLE_COEUR, find)
+    taille = opts.taille or 100 - len(cmds)
+    return f, cartes + gen.complement(cartes, cmds, deck._cards(oracle), alias, opts, prefs, nom, taille)
 
 
 def lignes_ajout(nom):
