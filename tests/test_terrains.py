@@ -661,6 +661,15 @@ class RelanceSansCommandant(unittest.TestCase):
         self.assertIn(("warn", 'Introuvable (ignorée dans l\'analyse) : "Inconnue" (carte renommée ?)'), dits)
         self.assertIn("info", {n for n, _ in dits})  # progression (optimisation...) comprise
 
+    def test_terrain_interdit_retire_compte_sa_quantite(self):
+        # avant : n_lands baissait de la quantité du dernier terrain de la liste (30 Forest), pas du terrain retiré
+        args, cartes, prefs = self.petit_deck()
+        cartes["friche"] = carte("Friche", "Land", "{T}: Add {G}.", "G", edhrec=2)
+        prefs["terrains_bannis"] = ["friche"]
+        res = mb.run(args, mb.parse_lines("1 Friche\n30 Forest\n60 Ours\n"), "deck.txt", cartes, {}, prefs, dire=rien)
+        self.assertEqual([d["nom"] for d in res["report_json"]["rapport"]["retires"]], ["Friche"])
+        self.assertEqual(res["lands"], 30)
+
     def test_commandant_introuvable_refuse(self):
         args, cartes, prefs = self.petit_deck()
         args.commander = "Personne"

@@ -1852,11 +1852,11 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     dropped = {k: lands[k] for k, r in locked_excluded.items() if r.startswith("interdit")}
     rap["retires"] = [{"nom": c["name"], "qte": q, "raison": locked_excluded[k]} for k, (c, q) in dropped.items()]
     rap["remplacables"] = []
+    dropped_q = sum(q for c, q in dropped.values())
     for k in dropped:
         del locked_excluded[k]
         del lands[k]
-        n_lands -= q
-    dropped_q = sum(q for c, q in dropped.values())
+    n_lands -= dropped_q
     # --libre : ces terrains restent dans le deck mais deviennent remplaçables ; les terrains Thriving sont
     # toujours remplaçables (jamais proposés, jamais verrouillés) ; touche d de l'écran : ce terrain, pour ce deck
     unlocked = {n.lower() for n in prefs["terrains_deverrouilles"].get(stem, [])}
