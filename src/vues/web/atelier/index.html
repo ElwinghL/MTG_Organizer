@@ -21,8 +21,19 @@
       <label>Nom <input name="nom" required></label>
       <label>Commandant <input name="commandant" required autocomplete="off" list="l-commandant" data-champ="commandant"
         placeholder="un nom, ou deux séparés par ;"></label>
+      <p class="aide">Facultatif, pour générer le deck : rien n'est écrit avant ta validation.</p>
+      <label>Mécanique <input name="mecanique" autocomplete="off"
+        placeholder="des ours, des jetons et du blink"></label>
+      <label>Essentielles <input name="essentielles" autocomplete="off" placeholder="Carte A ; Carte B"></label>
       <button>Créer</button>
     </form>
+  </section>
+  <section id="recap" hidden>
+    <h2>Deck généré : <span id="r-nom"></span></h2>
+    <p><span class="etiquette">Buts :</span> <span id="r-buts"></span></p>
+    <p id="r-compte"></p>
+    <ol id="r-cartes"></ol>
+    <p><button type="button" id="r-creer">Créer le deck</button> <button type="button" id="r-revenir">Revenir</button></p>
   </section>
   <section id="fiche" hidden>
     <h2 id="titre"></h2>

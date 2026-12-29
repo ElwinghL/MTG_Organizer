@@ -1,7 +1,9 @@
 """web — l'atelier dans le navigateur : page locale (127.0.0.1) des decks et de leur fiche.
 
 Accueil : chaque deck de decklist/ et de originaux/, avec son état (en cours : pas encore dans decklist/) et son
-dernier passage (date et étape du rapport le plus récent dans rapports/), et le formulaire « Nouveau deck ».
+dernier passage (date et étape du rapport le plus récent dans rapports/), et le formulaire « Nouveau deck » ;
+mécanique ou cartes essentielles remplies, le deck est généré (controleurs/atelier.generer) et créé seulement après
+validation de la proposition, que le serveur garde : la page n'envoie jamais de liste de cartes.
 Fiche d'un deck : commandant, buts, options et résumé de la liste ; chaque changement est vérifié puis enregistré
 dans config/decks.json, comme dans l'atelier du terminal.
 Ajout de cartes : les cartes jouables (rang EDHREC, filtre par nom) et la synergie avec le deck ; chaque ajout ou
@@ -19,6 +21,7 @@ Utilisation :
 import argparse
 import json
 import os
+import secrets
 import shlex
 import subprocess
 import sys
@@ -28,6 +31,7 @@ from pathlib import Path
 
 import atelier as at
 import equilibrage as eq
+import generation as gen
 import homogeneise_sets as hs
 import manabase as mb
 import vues.messages as vm
@@ -183,8 +187,8 @@ def commande_action(action, nom, f, presse_papier):
     return cmd
 
 
-def make_server(port, oracle, find, aides):
-    """Serveur de la page, pas encore lancé (port libre à partir de port) ; oracle, find : index partagé ;
+def make_server(port, oracle, alias, find, aides):
+    """Serveur de la page, pas encore lancé (port libre à partir de port) ; oracle, alias, find : index partagé ;
     aides : controleurs.atelier.aides (autocomplétion des champs). server.actions : les actions lancées (Actions),
     à arrêter avec le serveur."""
     # config/decks.json est relu puis réécrit en entier à chaque changement : deux requêtes à la fois perdraient
@@ -195,6 +199,9 @@ def make_server(port, oracle, find, aides):
     ajout = {"cle": None, "session": None}
     verrou_ajout = threading.Lock()
     actions = Actions()
+    # dernière proposition de deck généré : créée telle quelle sur son jeton, jamais d'après une liste envoyée par
+    # la page ; une seule gardée, consommée à la création
+    proposition = {"jeton": None}
 
     def session_ajout(nom, filtre):
         """Session d'ajout du deck, refaite si le deck ou sa fiche ont changé, relue si sa liste a changé hors de la
@@ -250,8 +257,31 @@ def make_server(port, oracle, find, aides):
             actions.lancer(nom, cmd)
             deck.log([x for x in cmd if x != "--no-clipboard"])  # historique (vault, relance), comme l'atelier
             return actions.etat(nom)
+        if chemin == "/api/generer":
+            with verrou:
+                existants = [d["nom"] for d in ca.liste_decks()]
+                nom, f = at.nouveau_deck(str(data["nom"]), str(data["commandant"]), existants, find)
+            mecanique, essentielles = str(data.get("mecanique", "")), str(data.get("essentielles", ""))
+            with verrou_ajout:  # generer règle les globales de synergie : la session d'ajout sera refaite
+                f, cartes = ca.generer(nom, f, mecanique, essentielles, oracle, alias, find, aides)
+                ajout["cle"] = None
+            with verrou:
+                proposition.update(jeton=secrets.token_hex(16), nom=nom, fiche=f, lignes=gen.lignes(cartes))
+                return {
+                    "jeton": proposition["jeton"],
+                    "nom": nom,
+                    "buts": [at.but_texte(b) for b in f["buts"]],
+                    "cartes": [c["name"] for c in cartes],
+                }
         if chemin == "/api/nouveau":
             with verrou:
+                if "jeton" in data:
+                    if proposition["jeton"] is None or data["jeton"] != proposition["jeton"]:
+                        raise ValueError("proposition inconnue ou périmée : génère le deck de nouveau")
+                    nom = proposition["nom"]
+                    ca.creer(nom, proposition["fiche"], proposition["lignes"])  # refuse un fichier déjà là
+                    proposition["jeton"] = None
+                    return {"nom": nom}
                 existants = [d["nom"] for d in ca.liste_decks()]
                 nom, f = at.nouveau_deck(str(data["nom"]), str(data["commandant"]), existants, find)
                 ca.creer(nom, f)
@@ -278,8 +308,8 @@ def main(argv=None):
     args = parser().parse_args(argv)
     ca.migrer_si_absent()
     vm.ecrire("Chargement de l'index (noms de cartes)...")
-    oracle, _alias, find = ca.index()
-    server = make_server(args.port, oracle, find, ca.aides(at.aides_cartes(oracle)))
+    oracle, alias, find = ca.index()
+    server = make_server(args.port, oracle, alias, find, ca.aides(at.aides_cartes(oracle)))
     try:
         serveur.servir(server, "Atelier")
     finally:

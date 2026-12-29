@@ -25,3 +25,5 @@ button:hover{background:#444}
 #journal{background:#111;border:1px solid #333;border-radius:6px;padding:8px;max-height:50vh;overflow:auto;
     font-size:12px;white-space:pre-wrap}
 .ok{color:#3fb950} .echec{color:#f85149}
+.aide{flex-basis:100%;margin:4px 0 0;color:#999;font-size:13px} .etiquette{color:#aaa}
+#r-cartes{columns:3;font-size:13px;color:#ccc}

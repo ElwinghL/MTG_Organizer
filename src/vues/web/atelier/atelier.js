@@ -6,6 +6,24 @@ let DECK = null;    // deck de la fiche ou de l'ajout affiché
 let AJOUT = false;  // vue : ajout de cartes (sinon fiche)
 let ACTIONS = [];   // [[touche, libellé]] des actions de la fiche (session)
 let suivi = null;   // minuterie qui relit le journal de l'action en cours
+let PROPOSITION = null;  // jeton de la proposition de deck généré, gardée par le serveur
+
+// Proposition du deck généré : l'accueil laisse la place au récapitulatif jusqu'à « Créer » ou « Revenir »
+function afficherProposition(p) {
+    PROPOSITION = p.jeton;
+    $("r-nom").textContent = p.nom;
+    $("r-buts").textContent = p.buts.length ? p.buts.join(", ") : "aucun (ajoute-les dans la fiche)";
+    $("r-compte").textContent = p.cartes.length + " sorts ; la chaîne pose ensuite les terrains.";
+    $("r-cartes").replaceChildren(...p.cartes.map(n => el("li", null, n)));
+    $("accueil").hidden = true;
+    $("recap").hidden = false;
+}
+
+function fermerProposition() {
+    PROPOSITION = null;
+    $("recap").hidden = true;
+    $("accueil").hidden = false;
+}
 
 const $ = id => document.getElementById(id);
 
@@ -116,6 +134,7 @@ async function route() {
     $("accueil").hidden = DECK !== null;
     $("fiche").hidden = DECK === null || AJOUT;
     $("ajout").hidden = !AJOUT;
+    $("recap").hidden = true;  // quitter le récapitulatif par un lien : la proposition reste au serveur, sans effet
     try {
         if (DECK === null) {
             document.title = "Atelier";
@@ -171,10 +190,30 @@ async function init() {
         ev.preventDefault();
         const f = ev.target;
         try {
+            if (f.mecanique.value.trim() || f.essentielles.value.trim()) {
+                info("Génération du deck (synergie, puis complément des sorts)...", true);
+                afficherProposition(await api("/api/generer", {
+                    nom: f.nom.value, commandant: f.commandant.value,
+                    mecanique: f.mecanique.value, essentielles: f.essentielles.value }));
+                info("Relis la proposition : rien n'est écrit avant « Créer le deck ».", true);
+                return;
+            }
             const r = await api("/api/nouveau", { nom: f.nom.value, commandant: f.commandant.value });
             f.reset();
             location.hash = lienDeck(r.nom);
         } catch (e) { erreur(e); }
+    });
+    $("r-creer").addEventListener("click", async () => {
+        try {
+            const r = await api("/api/nouveau", { jeton: PROPOSITION });
+            $("nouveau").reset();
+            fermerProposition();
+            location.hash = lienDeck(r.nom);
+        } catch (e) { erreur(e); }
+    });
+    $("r-revenir").addEventListener("click", () => {
+        fermerProposition();
+        info("Génération annulée : rien n'a été écrit.", true);
     });
     $("a-filtre").addEventListener("input", () => chargerAjout().catch(erreur));
     document.querySelector("#ajout .colonnes").addEventListener("click", async ev => {

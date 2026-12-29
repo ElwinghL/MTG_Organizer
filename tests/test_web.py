@@ -180,7 +180,7 @@ class Dossiers(unittest.TestCase):
             self.addCleanup(p.stop)
         cartes = {k: {**c, "prints": [], "kw": []} for k, c in CARTES.items()}  # champs lus par aides_cartes
         aides = ca.aides(at.aides_cartes(cartes))
-        server = web.make_server(0, CARTES, lambda n: CARTES.get(n.lower()), aides)
+        server = web.make_server(0, CARTES, {}, lambda n: CARTES.get(n.lower()), aides)
         self.addCleanup(server.actions.arreter)
         self.actions = server.actions
         self.port = lancer(self, server)
@@ -260,6 +260,41 @@ class PageAtelier(Dossiers):
         self.assertEqual(self.fiches()["Gobelins"], GOBY)
         st, f = self.api("/api/fiche?deck=Gobelins")
         self.assertEqual((st, f["resume"]["cartes"]), (200, 0))
+
+    def generer(self, **k):
+        """POST /api/generer avec une génération factice (controleurs/atelier.generer est testé à part)."""
+        f = {**GOBY, "buts": [{"sorte": "tribal", "nom": "Goblin"}]}
+        with mock.patch.object(ca, "generer", return_value=(f, [CARTES["sol ring"]])) as generer:
+            reponse = self.api("/api/generer", {"nom": "Gob", "commandant": "Grandmother Goby", **k})
+        return reponse, generer
+
+    def test_deck_genere_cree_seulement_sur_le_jeton_de_la_proposition(self):
+        (st, p), generer = self.generer(mecanique="gobelins", essentielles="Sol Ring")
+        self.assertEqual(st, 200)
+        self.assertEqual((p["nom"], p["buts"], p["cartes"]), ("Gob", ["tribal Goblin"], ["Sol Ring"]))
+        self.assertEqual(generer.call_args.args[2:4], ("gobelins", "Sol Ring"))
+        self.assertFalse((self.racine / "originaux" / "Gob.txt").exists())  # rien d'écrit avant la validation
+        self.assertEqual(self.api("/api/nouveau", {"jeton": p["jeton"]}), (200, {"nom": "Gob"}))
+        self.assertEqual((self.racine / "originaux" / "Gob.txt").read_text(encoding="utf-8"), "1 Sol Ring\n")
+        self.assertEqual(self.fiches()["Gob"]["buts"], [{"sorte": "tribal", "nom": "Goblin"}])
+        # jeton consommé : une seconde création est refusée
+        st, texte = self.api("/api/nouveau", {"jeton": p["jeton"]})
+        self.assertEqual(st, 400)
+        self.assertIn("périmée", texte)
+
+    def test_jeton_inconnu_ou_perime_refuse(self):
+        self.assertEqual(self.api("/api/nouveau", {"jeton": "x"})[0], 400)  # aucune proposition
+        (_st, p), _g = self.generer()
+        (_st, p2), _g = self.generer()  # une seule proposition gardée : la première est périmée
+        self.assertEqual(self.api("/api/nouveau", {"jeton": p["jeton"]})[0], 400)
+        self.assertEqual(self.api("/api/nouveau", {"jeton": "x"})[0], 400)
+        self.assertEqual(sorted(p.name for p in (self.racine / "originaux").iterdir()), ["Final.txt", "Neuf.txt"])
+        self.assertEqual(self.api("/api/nouveau", {"jeton": p2["jeton"]}), (200, {"nom": "Gob"}))
+
+    def test_generer_exige_le_jeton_de_session(self):
+        corps = {"nom": "Gob", "commandant": "Grandmother Goby", "mecanique": "x"}
+        self.assertEqual(req(self.port, "POST", "/api/generer", corps)[0], 403)
+        self.assertEqual(req(self.port, "POST", "/api/nouveau", {"jeton": "x"})[0], 403)
 
     def test_nouveau_deck_refuse(self):
         for nom, cmd, erreur in (

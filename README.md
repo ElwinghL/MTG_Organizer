@@ -67,7 +67,7 @@ Les decks d'origine vont dans `originaux/` : les scripts écrivent la version mo
 
 `lanceur.py web` (ou **w** à l'accueil de l'atelier) ouvre la même chose dans une page locale (serveur sur `127.0.0.1`, port 8766 par défaut, `--port N` ; Ctrl+C l'arrête) :
 
-- **Accueil** : les decks (état, dernier passage) et le formulaire **Nouveau deck**.
+- **Accueil** : les decks (état, dernier passage) et le formulaire **Nouveau deck**. Avec **Mécanique** et/ou **Essentielles** remplis, il génère le deck comme dans le terminal : la proposition (buts, cartes) s'affiche, **Créer le deck** l'écrit et ouvre la fiche, **Revenir** n'écrit rien.
 - **Fiche** : commandant, buts, options, avec les mêmes propositions que dans le terminal à mesure qu'on tape ; chaque changement est vérifié puis enregistré dans `config/decks.json`, ou expliqué s'il est refusé.
 - **Ajouter des cartes** : cartes jouables (filtre par nom, rang EDHREC) et synergie avec le deck, boutons + et − ; chaque changement réécrit `originaux/<nom>.txt`. Une liste changée ailleurs entre-temps (atelier du terminal, chaîne) est relue avant.
 - **Actions** (chaîne, manabase, équilibrage, valider, TTS) : sans les écrans à cocher (terrains, équilibrage), qui restent dans le terminal. La sortie s'affiche au fil de l'action ; une seule action à la fois par deck ; la case « presse-papier » (cochée par défaut) choisit si la liste est copiée. Chaque action est historisée comme dans le terminal.
