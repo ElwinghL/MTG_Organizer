@@ -208,6 +208,8 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
         out = [("class:h2", " Actions\n"), ("class:opt", f"   {at.AJOUT[0]} "), ("", f"{at.AJOUT[1]}\n")]
         for t, (_e, lab) in at.ACTIONS.items():
             out += [("class:opt", f"   {t} "), ("", f"{lab}\n")]
+            if t == "v" and session.a_valider:
+                out.append(("class:desc", f"     {session.a_valider}\n"))
         if session.message:
             out.append(("class:warn" if session.message != "enregistré" else "class:desc", f"\n {session.message}\n"))
         return FormattedText(out)

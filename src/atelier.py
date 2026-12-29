@@ -239,6 +239,14 @@ def pour_parseur(argv, ap):
     return [w for g in fi._groupes(argv) if g[0] in connues for w in g]
 
 
+def liste_a_valider(base, propositions):
+    """Liste que valide la touche v (homogénéisation) : la proposition de rapports/ la plus récente (manabase ou
+    équilibrage lancés seuls) si elle est plus récente que base, sinon base. base : (chemin, date) de la liste du
+    deck (decklist/, sinon originaux/) ; propositions : [(chemin, date)] des propositions qui existent."""
+    chemin, date = max(propositions, key=lambda p: p[1], default=base)
+    return chemin if date > base[1] else base[0]
+
+
 def commande(action, fiche, chemin, ap, *, interactif=True):
     """[entrée, deck, options...] lancée pour la touche action de la fiche ; ap : parseur de l'entrée ;
     interactif=False : sans les écrans à cocher (atelier du navigateur, qui n'a pas de terminal)."""
@@ -300,6 +308,7 @@ class FicheSession:
     def __init__(self, nom, fiche, find, enregistrer) -> None:
         self.nom, self.fiche, self.find, self.enregistrer = nom, fiche, find, enregistrer
         self.message = ""
+        self.a_valider = None  # liste que validera la touche v (affichée dans la fiche)
 
     def _changer(self, **k):
         nouvelle = {**self.fiche, **k}

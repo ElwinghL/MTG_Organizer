@@ -72,6 +72,14 @@ class Buts(unittest.TestCase):
         self.assertEqual(at.completions_but("landfall x", [], []), [])
 
 
+class ListeAValider(unittest.TestCase):
+    def test_proposition_la_plus_recente_seulement_si_plus_recente_que_la_liste(self):
+        base = ("decklist/D.txt", 100)
+        self.assertEqual(at.liste_a_valider(base, []), "decklist/D.txt")  # aucune proposition
+        self.assertEqual(at.liste_a_valider(base, [("m.txt", 50)]), "decklist/D.txt")  # plus ancienne
+        self.assertEqual(at.liste_a_valider(base, [("m.txt", 150), ("e.txt", 120)]), "m.txt")
+
+
 class Commande(unittest.TestCase):
     def test_options_triees_par_entree_et_ecrans_ouverts(self):
         f = goby(buts=[{"sorte": "tribal", "nom": "Merfolk"}], options=["--gate", "--favoriser-type", "instant"])
@@ -318,6 +326,20 @@ class Dossiers(unittest.TestCase):
             json.loads(self.decks.read_text(encoding="utf-8")), {"Final": goby(), "en_cours": goby(options=["--gate"])}
         )
 
+    def test_v_valide_la_proposition_plus_recente_que_decklist(self):
+        rap = self.racine / "rapports"
+        rap.mkdir()
+        final = self.racine / "decklist" / "Final.txt"
+        self.assertEqual(ca.chemin("Final", "homogeneise"), final)  # aucune proposition
+        prop = rap / "Final.manabase_proposee.txt"
+        prop.write_text("1 Sol Ring\n", encoding="utf-8")
+        t = final.stat().st_mtime
+        os.utime(prop, (t - 60, t - 60))
+        self.assertEqual(ca.chemin("Final", "homogeneise"), final)  # plus ancienne : decklist/ gardée
+        os.utime(prop, (t + 60, t + 60))
+        self.assertEqual(ca.chemin("Final", "homogeneise"), prop)
+        self.assertEqual(ca.chemin("Final", "equilibrage"), final)  # les autres entrées ne changent pas
+
     def test_creation_d_un_deck_genere(self):
         ca.creer("Genere", goby(), ["1 Sol Ring", "1 Wrath of God"])
         self.assertEqual(
@@ -481,6 +503,7 @@ class BoucleDuLanceur(unittest.TestCase):
         with (
             mock.patch.object(ca, "fiche", return_value=goby()),
             mock.patch.object(ca, "resume", return_value={"mvs": []}),
+            mock.patch.object(ca, "chemin", return_value=Path("decklist/Neuf.txt")),
             mock.patch.object(ca, "ajout", return_value="session") as ajout,
             mock.patch.object(va, "ajout") as ecran,
             mock.patch.object(va, "fiche", return_value=None),

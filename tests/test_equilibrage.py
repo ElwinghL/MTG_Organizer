@@ -1157,12 +1157,12 @@ class Chaine(unittest.TestCase):
         copies = []
         self.addCleanup(setattr, presse_papier, "copier", presse_papier.copier)
         presse_papier.copier = lambda t: copies.append(t) or "test"
-        valides = []  # question « Valider ce deck ? » : non
+        annonces = []  # plus de question : la fin dit comment valider la liste proposée
 
-        self.addCleanup(setattr, ctrl, "valider", ctrl.valider)
-        ctrl.valider = lambda path, nom, *a: valides.append((path.name, nom)) and False
+        self.addCleanup(setattr, ctrl, "annoncer_validation", ctrl.annoncer_validation)
+        ctrl.annoncer_validation = lambda path, nom: annonces.append((path.name, nom))
         self.assertEqual(ctrl.equilibrage([str(deck), "--commander", "Chef", "--taille", "2", "--interactif"]), 0)
-        self.assertEqual(valides, [("Deck.equilibrage_propose.txt", "Deck.txt")])
+        self.assertEqual(annonces, [("Deck.equilibrage_propose.txt", "Deck.txt")])
         # ajouts en fin de liste
         self.assertEqual(
             (self.tmp / "Deck.equilibrage_propose.txt").read_text(encoding="utf-8"), "1 Forest\n1 Pioche Verte\n"

@@ -652,6 +652,7 @@ def fiche_deck(nom, oracle, find, aides, *, ajouter=False):
     """Fiche du deck et ses actions (ajout de cartes compris) ; rend False si l'utilisateur quitte l'atelier."""
     session = at.FicheSession(nom, ca.fiche(nom, oracle, find), find, lambda f: ca.enregistrer(nom, f))
     while True:
+        session.a_valider = ca.chemin(nom, "homogeneise")
         action = at.AJOUT[0] if ajouter else va.fiche(session, ca.resume(nom, find)["mvs"], aides)
         ajouter = False
         if action is None:

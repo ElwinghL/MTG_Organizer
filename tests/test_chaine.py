@@ -186,29 +186,17 @@ class EcrituresDeLaManabase(unittest.TestCase):
 
 
 class ValidationApresScriptSeul(unittest.TestCase):
-    """Manabase / équilibrage seuls : la liste choisie n'entre dans decklist/ que si elle est validée."""
+    """Manabase / équilibrage seuls : plus de question en console, la liste choisie reste dans rapports/ et la fin
+    dit comment la valider (une seule porte : l'homogénéisation)."""
 
-    def setUp(self):
-        self.appels = []
-        self._vrai = chaine.homogeneisation
-        chaine.homogeneisation = self.appels.append
-
-    def tearDown(self):
-        chaine.homogeneisation = self._vrai
-
-    def test_non_rien_d_ecrit(self):
-        for rep in ("", "n"):
-            self.assertFalse(chaine.valider(Path("p.txt"), "Deck.txt", [], ask=lambda q, r=rep: r))
-
-        def fin(q):
-            raise EOFError
-
-        self.assertFalse(chaine.valider(Path("p.txt"), "Deck.txt", [], ask=fin))
-        self.assertEqual(self.appels, [])
-
-    def test_oui_homogeneisation_sous_le_nom_du_deck(self):
-        self.assertTrue(chaine.valider(Path("p.txt"), "Deck.txt", [{"name": "Chef"}], True, ask=lambda q: "o"))
-        self.assertEqual(self.appels, [["p.txt", "--nom", "Deck.txt", "--commandant", "Chef", "--no-clipboard"]])
+    def test_annonce_le_chemin_complet(self):
+        dits = []
+        with mock.patch.object(chaine.vm, "dire", side_effect=lambda k, m: dits.append(m)):
+            chaine.annoncer_validation(Path("rapports/Deck.manabase_proposee.txt"), "Deck.txt")
+        complet = Path("rapports/Deck.manabase_proposee.txt").resolve()
+        self.assertEqual(
+            dits, [f"À valider : touche v de l'atelier, ou lanceur.py homogeneise {complet} --nom Deck.txt"]
+        )
 
 
 class ErreursDesModeles(unittest.TestCase):

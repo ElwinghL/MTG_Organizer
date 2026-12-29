@@ -204,19 +204,14 @@ def unexpected_error(what, exc):
     return f"ÉCHEC ({type(exc).__name__} : {exc})"
 
 
-def valider(path, deck_name, cmds, no_clipboard=False, ask=input):
-    """Manabase ou équilibrage seuls : propose d'écrire la liste choisie comme deck final, par l'homogénéisation
-    (impressions, decklist/, vault), comme le fait la chaîne. Non ou fin d'entrée : rien d'écrit."""
-    try:
-        rep = ask(f"\nValider ce deck ({deck_name} : impressions, decklist/, vault) ? o/N ").strip().lower()
-    except EOFError:
-        rep = ""
-    if rep not in ("o", "oui"):
-        return False
-    homogeneisation(
-        [str(path), "--nom", deck_name] + commander_option(cmds) + (["--no-clipboard"] if no_clipboard else [])
+def annoncer_validation(path, deck_name):
+    """Manabase ou équilibrage seuls : la liste choisie reste dans rapports/ ; une seule porte l'écrit comme deck
+    final (impressions, decklist/, vault), l'homogénéisation (touche v de l'atelier, qui prend cette liste si elle
+    est plus récente que decklist/), au terminal comme dans le navigateur."""
+    vm.dire(
+        "muted",
+        f"À valider : touche v de l'atelier, ou lanceur.py homogeneise {Path(path).resolve()} --nom {deck_name}",
     )
-    return True
 
 
 def afficher_manabase(res):
@@ -358,8 +353,8 @@ def manabase(argv):
     vm.ecrire()
     vm.dire("success", f"Rapport : {lien(report)}")
     vm.dire("success", f"Liste proposée : {lien(prop)}")
-    if args.interactif and not args.chaine and not valider(prop, deck_name, res["cmds"]):
-        vm.dire("muted", "Équilibrage, impressions et vault : entrée « Chaîne complète » du lanceur.")
+    if not args.chaine:
+        annoncer_validation(prop, deck_name)
 
 
 def equilibrage(argv):
@@ -378,9 +373,7 @@ def equilibrage(argv):
     vm.ecrire((donnees.reports_dir() / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
     if new:
         vm.ecrire(f"Liste modifiée : {lien(new)} (decklist/ inchangé)")
-        # homogénéisation validée : elle écrit decklist/ et copie elle-même la liste finale
-        if a.interactif and valider(new, deck_path.name, cmds, a.no_clipboard):
-            return 0
+        annoncer_validation(new, deck_path.name)
     if not a.no_clipboard:  # liste finale : la modifiée, sinon celle analysée
         how = presse_papier.copier((new or deck_path).read_text(encoding="utf-8"))
         vm.ecrire(

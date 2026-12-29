@@ -90,7 +90,11 @@ def chemin(nom, entree):
     for d in ordre:
         p = _dossier(d) / f"{nom}.txt"
         if p.exists():
-            return p
+            if entree != "homogeneise":
+                return p
+            rap = _dossier(donnees.REPORTS_DIRNAME)
+            props = [rap / f"{nom}.{s}" for s in ("equilibrage_propose.txt", "manabase_proposee.txt")]
+            return at.liste_a_valider((p, p.stat().st_mtime), [(x, x.stat().st_mtime) for x in props if x.exists()])
     raise ValueError(f"deck {nom} : ni dans decklist/ ni dans originaux/")
 
 
