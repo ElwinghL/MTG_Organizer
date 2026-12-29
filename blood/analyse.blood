@@ -2,7 +2,7 @@
 namespace mtg.analyse
 
 pub const COULEURS: [str; 5] = ["W", "U", "B", "R", "G"]
-priv const NOMS: [str; 5] = ["Blanc", "Bleu", "Noir", "Rouge", "Vert"]
+pub const NOMS: [str; 5] = ["Blanc", "Bleu", "Noir", "Rouge", "Vert"]
 
 @derive(Copy)
 pub struct Place { pub carte: u64, pub qte: u64 }

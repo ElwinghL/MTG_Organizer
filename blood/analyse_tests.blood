@@ -13,7 +13,7 @@ test "loi hypergéométrique exacte" {
 fn carte(nom: str, cout: str, mv: f64, types: str, identite: str, produit: str) -> mtg.carte.Carte {
     mtg.carte.Carte {
         nom: nom.clone(), alias: [], cout: cout.clone(), mv, types: types.clone(), texte: "",
-        identite: identite.clone(), produit: produit.clone(), legale: true, game_changer: false,
+        identite: identite.clone(), produit: produit.clone(), legale: true, game_changer: false, rang: .None, prix: .None,
     }
 }
 

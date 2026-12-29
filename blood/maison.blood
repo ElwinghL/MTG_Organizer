@@ -8,7 +8,7 @@ pub struct Refus { pub raison: str }
 priv const WUBRG: [str; 5] = ["W", "U", "B", "R", "G"]
 
 /// Contenu des symboles `{...}` du texte.
-priv fn accolades(s: str) -> Vec<str> {
+pub fn accolades(s: str) -> Vec<str> {
     let out: Vec<str> = []
     let morceaux = s.split("{")
     for i in 1..std.num.max(morceaux.len(), 1) {
@@ -46,7 +46,7 @@ priv fn valeur_du_champ(l: str, debut: u64) -> str {
 pub fn lire(texte: str) -> mtg.carte.Carte fails { Refus } {
     let c = mtg.carte.Carte {
         nom: "", alias: [], cout: "", mv: 0.0, types: "", texte: "", identite: "", produit: "",
-        legale: true, game_changer: false,
+        legale: true, game_changer: false, rang: .None, prix: .None,
     }
     let identite: Option<str> = .None
     let regles: Vec<str> = []

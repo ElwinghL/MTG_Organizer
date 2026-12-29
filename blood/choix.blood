@@ -1,0 +1,83 @@
+/// Choix de cartes de l'utilisateur, repris de `config/choix_cartes.json`.
+namespace mtg.choix
+
+/// Un champ inconnu est refusé : une importation ne perd rien en silence.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Choix {
+    terrains_bannis: Vec<str> = [],
+    suggestions_bannies_partout: Vec<str> = [],
+    suggestions_bannies: Map<str, Vec<str>> = Map.new(),
+    coeur: Map<str, Vec<str>> = Map.new(),
+    terrains_exclus: Map<str, Vec<str>> = Map.new(),
+    terrains_retires: Map<str, Vec<str>> = Map.new(),
+    terrains_deverrouilles: Map<str, Vec<str>> = Map.new(),
+    planchers: Map<str, Map<str, u64>> = Map.new(),
+}
+
+/// Remplace tous les choix ; à appeler dans une transaction. Un deck vide veut dire « tous les decks ».
+pub fn remplacer(c: Choix) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM choix".exec()?
+    let _ = sql"DELETE FROM planchers".exec()?
+    ranger("", "terrain_banni", c.terrains_bannis)?
+    ranger("", "suggestion_bannie", c.suggestions_bannies_partout)?
+    par_deck("suggestion_bannie", c.suggestions_bannies)?
+    par_deck("coeur", c.coeur)?
+    par_deck("terrain_exclu", c.terrains_exclus)?
+    // un terrain imposé que l'utilisateur a retiré : ne plus le proposer revient au même
+    par_deck("terrain_exclu", c.terrains_retires)?
+    par_deck("terrain_libre", c.terrains_deverrouilles)?
+    for d in c.planchers.keys_view() {
+        let .Some(m) = c.planchers.get_view(d) else { continue }
+        for t in m.keys_view() {
+            let _ = sql"INSERT INTO planchers VALUES($d, ${mtg.catalogue.cle(t)}, ${(m.lookup(t) ?? 0).to_i64()})".exec()?
+        }
+    }
+}
+
+priv fn par_deck(sorte: str, m: Map<str, Vec<str>>) needs { sql.Db } fails { sql.Error } {
+    for d in m.keys_view() { if m.get_view(d) is .Some(noms) { ranger(d, sorte, noms)? } }
+}
+
+priv fn ranger(deck: str, sorte: str, noms: Vec<str>) needs { sql.Db } fails { sql.Error } {
+    for n in noms { let _ = sql"INSERT OR IGNORE INTO choix VALUES($deck, $sorte, ${mtg.catalogue.cle(n)})".exec()? }
+}
+
+@derive(sql.Row)
+struct Nom { carte: str }
+@derive(sql.Row)
+struct Plancher { terrain: str, minimum: i64 }
+
+priv fn noms(deck: str, sorte: str) -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<str> = []
+    for l in sql"SELECT carte FROM choix WHERE deck IN ('', $deck) AND sorte = $sorte ORDER BY carte".query_as<Nom>()? {
+        out.push(l.carte.clone())
+    }
+    out
+}
+
+priv const FAMILLES: [(str, str); 6] = [
+    ("--gate", "Gate"), ("--cave", "Cave"), ("--lair", "Lair"), ("--desert", "Desert"), ("--planet", "Planet"),
+    ("--town", "Town"),
+]
+
+/// Contraintes de terrains d'un deck : choix de l'utilisateur et options de ses réglages.
+pub fn contraintes(deck: str, options: Vec<str>) -> mtg.terrains.Contraintes needs { sql.Db } fails { sql.Error } {
+    let k = mtg.terrains.Contraintes {
+        bannis: noms(deck, "terrain_banni")?, jamais: noms(deck, "terrain_exclu")?, gardes: noms(deck, "coeur")?,
+        liberes: noms(deck, "terrain_libre")?, planchers: Map.new(), famille: "",
+        sans_basiques: options.contains("--sans-basiques"), prix_max: .None,
+    }
+    for l in sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck".query_as<Plancher>()? {
+        k.planchers.insert(l.terrain.clone(), l.minimum.to_u64())
+    }
+    for (option, famille) in FAMILLES { if options.contains(option) { k.famille = famille.clone() } }
+    for i in 0..options.len() {
+        if options[i] == "--bilands-engages" {
+            // prix facultatif après l'option ; 10 $ sinon
+            let suivant = if i + 1 < options.len() { options[i + 1].clone() } else { "" }
+            k.prix_max = .Some(std.num.parse_f64(suivant) catch { Malformed { .. } => 10.0 })
+        }
+    }
+    k
+}

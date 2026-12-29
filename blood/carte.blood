@@ -15,6 +15,10 @@ pub struct Carte {
     pub produit: str,
     pub legale: bool,
     pub game_changer: bool,
+    /// Rang EDHREC : plus il est petit, plus la carte est jouée.
+    pub rang: Option<i64>,
+    /// Prix de l'impression la moins chère, en dollars.
+    pub prix: Option<f64>,
 }
 
 @derive(std.Json)
@@ -28,6 +32,9 @@ struct Face {
 
 @derive(std.Json)
 struct Legalites { commander: str }
+
+@derive(std.Json)
+struct Prix { usd: Option<str> }
 
 @derive(std.Json)
 struct Impression {
@@ -44,11 +51,13 @@ struct Impression {
     produced_mana: Option<Vec<str>>,
     legalities: Legalites,
     game_changer: Option<bool>,
+    edhrec_rank: Option<i64>,
+    prices: Option<Prix>,
     card_faces: Option<Vec<Face>>,
 }
 
 /// Identifiant Oracle et carte ; `.None` pour ce qui ne se met pas dans un deck (jetons, emblèmes, art).
-pub fn lire(ligne: [u8]) -> Option<(str, Carte)> fails { std.json.Bad } {
+pub fn lire(ligne: [u8]) -> Option<(str, Carte)> fails { std.json.Bad, Malformed } {
     let i = std.json.decode_bytes<Impression>(ligne)?
     let hors_jeu: Vec<str> = ["token", "double_faced_token", "emblem", "art_series"]
     if hors_jeu.contains(i.layout) || i.set_type == "memorabilia" { return .None }
@@ -65,6 +74,11 @@ pub fn lire(ligne: [u8]) -> Option<(str, Carte)> fails { std.json.Bad } {
         produit: std.text.join(i.produced_mana ?? [], ""),
         legale: i.legalities.commander == "legal",
         game_changer: i.game_changer ?? false,
+        rang: i.edhrec_rank,
+        prix: .None,
+    }
+    if i.prices is .Some(p) {
+        if p.usd is .Some(u) { c.prix = .Some(std.num.parse_f64(u)?) }
     }
     if i.flavor_name is .Some(f) { c.alias.push(f) }
     if i.card_faces is .Some(faces) {

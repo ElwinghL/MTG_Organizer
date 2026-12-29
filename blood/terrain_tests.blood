@@ -1,0 +1,29 @@
+namespace mtg.terrain
+
+fn profil(texte: str) -> Profil {
+    lire(mtg.carte.Carte {
+        nom: "T", alias: [], cout: "", mv: 0.0, types: "Land", texte: texte.clone(), identite: "", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None,
+    })
+}
+
+test "vitesse et couleurs" {
+    let a = profil("This land enters tapped unless you have two or more opponents.\n{T}: Add {G} or {W}.")
+    assert a.couleurs == "WG" && a.entree == .Degage && a.simple && a.fiable
+    assert profil("({T}: Add {G} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.").entree == .Condition
+    let e = profil("{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.")
+    assert e.cherche == .DeBase && e.couleurs == "WUBRG" && e.entree == .Engage && e.simple && e.fiable
+    let f = profil("{T}, Pay 1 life, Sacrifice this land: Search your library for a Plains or Island card, put it onto the battlefield, then shuffle.")
+    assert f.cherche == .ParType && f.couleurs == "WU" && f.entree == .Degage
+}
+
+test "mana réservé, sacrifice et effets repérés" {
+    assert !profil("{T}: Add one mana of any color. Spend this mana only to cast a creature spell.").fiable
+    assert !profil("When this land enters, sacrifice it unless you return an untapped Island.\n{T}: Add {U}.").fiable
+    assert !profil("{T}: Add {C}.\n{2}, {T}: Draw a card.").simple
+    assert !profil("{T}: Add one mana of any color. An opponent gains control of this land at end of turn.").fiable
+    assert !profil("This land enters tapped. As it enters, choose a color other than white.\n{T}: Add {W} or one mana of the chosen color.").simple
+    assert !profil("When this land enters, exile target player's graveyard.\n{T}: Add {B}.").simple
+    assert profil("When this land enters, you gain 1 life.\n{T}: Add {B} or {G}.").simple
+    assert profil("As this land enters, you may reveal a Treefolk card from your hand. If you don't, this land enters tapped.\n{T}: Add {W}.").entree == .Engage
+}

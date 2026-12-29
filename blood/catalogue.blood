@@ -29,11 +29,12 @@ pub struct Lecteur { priv cartes: Vec<mtg.carte.Carte>, priv par_id: Map<str, u6
 
 pub fn Lecteur.new() -> Lecteur { Lecteur { cartes: [], par_id: Map.new(), lignes: 0 } }
 
-pub fn Lecteur.ligne(mut l: Lecteur, ligne: [u8]) fails { std.json.Bad } {
+pub fn Lecteur.ligne(mut l: Lecteur, ligne: [u8]) fails { std.json.Bad, Malformed } {
     if ligne.len() == 0 { return }
     l.lignes += 1
     let .Some((id, carte)) = mtg.carte.lire(ligne)? else { return }
     if l.par_id.lookup(id) is .Some(i) {
+        if carte.prix is .Some(p) { l.cartes[i].prix = .Some(std.num.min(p, l.cartes[i].prix ?? p)) }
         for a in carte.alias { if !l.cartes[i].alias.contains(a) { l.cartes[i].alias.push(a.clone()) } }
     } else {
         l.par_id.insert(id, l.cartes.len())
@@ -43,7 +44,7 @@ pub fn Lecteur.ligne(mut l: Lecteur, ligne: [u8]) fails { std.json.Bad } {
 
 pub fn Lecteur.fin(move l: Lecteur) -> Vec<mtg.carte.Carte> { l.cartes }
 
-priv fn vider(mut l: Lecteur, mut tampon: Vec<u8>) fails { std.json.Bad } {
+priv fn vider(mut l: Lecteur, mut tampon: Vec<u8>) fails { std.json.Bad, Malformed } {
     let debut: u64 = 0
     for i in 0..tampon.len() {
         if tampon[i] == '\n' {
@@ -55,7 +56,7 @@ priv fn vider(mut l: Lecteur, mut tampon: Vec<u8>) fails { std.json.Bad } {
 }
 
 /// Cartes du bulk JSONL compressé `brut`.
-pub fn construire(brut: [u8]) -> Vec<mtg.carte.Carte> fails { std.json.Bad, std.compress.gzip.Error } {
+pub fn construire(brut: [u8]) -> Vec<mtg.carte.Carte> fails { std.json.Bad, Malformed, std.compress.gzip.Error } {
     // la limite par défaut (64 Mo) est sous la taille du bulk (650 Mo) ; 4 Gio arrête encore une archive piégée
     let d = std.compress.gzip.Decoder.with_options(.{ max_out: 4294967296 })
     let l = Lecteur.new()

@@ -1,0 +1,74 @@
+/// Lecture d'un terrain : les couleurs qu'il donne vraiment, sa vitesse, et s'il ne fait que du mana.
+namespace mtg.terrain
+
+@derive(Copy, Eq, Show)
+pub enum Entree { Degage, Condition, Engage }
+
+/// Ce qu'un terrain va chercher : il ne vaut que si le deck en contient.
+@derive(Copy, Eq, Show)
+pub enum Cherche { Rien, DeBase, ParType }
+
+pub struct Profil {
+    pub couleurs: str,
+    pub entree: Entree,
+    pub cherche: Cherche,
+    /// Rien d'autre que du mana : remplaçable par un autre terrain sans perdre d'effet.
+    pub simple: bool,
+    /// Assez sûr pour être proposé : ni sacrifice, ni compteurs, ni mana réservé.
+    pub fiable: bool,
+}
+
+/// Mana réservé, incertain, fixé à l'arrivée (Thriving Heath), ou terrain perdu après usage (Rainbow Vale, Undiscovered Paradise).
+priv const RESERVES: [str; 10] = [
+    "Spend this mana only", "could produce", "Activate only", "for each", "counter", "instead", "among",
+    "gains control", "return this land", "chosen color",
+]
+/// Effets d'arrivée trop petits pour retenir un terrain ; tout autre effet (Bojuka Bog) le garde dans le deck.
+priv const PETITS_EFFETS: [str; 5] = ["you gain", "scry 1", "surveil 1", "it deals 1 damage", "return a land you control"]
+/// Conditions qu'un deck Commander remplit d'habitude ; les autres (un Treefolk, un planeswalker) : arrive engagé.
+priv const CONDITIONS: [str; 9] = [
+    "Plains", "Island", "Swamp", "Mountain", "Forest", "other lands", "basic land", "third turn", "pay 2 life",
+]
+
+priv fn contient(s: str, mots: [str]) -> bool {
+    for m in mots { if s.contains(m) { return true } }
+    false
+}
+
+priv fn union(mut a: str, b: str) {
+    for w in mtg.analyse.COULEURS { if b.contains(w) && !a.contains(w) { a.push(w) } }
+}
+
+priv fn selon_condition(l: str) -> Entree { if contient(l, CONDITIONS) { .Condition } else { .Engage } }
+
+pub fn lire(c: mtg.carte.Carte) -> Profil {
+    let p = Profil { couleurs: "", entree: .Degage, cherche: .Rien, simple: true, fiable: true }
+    for brute in c.texte.lines() {
+        let l = brute.trim()
+        if l.is_empty() { continue }
+        if l.starts_with("(") { l = l[1..l.len()].clone() }
+        if l.starts_with("{T}: Add ") || l.starts_with("{T}, Pay 1 life: Add ") {
+            if contient(l, RESERVES) { p.simple = false; p.fiable = false; continue }
+            if l.contains("any color") { p.couleurs = "WUBRG" } else {
+                union(mut p.couleurs, std.text.join(mtg.maison.accolades(l), ""))
+            }
+        } else if l.starts_with("{T}") && l.contains("Sacrifice this land: Search your library for") {
+            union(mut p.couleurs, c.couleurs())
+            p.cherche = if l.contains("for a basic ") { .DeBase } else { .ParType }
+            if l.contains("battlefield tapped") { p.entree = .Engage }
+        } else if l.starts_with("This land enters tapped") {
+            p.entree = if l.contains("unless you have two or more opponents") { .Degage }
+                else if l.contains("unless") { selon_condition(l) } else { .Engage }
+            if l.contains("counter") { p.fiable = false }
+        } else if l.starts_with("As this land enters, you may") {
+            p.entree = selon_condition(l)
+        } else if l.starts_with("When this land enters") {
+            if l.contains("acrifice") { p.fiable = false } else if !contient(l, PETITS_EFFETS) { p.simple = false }
+        } else if l.starts_with("As this land enters") || l.starts_with("This land enters") {
+            if l.contains("counter") { p.fiable = false }
+        } else if !(l.starts_with("Whenever this land becomes tapped") || l.starts_with("Cycling")) {
+            p.simple = false
+        }
+    }
+    p
+}
