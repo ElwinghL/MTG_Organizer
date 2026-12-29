@@ -1,0 +1,22 @@
+namespace mtg.maison
+
+test "champs, valeur de mana et identité déduites" {
+    let c = lire("Nom: Chat Pelle\nCoût: {X}{2/W}{1}{R}\nType: Legendary Creature — Cat\nFE: 3/2\nTexte:\nHaste\n{G}: Untap.\n")?
+    assert c.nom == "Chat Pelle"
+    assert c.mv == 4.0
+    assert c.identite == "WRG"
+    assert c.texte == "Haste\n{G}: Untap."
+}
+
+test "identité imposée et mana d'un terrain" {
+    let c = lire("Nom: Litière\nType: Land\nIdentité: U W  # imposée\nTexte: {T}: Add {G} or {U}.")?
+    assert c.identite == "WU"
+    assert c.produit == "UG"
+}
+
+test "fichier incomplet ou champ inconnu refusés" {
+    let a = try lire("Nom: Rien\n")
+    assert a is .Err(_)
+    let b = try lire("Nom: A\nType: Land\nCouleur: W\n")
+    assert b is .Err(_)
+}

@@ -1,0 +1,51 @@
+/// Réglages d'un deck : commandants, buts et options, repris de `config/decks.json`.
+namespace mtg.reglages
+
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields: true)
+pub struct But { pub sorte: str, pub nom: str }
+
+/// Un champ inconnu est refusé : une importation ne perd rien en silence.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields: true)
+pub struct Reglages { pub commandant: Vec<str>, pub buts: Vec<But>, pub options: Vec<str> }
+
+/// Remplace les réglages de tous les decks ; à appeler dans une transaction.
+pub fn remplacer(decks: Map<str, Reglages>) needs { sql.Db } fails { sql.Error } {
+    for t in ["deck_commandants", "deck_buts", "deck_options", "decks"] {
+        let _ = sql.exec("DELETE FROM $t", [])?
+    }
+    for nom in decks.keys_view() {
+        let .Some(r) = decks.get_view(nom) else { continue }
+        let _ = sql"INSERT INTO decks VALUES($nom)".exec()?
+        for i in 0..r.commandant.len() {
+            let _ = sql"INSERT INTO deck_commandants VALUES($nom, ${i.to_i64()}, ${r.commandant[i]})".exec()?
+        }
+        for i in 0..r.buts.len() {
+            let _ = sql"INSERT INTO deck_buts VALUES($nom, ${i.to_i64()}, ${r.buts[i].sorte}, ${r.buts[i].nom})".exec()?
+        }
+        for i in 0..r.options.len() {
+            let _ = sql"INSERT INTO deck_options VALUES($nom, ${i.to_i64()}, ${r.options[i]})".exec()?
+        }
+    }
+}
+
+@derive(sql.Row)
+struct Mot { mot: str }
+@derive(sql.Row)
+struct LigneBut { sorte: str, nom: str }
+
+/// Réglages du deck `nom` ; vides s'il n'en a pas.
+pub fn lire(nom: str) -> Reglages needs { sql.Db } fails { sql.Error } {
+    let r = Reglages { commandant: [], buts: [], options: [] }
+    for l in sql"SELECT nom AS mot FROM deck_commandants WHERE deck = $nom ORDER BY rang".query_as<Mot>()? {
+        r.commandant.push(l.mot.clone())
+    }
+    for l in sql"SELECT sorte, nom FROM deck_buts WHERE deck = $nom ORDER BY rang".query_as<LigneBut>()? {
+        r.buts.push(But { sorte: l.sorte.clone(), nom: l.nom.clone() })
+    }
+    for l in sql"SELECT option AS mot FROM deck_options WHERE deck = $nom ORDER BY rang".query_as<Mot>()? {
+        r.options.push(l.mot.clone())
+    }
+    r
+}

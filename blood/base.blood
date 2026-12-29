@@ -12,27 +12,49 @@ CREATE TABLE cartes(
 );
 CREATE TABLE noms(cle TEXT PRIMARY KEY, carte INTEGER NOT NULL) WITHOUT ROWID;
 """ },
+        sql.Migration { version: 2, name: "maison_et_decks", up: """
+ALTER TABLE cartes ADD COLUMN maison INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE decks(nom TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE deck_commandants(deck TEXT NOT NULL REFERENCES decks(nom), rang INTEGER NOT NULL, nom TEXT NOT NULL,
+    PRIMARY KEY(deck, rang)) WITHOUT ROWID;
+CREATE TABLE deck_buts(deck TEXT NOT NULL REFERENCES decks(nom), rang INTEGER NOT NULL, sorte TEXT NOT NULL,
+    nom TEXT NOT NULL, PRIMARY KEY(deck, rang)) WITHOUT ROWID;
+CREATE TABLE deck_options(deck TEXT NOT NULL REFERENCES decks(nom), rang INTEGER NOT NULL, option TEXT NOT NULL,
+    PRIMARY KEY(deck, rang)) WITHOUT ROWID;
+""" },
     ])?
 }
 
-/// Remplace toutes les cartes, en une transaction : interrompue, la base garde les anciennes.
-pub fn remplacer(cartes: Vec<mtg.carte.Carte>) needs { sql.Db } fails { sql.Error } {
-    sql.tx_write(|mut tx: sql.Tx| -> () {
-        let _ = tx.exec(sql"DELETE FROM noms")?
-        let _ = tx.exec(sql"DELETE FROM cartes")?
-        for i in 0..cartes.len() {
-            let c: view mtg.carte.Carte = cartes[i]
-            let id = i.to_i64()
-            let _ = tx.exec(sql"INSERT INTO cartes VALUES($id, ${c.nom}, ${c.cout}, ${c.mv}, ${c.types}, ${c.texte}, ${c.identite}, ${c.produit}, ${c.legale}, ${c.game_changer})")?
-            let _ = tx.exec(sql"INSERT OR IGNORE INTO noms VALUES(${mtg.catalogue.cle(c.nom)}, $id)")?
-        }
-        // après tous les vrais noms : un alias ne masque jamais une carte
-        for i in 0..cartes.len() {
-            for a in cartes[i].alias {
-                let _ = tx.exec(sql"INSERT OR IGNORE INTO noms VALUES(${mtg.catalogue.cle(a)}, ${i.to_i64()})")?
-            }
-        }
-    })?
+/// Origine d'une carte. Les identifiants des cartes maison sont négatifs : les deux séries ne se croisent jamais.
+@derive(Copy, Eq)
+pub enum Origine { Scryfall, Maison }
+
+priv fn ident(o: Origine, i: u64) -> i64 {
+    match o { .Scryfall => i.to_i64(), .Maison => -1 - i.to_i64() }
+}
+
+/// Remplace les cartes d'une origine, sans toucher à l'autre ; à appeler dans une transaction.
+/// À nom égal, la carte maison gagne : l'utilisateur l'a écrite exprès.
+pub fn remplacer(o: Origine, cartes: Vec<mtg.carte.Carte>) needs { sql.Db } fails { sql.Error } {
+    let maison = o == .Maison
+    let _ = sql"DELETE FROM noms WHERE carte IN (SELECT id FROM cartes WHERE maison = $maison)".exec()?
+    let _ = sql"DELETE FROM cartes WHERE maison = $maison".exec()?
+    for i in 0..cartes.len() {
+        let c: view mtg.carte.Carte = cartes[i]
+        let id = ident(o, i)
+        let _ = sql"INSERT INTO cartes VALUES($id, ${c.nom}, ${c.cout}, ${c.mv}, ${c.types}, ${c.texte}, ${c.identite}, ${c.produit}, ${c.legale}, ${c.game_changer}, $maison)".exec()?
+        nommer(o, c.nom, id)?
+    }
+    // après tous les vrais noms : un alias ne masque jamais une carte
+    for i in 0..cartes.len() { for a in cartes[i].alias { nommer(.Scryfall, a, ident(o, i))? } }
+}
+
+priv fn nommer(o: Origine, nom: str, id: i64) needs { sql.Db } fails { sql.Error } {
+    let k = mtg.catalogue.cle(nom)
+    let _ = match o {
+        .Scryfall => sql"INSERT OR IGNORE INTO noms VALUES($k, $id)".exec()?,
+        .Maison => sql"INSERT OR REPLACE INTO noms VALUES($k, $id)".exec()?,
+    }
 }
 
 @derive(sql.Row)

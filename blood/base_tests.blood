@@ -10,9 +10,9 @@ fn carte(nom: str, alias: Vec<str>) -> mtg.carte.Carte {
 test "cartes retrouvées par nom ou alias, remplacées sans reste" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         migrer()?
-        remplacer([carte("Vieux", [])])?
+        remplacer(.Scryfall, [carte("Vieux", [])])?
         // l'alias « Ours » ne doit pas masquer la vraie carte
-        remplacer([carte("Bear", ["Ours", "Nounours"]), carte("Ours", [])])?
+        remplacer(.Scryfall, [carte("Bear", ["Ours", "Nounours"]), carte("Ours", [])])?
         migrer()?
         let c = charger(["ours", "Nounours", "BEAR", "Vieux"])?
         assert c.cartes.len() == 2
@@ -22,5 +22,31 @@ test "cartes retrouvées par nom ou alias, remplacées sans reste" {
         assert c.cartes[0].texte == "l'ours \"dort\""
         assert c.cartes[0].mv == 0.5
         assert c.cartes[0].legale
+    }
+}
+
+test "carte maison prioritaire, gardée quand Scryfall est rechargé" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        migrer()?
+        let mienne = carte("Bear", [])
+        mienne.texte = "maison"
+        remplacer(.Scryfall, [carte("Bear", []), carte("Elf", [])])?
+        remplacer(.Maison, [mienne])?
+        remplacer(.Scryfall, [carte("Bear", []), carte("Elf", [])])?
+        let c = charger(["Bear", "Elf"])?
+        assert c.cartes.len() == 2
+        assert c.cartes[c.cherche("Bear") ?? 9].texte == "maison"
+    }
+}
+
+test "réglages de deck relus dans l'ordre, puis remplacés" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        migrer()?
+        let json = r#"{"D":{"commandant":["A","B"],"buts":[{"sorte":"tribal","nom":"Bear"}],"options":["--x","y"]}}"#
+        let d = std.json.decode<Map<str, mtg.reglages.Reglages>>(json)?
+        mtg.reglages.remplacer(d)?
+        mtg.reglages.remplacer(d)?
+        assert mtg.reglages.lire("D")? == d.get("D")?
+        assert mtg.reglages.lire("absent")?.commandant.is_empty()
     }
 }

@@ -1,0 +1,86 @@
+/// Cartes maison : un fichier texte par carte (modèle : `custom/_modele.txt`), lignes `Champ: valeur` puis le texte.
+namespace mtg.maison
+
+/// Fichier refusé, avec la raison à montrer à l'utilisateur.
+@derive(Show)
+pub struct Refus { pub raison: str }
+
+priv const WUBRG: [str; 5] = ["W", "U", "B", "R", "G"]
+
+/// Contenu des symboles `{...}` du texte.
+priv fn accolades(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let morceaux = s.split("{")
+    for i in 1..std.num.max(morceaux.len(), 1) {
+        let fin = morceaux[i].find("}") catch { NotFound { .. } => 0 }
+        if fin > 0 { out.push(morceaux[i][0..fin].clone()) }
+    }
+    out
+}
+
+/// Couleurs citées, dans l'ordre `WUBRG`.
+priv fn couleurs(symboles: Vec<str>) -> str {
+    let out = ""
+    for w in WUBRG {
+        for s in symboles { if s.contains(w) { out.push(w); break } }
+    }
+    out
+}
+
+/// `{2/W}` vaut 2, `{X}` zéro, tout autre symbole 1.
+priv fn valeur(symboles: Vec<str>) -> u64 {
+    let total: u64 = 0
+    for s in symboles {
+        if s == "X" { continue }
+        total += std.num.parse_u64(s.split("/")[0]) catch { Malformed { .. } => 1, std.Overflow { .. } => 1 }
+    }
+    total
+}
+
+/// Fin de ligne depuis `debut`, sans le commentaire qui peut suivre la valeur (modèle).
+priv fn valeur_du_champ(l: str, debut: u64) -> str {
+    let fin = l.find_from("#", debut) catch { NotFound { .. } => l.len() }
+    l[debut..fin].trim()
+}
+
+pub fn lire(texte: str) -> mtg.carte.Carte fails { Refus } {
+    let c = mtg.carte.Carte {
+        nom: "", alias: [], cout: "", mv: 0.0, types: "", texte: "", identite: "", produit: "",
+        legale: true, game_changer: false,
+    }
+    let identite: Option<str> = .None
+    let regles: Vec<str> = []
+    let dans_texte = false
+    for brute in texte.replace("\u{feff}", "").lines() {
+        let l = brute.trim()
+        if dans_texte { regles.push(l); continue }
+        if l.is_empty() || l.starts_with("#") { continue }
+        let p = l.find(":") catch { NotFound { .. } => fail Refus { raison: "ligne sans champ : $l" } }
+        let v = valeur_du_champ(l, p + 1)
+        match std.text.lower(l[0..p].trim()) {
+            "nom" => c.nom = v,
+            "coût" | "cout" => c.cout = v,
+            "type" => c.types = v,
+            "identité" | "identite" => identite = .Some(v),
+            "produit" => c.produit = v.replace(" ", ""),
+            "fe" => {},
+            "texte" => { dans_texte = true; if !v.is_empty() { regles.push(v) } },
+            autre => fail Refus { raison: "champ inconnu : $autre" },
+        }
+    }
+    if c.nom.is_empty() || c.types.is_empty() { fail Refus { raison: "champs « Nom » et « Type » obligatoires" } }
+    c.texte = std.text.join(regles, "\n").trim()
+    let symboles = accolades(c.cout)
+    c.mv = valeur(symboles).to_f64()
+    for s in accolades(c.texte) { symboles.push(s.clone()) }
+    c.identite = match identite { .Some(i) => couleurs([i]), .None => couleurs(symboles) }
+    if c.produit.is_empty() && c.est_terrain() {
+        let ajoute = c.texte.split("Add ")
+        for i in 1..std.num.max(ajoute.len(), 1) {
+            let phrase = ajoute[i].split(".")[0]
+            c.produit = if phrase.contains("any color") || phrase.contains("any one color") { "WUBRG" }
+                else { couleurs(accolades(phrase)) }
+        }
+    }
+    c
+}

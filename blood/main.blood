@@ -6,11 +6,13 @@ namespace mtg
 enum Commande {
     /// Remplit la base de cartes depuis le bulk Scryfall (jsonl.gz)
     Cartes { @cli.Command(positional: true) base: str, @cli.Command(positional: true) bulk: str },
+    /// Importe les cartes maison (custom/) et les réglages des decks (config/decks.json), sans modifier ces fichiers
+    Importer { @cli.Command(positional: true) base: str, @cli.Command(positional: true) projet: str },
     /// Analyse une liste au format Moxfield
     Deck {
         @cli.Command(positional: true) base: str,
         @cli.Command(positional: true) liste: str,
-        /// Nom du commandant ; deux partenaires : "A ; B"
+        /// Nom du commandant ; deux partenaires : "A ; B" ; par défaut, celui des réglages importés
         @cli.Command(long: "commandant") commandant: Option<str>,
         /// Nombre de cartes attendu ; par défaut 100, commandants compris
         @cli.Command(long: "taille") taille: Option<u64>,
@@ -21,8 +23,38 @@ fn cartes(bulk: str) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { std.sys.IoError, std.json.Bad, std.compress.gzip.Error, sql.Error } {
     let cs = mtg.catalogue.construire(std.sys.Fs.read(bulk)?)?
-    mtg.base.remplacer(cs)?
+    sql.tx_write(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } { mtg.base.remplacer(.Scryfall, cs)? } })?
     std.sys.Stdio.write_out("${cs.len()} cartes dans la base\n")?
+    0
+}
+
+fn importer(projet: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed, sql.Error } {
+    let cartes: Vec<mtg.carte.Carte> = []
+    let refus: u64 = 0
+    let dossier = std.path.join(projet, "custom")
+    for f in std.sys.Fs.list(dossier)? {
+        if !f.name.ends_with(".txt") || f.name.starts_with("_") { continue }
+        try { cartes.push(mtg.maison.lire(std.sys.Fs.read_text(std.path.join(dossier, f.name))?)?) } catch {
+            mtg.maison.Refus { raison } => {
+                std.sys.Stdio.eprintln("${f.name} : $raison")
+                refus += 1
+            }
+            _ => ?
+        }
+    }
+    // tout ou rien : une carte refusée disparaîtrait sinon de la base
+    if refus > 0 { return 1 }
+    let texte = std.sys.Fs.read_text(std.path.join(projet, "config/decks.json"))?
+    let decks = std.json.decode<Map<str, mtg.reglages.Reglages>>(texte)?
+    sql.tx_write(|mut tx: sql.Tx| -> () {
+        provide { sql.InTx(tx.id()) } {
+            mtg.base.remplacer(.Maison, cartes)?
+            mtg.reglages.remplacer(decks)?
+        }
+    })?
+    std.sys.Stdio.write_out("${cartes.len()} cartes maison, réglages de ${decks.len()} decks\n")?
     0
 }
 
@@ -32,6 +64,8 @@ fn deck(liste: str, commandant: Option<str>, taille: Option<u64>) -> u8
     let l = mtg.deck.lire(std.sys.Fs.read_text(liste)?)
     let noms: Vec<str> = []
     for n in (commandant ?? "").split(";") { if !n.trim().is_empty() { noms.push(n.trim()) } }
+    let r = mtg.reglages.lire((std.path.file_name(liste) ?? "").replace(".txt", ""))?
+    if noms.is_empty() { noms = r.commandant.clone() }
     let voulues = noms.clone()
     for x in l.lignes { voulues.push(x.nom.clone()) }
     let c = mtg.base.charger(voulues)?
@@ -42,6 +76,8 @@ fn deck(liste: str, commandant: Option<str>, taille: Option<u64>) -> u8
         }
     }
     let attendu = std.num.max(taille ?? 100, d.commandants.len()) - d.commandants.len()
+    if noms.len() > 0 { std.sys.Stdio.write_out("Commandant : ${std.text.join(noms, " ; ")}\n")? }
+    for b in r.buts { std.sys.Stdio.write_out("But : ${b.sorte} ${b.nom}\n")? }
     std.sys.Stdio.write_out(mtg.analyse.analyser(c, d, attendu).texte())?
     for x in l.ignorees { std.sys.Stdio.eprintln("Ligne sans quantité ignorée : $x") }
     0
@@ -57,6 +93,12 @@ fn lancer(c: Commande) -> u8
                 cartes(bulk)?
             }
         },
+        .Importer { base, projet } => {
+            provide { sql.sqlite.Open(base, .{}) } {
+                mtg.base.migrer()?
+                importer(projet)?
+            }
+        },
         .Deck { base, liste, commandant, taille } => {
             // Open créerait une base vide, et toutes les cartes sembleraient inconnues
             if !std.sys.Fs.exists(base)? {
@@ -64,7 +106,10 @@ fn lancer(c: Commande) -> u8
                 return 1
             }
             // trusted : base écrite par l'outil ; sans lui, chaque ouverture relit tout le fichier
-            provide { sql.sqlite.Open(base, .{ trusted: true }) } { deck(liste, commandant, taille)? }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                deck(liste, commandant, taille)?
+            }
         },
     }
 }
