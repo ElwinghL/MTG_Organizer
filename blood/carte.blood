@@ -1,0 +1,108 @@
+/// Une carte telle que l'outil l'utilise, tirée d'une impression de Scryfall.
+namespace mtg.carte
+
+pub struct Carte {
+    pub nom: str,
+    /// Autres noms acceptés dans une liste : faces, noms de saveur.
+    pub alias: Vec<str>,
+    pub cout: str,
+    pub mv: f64,
+    pub types: str,
+    pub texte: str,
+    /// Couleurs parmi `WUBRG`.
+    pub identite: str,
+    /// Mana produit, parmi `WUBRGC`.
+    pub produit: str,
+    pub legale: bool,
+    pub game_changer: bool,
+}
+
+@derive(std.Json)
+struct Face {
+    name: str,
+    mana_cost: Option<str>,
+    type_line: Option<str>,
+    oracle_text: Option<str>,
+    flavor_name: Option<str>,
+}
+
+@derive(std.Json)
+struct Legalites { commander: str }
+
+@derive(std.Json)
+struct Impression {
+    oracle_id: Option<str>,
+    name: str,
+    layout: str,
+    set_type: str,
+    mana_cost: Option<str>,
+    cmc: Option<f64>,
+    type_line: Option<str>,
+    oracle_text: Option<str>,
+    flavor_name: Option<str>,
+    color_identity: Vec<str>,
+    produced_mana: Option<Vec<str>>,
+    legalities: Legalites,
+    game_changer: Option<bool>,
+    card_faces: Option<Vec<Face>>,
+}
+
+/// Identifiant Oracle et carte ; `.None` pour ce qui ne se met pas dans un deck (jetons, emblèmes, art).
+pub fn lire(ligne: [u8]) -> Option<(str, Carte)> fails { std.json.Bad } {
+    let i = std.json.decode_bytes<Impression>(ligne)?
+    let hors_jeu: Vec<str> = ["token", "double_faced_token", "emblem", "art_series"]
+    if hors_jeu.contains(i.layout) || i.set_type == "memorabilia" { return .None }
+    // reversible_card : l'identifiant est sur les faces ; la carte existe aussi en impression normale
+    let .Some(id) = i.oracle_id else { return .None }
+    let c = Carte {
+        nom: i.name.clone(),
+        alias: [],
+        cout: i.mana_cost ?? "",
+        mv: i.cmc ?? 0.0,
+        types: i.type_line ?? "",
+        texte: i.oracle_text ?? "",
+        identite: std.text.join(i.color_identity, ""),
+        produit: std.text.join(i.produced_mana ?? [], ""),
+        legale: i.legalities.commander == "legal",
+        game_changer: i.game_changer ?? false,
+    }
+    if i.flavor_name is .Some(f) { c.alias.push(f) }
+    if i.card_faces is .Some(faces) {
+        let textes: Vec<str> = []
+        for f in faces {
+            if f.name != c.nom { c.alias.push(f.name.clone()) }
+            if f.flavor_name is .Some(s) { c.alias.push(s.clone()) }
+            textes.push(f.oracle_text.clone() ?? "")
+        }
+        if c.cout.is_empty() && faces.len() > 0 { c.cout = faces[0].mana_cost.clone() ?? "" }
+        if c.texte.is_empty() { c.texte = std.text.join(textes, "\n//\n") }
+    }
+    .Some((id, c))
+}
+
+/// Terrain : seule la face avant compte, une carte sort / terrain se joue d'abord comme un sort.
+pub fn Carte.est_terrain(c: Carte) -> bool {
+    let avant = c.types.split(" // ")
+    avant.len() > 0 && avant[0].contains("Land")
+}
+
+/// Couleurs qu'un terrain apporte : son mana, ou celui des terrains qu'il va chercher.
+pub fn Carte.couleurs(c: Carte) -> str {
+    if !c.produit.is_empty() { return c.produit.clone() }
+    if !c.texte.contains("earch your library for") { return "" }
+    // Evolving Wilds : n'importe quel basique
+    if c.texte.contains("basic land card") { return "WUBRG" }
+    let out = ""
+    for (mot, couleur) in [("Plains", "W"), ("Island", "U"), ("Swamp", "B"), ("Mountain", "R"), ("Forest", "G")] {
+        if c.texte.contains(mot) { out.push(couleur) }
+    }
+    out
+}
+
+/// Nombre de symboles qui exigent la couleur `w` ; un symbole hybride ou phyrexian se paie autrement.
+pub fn symboles(cout: str, w: str) -> u64 {
+    // seule la première moitié d'une carte double compte
+    let avant = cout.split(" // ")
+    if avant.len() == 0 { return 0 }
+    avant[0].split("{$w}").len() - 1
+}

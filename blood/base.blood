@@ -1,0 +1,61 @@
+/// Base SQLite de l'outil : un seul fichier, une migration par évolution du schéma.
+namespace mtg.base
+
+/// Ne jamais modifier une migration publiée (sa somme est vérifiée) : en ajouter une.
+pub fn migrer() needs { sql.Db } fails { sql.Error } {
+    let _ = sql.migrate([
+        sql.Migration { version: 1, name: "cartes", up: """
+CREATE TABLE cartes(
+    id INTEGER PRIMARY KEY, nom TEXT NOT NULL, cout TEXT NOT NULL, mv REAL NOT NULL, types TEXT NOT NULL,
+    texte TEXT NOT NULL, identite TEXT NOT NULL, produit TEXT NOT NULL,
+    legale INTEGER NOT NULL, game_changer INTEGER NOT NULL
+);
+CREATE TABLE noms(cle TEXT PRIMARY KEY, carte INTEGER NOT NULL) WITHOUT ROWID;
+""" },
+    ])?
+}
+
+/// Remplace toutes les cartes, en une transaction : interrompue, la base garde les anciennes.
+pub fn remplacer(cartes: Vec<mtg.carte.Carte>) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| -> () {
+        let _ = tx.exec(sql"DELETE FROM noms")?
+        let _ = tx.exec(sql"DELETE FROM cartes")?
+        for i in 0..cartes.len() {
+            let c: view mtg.carte.Carte = cartes[i]
+            let id = i.to_i64()
+            let _ = tx.exec(sql"INSERT INTO cartes VALUES($id, ${c.nom}, ${c.cout}, ${c.mv}, ${c.types}, ${c.texte}, ${c.identite}, ${c.produit}, ${c.legale}, ${c.game_changer})")?
+            let _ = tx.exec(sql"INSERT OR IGNORE INTO noms VALUES(${mtg.catalogue.cle(c.nom)}, $id)")?
+        }
+        // après tous les vrais noms : un alias ne masque jamais une carte
+        for i in 0..cartes.len() {
+            for a in cartes[i].alias {
+                let _ = tx.exec(sql"INSERT OR IGNORE INTO noms VALUES(${mtg.catalogue.cle(a)}, ${i.to_i64()})")?
+            }
+        }
+    })?
+}
+
+@derive(sql.Row)
+struct Ligne {
+    id: i64, nom: str, cout: str, mv: f64, types: str, texte: str, identite: str, produit: str,
+    legale: bool, game_changer: bool,
+}
+
+/// Catalogue réduit aux cartes demandées ; un nom inconnu en est absent.
+pub fn charger(noms: Vec<str>) -> mtg.catalogue.Catalogue needs { sql.Db } fails { sql.Error } {
+    let cartes: Vec<mtg.carte.Carte> = []
+    let rang: Map<i64, u64> = Map.new()
+    for n in noms {
+        let k = mtg.catalogue.cle(n)
+        for l in sql"SELECT c.* FROM noms n JOIN cartes c ON c.id = n.carte WHERE n.cle = $k".query_as<Ligne>()? {
+            if rang.lookup(l.id) is .Some(i) { cartes[i].alias.push(n.clone()); continue }
+            rang.insert(l.id, cartes.len())
+            cartes.push(mtg.carte.Carte {
+                nom: l.nom.clone(), alias: [n.clone()], cout: l.cout.clone(), mv: l.mv, types: l.types.clone(),
+                texte: l.texte.clone(), identite: l.identite.clone(), produit: l.produit.clone(),
+                legale: l.legale, game_changer: l.game_changer,
+            })
+        }
+    }
+    mtg.catalogue.Catalogue.new(cartes)
+}

@@ -1,0 +1,87 @@
+/// Ligne de commande de MTG Organizer.
+namespace mtg
+
+@derive(cli.Command)
+@cli.Command(name: "mtg", about: "Analyse de decks Magic Commander")
+enum Commande {
+    /// Remplit la base de cartes depuis le bulk Scryfall (jsonl.gz)
+    Cartes { @cli.Command(positional: true) base: str, @cli.Command(positional: true) bulk: str },
+    /// Analyse une liste au format Moxfield
+    Deck {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) liste: str,
+        /// Nom du commandant ; deux partenaires : "A ; B"
+        @cli.Command(long: "commandant") commandant: Option<str>,
+        /// Nombre de cartes attendu ; par défaut 100, commandants compris
+        @cli.Command(long: "taille") taille: Option<u64>,
+    },
+}
+
+fn cartes(bulk: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db }
+    fails { std.sys.IoError, std.json.Bad, std.compress.gzip.Error, sql.Error } {
+    let cs = mtg.catalogue.construire(std.sys.Fs.read(bulk)?)?
+    mtg.base.remplacer(cs)?
+    std.sys.Stdio.write_out("${cs.len()} cartes dans la base\n")?
+    0
+}
+
+fn deck(liste: str, commandant: Option<str>, taille: Option<u64>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db }
+    fails { std.sys.IoError, std.Malformed, sql.Error } {
+    let l = mtg.deck.lire(std.sys.Fs.read_text(liste)?)
+    let noms: Vec<str> = []
+    for n in (commandant ?? "").split(";") { if !n.trim().is_empty() { noms.push(n.trim()) } }
+    let voulues = noms.clone()
+    for x in l.lignes { voulues.push(x.nom.clone()) }
+    let c = mtg.base.charger(voulues)?
+    let d = try { mtg.analyse.relier(c, l, noms)? } catch {
+        mtg.analyse.Inconnues { noms: absentes } => {
+            std.sys.Stdio.eprintln("Cartes inconnues du catalogue : ${std.text.join(absentes, ", ")}")
+            return 1
+        }
+    }
+    let attendu = std.num.max(taille ?? 100, d.commandants.len()) - d.commandants.len()
+    std.sys.Stdio.write_out(mtg.analyse.analyser(c, d, attendu).texte())?
+    for x in l.ignorees { std.sys.Stdio.eprintln("Ligne sans quantité ignorée : $x") }
+    0
+}
+
+fn lancer(c: Commande) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    match c {
+        .Cartes { base, bulk } => {
+            provide { sql.sqlite.Open(base, .{}) } {
+                mtg.base.migrer()?
+                cartes(bulk)?
+            }
+        },
+        .Deck { base, liste, commandant, taille } => {
+            // Open créerait une base vide, et toutes les cartes sembleraient inconnues
+            if !std.sys.Fs.exists(base)? {
+                std.sys.Stdio.eprintln("Base absente : $base. La créer avec « mtg cartes $base <bulk> ».")
+                return 1
+            }
+            // trusted : base écrite par l'outil ; sans lui, chaque ouverture relit tout le fichier
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } { deck(liste, commandant, taille)? }
+        },
+    }
+}
+
+pub fn main() -> u8 fails { std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    provide { std.sys.Host } {
+        let c = try { cli.parse_self<Commande>()? } catch { u => return cli.report(u) }
+        try { lancer(c)? } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("Fichier inaccessible : $path ($kind)")
+                1
+            }
+            sql.Error.Busy | sql.Error.Timeout => {
+                std.sys.Stdio.eprintln("Base occupée par un autre programme : réessayer.")
+                1
+            }
+            _ => ?
+        }
+    }
+}

@@ -1,0 +1,49 @@
+/// Lecture d'une liste au format Moxfield : `1 Sol Ring (CMM) 400 *F*`.
+namespace mtg.deck
+
+@derive(Eq, Show)
+pub struct Ligne { pub qte: u64, pub nom: str }
+
+pub struct Liste {
+    pub lignes: Vec<Ligne>,
+    /// Lignes sans quantité (titres) : signalées, jamais perdues en silence.
+    pub ignorees: Vec<str>,
+}
+
+/// Coupe le nom avant l'impression ` (SET) 123` et les marques ` *F*`.
+priv fn nom_seul(s: str) -> str {
+    let fin = s.len()
+    fin = s.find(" *") catch { NotFound { .. } => fin }
+    let debut = s[0..fin]
+    // un nom peut contenir des parenthèses : seul un code de set (2 à 6 lettres ou chiffres) coupe
+    let i: u64 = 0
+    while i + 1 < debut.len() {
+        if debut.byte(i) == ' ' && debut.byte(i + 1) == '(' {
+            let j = i + 2
+            while j < debut.len() && std.text.is_ascii_alnum(debut.byte(j)) { j += 1 }
+            if j >= i + 4 && j <= i + 8 && j < debut.len() && debut.byte(j) == ')' { return debut[0..i].trim() }
+        }
+        i += 1
+    }
+    debut.trim()
+}
+
+pub fn lire(texte: str) -> Liste {
+    let out = Liste { lignes: [], ignorees: [] }
+    for brute in texte.replace("\u{feff}", "").lines() {
+        let l = brute.trim()
+        if l.is_empty() { continue }
+        // la réserve ne fait pas partie du deck
+        if l.starts_with("SIDEBOARD") { break }
+        let i: u64 = 0
+        let qte: u64 = 0
+        while i < l.len() && i < 6 && l.byte(i) >= '0' && l.byte(i) <= '9' {
+            qte = qte * 10 + (l.byte(i) - '0').to_u64()
+            i += 1
+        }
+        if i > 0 && i < l.len() && l.byte(i) == 'x' { i += 1 }
+        if qte == 0 || i >= l.len() || l.byte(i) != ' ' { out.ignorees.push(l); continue }
+        out.lignes.push(Ligne { qte, nom: nom_seul(l[i..l.len()]) })
+    }
+    out
+}

@@ -1,0 +1,74 @@
+/// Toutes les cartes, une fois chacune : construit depuis le « bulk » de Scryfall, relu en une fraction de seconde.
+namespace mtg.catalogue
+
+pub struct Catalogue {
+    pub cartes: Vec<mtg.carte.Carte>,
+    priv index: Map<str, u64>,
+}
+
+/// Nom comparable : minuscules, sans espace au bord ; Moxfield écrit `A / B` les cartes que Scryfall nomme `A // B`.
+pub fn cle(nom: str) -> str { std.text.lower(nom.trim()).replace(" / ", " // ") }
+
+pub fn Catalogue.new(move cartes: Vec<mtg.carte.Carte>) -> Catalogue {
+    let index: Map<str, u64> = Map.new()
+    // les vrais noms d'abord : un alias ne masque jamais une carte
+    for i in 0..cartes.len() { index.insert(cle(cartes[i].nom), i) }
+    for i in 0..cartes.len() {
+        for a in cartes[i].alias {
+            let k = cle(a)
+            if !index.contains(k) { index.insert(k, i) }
+        }
+    }
+    Catalogue { cartes, index }
+}
+
+pub fn Catalogue.cherche(c: Catalogue, nom: str) -> Option<u64> { c.index.lookup(cle(nom)) }
+
+/// Assemble les cartes ligne à ligne, sans jamais garder le fichier décompressé (650 Mo) en mémoire.
+pub struct Lecteur { priv cartes: Vec<mtg.carte.Carte>, priv par_id: Map<str, u64>, pub lignes: u64 }
+
+pub fn Lecteur.new() -> Lecteur { Lecteur { cartes: [], par_id: Map.new(), lignes: 0 } }
+
+pub fn Lecteur.ligne(mut l: Lecteur, ligne: [u8]) fails { std.json.Bad } {
+    if ligne.len() == 0 { return }
+    l.lignes += 1
+    let .Some((id, carte)) = mtg.carte.lire(ligne)? else { return }
+    if l.par_id.lookup(id) is .Some(i) {
+        for a in carte.alias { if !l.cartes[i].alias.contains(a) { l.cartes[i].alias.push(a.clone()) } }
+    } else {
+        l.par_id.insert(id, l.cartes.len())
+        l.cartes.push(carte)
+    }
+}
+
+pub fn Lecteur.fin(move l: Lecteur) -> Vec<mtg.carte.Carte> { l.cartes }
+
+priv fn vider(mut l: Lecteur, mut tampon: Vec<u8>) fails { std.json.Bad } {
+    let debut: u64 = 0
+    for i in 0..tampon.len() {
+        if tampon[i] == '\n' {
+            l.ligne(tampon.view_of()[debut..i])?
+            debut = i + 1
+        }
+    }
+    tampon = tampon.slice(debut, tampon.len())
+}
+
+/// Cartes du bulk JSONL compressé `brut`.
+pub fn construire(brut: [u8]) -> Vec<mtg.carte.Carte> fails { std.json.Bad, std.compress.gzip.Error } {
+    // la limite par défaut (64 Mo) est sous la taille du bulk (650 Mo) ; 4 Gio arrête encore une archive piégée
+    let d = std.compress.gzip.Decoder.with_options(.{ max_out: 4294967296 })
+    let l = Lecteur.new()
+    let tampon: Vec<u8> = []
+    let pos: u64 = 0
+    while pos < brut.len() {
+        let fin = std.num.min(pos + 65536, brut.len())
+        let _ = d.push_bounded(brut[pos..fin], 0, mut tampon)?
+        vider(mut l, mut tampon)?
+        pos = fin
+    }
+    let _ = d.finish(mut tampon)?
+    vider(mut l, mut tampon)?
+    l.ligne(tampon)?
+    l.fin()
+}

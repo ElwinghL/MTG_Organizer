@@ -1,0 +1,42 @@
+namespace mtg.analyse
+
+fn proche(a: f64, b: f64) -> bool { (a - b).abs() < 1e-9 }
+
+test "loi hypergéométrique exacte" {
+    // 1 as sur 4 en 5 cartes d'un jeu de 52 : 1 - C(48,5)/C(52,5)
+    assert proche(au_moins(52, 4, 5, 1), 0.3411580017622432)
+    assert au_moins(99, 0, 8, 1) == 0.0
+    assert proche(au_moins(10, 10, 3, 3), 1.0)
+    assert au_moins(99, 5, 7, 0) == 1.0
+}
+
+fn carte(nom: str, cout: str, mv: f64, types: str, identite: str, produit: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: cout.clone(), mv, types: types.clone(), texte: "",
+        identite: identite.clone(), produit: produit.clone(), legale: true, game_changer: false,
+    }
+}
+
+test "doublon, identité et taille signalés" {
+    let c = mtg.catalogue.Catalogue.new([
+        carte("Chef", "{G}", 1.0, "Legendary Creature", "G", ""),
+        carte("Forest", "", 0.0, "Basic Land — Forest", "G", "G"),
+        carte("Ours", "{1}{G}", 2.0, "Creature — Bear", "G", ""),
+        carte("Choc", "{R}", 1.0, "Instant", "R", ""),
+    ])
+    let d = relier(c, mtg.deck.lire("6 Forest\n2 ours\n1 Choc\n1 Chef\n"), ["Chef"])?
+    let b = analyser(c, d, 9)
+    assert b.taille == 9
+    assert b.terrains == 6
+    assert b.symboles[4] == 2
+    assert proche(b.moyenne(), 5.0 / 3.0)
+    assert b.alertes.len() == 2
+    assert b.sorts[0].nom == "Choc"
+    assert b.sorts[0].chance == 0.0
+}
+
+test "carte inconnue refusée" {
+    let c = mtg.catalogue.Catalogue.new([])
+    let r = try relier(c, mtg.deck.lire("1 Rien\n"), [])
+    assert r is .Err(_)
+}

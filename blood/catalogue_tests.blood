@@ -1,0 +1,18 @@
+namespace mtg.catalogue
+
+const RECTO_VERSO: str = r#"{"oracle_id":"a","name":"Growing Rites of Itlimoc // Itlimoc, Cradle of the Sun","layout":"transform","set_type":"expansion","cmc":3.0,"type_line":"Legendary Enchantment // Legendary Land","color_identity":["G"],"produced_mana":["G"],"legalities":{"commander":"legal"},"card_faces":[{"name":"Growing Rites of Itlimoc","mana_cost":"{2}{G}","oracle_text":"recto"},{"name":"Itlimoc, Cradle of the Sun","mana_cost":"","oracle_text":"verso"}]}"#
+const JETON: str = r#"{"oracle_id":"b","name":"Bear","layout":"token","set_type":"token","color_identity":["G"],"legalities":{"commander":"not_legal"}}"#
+const SAVEUR: str = r#"{"oracle_id":"c","name":"Bojuka Bog","layout":"normal","set_type":"expansion","type_line":"Land","color_identity":["B"],"legalities":{"commander":"legal"}}"#
+const SAVEUR_2: str = r#"{"oracle_id":"c","name":"Bojuka Bog","flavor_name":"Barrow-Downs","layout":"normal","set_type":"commander","type_line":"Land","color_identity":["B"],"legalities":{"commander":"legal"}}"#
+
+test "une carte par identifiant, retrouvée par tous ses noms" {
+    let texte = std.text.join([RECTO_VERSO, JETON, SAVEUR, SAVEUR_2], "\n")
+    let c = Catalogue.new(construire(std.compress.gzip.compress(texte))?)
+    assert c.cartes.len() == 2
+    assert c.cherche("growing rites of itlimoc / Itlimoc, Cradle of the Sun") == .Some(0)
+    assert c.cherche("Itlimoc, Cradle of the Sun") == .Some(0)
+    assert c.cherche("Barrow-Downs") == .Some(1)
+    assert c.cherche("Bear") == .None
+    assert c.cartes[0].cout == "{2}{G}"
+    assert !c.cartes[0].est_terrain()
+}

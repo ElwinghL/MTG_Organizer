@@ -1,0 +1,26 @@
+namespace mtg.base
+
+fn carte(nom: str, alias: Vec<str>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: alias.clone(), cout: "{G}", mv: 0.5, types: "Creature", texte: "l'ours \"dort\"",
+        identite: "G", produit: "", legale: true, game_changer: false,
+    }
+}
+
+test "cartes retrouvées par nom ou alias, remplacées sans reste" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        migrer()?
+        remplacer([carte("Vieux", [])])?
+        // l'alias « Ours » ne doit pas masquer la vraie carte
+        remplacer([carte("Bear", ["Ours", "Nounours"]), carte("Ours", [])])?
+        migrer()?
+        let c = charger(["ours", "Nounours", "BEAR", "Vieux"])?
+        assert c.cartes.len() == 2
+        assert c.cartes[c.cherche("Ours") ?? 9].nom == "Ours"
+        assert c.cartes[c.cherche("Nounours") ?? 9].nom == "Bear"
+        assert c.cherche("Vieux") == .None
+        assert c.cartes[0].texte == "l'ours \"dort\""
+        assert c.cartes[0].mv == 0.5
+        assert c.cartes[0].legale
+    }
+}

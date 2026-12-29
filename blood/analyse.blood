@@ -1,0 +1,169 @@
+/// Analyse d'un deck Commander par le calcul exact : aucune simulation, donc aucun tirage ni marge d'erreur.
+namespace mtg.analyse
+
+pub const COULEURS: [str; 5] = ["W", "U", "B", "R", "G"]
+priv const NOMS: [str; 5] = ["Blanc", "Bleu", "Noir", "Rouge", "Vert"]
+
+@derive(Copy)
+pub struct Place { pub carte: u64, pub qte: u64 }
+
+pub struct Deck { pub cartes: Vec<Place>, pub commandants: Vec<u64> }
+
+/// Cartes de la liste absentes du catalogue.
+@derive(Show)
+pub struct Inconnues { pub noms: Vec<str> }
+
+/// Relie la liste au catalogue ; un commandant présent dans la liste en est retiré.
+pub fn relier(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, commandants: Vec<str>) -> Deck fails { Inconnues } {
+    let d = Deck { cartes: [], commandants: [] }
+    let inconnues: Vec<str> = []
+    for n in commandants {
+        if c.cherche(n) is .Some(i) { d.commandants.push(i) } else { inconnues.push(n.clone()) }
+    }
+    for x in l.lignes {
+        if c.cherche(x.nom) is .Some(i) {
+            if !d.commandants.contains(i) { d.cartes.push(Place { carte: i, qte: x.qte }) }
+        } else { inconnues.push(x.nom.clone()) }
+    }
+    if inconnues.len() > 0 { fail Inconnues { noms: inconnues } }
+    d
+}
+
+priv fn combinaisons(n: u64, k: u64) -> f64 {
+    if k > n { return 0.0 }
+    let r: f64 = 1.0
+    for i in 0..k { r = r * (n - i).to_f64() / (i + 1).to_f64() }
+    r
+}
+
+/// Probabilité d'avoir au moins `k` des `s` sources parmi `vues` cartes piochées dans `n`.
+pub fn au_moins(n: u64, s: u64, vues: u64, k: u64) -> f64 requires s <= n && vues <= n {
+    let p: f64 = 1.0
+    for i in 0..k {
+        if i <= vues { p -= combinaisons(s, i) * combinaisons(n - s, vues - i) / combinaisons(n, vues) }
+    }
+    std.num.clamp(p, 0.0, 1.0)
+}
+
+/// Un sort et sa probabilité d'avoir ses couleurs au tour où son coût le permet.
+pub struct Sort { pub nom: str, pub mv: u64, pub chance: f64, pub couleur: str }
+
+pub struct Bilan {
+    pub taille: u64,
+    pub terrains: u64,
+    pub autres_mana: u64,
+    /// Sorts par valeur de mana, le dernier rang regroupe 7 et plus.
+    pub courbe: [u64; 8],
+    pub sources: [u64; 5],
+    pub symboles: [u64; 5],
+    /// Somme des valeurs de mana des sorts, sans les commandants.
+    pub mv_total: f64,
+    pub sorts: Vec<Sort>,
+    pub alertes: Vec<str>,
+    pub game_changers: Vec<str>,
+}
+
+pub fn Bilan.moyenne(b: Bilan) -> f64 {
+    let n = b.taille - b.terrains
+    if n == 0 { 0.0 } else { b.mv_total / n.to_f64() }
+}
+
+/// Exemplaires multiples permis par la carte elle-même (Relentless Rats, Seven Dwarves) ou terrain de base.
+priv fn multiple_permis(c: mtg.carte.Carte) -> bool {
+    c.types.contains("Basic") || c.texte.contains("A deck can have")
+}
+
+/// `taille` : cartes attendues sans les commandants.
+pub fn analyser(c: mtg.catalogue.Catalogue, d: Deck, taille: u64) -> Bilan {
+    let b = Bilan {
+        taille: 0, terrains: 0, autres_mana: 0, courbe: [0; 8], sources: [0; 5], symboles: [0; 5], mv_total: 0.0,
+        sorts: [], alertes: [], game_changers: [],
+    }
+    let identite = ""
+    for i in d.commandants { identite.push(c.cartes[i].identite) }
+    let vues: Map<u64, u64> = Map.new()
+    for p in d.cartes {
+        let x: view mtg.carte.Carte = c.cartes[p.carte]
+        b.taille += p.qte
+        let total = (vues.lookup(p.carte) ?? 0) + p.qte
+        vues.insert(p.carte, total)
+        if total > 1 && !multiple_permis(x) { b.alertes.push("${x.nom} : $total exemplaires") }
+        if !x.legale { b.alertes.push("${x.nom} : interdite en Commander") }
+        if x.game_changer { b.game_changers.push(x.nom.clone()) }
+        if d.commandants.len() > 0 {
+            for w in COULEURS {
+                if x.identite.contains(w) && !identite.contains(w) {
+                    b.alertes.push("${x.nom} : hors de l'identité du commandant")
+                    break
+                }
+            }
+        }
+        if x.est_terrain() {
+            b.terrains += p.qte
+            let cs = x.couleurs()
+            for w in 0..5u64 { if cs.contains(COULEURS[w]) { b.sources[w] += p.qte } }
+        } else {
+            if !x.produit.is_empty() { b.autres_mana += p.qte }
+            b.mv_total += x.mv * p.qte.to_f64()
+            b.courbe[std.num.min(x.mv.to_u64(), 7)] += p.qte
+            for w in 0..5u64 { b.symboles[w] += mtg.carte.symboles(x.cout, COULEURS[w]) * p.qte }
+        }
+    }
+    if b.taille != taille { b.alertes.push("${b.taille} cartes au lieu de $taille") }
+    for i in d.commandants { sort(mut b, c.cartes[i]) }
+    for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sort(mut b, c.cartes[p.carte]) } }
+    b.sorts.sort_by { x, y =>
+        if x.chance < y.chance { .Less } else if x.chance > y.chance { .Greater } else { x.nom.cmp(y.nom) }
+    }
+    b
+}
+
+/// Ajoute un sort avec sa couleur la plus difficile : 7 cartes en main, une pioche par tour.
+priv fn sort(mut b: Bilan, x: mtg.carte.Carte) {
+    let mv = x.mv.to_u64()
+    let s = Sort { nom: x.nom.clone(), mv, chance: 1.0, couleur: "" }
+    let vues = std.num.min(7 + std.num.max(mv, 1), b.taille)
+    for w in 0..5u64 {
+        let k = mtg.carte.symboles(x.cout, COULEURS[w])
+        if k == 0 { continue }
+        let p = au_moins(b.taille, b.sources[w], vues, k)
+        if p < s.chance { s.chance = p; s.couleur = NOMS[w] }
+    }
+    b.sorts.push(s)
+}
+
+priv fn pour_cent(p: f64) -> u64 { (p * 100.0).round().to_u64() }
+
+pub fn Bilan.texte(b: Bilan) -> str {
+    let m = (b.moyenne() * 100.0).round().to_u64()
+    let r = m % 100
+    let zero = if r < 10 { "0" } else { "" }
+    let out = "${b.taille} cartes, ${b.terrains} terrains, ${b.autres_mana} autres sources de mana"
+    out.push(", valeur de mana moyenne ${m / 100},$zero$r\n\nCourbe (sorts par valeur de mana)\n")
+    for i in 0..8u64 {
+        let plus = if i == 7 { "+" } else { " " }
+        out.push("  $i$plus ")
+        for _k in 0..b.courbe[i] { out.push("█") }
+        out.push(" ${b.courbe[i]}\n")
+    }
+    out.push("\nCouleurs (symboles demandés, terrains qui la donnent)\n")
+    for w in 0..5u64 {
+        if b.symboles[w] > 0 { out.push("  ${NOMS[w]} : ${b.symboles[w]} symboles, ${b.sources[w]} terrains\n") }
+    }
+    out.push("\nSorts les plus durs à lancer à temps (couleurs, terrains seuls)\n")
+    let n: u64 = 0
+    for s in b.sorts {
+        if n >= 10 || s.chance > 0.9 { break }
+        out.push("  ${pour_cent(s.chance)} % ${s.nom} (tour ${std.num.max(s.mv, 1)}, ${s.couleur})\n")
+        n += 1
+    }
+    if n == 0 { out.push("  aucun sous 90 %\n") }
+    if b.game_changers.len() > 0 {
+        out.push("\nGame Changers (${b.game_changers.len()}) : ${std.text.join(b.game_changers, ", ")}\n")
+    }
+    if b.alertes.len() > 0 {
+        out.push("\nÀ vérifier\n")
+        for a in b.alertes { out.push("  $a\n") }
+    }
+    out
+}
