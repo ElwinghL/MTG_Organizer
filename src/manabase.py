@@ -83,6 +83,7 @@ import statistics
 import time
 from collections import Counter
 from pathlib import Path
+from typing import NamedTuple
 
 import manabase_optim as mo
 import regles_speciales as rs
@@ -135,16 +136,8 @@ LIFELOSS_BONUS = 0.200  # par terrain qui fait perdre des PV
 LIFELOSS_MALUS = 0.100  # par terrain qui fait perdre des PV si la synergie n'est pas active
 LIFELOSS_MALUS_3C = 0.200  # idem pour un terrain à dégâts à 3 couleurs ou plus
 LIFEGAIN_BONUS = 0.150  # par terrain qui fait gagner des PV
-FAMILY_COLORLESS_MAX = 3  # terrains incolores d'une famille active, au plus
 
-# Détection automatique des synergies
-AUTO_REFS = 3  # cartes (hors terrains) qui citent la famille
-AUTO_LANDS = 4  # terrains de la famille déjà dans le deck
-MIN_LANDFALL = 4
-MIN_LIFE_REFS = 3
-
-# Règles de mana base
-MIN_BASICS_PER_COLOR = 3
+# Règles de mana base (repères qui suivent la taille du deck : DeckScale)
 # garde-fou : baisse des sorts jouables à leur courbe (fraction) en deçà de laquelle un échange reste du bruit de
 # simulation (décision de l'utilisateur)
 GUARD_NOISE = 0.02
@@ -155,13 +148,8 @@ FETCH_BASIC_FACTOR = 0.6
 FETCH_SLOW_FACTOR = 0.7
 BASIC_RAMP_STEP = 0.02
 BASIC_RAMP_CAP = 0.25
-# terrains ajoutés au plus : conseillés + 3 (sauf landfall). Jamais réduit sous 3 pour un petit deck : à 40 cartes,
-# sc(3) donnait +1 et bridait les terrains d'un deck complété (décision de l'utilisateur)
-LAND_EXTRA = 3
-MIN_SNOW_CARDS = 3
 MAX_COLORS_HURTING = 2  # terrain qui fait mal : malus plus fort à 3 couleurs ou plus
 MIN_ENERGY_GENERATORS = 1
-MIN_RESTRICTION_CARDS = 3
 # [[Cartes/Rainbow Vale]] ; [[Cartes/Undiscovered Paradise]] : interdits par nom (changent de contrôleur / reviennent en main)
 EXCLUDED_LAND_NAMES = {"rainbow vale", "undiscovered paradise"}  # interdits par nom
 
@@ -428,36 +416,39 @@ def hard_pips(cost, identity):
     return [tok for tok in re.findall(r"\{([^}]+)\}", cost or "") if tok in COLORS and tok in identity]
 
 
-DECK_SCALE = 1.0  # taille visée / 99 : les repères Karsten et les seuils sont pour 99 cartes
+class DeckScale(NamedTuple):
+    """Repères adaptés à la taille visée du deck (sans le commandant) ; ceux d'origine sont pour 99 cartes."""
+
+    factor: float  # taille visée / 99 : repères Karsten et seuils
+    min_basics_per_color: int
+    family_colorless_max: int  # terrains incolores d'une famille active, au plus
+    land_extra: int  # terrains ajoutés au plus : conseillés + land_extra (sauf landfall)
+    auto_refs: int  # détection d'une famille : cartes (hors terrains) qui la citent
+    auto_lands: int  # détection d'une famille : ses terrains déjà dans le deck
+    min_landfall: int
+    min_life_refs: int
+    min_snow_cards: int
+    min_restriction_cards: int
 
 
-def apply_deck_scale(size):
-    """Adapte les repères (sources, terrains de base mini, plafonds, seuils de
-    détection) à la taille visée du deck (sans le commandant)."""
-    global DECK_SCALE, MIN_BASICS_PER_COLOR, FAMILY_COLORLESS_MAX, LAND_EXTRA
-    global AUTO_REFS, AUTO_LANDS, MIN_LANDFALL, MIN_LIFE_REFS, MIN_SNOW_CARDS
-    global MIN_RESTRICTION_CARDS
+def deck_scale(size):
+    """Repères (sources, terrains de base mini, plafonds, seuils de détection) pour une taille visée du deck
+    (sans le commandant) ; deck_scale(99) : les valeurs d'origine."""
     f = max(0.2, size / 99)
-    DECK_SCALE = f
 
     def sc(n):
         return max(1, round(n * f))
 
-    MIN_BASICS_PER_COLOR = sc(3)
-    FAMILY_COLORLESS_MAX = sc(3)
-    LAND_EXTRA = max(3, sc(3))  # jamais sous +3 (petits decks) ; grandit avec un deck de 400
-    AUTO_REFS = sc(3)
-    AUTO_LANDS = sc(4)
-    MIN_LANDFALL = sc(4)
-    MIN_LIFE_REFS = sc(3)
-    MIN_SNOW_CARDS = sc(3)
-    MIN_RESTRICTION_CARDS = sc(3)
+    # land_extra jamais sous 3 pour un petit deck : à 40 cartes, sc(3) donnait +1 et bridait les terrains d'un
+    # deck complété (décision de l'utilisateur) ; grandit avec un deck de 400
+    return DeckScale(f, sc(3), sc(3), max(3, sc(3)), sc(3), sc(4), sc(4), sc(3), sc(3), sc(3))
 
 
-def karsten_need(p, cmc):
+def karsten_need(p, cmc, factor):
+    """Sources de Karsten pour p symboles à ce MV, à l'échelle du deck (factor : DeckScale.factor)."""
     n = max(1, math.ceil(p - 0.01))
     table = KARSTEN_SINGLE if n == 1 else KARSTEN_DOUBLE if n == 2 else KARSTEN_TRIPLE
-    return math.ceil(table[min(max(round(cmc), 1), 7) - 1] * DECK_SCALE - 1e-9)
+    return math.ceil(table[min(max(round(cmc), 1), 7) - 1] * factor - 1e-9)
 
 
 def tapped_status(c):
@@ -807,8 +798,8 @@ def targets(needs, src):
     return ideal, {col: ideal[col] * scale for col in COLORS}
 
 
-def mana_needs(spells, identity):
-    """Ce que la manabase lit de la courbe (DECK_SCALE déjà réglé) : terrains conseillés, sources visées par
+def mana_needs(spells, identity, scale):
+    """Ce que la manabase lit de la courbe, à l'échelle du deck (scale : deck_scale) : terrains conseillés, sources visées par
     couleur (ideal), symboles par couleur, besoins de Karsten, MV moyenne, ramp. spells : [(carte, quantité)]."""
     pip_total = dict.fromkeys(COLORS, 0.0)
     needs = {k: [] for k in COLORS}
@@ -817,14 +808,14 @@ def mana_needs(spells, identity):
         for col in COLORS:
             if p[col] > 0 and col in identity:
                 pip_total[col] += p[col] * q
-                needs[col].append(karsten_need(p[col], c["cmc"]))
+                needs[col].append(karsten_need(p[col], c["cmc"], scale.factor))
     nonland_mv = [c["cmc"] for c, q in spells for _ in range(q)]
     avg_mv = statistics.mean(nonland_mv) if nonland_mv else 0
     n_ramp = sum(q for c, q in spells if is_cheap_ramp_or_draw(c))
     # formule calée sur 99 cartes (30-40 terrains), proportionnelle à la taille visée
-    rec_99 = max(30, min(40, round(31.42 + 3.13 * avg_mv - 0.28 * n_ramp / DECK_SCALE)))
+    rec_99 = max(30, min(40, round(31.42 + 3.13 * avg_mv - 0.28 * n_ramp / scale.factor)))
     return {
-        "terrains": round(rec_99 * DECK_SCALE),
+        "terrains": round(rec_99 * scale.factor),
         "ideal": ideal_sources(needs),
         "pip_total": pip_total,
         "needs": needs,
@@ -841,8 +832,7 @@ def list_needs(entries, cmds, cards, alias, taille):
         identity = rs.mana_colors(cmds, [c for _, c in deck])
     else:
         identity = set().union(*(c["identity"] for _, c in deck if not is_land(c))) & set(COLORS)
-    apply_deck_scale(taille)
-    return mana_needs([(c, q) for q, c in deck if not is_land(c)], identity)
+    return mana_needs([(c, q) for q, c in deck if not is_land(c)], identity, deck_scale(taille))
 
 
 def needs_change(before, after):
@@ -1085,10 +1075,10 @@ def land_exclusion(c, ctx, proposal):
         return "mana restreint non reconnu (par prudence)"
     if words:
         best = max((count_matching(w, ctx["spells"]), w) for w in words)
-        if best[0] < MIN_RESTRICTION_CARDS:
+        if best[0] < ctx["scale"].min_restriction_cards:
             return (
                 f"mana restreint à « {best[1]} » (le deck n'a que {best[0]} carte(s) "
-                f"concernée(s), il en faut ≥ {MIN_RESTRICTION_CARDS})"
+                f"concernée(s), il en faut ≥ {ctx['scale'].min_restriction_cards})"
             )
     return None
 
@@ -1119,20 +1109,20 @@ def count_refs(spells, pattern, flags=0):
     return sum(q for c, q in spells if not is_land(c) and rx.search(c["type"] + "\n" + _strip_reminder(c["text"])))
 
 
-def detect_synergies(args, lands, spells):
+def detect_synergies(args, lands, spells, scale):
     syn = {"fam": {}, "landfall": None, "lifeloss": None, "lifegain": None}
     for k, f in FAMILIES.items():
         forced = getattr(args, k)
         refs = count_refs(spells, f["ref"])
         n_lands = sum(q for c, q in lands.values() if family_of(c) == k)
-        auto = (not args.no_auto) and (refs >= AUTO_REFS or n_lands >= AUTO_LANDS)
+        auto = (not args.no_auto) and (refs >= scale.auto_refs or n_lands >= scale.auto_lands)
         if forced or auto:
-            scale = 1.0 if forced else min(1.0, max(0.5, refs / 6, n_lands / 8))
-            syn["fam"][k] = {"scale": scale, "forced": forced, "refs": refs, "lands": n_lands}
+            poids = 1.0 if forced else min(1.0, max(0.5, refs / 6, n_lands / 8))
+            syn["fam"][k] = {"scale": poids, "forced": forced, "refs": refs, "lands": n_lands}
     for key, rx, mn in (
-        ("landfall", LANDFALL_RE, MIN_LANDFALL),
-        ("lifeloss", LIFELOSS_RE, MIN_LIFE_REFS),
-        ("lifegain", LIFEGAIN_RE, MIN_LIFE_REFS),
+        ("landfall", LANDFALL_RE, scale.min_landfall),
+        ("lifeloss", LIFELOSS_RE, scale.min_life_refs),
+        ("lifegain", LIFEGAIN_RE, scale.min_life_refs),
     ):
         flag = key in args.style  # --style landfall / lifeloss / lifegain force la synergie
         n = count_refs(spells, rx.pattern, rx.flags)
@@ -2057,16 +2047,16 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     deck_cards = sum(e["qty"] for e in entries if e["name"] is not None) - len(cmds_in_list)
     if args.taille is None:
         args.taille = default_size(deck_cards)
-    apply_deck_scale(args.taille)
+    scale = deck_scale(args.taille)
 
-    mn = mana_needs(spells, identity)
+    mn = mana_needs(spells, identity, scale)
     pip_total, needs, rec_lands = (mn[k] for k in ("pip_total", "needs", "terrains"))
     set_typed_reach(lands, identity)
     src = count_sources(lands, rocks, mdfcs, identity)
     ideal, tgt = targets(needs, src)
 
     # --- Synergies ---
-    syn = detect_synergies(args, lands, spells)
+    syn = detect_synergies(args, lands, spells, scale)
     set_land_modes(args, prefs, cards, lands, spells, dire)
 
     rap, status_col = analysis_report(
@@ -2083,6 +2073,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         "avail_types": avail_types,
         "families": set(syn["fam"]),
         "lifeloss_on": bool(syn["lifeloss"]),
+        "scale": scale,
     }
 
     # --- Candidats à l'ajout ---
@@ -2161,11 +2152,11 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     deck_size0 -= len(cmds_in_list)
     deck_size0 -= dropped_q
     orig_missing = max(0, args.taille - deck_size0) if trim is None else 0
-    # Plafond : terrains conseillés + LAND_EXTRA, sauf synergie landfall
+    # Plafond : terrains conseillés + land_extra, sauf synergie landfall
     missing_wanted = orig_missing
     land_cap = None
     if not syn["landfall"]:
-        land_cap = rec_lands + LAND_EXTRA
+        land_cap = rec_lands + scale.land_extra
         orig_missing = max(0, min(orig_missing, land_cap - n_lands))
     if not identity:
         raise EntreeInvalideError("Identité vide : impossible d'optimiser.")
@@ -2173,7 +2164,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
     dire("info", f"\nOptimisation (recuit simulé × {args.restarts} essais, {args.iterations} itérations)...")
     card_of, opts = {}, []
     n_snow = count_refs(spells, r"\b[Ss]now\b")
-    snow_lock = n_snow >= MIN_SNOW_CARDS
+    snow_lock = n_snow >= scale.min_snow_cards
     if snow_lock:
         sl = [c["name"] for c, q in lands.values() if is_snow(c)]
         if sl:
@@ -2253,7 +2244,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         min_cfg = {BASIC_FOR_COLOR[col].lower(): 0 for col in id_cols}
         dire("muted", "  Plancher de basiques : aucun (mode sans basiques).")
     else:
-        floor_per_color = max(MIN_BASICS_PER_COLOR, math.ceil(1.5 * n_basic_searchers / max(1, len(id_cols))))
+        floor_per_color = max(scale.min_basics_per_color, math.ceil(1.5 * n_basic_searchers / max(1, len(id_cols))))
         min_cfg = {BASIC_FOR_COLOR[col].lower(): max(0, floor_per_color - snow_basic_q[col]) for col in id_cols}
         dire(
             "muted",
@@ -2354,7 +2345,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         if not o["colors"] and not o["basic"] and (family_of(card_of[o["name"]]) or keyword_hit(card_of[o["name"]]))
     }
     if colorless_fam:
-        limits.append({"names": colorless_fam, "max": FAMILY_COLORLESS_MAX})
+        limits.append({"names": colorless_fam, "max": scale.family_colorless_max})
     if ramp_basic:
         dire(
             "muted",
@@ -2452,7 +2443,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
         "manquantes": missing_wanted,
         "ajoutes": orig_missing,
         "terrains_conseilles": rec_lands,
-        "marge": LAND_EXTRA,
+        "marge": scale.land_extra,
         "plafond": land_cap,
     }
 

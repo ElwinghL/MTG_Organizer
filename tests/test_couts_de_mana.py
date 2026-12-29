@@ -39,30 +39,20 @@ class PipsDurs(unittest.TestCase):
 
 
 class Karsten(unittest.TestCase):
-    def setUp(self):
-        self.echelle = mb.DECK_SCALE
-        mb.DECK_SCALE = 1.0
-
-    def tearDown(self):
-        mb.DECK_SCALE = self.echelle
-
     def test_plus_de_symboles_plus_de_sources(self):
-        self.assertLess(mb.karsten_need(1, 3), mb.karsten_need(2, 3))
-        self.assertLess(mb.karsten_need(2, 3), mb.karsten_need(3, 3))
+        self.assertLess(mb.karsten_need(1, 3, 1.0), mb.karsten_need(2, 3, 1.0))
+        self.assertLess(mb.karsten_need(2, 3, 1.0), mb.karsten_need(3, 3, 1.0))
 
     def test_cout_hors_table_borne(self):
         # MV 0 et MV 15 : bornés aux colonnes 1 et 7, sans erreur d'index
-        self.assertEqual(mb.karsten_need(1, 0), mb.karsten_need(1, 1))
-        self.assertEqual(mb.karsten_need(1, 15), mb.karsten_need(1, 7))
+        self.assertEqual(mb.karsten_need(1, 0, 1.0), mb.karsten_need(1, 1, 1.0))
+        self.assertEqual(mb.karsten_need(1, 15, 1.0), mb.karsten_need(1, 7, 1.0))
 
     def test_symbole_fractionnaire_arrondi_au_dessus(self):
-        self.assertEqual(mb.karsten_need(1.5, 3), mb.karsten_need(2, 3))
+        self.assertEqual(mb.karsten_need(1.5, 3, 1.0), mb.karsten_need(2, 3, 1.0))
 
     def test_petit_deck_moins_de_sources(self):
-        mb.DECK_SCALE = 0.5
-        petit = mb.karsten_need(1, 3)
-        mb.DECK_SCALE = 1.0
-        self.assertLess(petit, mb.karsten_need(1, 3))
+        self.assertLess(mb.karsten_need(1, 3, 0.5), mb.karsten_need(1, 3, 1.0))
 
 
 if __name__ == "__main__":

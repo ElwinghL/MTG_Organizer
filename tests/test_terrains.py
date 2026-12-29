@@ -85,6 +85,7 @@ def ctx():
         "avail_types": set(mb.BASIC_TYPE_COLOR),
         "families": set(),
         "lifeloss_on": False,
+        "scale": mb.deck_scale(99),
     }
 
 
@@ -247,16 +248,14 @@ class Bonus(EtatGlobal):
 class PlafondDesPetitsDecks(unittest.TestCase):
     """The Unluckiest Planeswalker complété à 40 cartes : la marge de +3 réduite à +1 coupait 20 terrains à 16."""
 
-    def tearDown(self):
-        mb.apply_deck_scale(99)  # état global du module : les autres tests attendent 99 cartes
-
     def test_marge_jamais_reduite_sous_trois(self):
         for taille, marge in ((40, 3), (60, 3), (99, 3), (400, 12)):  # 400 : la marge grandit toujours
             with self.subTest(taille=taille):
-                mb.apply_deck_scale(taille)
-                self.assertEqual(mb.LAND_EXTRA, marge)
-        mb.apply_deck_scale(40)
-        self.assertEqual(mb.MIN_BASICS_PER_COLOR, 1)  # les autres repères restent à l'échelle
+                self.assertEqual(mb.deck_scale(taille).land_extra, marge)
+        self.assertEqual(mb.deck_scale(40).min_basics_per_color, 1)  # les autres repères restent à l'échelle
+
+    def test_valeurs_d_origine_a_99_cartes(self):
+        self.assertEqual(mb.deck_scale(99), (1.0, 3, 3, 3, 3, 4, 4, 3, 3, 3))
 
 
 class BesoinsDeLaCourbe(unittest.TestCase):
@@ -265,18 +264,19 @@ class BesoinsDeLaCourbe(unittest.TestCase):
     def sort(self, nom, cost, cmc):
         return dict(carte(nom, "Sorcery", "", "G"), cost=cost, cmc=cmc)
 
-    def setUp(self):
-        mb.apply_deck_scale(99)
-
     def test_un_sort_echange_au_meme_cout_ne_relance_pas(self):
-        avant = mb.mana_needs([(self.sort("A", "{1}{G}", 2), 10), (self.sort("B", "{3}{G}{G}", 5), 5)], {"G"})
-        apres = mb.mana_needs([(self.sort("A", "{1}{G}", 2), 10), (self.sort("C", "{3}{G}{G}", 5), 5)], {"G"})
+        avant = mb.mana_needs(
+            [(self.sort("A", "{1}{G}", 2), 10), (self.sort("B", "{3}{G}{G}", 5), 5)], {"G"}, mb.deck_scale(99)
+        )
+        apres = mb.mana_needs(
+            [(self.sort("A", "{1}{G}", 2), 10), (self.sort("C", "{3}{G}{G}", 5), 5)], {"G"}, mb.deck_scale(99)
+        )
         self.assertEqual(mb.needs_change(avant, apres), [])
 
     def test_courbe_qui_monte_relance_avec_la_raison(self):
         # 10 sorts à 2 -> 10 sorts à 6 : MV moyenne +4, terrains conseillés en hausse ; GG à 2 : vert plus exigeant
-        avant = mb.mana_needs([(self.sort("A", "{1}{G}", 2), 10)], {"G"})
-        apres = mb.mana_needs([(self.sort("A", "{4}{G}{G}", 6), 10)], {"G"})
+        avant = mb.mana_needs([(self.sort("A", "{1}{G}", 2), 10)], {"G"}, mb.deck_scale(99))
+        apres = mb.mana_needs([(self.sort("A", "{4}{G}{G}", 6), 10)], {"G"}, mb.deck_scale(99))
         why = mb.needs_change(avant, apres)
         self.assertEqual((avant["terrains"], apres["terrains"]), (38, 40))
         self.assertTrue(why[0].startswith("terrains conseillés 38 → 40"))

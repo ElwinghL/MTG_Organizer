@@ -193,8 +193,16 @@ class Recettes(unittest.TestCase):
     def test_style_force_la_synergie_de_la_manabase(self):
         sans = mb.parser().parse_args(["deck.txt"])
         avec = mb.parser().parse_args(["deck.txt", "--style", "lifeloss"])
-        self.assertIsNone(mb.detect_synergies(sans, {}, {})["lifeloss"])
-        self.assertTrue(mb.detect_synergies(avec, {}, {})["lifeloss"]["forced"])
+        self.assertIsNone(mb.detect_synergies(sans, {}, {}, mb.deck_scale(99))["lifeloss"])
+        self.assertTrue(mb.detect_synergies(avec, {}, {}, mb.deck_scale(99))["lifeloss"]["forced"])
+
+    def test_famille_detectee_puis_les_styles(self):
+        # une famille retenue ne doit pas écraser les repères lus par les familles suivantes et les styles
+        a = mb.parser().parse_args(["deck.txt", "--style", "landfall"])
+        a.gate = True
+        syn = mb.detect_synergies(a, {}, {}, mb.deck_scale(99))
+        self.assertEqual(syn["fam"]["gate"]["scale"], 1.0)
+        self.assertTrue(syn["landfall"]["forced"])
 
 
 class IndexReel(unittest.TestCase):

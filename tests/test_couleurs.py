@@ -26,6 +26,7 @@ def ctx():
         "avail_types": set(mb.BASIC_TYPE_COLOR),
         "families": set(),
         "lifeloss_on": False,
+        "scale": mb.deck_scale(99),
     }
 
 
