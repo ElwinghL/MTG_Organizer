@@ -22,6 +22,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import commentaires as cm
 import doc_projet as dp
 import esthetique as es
 import vault_obsidian as vo
@@ -625,6 +626,7 @@ def main(argv=None):
     commanders = {}  # nom Scryfall du commandant -> decks (hors decklist)
     commander_prints = config.load_commanders()
     cfg_sets = config.load_config()  # jetons forcés et réglages esthétiques (choix des jetons)
+    commentaires = config.load_commentaires()
 
     for deck_file in args.decks:
         stem = Path(deck_file).stem
@@ -687,6 +689,10 @@ def main(argv=None):
             ),
             commander_prints,
         )
+        noms = names + [(find(n) or {"name": n})["name"] for _q, n, _s, _n in cards + side]
+        sortis = {c: cm.de_la_carte(commentaires, stem, c) for c in cm.hors_du_deck(commentaires, stem, noms)}
+        for c in sortis:  # carte commentée sortie de tous les decks : sa note garde ses commentaires
+            used.setdefault(c, [])
         L = vn.deck_note(
             stem,
             names,
@@ -703,6 +709,7 @@ def main(argv=None):
             read_presentation(stem, ROOT / "config"),
             rn,
             tts,
+            sortis,
         )
         for _q, name, _s, _n in sorted(side, key=lambda x: x[1].lower()):
             used.setdefault(name, []).append(stem)
@@ -771,6 +778,7 @@ def main(argv=None):
                 pindex,
                 rulings,
                 in_code.get(vo.safe(c["name"])),
+                cm.par_deck(commentaires, c["name"]),
             )
             (vault / "Cartes" / f"{vo.safe(c['name'])}.md").write_text(txt, encoding="utf-8")
         if args.rulings:

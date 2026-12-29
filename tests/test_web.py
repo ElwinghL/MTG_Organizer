@@ -296,6 +296,43 @@ class PageAtelier(Dossiers):
         self.assertEqual(req(self.port, "POST", "/api/generer", corps)[0], 403)
         self.assertEqual(req(self.port, "POST", "/api/nouveau", {"jeton": "x"})[0], 403)
 
+    def commentaires(self):
+        fichier = self.racine / "config" / "commentaires.json"
+        p = mock.patch.object(config, "CONFIG_FILE", fichier.with_name("sets_config.json"))  # jamais le vrai config/
+        p.start()
+        self.addCleanup(p.stop)
+        return fichier
+
+    def test_commentaire_ajoute_puis_retire(self):
+        fichier = self.commentaires()
+        self.assertEqual(self.api("/api/commentaires?deck=Final"), (200, {"commentaires": {}}))
+        st, r = self.api("/api/commentaires", {"deck": "Final", "carte": "sol ring", "texte": " Toujours "})
+        self.assertEqual((st, r), (200, {"commentaires": {"Sol Ring": ["Toujours"]}}))  # nom Scryfall
+        self.assertEqual(json.loads(fichier.read_text(encoding="utf-8")), {"Final": {"Sol Ring": ["Toujours"]}})
+        corps = {"deck": "Final", "carte": "Sol Ring", "texte": "Toujours", "retirer": True}
+        self.assertEqual(self.api("/api/commentaires", corps), (200, {"commentaires": {}}))
+
+    def test_commentaire_refuse_sans_rien_ecrire(self):
+        fichier = self.commentaires()
+        for corps, motif in (
+            ({"deck": "Final", "carte": "Carte Inconnue", "texte": "x"}, "carte inconnue"),
+            ({"deck": "Final", "carte": "Sol Ring", "texte": "x" * 1001}, "trop long"),
+            ({"deck": "Final", "carte": "Sol Ring", "texte": "  "}, "vide"),
+            ({"deck": "Final", "carte": "Sol Ring", "texte": "absent", "retirer": True}, "introuvable"),
+        ):
+            st, texte = self.api("/api/commentaires", corps)
+            self.assertEqual(st, 400)
+            self.assertIn(motif, texte)
+        self.assertEqual(self.api("/api/commentaires?deck=Inconnu")[0], 400)
+        self.assertFalse(fichier.exists())
+
+    def test_commentaires_exigent_le_jeton_de_session(self):
+        self.commentaires()
+        self.assertEqual(req(self.port, "GET", "/api/commentaires?deck=Final")[0], 403)
+        corps = {"deck": "Final", "carte": "Sol Ring", "texte": "x"}
+        self.assertEqual(req(self.port, "POST", "/api/commentaires", corps)[0], 403)
+        self.assertEqual(req(self.port, "POST", "/api/commentaires", corps, host="evil.test", token=self.token)[0], 403)
+
     def test_nouveau_deck_refuse(self):
         for nom, cmd, erreur in (
             ("final", "Grandmother Goby", "existe déjà"),

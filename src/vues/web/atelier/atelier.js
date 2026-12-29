@@ -117,6 +117,20 @@ function afficherAjout(p) {
             el("td", null, bouton(c.name, 1)))) : [el("tr", null, el("td", { class: "dim" }, "(aucune synergie trouvée)"))]));
 }
 
+function afficherCommentaires(r) {
+    const lignes = Object.entries(r.commentaires).flatMap(([carte, textes]) => textes.map(t =>
+        el("li", null, el("strong", null, carte), " : " + t + " ",
+            el("button", { type: "button", "data-carte": carte, "data-texte": t, "aria-label": "Retirer" }, "×"))));
+    $("c-liste").replaceChildren(...(lignes.length ? lignes : [el("li", { class: "dim" }, "(aucun commentaire)")]));
+}
+
+async function commenter(corps) {
+    try {
+        afficherCommentaires(await api("/api/commentaires", { deck: DECK, ...corps }));
+        return true;
+    } catch (e) { erreur(e); return false; }
+}
+
 // une réponse arrivée après une frappe plus récente du filtre est ignorée
 let filtrage = 0;
 async function chargerAjout() {
@@ -144,6 +158,7 @@ async function route() {
             info("Préparation de l'ajout de cartes (synergie)...", true);
             $("a-filtre").value = "";
             await chargerAjout();
+            afficherCommentaires(await api("/api/commentaires?deck=" + encodeURIComponent(DECK)));
             msg("");
         } else {
             $("vers-ajout").href = lienAjout(DECK);
@@ -216,6 +231,14 @@ async function init() {
         info("Génération annulée : rien n'a été écrit.", true);
     });
     $("a-filtre").addEventListener("input", () => chargerAjout().catch(erreur));
+    $("commenter").addEventListener("submit", async ev => {
+        ev.preventDefault();
+        if (await commenter({ carte: $("c-carte").value, texte: $("c-texte").value })) $("c-texte").value = "";
+    });
+    $("c-liste").addEventListener("click", ev => {
+        const b = ev.target.dataset;
+        if (b.carte !== undefined) commenter({ carte: b.carte, texte: b.texte, retirer: true });
+    });
     document.querySelector("#ajout .colonnes").addEventListener("click", async ev => {
         const b = ev.target.dataset;
         if (b.carte === undefined) return;

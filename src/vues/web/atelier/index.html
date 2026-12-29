@@ -77,6 +77,14 @@
         <table id="a-droite"><tbody></tbody></table>
       </div>
     </div>
+    <h3>Commentaires</h3>
+    <p class="aide">Gardés dans config/commentaires.json, même quand la carte sort du deck ; recopiés dans le vault.</p>
+    <form id="commenter">
+      <input id="c-carte" required autocomplete="off" placeholder="carte" aria-label="Carte">
+      <input id="c-texte" required maxlength="1000" autocomplete="off" placeholder="commentaire" aria-label="Commentaire">
+      <button>Ajouter</button>
+    </form>
+    <ul id="c-liste"></ul>
   </section>
 </main>
 <datalist id="l-commandant"></datalist>

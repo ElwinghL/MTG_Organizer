@@ -9,6 +9,8 @@ Une carte sortie du deck garde ses commentaires (hors_du_deck les signale).
 Modèle pur : la lecture et l'écriture du fichier sont l'affaire des contrôleurs.
 """
 
+LONGUEUR_MAX = 1000  # un commentaire est une note sur la carte, pas un texte collé par erreur (page web)
+
 
 def valider(data):
     """ValueError avec un message lisible si data n'a pas la structure attendue ; un fichier invalide arrête les
@@ -48,6 +50,8 @@ def ajouter(data, deck, carte, texte):
     texte = texte.strip()
     if not texte:
         raise ValueError("commentaire vide")
+    if len(texte) > LONGUEUR_MAX:
+        raise ValueError(f"commentaire trop long ({len(texte)} caractères, {LONGUEUR_MAX} au plus)")
     cartes = dict(data.get(deck, {}))
     cle = _cle(cartes, carte)
     textes = cartes.get(cle, [])

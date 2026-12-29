@@ -1,6 +1,6 @@
 """Préférences de l'utilisateur dans config/ : sets_config.json (sets, impressions, jetons), choix_cartes.json (choix de
-cartes), commandants.json (impression du commandant de chaque deck), decks.json (fiche de chaque deck, fiche.py) et
-journal_choix.jsonl. Seul code qui lit ou
+cartes), commandants.json (impression du commandant de chaque deck), decks.json (fiche de chaque deck, fiche.py),
+commentaires.json (commentaires par carte, commentaires.py) et journal_choix.jsonl. Seul code qui lit ou
 écrit ces fichiers ; les modèles sets_config, choix_cartes et journal_choix travaillent sur les données.
 
 Un JSON invalide arrête les scripts : repartir des valeurs par défaut écraserait les choix à la sauvegarde suivante."""
@@ -9,6 +9,7 @@ import json
 import sys
 
 import choix_cartes as cc
+import commentaires as cm
 import fiche
 import sets_config as sc
 import vues.messages as vm
@@ -119,6 +120,33 @@ def memo_decks():
     """Options mémorisées par le menu pour chaque deck (config/lanceur.json, clé memo_decks), lues pour la
     migration vers decks.json : {"<deck>.txt": {entrée : ligne d'options}}."""
     return _read(ROOT / "config" / "lanceur.json").get("memo_decks", {})
+
+
+# ---------------------------------------------------------------------------
+# commentaires.json (format : docstring de commentaires.py)
+# ---------------------------------------------------------------------------
+
+
+def commentaires_file():
+    return CONFIG_FILE.with_name("commentaires.json")
+
+
+def load_commentaires():
+    """{deck : {carte : [commentaires]}} ; vide si le fichier est absent ; structure invalide : arrêt."""
+    data = _read(commentaires_file())
+    try:
+        cm.valider(data)
+    except ValueError as e:
+        sys.exit(f"{commentaires_file()} invalide ({e}) : corrige le fichier puis relance.")
+    return data
+
+
+def commenter(deck, carte, texte, retirer=False):
+    """Ajoute (ou retire) un commentaire, relu juste avant pour ne pas écraser une modification faite à la main ;
+    rend la nouvelle structure. ValueError (commentaire vide, trop long, introuvable) : rien n'est écrit."""
+    data = (cm.retirer if retirer else cm.ajouter)(load_commentaires(), deck, carte, texte)
+    _write(commentaires_file(), data)
+    return data
 
 
 # ---------------------------------------------------------------------------

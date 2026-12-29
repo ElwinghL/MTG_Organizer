@@ -66,6 +66,21 @@ class ResetDuVault(unittest.TestCase):
         ):
             self.lancer("--cartes", index={"return_value": (ORACLE_COMPLET, {})})
 
+    def test_carte_commentee_sortie_du_deck_dans_la_note_du_deck(self):
+        commentaires = {"Deck": {"Sol Ring": ["Toujours"], "Brainstorm": ["Sortie : trop lente"]}}
+        (self.vault / ".historique.jsonl").unlink()  # « x » du décor : illisible
+        with (
+            mock.patch.object(config, "load_commentaires", return_value=commentaires),
+            mock.patch.object(donnees, "download_comp_rules", return_value=""),
+            mock.patch.object(donnees, "get_shared_index", return_value=(ORACLE_COMPLET, {})),
+            redirect_stdout(io.StringIO()),
+        ):
+            cv.main(["--vault", str(self.vault), str(self.deck)])  # sans --reset : pas de notes de cartes
+        note = (self.vault / "Decks" / "Deck.md").read_text(encoding="utf-8")
+        self.assertIn("## Cartes commentées sorties du deck", note)
+        self.assertIn("- Brainstorm\n  - Sortie : trop lente\n", note)
+        self.assertNotIn("Toujours", note)  # Sol Ring est encore dans le deck
+
     def test_index_illisible_rien_supprime(self):
         avant = self.restants()
         with self.assertRaises(OSError):

@@ -297,9 +297,11 @@ def deck_note(
     presentation=None,
     report=None,
     tts=(),
+    sortis=None,
 ):
     """Lignes de la note Decks/<deck>.md. hist : lancements du deck (historique) ; presentation : texte de
-    config/presentations/<deck>.md ou None ; report : nom de la note de rapport, ou None ; tts : section TTS."""
+    config/presentations/<deck>.md ou None ; report : nom de la note de rapport, ou None ; tts : section TTS ;
+    sortis : {carte : commentaires} des cartes commentées sorties du deck (config/commentaires.json)."""
     missing = list(missing)
     L = [
         "---",
@@ -399,15 +401,21 @@ def deck_note(
             L.append(card_line(q, name, c, st, num))
         L.append("")
     L += list(tts)
+    if sortis:
+        L += ["## Cartes commentées sorties du deck", "", "_Commentaires gardés dans config/commentaires.json._", ""]
+        for carte, textes in sortis.items():
+            L += [f"- {card_link(carte)}"] + [f"  - {t}" for t in textes]
+        L += [""]
     if missing:
         L += ["## Cartes introuvables dans l'index", ""] + [f"- {m}" for m in missing] + [""]
     return L
 
 
-def card_note(c, decks, side_decks, all_kw, played, pindex, rulings=None, in_code=None):
+def card_note(c, decks, side_decks, all_kw, played, pindex, rulings=None, in_code=None, commentaires=None):
     """Texte de la note Cartes/<carte>.md. decks / side_decks : decks qui la jouent (sideboard seul à part) ;
     played : {deck : (set, num)} ; rulings : liste, [] (aucun) ou None (non demandés ou indisponibles) ;
-    in_code : [(module, ligne, raison)] des commentaires [[Cartes/...]] du code, ou None."""
+    in_code : [(module, ligne, raison)] des commentaires [[Cartes/...]] du code, ou None ; commentaires : {deck :
+    commentaires} de config/commentaires.json."""
     L = [
         "---",
         f'carte: "{c["name"]}"',
@@ -476,6 +484,10 @@ def card_note(c, decks, side_decks, all_kw, played, pindex, rulings=None, in_cod
             ]
             + [""]
         )
+    if commentaires:
+        L += ["## Commentaires", ""]
+        for d, textes in commentaires.items():
+            L += [f"### [[Decks/{safe(d)}|{d}]]", ""] + [f"- {t}" for t in textes] + [""]
     imp = {d: f" · {print_label(played[d], pindex)}" for d in played if not c.get("custom")}
     rows = [f"- [[Decks/{safe(d)}|{d}]]{imp.get(d, '')}" for d in sorted(decks)] + [
         f"- [[Decks/{safe(d)}|{d}]] (sideboard){imp.get(d, '')}" for d in sorted(side_decks)

@@ -710,6 +710,23 @@ class ImpressionsJouees(unittest.TestCase):
         self.assertEqual(idx[("m21", "1")][3], [["b", "a-b"]])
 
 
+class CommentairesDansLaNoteDeCarte(unittest.TestCase):
+    CARTE = {"name": "Spore Frog", "type": "Creature — Frog", "cmc": 1, "cost": "{G}", "text": "", "custom": True}
+
+    def note(self, commentaires):
+        return vn.card_note(self.CARTE, {"karador"}, (), set(), {}, {}, commentaires=commentaires)
+
+    def test_un_titre_par_deck(self):
+        self.assertIn(
+            "## Commentaires\n\n### [[Decks/karador|karador]]\n\n- Combo\n- Brouillard\n\n### [[Decks/ayula|ayula]]",
+            self.note({"karador": ["Combo", "Brouillard"], "ayula": ["Rapide"]}),
+        )
+
+    def test_sans_commentaire_note_inchangee(self):
+        self.assertEqual(self.note({}), self.note(None))
+        self.assertNotIn("## Commentaires", self.note({}))
+
+
 class LiensCodeCartes(unittest.TestCase):
     """Commentaires « # [[Cartes/<note>]] : raison » du code, recopiés dans les notes Code et Cartes."""
 

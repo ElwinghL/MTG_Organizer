@@ -7,7 +7,8 @@ validation de la proposition, que le serveur garde : la page n'envoie jamais de 
 Fiche d'un deck : commandant, buts, options et résumé de la liste ; chaque changement est vérifié puis enregistré
 dans config/decks.json, comme dans l'atelier du terminal.
 Ajout de cartes : les cartes jouables (rang EDHREC, filtre par nom) et la synergie avec le deck ; chaque ajout ou
-retrait réécrit originaux/<deck>.txt, comme dans l'atelier du terminal.
+retrait réécrit originaux/<deck>.txt, comme dans l'atelier du terminal. Commentaires des cartes du deck
+(config/commentaires.json), gardés même quand la carte sort du deck.
 Actions de la fiche (chaîne, manabase, équilibrage, validation, TTS) : sans les écrans à cocher, chacune dans un
 processus lanceur.py dont la page suit la sortie ; une action à la fois par deck ; copie dans le presse-papier au choix.
 La page est faite de fichiers statiques (src/vues/web/atelier/) ; le serveur (controleurs/serveur.py) ne fournit
@@ -36,7 +37,7 @@ import homogeneise_sets as hs
 import manabase as mb
 import vues.messages as vm
 from controleurs import atelier as ca
-from controleurs import deck, relance, serveur, tts
+from controleurs import config, deck, relance, serveur, tts
 
 WEB = Path(__file__).resolve().parent.parent / "vues" / "web"
 STATIC = {
@@ -227,6 +228,8 @@ def make_server(port, oracle, alias, find, aides):
             return page_fiche(nom, ca.fiche(nom, oracle, find), find)
         if chemin == "/api/journal":
             return actions.etat(deck_connu(q["deck"]))
+        if chemin == "/api/commentaires":
+            return {"commentaires": config.load_commentaires().get(deck_connu(q["deck"]), {})}
         if chemin == "/api/ajout":
             nom = deck_connu(q["deck"])
             with verrou_ajout:
@@ -251,6 +254,13 @@ def make_server(port, oracle, alias, find, aides):
                 s = session_ajout(nom, str(data.get("filtre", "")))
                 ok = s.changer(str(data["carte"]), delta)
                 return {**page_ajout(s), "ok": ok}
+        if chemin == "/api/commentaires":
+            nom, c = deck_connu(str(data["deck"])), find(str(data["carte"]))
+            if c is None:
+                raise ValueError(f"carte inconnue : {data['carte']}")
+            with verrou:  # relu puis réécrit en entier, comme decks.json
+                tout = config.commenter(nom, c["name"], str(data["texte"]), retirer=data.get("retirer") is True)
+            return {"commentaires": tout.get(nom, {})}
         if chemin == "/api/action":
             nom = deck_connu(str(data["deck"]))
             cmd = commande_action(data["action"], nom, ca.fiche(nom, oracle, find), data["presse_papier"])
