@@ -34,191 +34,227 @@ def candidats_ligne(c):
     return f"Terrains candidats à l'ajout : 0 ({why})"
 
 
-def manabase_lignes(r):
-    L = []
+class _Lignes(list):
+    """Lignes (texte, couleur ANSI, où) du rapport de manabase."""
 
-    def out(s="", color=None, ou="tout"):
-        L.append((s, color, ou))
+    def out(self, s="", color=None, ou="tout"):
+        self.append((s, color, ou))
 
-    def title(s):
-        out("")
-        out(s, "1;36")
-        out("-" * len(s), "36")
+    def title(self, s):
+        self.out("")
+        self.out(s, "1;36")
+        self.out("-" * len(s), "36")
 
-    def verdict_color(v):
-        return VERDICT_COLOR.get(v, "33")
 
+def _verdict_color(v):
+    return VERDICT_COLOR.get(v, "33")
+
+
+def _entete(L, r):
+    """En-tête : deck et identité couleur."""
     cmd = r["commandant_option"]
-    out(f"Mana base — {r['deck']}", "1;35")
-    out(
+    L.out(f"Mana base — {r['deck']}", "1;35")
+    L.out(
         f"Identité couleur : {' '.join(r['identite']) or 'aucune'}"
         f"{'  (commandant : ' + cmd + ')' if cmd else '  (déduite des cartes du deck)'}"
     )
 
+
+def _vue(L, r):
+    """Vue d'ensemble : cartes, terrains, utilitaires, terrains conseillés, candidats."""
     v = r["vue"]
-    title("Vue d'ensemble")
-    out(f"Cartes : {v['cartes']}")
-    out(f"Terrains : {v['terrains']}  (dont {v['basiques']} basiques, {v['terrains'] - v['basiques']} non-basiques)")
-    out(
+    L.title("Vue d'ensemble")
+    L.out(f"Cartes : {v['cartes']}")
+    L.out(f"Terrains : {v['terrains']}  (dont {v['basiques']} basiques, {v['terrains'] - v['basiques']} non-basiques)")
+    L.out(
         f"Utilitaires de mana : {v['cailloux']} cailloux / créatures"
         f"{', Leyline of the Guildpact ×' + str(v['leyline']) if v['leyline'] else ''}"
         f"{', médaillons ×' + str(v['medaillons_qte']) + ' (' + ', '.join(v['medaillons']) + ')' if v['medaillons'] else ''}"
     )
-    out(f"Valeur de mana moyenne des sorts : {v['mv_moyenne']:.2f}")
-    out(f"Ramp / pioche à bas coût (MV ≤ 3) : {v['ramp']}")
-    out(
+    L.out(f"Valeur de mana moyenne des sorts : {v['mv_moyenne']:.2f}")
+    L.out(f"Ramp / pioche à bas coût (MV ≤ 3) : {v['ramp']}")
+    L.out(
         f"Nombre de terrains conseillé : ~{v['terrains_conseilles']} (tu en joues {v['terrains']})",
         "32" if abs(v["terrains"] - v["terrains_conseilles"]) <= 1 else "33",
     )
     if r.get("candidats"):  # absent des rapports JSON écrits avant
-        out(candidats_ligne(r["candidats"]))
+        L.out(candidats_ligne(r["candidats"]))
 
-    title("Couleurs : besoin vs sources")
-    out(f"{'Couleur':<8}{'Symboles':>9}{'Idéal':>7}{'Cible*':>8}{'Sources':>9}{'Ratio':>7}  Verdict")
+
+def _couleurs(L, r):
+    """Besoin et sources par couleur."""
+    L.title("Couleurs : besoin vs sources")
+    L.out(f"{'Couleur':<8}{'Symboles':>9}{'Idéal':>7}{'Cible*':>8}{'Sources':>9}{'Ratio':>7}  Verdict")
     for c in r["couleurs"]:
-        out(
+        L.out(
             f"{c['nom']:<8}{c['symboles']:>9.0f}{c['ideal']:>7.0f}{c['cible']:>8.0f}{c['sources']:>9.1f}"
             f"{c['ratio']:>7.2f}  {c['verdict']}",
-            verdict_color(c["verdict"]),
+            _verdict_color(c["verdict"]),
         )
-    out(
+    L.out(
         "* Cible = exigence Karsten (moyenne des 3 cartes les plus gourmandes), réduite au budget de mana réel.",
         MUTED,
         "console",
     )
 
+
+def _synergies(L, r):
+    """Synergies retenues, terrains retirés ou remplaçables."""
     s = r["synergies"]
-    title("Synergies retenues pour l'optimisation")
+    L.title("Synergies retenues pour l'optimisation")
     for f in s["familles"]:
-        out(
+        L.out(
             f"  Famille {f['nom'].capitalize()} : {'forcée (--' + f['nom'] + ')' if f['forcee'] else 'détectée'} "
             f"({f['cartes']} carte(s) qui la citent, {f['terrains']} terrain(s) déjà au deck) "
             f"-> bonus ×{f['bonus']:.2f}",
             "32",
         )
     for e in s["effets"]:
-        out(
+        L.out(
             f"  {EFFECT_LABELS[e['effet']]} : {'forcé' if e['force'] else 'détecté'} "
             f"({e['cartes']} carte(s)) -> bonus ×{e['bonus']:.2f}",
             "32",
         )
     if s["mots_cles"]:
-        out(f"  Mots-clés : {', '.join(s['mots_cles'])} -> terrains qui les citent autorisés et favorisés", "32")
+        L.out(f"  Mots-clés : {', '.join(s['mots_cles'])} -> terrains qui les citent autorisés et favorisés", "32")
     if not (s["familles"] or s["effets"] or s["mots_cles"]):
-        out("  Aucune (les Gates, Caves, Lairs, Deserts, Planets ne sont donc pas proposés).")
+        L.out("  Aucune (les Gates, Caves, Lairs, Deserts, Planets ne sont donc pas proposés).")
     for d in r["retires"]:
-        out(f"  déjà dans le deck, RETIRÉ : {d['nom']} ×{d['qte']}  ({d['raison']})", "33")
+        L.out(f"  déjà dans le deck, RETIRÉ : {d['nom']} ×{d['qte']}  ({d['raison']})", "33")
     for d in r["remplacables"]:
         why = " (--libre)" if d["libre"] else " (déverrouillé pour ce deck)" if d.get("deverrouille") else " (Thriving)"
-        out(f"  déjà dans le deck, remplaçable{why} : {d['nom']}  ({d['raison']})")
+        L.out(f"  déjà dans le deck, remplaçable{why} : {d['nom']}  ({d['raison']})")
 
+
+def _exclus(L, r):
+    """Terrains exclus de l'optimisation (le détail par raison va au fichier seulement)."""
     if r["exclus"] or r["verrouilles"]:
-        title("Terrains exclus de l'optimisation")
+        L.title("Terrains exclus de l'optimisation")
         if r["exclus"]:  # détail par raison : rapport seulement, trop long en console
-            out(
+            L.out(
                 f"  {sum(e['terrains'] for e in r['exclus'])} terrain(s) jamais proposé(s) "
                 "(détail par raison dans le rapport).",
                 MUTED,
                 "console",
             )
         for e in r["exclus"]:
-            out(f"  {e['terrains']:>3} terrain(s) jamais proposé(s) : {e['raison']}", ou="fichier")
+            L.out(f"  {e['terrains']:>3} terrain(s) jamais proposé(s) : {e['raison']}", ou="fichier")
         for d in r["verrouilles"]:
-            out(f"  déjà dans le deck, verrouillé : {d['nom']}  ({d['raison']})")
+            L.out(f"  déjà dans le deck, verrouillé : {d['nom']}  ({d['raison']})")
 
+
+def _echanges(L, r):
+    """Échanges proposés et sources avant / après."""
     x = r["echanges"]
-    title("Échanges proposés")
-    out(
+    L.title("Échanges proposés")
+    L.out(
         f"Score exact (probabilité pondérée de jouer les sorts à la courbe) : "
         f"{x['score_avant']:.1%} → {x['score_apres']:.1%}",
         "32" if x["score_apres"] >= x["score_avant"] else "33",
     )
-    out(f"Terrains multicolores : {x['multicolores'][0]} → {x['multicolores'][1]}")
+    L.out(f"Terrains multicolores : {x['multicolores'][0]} → {x['multicolores'][1]}")
     for f in x["familles"]:
-        out(f"Terrains {f['nom'].capitalize()} : {f['avant']} → {f['apres']}")
+        L.out(f"Terrains {f['nom'].capitalize()} : {f['avant']} → {f['apres']}")
     if x["fetch_pv"]:
         fp = x["fetch_pv"]
-        out(
+        L.out(
             f"Fetchlands : {fp['fetch'][0]} → {fp['fetch'][1]} ; terrains qui font perdre des PV : "
             f"{fp['pv'][0]} → {fp['pv'][1]}"
         )
     for c in x["retraits"]:
-        out(f"  - {c['qte']} {c['nom']}", "31")
+        L.out(f"  - {c['qte']} {c['nom']}", "31")
     for c in x["ajouts"]:
-        out(f"  + {c['qte']} {c['nom']}  {c['desc']}", "32")
+        L.out(f"  + {c['qte']} {c['nom']}  {c['desc']}", "32")
     if not (x["retraits"] or x["ajouts"]):
-        out("Aucun échange : la mana base est déjà cohérente.", "32", "console")
-    out("")
-    out("Avant → après (sources par couleur) :")
+        L.out("Aucun échange : la mana base est déjà cohérente.", "32", "console")
+    L.out("")
+    L.out("Avant → après (sources par couleur) :")
     for c in r["avant_apres"]:
-        out(
+        L.out(
             f"  {c['nom']:<6} {c['avant']:5.1f} → {c['apres']:5.1f}   (cible {c['cible']:.0f})  {c['verdict']}",
-            verdict_color(c["verdict"]),
+            _verdict_color(c["verdict"]),
         )
 
+
+def _taille(L, r):
+    """Taille du deck : terrains en trop ou manquants, plafond."""
     t = r["taille"]
-    title(f"Taille du deck : {t['cartes']} / {t['cible']}")
+    L.title(f"Taille du deck : {t['cartes']} / {t['cible']}")
     if t["en_trop"]:
-        out(f"{t['en_trop']} terrain(s) au-dessus du plafond : {t['retires']} retiré(s) ci-dessus.", "33")
+        L.out(f"{t['en_trop']} terrain(s) au-dessus du plafond : {t['retires']} retiré(s) ci-dessus.", "33")
         if t["basiques_baisses"]:
-            out(
+            L.out(
                 "  Basiques retirés sous leur minimum pour faire de la place : "
                 + ", ".join(f"{b['nom']} −{b['qte']}" for b in t["basiques_baisses"]),
                 "33",
             )
         if t["retires"] < t["en_trop"]:
-            out(
+            L.out(
                 f"  {t['en_trop'] - t['retires']} terrain(s) restent en trop : plus aucun basique, les autres "
                 "terrains sont gardés ou imposés.",
                 "31",
             )
     else:
-        out(
+        L.out(
             f"Il manquait {t['manquantes']} carte(s) : {t['ajoutes']} terrain(s) ajouté(s) ci-dessus."
             if t["manquantes"]
             else "Le deck est complet, aucun terrain ajouté.",
             "33" if t["manquantes"] else "32",
         )
     if t["manquantes"] > t["ajoutes"]:
-        out(
+        L.out(
             f"  Plafond atteint : terrains conseillés ({t['terrains_conseilles']}) + {t['marge']} = {t['plafond']} "
             f"au maximum. Il reste {t['manquantes'] - t['ajoutes']} place(s) : "
             f"utilitaires de mana proposés ci-dessous (plafond levé avec la synergie landfall).",
             "33",
         )
 
+
+def _utilitaires(L, r):
+    """Utilitaires de mana ajoutés aux places restantes."""
     u = r["utilitaires"]
     if u:
-        title("Utilitaires de mana ajoutés (places restantes)")
+        L.title("Utilitaires de mana ajoutés (places restantes)")
         for c in u["ajouts"]:
-            out(f"  + 1 {c['nom']}  (MV {c['mv']}, {c['desc']})", "32")
+            L.out(f"  + 1 {c['nom']}  (MV {c['mv']}, {c['desc']})", "32")
         if not u["ajouts"]:
-            out("  Aucun utilitaire pertinent à ajouter.", MUTED, "console")
+            L.out("  Aucun utilitaire pertinent à ajouter.", MUTED, "console")
         elif len(u["ajouts"]) < u["places"]:
-            out(f"  {u['places'] - len(u['ajouts'])} place(s) restent libres : aucun autre utilitaire pertinent.", "33")
+            L.out(
+                f"  {u['places'] - len(u['ajouts'])} place(s) restent libres : aucun autre utilitaire pertinent.", "33"
+            )
 
+
+def _terrains_utilitaires(L, r):
+    """Terrains utilitaires à choisir (fichier seulement)."""
     # fichier seulement : jusqu'à 15 lignes, la console garde la ligne des candidats
     util = r.get("terrains_utilitaires")  # absent des rapports JSON écrits avant
     if util:
-        out("", ou="fichier")
-        out("Terrains utilitaires (à choisir)", "1;36", "fichier")
-        out("-" * len("Terrains utilitaires (à choisir)"), "36", "fichier")
+        L.out("", ou="fichier")
+        L.out("Terrains utilitaires (à choisir)", "1;36", "fichier")
+        L.out("-" * len("Terrains utilitaires (à choisir)"), "36", "fichier")
         for t in util:
-            out(f"  {t['nom']}  ({t['raison']})", ou="fichier")
+            L.out(f"  {t['nom']}  ({t['raison']})", ou="fichier")
         reste = r["candidats"]["utilitaires"] - len(util)
         if reste > 0:
-            out(f"  … et {reste} autre(s), tous à cocher dans l'écran des terrains (--interactif)", MUTED, "fichier")
+            L.out(f"  … et {reste} autre(s), tous à cocher dans l'écran des terrains (--interactif)", MUTED, "fichier")
 
+
+def _basiques_finaux(L, r):
+    """Basiques finaux."""
     if r["basiques_finaux"] is not None:
-        title("Basiques finaux")
-        out(", ".join(f"{b['nom']} {b['qte']}" for b in r["basiques_finaux"]))
+        L.title("Basiques finaux")
+        L.out(", ".join(f"{b['nom']} {b['qte']}" for b in r["basiques_finaux"]))
 
+
+def _simulation(L, r):
+    """Validation par simulation, avant / après."""
     sim = r["simulation"]
     if sim:
-        title(
+        L.title(
             f"Validation par simulation ({sim['parties']} parties, main de 7, mulligan gratuit, pioche dès le tour 1)"
         )
-        out(f"{'Métrique':<42}{'Avant':>9}{'Après':>9}{'Écart':>9}")
+        L.out(f"{'Métrique':<42}{'Avant':>9}{'Après':>9}{'Écart':>9}")
         for m in sim["lignes"]:
             b, a, pct = m["avant"], m["apres"], m["type"] == "pct"
             # couleur et signe d'après l'écart affiché (arrondi) : un -0.0 pt n'est pas une baisse
@@ -226,9 +262,28 @@ def manabase_lignes(r):
             colr = "32" if d == 0 or (d > 0) == m["plus_haut_mieux"] else "31"
             fb, fa = (f"{b:.1%}", f"{a:.1%}") if pct else (f"{b:.2f}", f"{a:.2f}")
             dtxt = f"{'+' if d >= 0 else ''}{d:.1f} pt" if pct else f"{'+' if d >= 0 else ''}{d:.2f}"
-            out(f"{m['metrique']:<42}{fb:>9}{fa:>9}{dtxt:>9}", colr)
-        out("  Jeu en solitaire, sans interaction. Repère comparatif, pas une prédiction.", MUTED, "console")
-    return L
+            L.out(f"{m['metrique']:<42}{fb:>9}{fa:>9}{dtxt:>9}", colr)
+        L.out("  Jeu en solitaire, sans interaction. Repère comparatif, pas une prédiction.", MUTED, "console")
+
+
+def manabase_lignes(r):
+    """Lignes du rapport de manabase, section par section."""
+    L = _Lignes()
+    for section in (
+        _entete,
+        _vue,
+        _couleurs,
+        _synergies,
+        _exclus,
+        _echanges,
+        _taille,
+        _utilitaires,
+        _terrains_utilitaires,
+        _basiques_finaux,
+        _simulation,
+    ):
+        section(L, r)
+    return list(L)
 
 
 CATEGORIE_LABELS = {
