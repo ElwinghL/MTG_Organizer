@@ -57,10 +57,10 @@ priv fn noms(deck: str, sorte: str) -> Vec<str> needs { sql.Db } fails { sql.Err
 }
 
 /// Préférences d'ajout et de retrait d'un deck.
-pub fn preferences(deck: str, options: Vec<str>) -> mtg.equilibre.Preferences needs { sql.Db } fails { sql.Error } {
+pub fn preferences(deck: str, r: mtg.reglages.Reglages) -> mtg.equilibre.Preferences needs { sql.Db } fails { sql.Error } {
     let types: Vec<str> = []
-    for i in 1..options.len() { if options[i - 1] == "--favoriser-type" { types.push(options[i].clone()) } }
-    mtg.equilibre.Preferences { bannies: noms(deck, "suggestion_bannie")?, coeur: noms(deck, "coeur")?, types }
+    for i in 1..r.options.len() { if r.options[i - 1] == "--favoriser-type" { types.push(r.options[i].clone()) } }
+    mtg.equilibre.Preferences { bannies: noms(deck, "suggestion_bannie")?, coeur: noms(deck, "coeur")?, types, themes: mtg.theme.du_deck(r) }
 }
 
 pub const FAMILLES: [(str, str); 6] = [

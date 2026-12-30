@@ -1,0 +1,106 @@
+/// Thème d'un deck, d'après ses buts et sa famille de terrains : à quels buts une carte répond.
+namespace mtg.theme
+
+/// `nom` : ce qu'on affiche. Un mot est cherché au singulier et au pluriel ; un style, par ses phrases.
+@derive(Eq, Show)
+pub struct Theme { pub nom: str, mot: str, phrases: Vec<str>, tribu: bool }
+
+/// Phrases qui trahissent un style ; `*` : n'importe quoi dans la même phrase ; un style absent d'ici est cherché comme un mot.
+priv const STYLES: [(str, str); 3] = [
+    ("landfall", "landfall|land you control enters|land enters the battlefield under your control|land enters under your control|additional land|play lands from|land card from your graveyard|land cards from your graveyard|put a land card * onto the battlefield|search your library for * land card * onto the battlefield|search your library for * mountain * onto the battlefield|search your library for * forest * onto the battlefield"),
+    ("lifegain", "you gain * life|gain life|lifelink"),
+    ("lifeloss", "loses * life|lose * life|lost life"),
+]
+
+/// Sous-types qui ne sont pas des types de créature : un changelin ne les a pas.
+priv const AUTRES_TYPES: [str; 8] = ["aura", "curse", "equipment", "food", "saga", "shrine", "treasure", "vehicle"]
+
+/// Vanquisher's Banner, Kindred Discovery : à part, car elles ne servent qu'un deck qui mise vraiment sur un type. Leur
+/// poids vient de celles que le deck joue déjà, pas de deux ou trois plantes.
+pub const AU_CHOIX: str = "type de créature au choix"
+
+pub fn du_deck(r: mtg.reglages.Reglages) -> Vec<Theme> {
+    let out: Vec<Theme> = []
+    let tribus = false
+    for b in r.buts {
+        let phrases: Vec<str> = []
+        if b.sorte == "style" { for (s, p) in STYLES { if s == b.nom { phrases = p.split("|") } } }
+        let mot = std.text.lower(b.nom)
+        let tribu = b.sorte == "tribal"
+        for t in AUTRES_TYPES { if t == mot { tribu = false } }
+        if tribu { tribus = true }
+        out.push(Theme { nom: b.nom.clone(), mot, phrases, tribu })
+    }
+    if tribus { out.push(Theme { nom: AU_CHOIX.clone(), mot: "", phrases: ["choose a creature type"], tribu: false }) }
+    for (option, famille) in mtg.choix.FAMILLES {
+        if r.options.contains(option) { out.push(Theme { nom: famille.clone(), mot: std.text.lower(famille), phrases: [], tribu: false }) }
+    }
+    out
+}
+
+/// Noms des thèmes que la carte sert.
+pub fn servis(c: mtg.carte.Carte, themes: Vec<Theme>) -> Vec<str> {
+    let out: Vec<str> = []
+    if themes.is_empty() { return out }
+    let texte = sans_rappels(std.text.lower(c.texte))
+    let types = std.text.lower(c.types)
+    for t in themes {
+        // la carte se nomme dans son texte : « Ayula, Queen Among Bears » n'y parle pas d'ours
+        let regles = texte.clone()
+        for face in std.text.lower(c.nom).split(" // ") { if cite(face, t.mot) { regles = regles.replace(face, "") } }
+        let oui = cite(types, t.mot) || cite(regles, t.mot)
+        for m in c.mots_cles { if std.text.lower(m) == t.mot { oui = true } }
+        for p in t.phrases { if dit(texte, p) { oui = true } }
+        if t.tribu && c.mots_cles.contains("Changeling") { oui = true }
+        if oui { out.push(t.nom.clone()) }
+    }
+    out
+}
+
+/// Texte sans les rappels de règle entre parenthèses.
+priv fn sans_rappels(s: str) -> str {
+    let out = ""
+    let parts = s.split("(")
+    for i in 0..parts.len() {
+        if i == 0 { out.push(parts[0]); continue }
+        let fin = parts[i].find(")") catch { NotFound { .. } => { parts[i].len() } }
+        if fin < parts[i].len() { out.push(parts[i][fin + 1..parts[i].len()]) }
+    }
+    out
+}
+
+/// `texte` contient la phrase ; « you gain * life » : « you gain 3 life », pas « you gain control of ».
+fn dit(texte: str, phrase: str) -> bool {
+    let bouts = phrase.split("*")
+    for p in texte.replace("\n", ".").split(".") {
+        let debut: u64 = 0
+        let tous = for b in bouts {
+            let i = p.find_from(b.trim(), debut) catch { NotFound { .. } => p.len() }
+            if i >= p.len() { break false }
+            debut = i + b.trim().len()
+        } else { true }
+        if tous { return true }
+    }
+    false
+}
+
+/// Mot entier, au singulier ou au pluriel, sauf après « non- ».
+fn cite(texte: str, mot: str) -> bool {
+    if mot.is_empty() { return false }
+    let formes: Vec<str> = [mot.clone(), "${mot}s"]
+    // elf, elves ; ally, allies
+    if mot.ends_with("f") { formes.push("${mot[0..mot.len() - 1]}ves") }
+    if mot.ends_with("y") { formes.push("${mot[0..mot.len() - 1]}ies") }
+    for f in formes {
+        let debut: u64 = 0
+        while debut < texte.len() {
+            let p = texte.find_from(f, debut) catch { NotFound { .. } => texte.len() }
+            if p >= texte.len() { break }
+            let fin = p + f.len()
+            let avant = p == 0 || !(std.text.is_ascii_alnum(texte.byte(p - 1)) || texte[0..p].ends_with("non-"))
+            if avant && (fin == texte.len() || !std.text.is_ascii_alnum(texte.byte(fin))) { return true }
+            debut = fin
+        }
+    }
+    false
+}

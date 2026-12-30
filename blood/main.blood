@@ -372,7 +372,7 @@ fn equilibre(liste: str, commandant: Option<str>) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { std.sys.IoError, std.Malformed, sql.Error } {
     let .Some(p) = preparer_choix(liste, commandant)? else { return 1 }
-    let k = mtg.choix.preferences(p.nom, p.r.options)?
+    let k = mtg.choix.preferences(p.nom, p.r)?
     std.sys.Stdio.write_out(mtg.equilibre.equilibrer(p.c, p.d, mtg.base.sorts()?, k).texte())?
     0
 }
@@ -429,13 +429,15 @@ fn chaine(listes: str, sortie: str, max: u64) -> u8
         let h = habiller(q)?
         let taille: u64 = 0
         for x in q.d.cartes { taille += x.qte }
-        let e = mtg.equilibre.equilibrer(q.c, q.d, sorts, mtg.choix.preferences(p.nom, p.r.options)?)
+        let e = mtg.equilibre.equilibrer(q.c, q.d, sorts, mtg.choix.preferences(p.nom, p.r)?)
         fichiers.push(mtg.ecriture.Note { chemin: "Listes/${p.nom}.txt", texte: h.liste() })
+        let total = taille + q.d.commandants.len()
+        let compte = if total == 100 { "100 cartes" } else { "$total cartes (attention : 100 attendues, commandant compris)" }
         fichiers.push(mtg.ecriture.Note {
             chemin: "Rapports/${p.nom}.txt",
-            texte: "${p.nom}\n\nTERRAINS (échanges déjà faits dans la liste)\n${t.texte()}\nANALYSE\n${mtg.analyse.analyser(q.c, q.d, taille).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n",
+            texte: "${p.nom} : $compte\n\nTERRAINS (échanges déjà faits dans la liste)\n${t.texte()}\nANALYSE\n${mtg.analyse.analyser(q.c, q.d, taille).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n",
         })
-        bilans.push("${p.nom} : ${taille + q.d.commandants.len()} cartes, ${t.echanges.len()} échange(s) de terrains\n")
+        bilans.push("${p.nom} : $compte, ${t.echanges.len()} échange(s) de terrains\n")
         let propos = mtg.propos.lire(p.nom)?
         let Prepare { nom, c, d, r, .. } = q
         fiches.push(mtg.vault.Fiche { nom, l: mtg.deck.lire(h.liste()), c, d, r, propos })

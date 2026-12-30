@@ -1,0 +1,54 @@
+namespace mtg.theme
+
+fn carte(nom: str, types: str, texte: str, mots: Vec<str>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "", mv: 0.0, types: types.clone(), texte: texte.clone(), identite: "", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: mots.clone(),
+    }
+}
+
+fn themes() -> Vec<Theme> {
+    du_deck(mtg.reglages.Reglages {
+        commandant: [], options: ["--gate"],
+        buts: [mtg.reglages.But { sorte: "tribal", nom: "Elf" }, mtg.reglages.But { sorte: "style", nom: "landfall" }, mtg.reglages.But { sorte: "mot-cle", nom: "graveyard" }],
+    })
+}
+
+test "thèmes servis par une carte" {
+    let t = themes()
+    assert servis(carte("A", "Creature — Elf Druid", "", []), t) == ["Elf"]
+    assert servis(carte("A", "Sorcery", "Create two Elves. Then mill.", []), t) == ["Elf"]
+    assert servis(carte("A", "Creature — Shapeshifter", "", ["Changeling"]), t) == ["Elf"]
+    assert servis(carte("A", "Enchantment", "Landfall — Whenever a land you control enters, draw a card.", ["Landfall"]), t) == ["landfall"]
+    assert servis(carte("A", "Enchantment", "You may play an additional land on each of your turns.", []), t) == ["landfall"]
+    assert servis(carte("A", "Artifact", "Search your library for a Gate card. Exile target card from a graveyard.", []), t) == ["graveyard", "Gate"]
+}
+
+test "ce qui ressemble au thème sans le servir" {
+    let t = themes()
+    assert servis(carte("A", "Instant", "Put it on the shelf itself. Destroy target non-Elf creature.", []), t).is_empty()
+    assert servis(carte("Gate Watcher", "Creature — Human", "When Gate Watcher enters, draw a card.", []), t).is_empty()
+    assert servis(carte("A", "Creature — Human", "Dredge 2 (You may return this card from your graveyard.)", []), t).is_empty()
+    assert servis(carte("A", "Creature — Elf", "", []), []).is_empty()
+}
+
+test "Path to Exile donne le terrain à l'adversaire" {
+    assert servis(carte("A", "Instant", "Exile target creature. Its controller may search their library for a basic land card, put that card onto the battlefield tapped, then shuffle.", []), themes()).is_empty()
+    assert servis(carte("A", "Sorcery", "Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped, then shuffle.", []), themes()) == ["landfall"]
+}
+
+test "phrase à trou, dans la même phrase seulement" {
+    assert dit("whenever a creature enters, you gain 1 life.", "you gain * life")
+    assert dit("you gain life equal to its power.", "you gain * life")
+    assert !dit("you gain control of target creature. you lose 1 life.", "you gain * life")
+}
+
+test "un sanctuaire n'est pas un type de créature ; le type au choix est un thème à part" {
+    let shrine = du_deck(mtg.reglages.Reglages { commandant: [], options: [], buts: [mtg.reglages.But { sorte: "tribal", nom: "Shrine" }] })
+    assert servis(carte("A", "Creature — Shapeshifter", "", ["Changeling"]), shrine).is_empty()
+    assert servis(carte("A", "Legendary Enchantment Creature — Shrine", "", []), shrine) == ["Shrine"]
+    let banniere = carte("A", "Artifact", "As this artifact enters, choose a creature type.", [])
+    assert servis(banniere, shrine).is_empty()
+    assert servis(banniere, themes()) == ["type de créature au choix"]
+    assert servis(carte("A", "Sorcery", "Search your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand.", []), themes()) == ["landfall"]
+}

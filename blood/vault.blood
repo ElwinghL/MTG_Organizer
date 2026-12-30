@@ -194,7 +194,7 @@ priv fn note_deck(f: Fiche) -> str {
     for b in f.r.buts { out.push("**But** : ${b.sorte} ${b.nom}\n\n") }
     if !f.propos.presentation.is_empty() { out.push("${f.propos.presentation}\n\n") }
     out.push("## Fonctions\n\n")
-    let e = mtg.equilibre.equilibrer(f.c, f.d, [], mtg.equilibre.Preferences { bannies: [], coeur: [], types: [] })
+    let e = mtg.equilibre.equilibrer(f.c, f.d, [], mtg.equilibre.Preferences { bannies: [], coeur: [], types: [], themes: [] })
     for k in 0..mtg.fonction.NOMBRE {
         let x: view mtg.equilibre.Etat = e.etats[k]
         out.push("- **${mtg.fonction.NOMS[k]}** (${x.n}, conseillé ${x.min} à ${x.max})")

@@ -11,11 +11,11 @@ fn cartes() -> Vec<mtg.carte.Carte> {
     [
         carte("Chef", "Legendary Creature", "GU", "Whenever you attack, draw a card.", .Some(1)),
         carte("Forest", "Basic Land — Forest", "G", "", .Some(1)),
-        carte("Ours", "Creature", "G", "", .Some(9000)),
+        carte("Ours", "Creature — Wizard", "G", "", .Some(9000)),
         carte("Roche", "Artifact", "", "{T}: Add {C}.", .Some(50)),
-        carte("Elfe", "Creature", "G", "{T}: Add {G}.", .Some(60)),
-        carte("Maison", "Creature", "G", "{T}: Add {G}.", .None),
-        carte("Mage", "Creature", "U", "{T}: Draw a card.", .Some(300)),
+        carte("Elfe", "Creature — Wizard", "G", "{T}: Add {G}.", .Some(60)),
+        carte("Maison", "Creature — Wizard", "G", "{T}: Add {G}.", .None),
+        carte("Mage", "Creature — Wizard", "U", "{T}: Draw a card.", .Some(300)),
         carte("Divination", "Sorcery", "U", "Draw two cards.", .Some(200)),
         carte("Pacte", "Sorcery", "B", "Draw two cards.", .Some(1)),
         carte("Colère", "Sorcery", "U", "Destroy all creatures.", .Some(10)),
@@ -31,7 +31,7 @@ fn essai(p: Preferences) -> Resultat {
 }
 
 test "comptes, manques et ajouts classés" {
-    let r = essai(Preferences { bannies: [], coeur: [], types: [] })
+    let r = essai(Preferences { bannies: [], coeur: [], types: [], themes: [] })
     assert r.etats[0].n == 15 && r.etats[1].n == 1 && r.etats[2].n == 0 && r.plan == 44
     // Combat comble deux manques : son rang compte pour moitié ; Pacte est hors identité
     assert r.ajouts[0].is_empty()
@@ -45,8 +45,27 @@ test "comptes, manques et ajouts classés" {
 }
 
 test "coeur, bannies et types favorisés" {
-    let r = essai(Preferences { bannies: ["divination"], coeur: ["elfe"], types: ["creature"] })
+    let r = essai(Preferences { bannies: ["divination"], coeur: ["elfe"], types: ["creature"], themes: [] })
     assert r.ajouts[1][0].nom == "Mage"
     assert r.ajouts[1].len() == 2
     for a in r.retraits { assert a.nom != "Elfe" }
+}
+
+test "un thème suivi par le deck passe devant, et protège ses cartes" {
+    let themes = mtg.theme.du_deck(mtg.reglages.Reglages {
+        commandant: [], buts: [mtg.reglages.But { sorte: "tribal", nom: "Wizard" }], options: [],
+    })
+    let r = essai(Preferences { bannies: [], coeur: [], types: [], themes })
+    assert r.themes == [("Wizard", 3), ("type de créature au choix", 0)]
+    assert r.ajouts[1][0].nom == "Mage" && r.ajouts[1][0].themes == ["Wizard"]
+    assert r.retraits[0].nom == "Roche"
+    assert r.texte().contains("+ Mage (Pioche ; thème : Wizard)")
+}
+
+test "poids d'un thème" {
+    // rare et suivi : fort ; courant ou pas suivi : aucun effet
+    assert poids_de(20, 60, 9, 999) == 20.0 / 60.0 / (10.0 / 1000.0)
+    assert poids_de(20, 60, 499, 999) == 1.0
+    assert poids_de(0, 60, 0, 999) == 1.0
+    assert poids_de(0, 0, 0, 0) == 1.0
 }

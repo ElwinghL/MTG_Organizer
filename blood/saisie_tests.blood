@@ -139,8 +139,8 @@ test "choisir : pris en compte par les calculs, puis annulé" {
         ok(choix("suggestion-bannie", "Opt", "D", false))?
         ok(choix("suggestion-bannie", "Opt", "D", false))?
         assert mtg.choix.contraintes("D", [])?.bannis == ["bojuka bog"]
-        assert mtg.choix.preferences("D", [])?.bannies == ["opt"]
-        assert mtg.choix.preferences("E", [])?.bannies.is_empty()
+        assert mtg.choix.preferences("D", mtg.reglages.lire("D")?)?.bannies == ["opt"]
+        assert mtg.choix.preferences("E", mtg.reglages.lire("E")?)?.bannies.is_empty()
         assert refus(choix("terrain-exclu", "Opt", "D", false))?.contains("pas un terrain")
         assert refus(choix("coeurs", "Opt", "D", false))?.contains("Possibles : coeur,")
         assert refus(choix("suggestion-bannie", "Opt", "", true))?.contains("tous les decks")
@@ -168,7 +168,7 @@ test "régler un deck, puis tout retirer" {
         assert r.commandant == ["Forest"]
         let k = mtg.choix.contraintes("D", r.options)?
         assert k.famille == "Gate" && k.prix_max == .Some(2.5) && k.planchers.lookup("forest") == .Some(4)
-        assert mtg.choix.preferences("D", r.options)?.types == ["instant", "artifact"]
+        assert mtg.choix.preferences("D", r)?.types == ["instant", "artifact"]
         assert mtg.vue.deck("D")?.contains("Options : favoriser-type instant favoriser-type artifact gate bilands-engages 2.5")
         assert refus(regle(false, opt("gates", "")))?.contains("Possibles")
         assert refus(regle(false, opt("gate", "3")))?.contains("Possibles")
