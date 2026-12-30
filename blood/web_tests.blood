@@ -9,7 +9,7 @@ fn carte_de(nom: str, types: str, alias: Vec<str>) -> mtg.carte.Carte {
 
 fn preparer() needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } {
     mtg.base.migrer()?
-    mtg.base.remplacer(.Scryfall, [carte_de("Bojuka Bog", "Land", ["Barrow-Downs"]), carte_de("Ours", "Artifact Creature — Bear", []), carte_de("Chef", "Creature", [])])?
+    mtg.base.remplacer(.Scryfall, [carte_de("Bojuka Bog", "Land", ["Barrow-Downs"]), carte_de("Ours", "Artifact Creature — Bear", []), carte_de("Chef", "Legendary Creature", [])])?
     for (c, e, n, date, numerique, id) in [
         (0i64, "ltc", "358", "2023", 0i64, "vieille"), (0, "new", "1", "2025", 0, "neuve"), (0, "vma", "1", "2026", 1, "ecran"), (2, "cmd", "9", "2020", 0, "chef"),
     ] {

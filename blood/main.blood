@@ -315,7 +315,15 @@ fn importer(base: str, projet: str, remplacer: bool) -> u8
     // tout ou rien : une carte refusée disparaîtrait sinon de la base
     if refus > 0 { return 1 }
     let texte = std.sys.Fs.read_text(std.path.join(projet, "config/decks.json"))?
-    let decks = std.json.decode<Map<str, mtg.reglages.Reglages>>(texte)?
+    let lus = std.json.decode<Map<str, mtg.reglages.Reglages>>(texte)?
+    let decks: Map<str, mtg.reglages.Reglages> = Map.new()
+    let ignorees = ""
+    for nom in lus.keys_view() {
+        let .Some(x) = lus.get_view(nom) else { continue }
+        let (options, sans_effet) = mtg.saisie.traduire(x.options)
+        if !sans_effet.is_empty() { ignorees.push("$nom : options gardées, mais sans effet dans cette version : ${std.text.join(sans_effet, ", ")}\n") }
+        decks.insert(nom.clone(), mtg.reglages.Reglages { commandant: x.commandant.clone(), buts: x.buts.clone(), options })
+    }
     let choix = std.json.decode<mtg.choix.Choix>(std.sys.Fs.read_text(std.path.join(projet, "config/choix_cartes.json"))?)?
     let commentaires: Map<str, Map<str, Vec<str>>> = Map.new()
     let chemin = std.path.join(projet, "config/commentaires.json")
@@ -331,7 +339,7 @@ fn importer(base: str, projet: str, remplacer: bool) -> u8
     }
     let adresses = adresses_de(projet)?
     let (gouts, jetons) = mtg.gout.lire(std.sys.Fs.read_text(std.path.join(projet, "config/sets_config.json"))?)?
-    let bilan = "${cartes.len()} cartes maison, réglages de ${decks.len()} decks\n"
+    let bilan = "${cartes.len()} cartes maison, réglages de ${decks.len()} decks\n$ignorees"
     let journal: Vec<mtg.journal.Decision> = []
     let choisis = std.path.join(projet, "config/journal_choix.jsonl")
     if std.sys.Fs.exists(choisis)? {

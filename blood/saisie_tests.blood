@@ -121,6 +121,13 @@ fn sort() -> mtg.carte.Carte {
     c
 }
 
+fn chef(nom: str, texte: str) -> mtg.carte.Carte {
+    let c = carte(nom, [])
+    c.types = "Legendary Creature"
+    c.texte = texte.clone()
+    c
+}
+
 /// Base avec des impressions, pour les éditions et les impressions imposées.
 fn preparer_editions() needs { sql.Db } fails { sql.Error } {
     preparer()?
@@ -153,9 +160,22 @@ test "choisir : pris en compte par les calculs, puis annulé" {
 test "régler un deck, puis tout retirer" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         preparer()?
-        let _ = sql.exec("UPDATE cartes SET types = 'Basic Land' WHERE nom = 'Forest'", [])?
+        let base = carte("Forest", [])
+        base.types = "Basic Land"
+        let seul = chef("Seul", "")
+        let banni = chef("Banni", "")
+        banni.legale = false
+        mtg.base.remplacer(.Scryfall, [carte("Bojuka Bog", ["Barrow-Downs"]), base, chef("Reine", "Partner with Roi (…)"), chef("Roi", "Partner with Reine (…)"), seul, banni])?
         let avant = mtg.sauvegarde.exporter()?
-        ok(regle(false, .Commandants { noms: ["forest"] }))?
+        ok(regle(false, .Commandants { noms: ["roi", "Reine"] }))?
+        assert mtg.reglages.lire("D")?.commandant == ["Roi", "Reine"]
+        // refusés, et les commandants d'avant restent
+        assert refus(regle(false, .Commandants { noms: ["Forest"] }))?.contains("ne peut pas être un commandant")
+        assert refus(regle(false, .Commandants { noms: ["Banni"] }))?.contains("interdite")
+        assert refus(regle(false, .Commandants { noms: ["Roi", "Seul"] }))?.contains("ne peuvent pas commander ensemble")
+        assert refus(regle(false, .Commandants { noms: ["Roi", "Reine", "Seul"] }))?.contains("ou deux qui vont ensemble")
+        assert mtg.reglages.lire("D")?.commandant == ["Roi", "Reine"]
+        ok(regle(false, .Commandants { noms: ["seul"] }))?
         ok(regle(false, .But { sorte: "style", nom: "landfall" }))?
         ok(regle(false, opt("favoriser-type", "instant")))?
         ok(regle(false, opt("bilands-engages", "5")))?
@@ -165,7 +185,7 @@ test "régler un deck, puis tout retirer" {
         ok(regle(false, opt("bilands-engages", "2.5")))?
         ok(regle(false, .Plancher { terrain: "Forest", minimum: 4 }))?
         let r = mtg.reglages.lire("D")?
-        assert r.commandant == ["Forest"]
+        assert r.commandant == ["Seul"]
         let k = mtg.choix.contraintes("D", r)?
         assert k.famille == "Gate" && k.prix_max == .Some(2.5) && k.planchers.lookup("forest") == .Some(4)
         assert mtg.choix.preferences("D", r)?.types == ["instant", "artifact"]
@@ -441,4 +461,13 @@ test "propositions cochées : toutes ou aucune, et seulement sur la liste qui a 
         t.terrains_retires = []
         assert refus(appliquer_a(t)?)?.contains("déjà dans la liste")
     }
+}
+
+test "options de l'ancien projet : traduites, et celles sans effet nommées" {
+    let (o, s) = traduire(["--type", "creature>instant", "--no-tribal", "--sans-categorie", "mass", "--sans-categorie", "ramp", "--sans-categorie", "utilitaire", "--bracket", "9", "--gate"])
+    assert o == ["--favoriser-type", "creature", "--favoriser-type", "instant", "--no-tribal", "--sans-fonction", "balayage", "--sans-fonction", "ramp", "--sans-categorie", "utilitaire", "--bracket", "9", "--gate"].to_vec()
+    assert s == ["--no-tribal", "--sans-categorie utilitaire", "--bracket 9"].to_vec()
+    // déjà traduites : rien ne change
+    let (o2, s2) = traduire(o)
+    assert o2 == o && s2 == s
 }

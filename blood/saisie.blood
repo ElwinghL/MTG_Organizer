@@ -435,8 +435,13 @@ priv fn regler(deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage>) 
         match x {
             .Commandants { noms } => {
                 if retirer { fail Refus { raison: "Pour ne plus avoir de commandant : --commandant \"\"." } }
+                let cartes: Vec<mtg.carte.Carte> = []
+                for n in noms { cartes.push(carte_connue(n)?) }
+                if !cartes.is_empty() {
+                    mtg.generation.verifier(cartes, []) catch { mtg.generation.Refus { raison } => fail Refus { raison } }
+                }
                 r.commandant = []
-                for n in noms { r.commandant.push(carte_connue(n)?.nom.clone()) }
+                for c in cartes { r.commandant.push(c.nom.clone()) }
             },
             .But { sorte, nom } => {
                 let b = if retirer { anglais(sorte, nom)? } else { but(sorte, nom)? }
@@ -464,6 +469,31 @@ priv fn regler(deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage>) 
         }
     }
     mtg.reglages.ecrire(deck, r)?
+}
+
+/// Options de l'ancien projet : celles que cette version comprend sous leur nom d'ici, les autres gardées telles
+/// quelles ; puis ces autres, à nommer à l'utilisateur.
+pub fn traduire(anciennes: Vec<str>) -> (Vec<str>, Vec<str>) {
+    let out: Vec<str> = []
+    let sans_effet: Vec<str> = []
+    let i: u64 = 0
+    while i < anciennes.len() {
+        let o = anciennes[i].clone()
+        let v = if i + 1 < anciennes.len() && !anciennes[i + 1].starts_with("--") { anciennes[i + 1].clone() } else { "" }
+        i += if v.is_empty() { 1 } else { 2 }
+        let nom: str = match o { "--type" => "favoriser-type", "--sans-categorie" => "sans-fonction", _ => o.replace("--", "") }
+        // « creature>instant » : plusieurs types, du plus voulu au moins voulu
+        let valeurs: Vec<str> = []
+        for x in v.split(">") { valeurs.push(if nom == "sans-fonction" && x == "mass" { "balayage" } else { x.trim() }) }
+        let essai = out.clone()
+        let comprise = true
+        for x in valeurs { essai = option(essai, nom, x, false) catch { Refus { .. } => { comprise = false; essai.clone() } } }
+        if comprise { out = essai; continue }
+        out.push(o.clone())
+        if !v.is_empty() { out.push(v.clone()) }
+        sans_effet.push("$o $v".trim())
+    }
+    (out, sans_effet)
 }
 
 /// Options après l'ajout ou le retrait de l'une d'elles. Une valeur suit son option dans la liste.

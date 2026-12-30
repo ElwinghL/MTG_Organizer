@@ -165,3 +165,9 @@ test "carte qui cherche un terrain de base absent : à retirer d'abord, sauf le 
     assert r.complements.len() == 1 && r.complements[0].nom != "Tithe"
     assert taille("38 Forest\n60 Ours\n1 Tithe\n", 0, ["tithe"]).mortes.is_empty()
 }
+
+test "types favorisés : le premier d'abord, un seul compte comme avant" {
+    let favoris: Vec<str> = ["instant", "sorcery", "artifact"]
+    assert faveur("instant", favoris) == 4.0 && faveur("sorcery", favoris) == 3.0 && faveur("artifact creature", favoris) == 2.0
+    assert faveur("creature", favoris) == 1.0 && faveur("instant", ["instant"]) == 2.0 && faveur("instant", []) == 1.0
+}

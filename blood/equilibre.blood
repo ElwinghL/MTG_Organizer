@@ -229,7 +229,7 @@ pub fn classer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.c
         }
     }
     let notes: Vec<(f64, Ajout)> = []
-    for x in candidates { notes.push((divise(x.rang, x.themes, poids), Ajout { nom: x.nom.clone(), fonctions: x.fonctions, themes: x.themes.clone() })) }
+    for x in candidates { notes.push((divise(x.rang, x.themes, poids) / faveur(x.types, p.types), Ajout { nom: x.nom.clone(), fonctions: x.fonctions, themes: x.themes.clone() })) }
     notes.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.nom.cmp(b.1.nom) } }
     let out: Vec<Ajout> = []
     for (_, a) in move notes { out.push(a) }
@@ -289,6 +289,12 @@ priv fn divise(note: f64, themes: Vec<str>, poids: Map<str, f64>) -> f64 {
     note / fort
 }
 
+/// Ce qui divise le rang d'une carte d'un type favorisé : le premier type compte le plus, le dernier `FAVEUR`.
+priv fn faveur(types: str, favoris: Vec<str>) -> f64 {
+    for i in 0..favoris.len() { if types.contains(favoris[i]) { return FAVEUR + (favoris.len() - 1 - i).to_f64() } }
+    1.0
+}
+
 priv fn ajouter(mut r: Resultat, candidates: Vec<Candidate>, poids: Map<str, f64>, p: Preferences) {
     let manque: [bool; 4] = [false; 4]
     let rien = true
@@ -304,7 +310,7 @@ priv fn ajouter(mut r: Resultat, candidates: Vec<Candidate>, poids: Map<str, f64
         if utiles == 0 { continue }
         let note = divise(x.rang, x.themes, poids)
         for _ in 1..utiles { note = note / FAVEUR }
-        for t in p.types { if x.types.contains(t) { note = note / FAVEUR; break } }
+        note = note / faveur(x.types, p.types)
         retenus.push((note, Ajout { nom: x.nom.clone(), fonctions: x.fonctions, themes: x.themes.clone() }))
     }
     retenus.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.nom.cmp(b.1.nom) } }
