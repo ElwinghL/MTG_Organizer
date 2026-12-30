@@ -9,6 +9,13 @@ pub struct Place { pub carte: u64, pub qte: u64 }
 
 pub struct Deck { pub cartes: Vec<Place>, pub commandants: Vec<u64> }
 
+/// Cartes sans les commandants.
+pub fn Deck.taille(d: Deck) -> u64 {
+    let n: u64 = 0
+    for p in d.cartes { n += p.qte }
+    n
+}
+
 /// Cartes de la liste absentes du catalogue.
 @derive(Show)
 pub struct Inconnues { pub noms: Vec<str> }
@@ -20,9 +27,16 @@ pub fn relier(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, commandants: Vec<st
     for n in commandants {
         if c.cherche(n) is .Some(i) { d.commandants.push(i) } else { inconnues.push(n.clone()) }
     }
+    let sortis: Map<u64, u64> = Map.new()
     for x in l.lignes {
         if c.cherche(x.nom) is .Some(i) {
-            if !d.commandants.contains(i) { d.cartes.push(Place { carte: i, qte: x.qte }) }
+            let chefs: u64 = 0
+            for j in d.commandants { if j == i { chefs += 1 } }
+            // un exemplaire par commandant : le second d'une carte permise en double reste au deck
+            let deja = sortis.lookup(i) ?? 0
+            let sort = std.num.min(chefs - deja, x.qte)
+            sortis.insert(i, deja + sort)
+            if x.qte > sort { d.cartes.push(Place { carte: i, qte: x.qte - sort }) }
         } else { inconnues.push(x.nom.clone()) }
     }
     if inconnues.len() > 0 { fail Inconnues { noms: inconnues } }
@@ -45,7 +59,7 @@ pub fn au_moins(n: u64, s: u64, vues: u64, k: u64) -> f64 requires s <= n && vue
     std.num.clamp(p, 0.0, 1.0)
 }
 
-/// Un sort et sa probabilité d'avoir ses couleurs au tour où son coût le permet.
+/// Un sort et sa probabilité d'avoir ses couleurs au tour où son coût le permet ; `couleur` : la plus difficile.
 pub struct Sort { pub nom: str, pub mv: u64, pub chance: f64, pub couleur: str }
 
 pub struct Bilan {
@@ -105,6 +119,8 @@ pub fn Bilan.moyenne(b: Bilan) -> f64 {
 /// Exemplaires permis : un seul, sauf pour un terrain de base ou si la carte le dit elle-même (Relentless Rats).
 pub fn maximum(c: mtg.carte.Carte) -> u64 {
     if c.types.contains("Basic") || c.texte.contains("A deck can have any number") { return std.u64.MAX }
+    // [[Cartes/Mothers Yamazaki]] : deux exemplaires, qui peuvent être les deux commandants
+    if c.texte.contains("A Commander deck can include two of this card") { return 2 }
     // [[Cartes/Seven Dwarves]] ; [[Cartes/Nazgûl]] : les deux seules cartes avec une limite écrite
     for (texte, n) in [("up to seven", 7u64), ("up to nine", 9)] { if c.texte.contains("A deck can have $texte") { return n } }
     1
@@ -119,6 +135,10 @@ pub fn analyser(c: mtg.catalogue.Catalogue, d: Deck, taille: u64) -> Bilan {
     let droits = mtg.regle.du_deck(c, d)
     b.regles = droits.lignes.clone()
     let vues: Map<u64, u64> = Map.new()
+    for i in d.commandants { vues.insert(i, (vues.lookup(i) ?? 0) + 1) }
+    let mana = mtg.terrains.a_temps(c, d)
+    b.sources = mana.sources
+    b.sorts = mana.sorts.clone()
     for p in d.cartes {
         let x: view mtg.carte.Carte = c.cartes[p.carte]
         b.taille += p.qte
@@ -136,40 +156,27 @@ pub fn analyser(c: mtg.catalogue.Catalogue, d: Deck, taille: u64) -> Bilan {
         }
         if x.est_terrain() {
             b.terrains += p.qte
-            let cs = x.couleurs()
-            let donne: [bool; 5] = [false; 5]
-            for w in 0..5u64 { donne[w] = cs.contains(COULEURS[w]) }
-            droits.borner(x, mut donne)
-            for w in 0..5u64 { if donne[w] { b.sources[w] += p.qte } }
         } else {
             if !x.produit.is_empty() { b.autres_mana += p.qte }
             b.mv_total += x.mv * p.qte.to_f64()
             b.courbe[std.num.min(x.mv.to_u64(), 7)] += p.qte
-            for w in 0..5u64 { b.symboles[w] += mtg.carte.symboles(x.cout, COULEURS[w]) * p.qte }
+            for w in 0..5u64 {
+                b.symboles[w] += mtg.carte.symboles(x.cout, COULEURS[w]) * p.qte
+                for v in 0..5u64 {
+                    if v == w { continue }
+                    let n = mtg.carte.symboles(x.cout, "${COULEURS[v]}/${COULEURS[w]}") * p.qte
+                    b.symboles[v] += n
+                    b.symboles[w] += n
+                }
+            }
         }
     }
     if b.taille != taille && !(droits.sans_maximum && b.taille > taille) { b.alertes.push(Alerte { carte: "", raison: "${b.taille} cartes au lieu de $taille" }) }
     for i in d.commandants { if !c.cartes[i].legale { b.alertes.push(Alerte { carte: c.cartes[i].nom.clone(), raison: "interdite en Commander" }) } }
-    for i in d.commandants { sort(mut b, c.cartes[i]) }
-    for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sort(mut b, c.cartes[p.carte]) } }
     b.sorts.sort_by { x, y =>
         if x.chance < y.chance { .Less } else if x.chance > y.chance { .Greater } else { x.nom.cmp(y.nom) }
     }
     b
-}
-
-/// Ajoute un sort avec sa couleur la plus difficile : 7 cartes en main, une pioche par tour.
-priv fn sort(mut b: Bilan, x: mtg.carte.Carte) {
-    let mv = x.mv.to_u64()
-    let s = Sort { nom: x.nom.clone(), mv, chance: 1.0, couleur: "" }
-    let vues = std.num.min(7 + std.num.max(mv, 1), b.taille)
-    for w in 0..5u64 {
-        let k = mtg.carte.symboles(x.cout, COULEURS[w])
-        if k == 0 { continue }
-        let p = au_moins(b.taille, b.sources[w], vues, k)
-        if p < s.chance { s.chance = p; s.couleur = NOMS[w] }
-    }
-    b.sorts.push(s)
 }
 
 priv fn pour_cent(p: f64) -> u64 { (p * 100.0).round().to_u64() }
@@ -190,7 +197,7 @@ pub fn Bilan.texte(b: Bilan) -> str {
         for _k in 0..b.courbe[i] { out.push("█") }
         out.push(" ${b.courbe[i]}\n")
     }
-    out.push("\nCouleurs (symboles demandés, terrains qui la donnent)\n")
+    out.push("\nCouleurs (symboles demandés, un hybride comptant pour ses deux couleurs ; terrains qui la donnent)\n")
     for w in 0..5u64 {
         if b.symboles[w] > 0 { out.push("  ${NOMS[w]} : ${b.symboles[w]} symboles, ${b.sources[w]} terrains\n") }
     }

@@ -203,3 +203,16 @@ test "carte délaissée : proposée après les autres, pas retirée" {
     for a in r.ajouts[1] { noms.push(a.nom.clone()) }
     assert noms == ["Combat", "Mage", "Divination"].to_vec()
 }
+
+test "un commandant qui pioche compte dans la pioche" {
+    let manques: Vec<u64> = []
+    for texte in ["", "Whenever Chef attacks, draw two cards."] {
+        let cs = cartes()
+        for x in mut cs { if x.nom == "Chef" { x.texte = texte.clone() } }
+        let c = mtg.catalogue.Catalogue.new(cs)
+        let d = mtg.analyse.relier(c, mtg.deck.lire("40 Forest\n59 Ours\n"), ["Chef"])?
+        let e = equilibrer(c, d, [], Preferences { limites: sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] }).etats[1].clone()
+        manques.push(e.min - e.n)
+    }
+    assert manques[1] + 1 == manques[0]
+}

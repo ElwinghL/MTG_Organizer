@@ -8,7 +8,7 @@ fn carte(nom: str, alias: Vec<str>) -> mtg.carte.Carte {
 }
 
 fn echange(retire: str, ajoute: str) -> mtg.terrains.Echange {
-    mtg.terrains.Echange { retire: retire.clone(), ajoute: ajoute.clone(), gain: 0.0, banni: false, plus_rapide: false, type_perdu: false, atout: false, impose: "" }
+    mtg.terrains.Echange { retire: retire.clone(), ajoute: ajoute.clone(), gain: 0.0, banni: false, lenteur: 0.0, service: 0.0, style: 0.0, impose: "" }
 }
 
 test "échanges un pour un, sous n'importe quel nom, taille gardée" {

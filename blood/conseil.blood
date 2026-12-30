@@ -177,7 +177,7 @@ priv fn terrains(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, t: mtg.terrains.
         let (edition, numero) = actuelle(c, l, x.retire)
         out.echanges.push(Echange {
             retire: vignette(x.retire, edition, numero)?, ajoute: vignette(x.ajoute, "", "")?,
-            gain: x.gain, banni: x.banni, plus_rapide: x.plus_rapide, type_perdu: x.type_perdu, atout: x.atout, impose: x.impose.clone(),
+            gain: x.gain, banni: x.banni, plus_rapide: x.plus_rapide(), type_perdu: x.type_perdu(), atout: x.atout(), impose: x.impose.clone(),
         })
     }
     for w in 0..5u64 {

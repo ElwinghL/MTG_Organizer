@@ -108,3 +108,10 @@ test "règle brisée : encadré dans la note de carte, et taille libre pour le d
     assert !note(apres, "Decks/Un.md").contains("un deck Commander en a 100")
     assert note(apres, "Cartes/Chef.md").contains("> [!info] Brise une règle\n> - Construction : taille du deck\n\n")
 }
+
+test "une créature-terrain se range avec les terrains, un artefact-créature avec les créatures" {
+    assert rayon(carte("Arbre", "Land Creature — Forest Dryad", "", [])) == "Terrains"
+    assert rayon(carte("Golem", "Artifact Creature — Golem", "", [])) == "Créatures"
+    // seule la face avant compte
+    assert rayon(carte("Mage // Val", "Creature — Elf // Land", "", [])) == "Créatures"
+}

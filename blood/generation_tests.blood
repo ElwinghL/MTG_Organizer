@@ -128,7 +128,9 @@ fn paires() needs { std.r#test.Asserts } {
     let passe = carte("Passé", "Legendary Enchantment — Background", "G", "", 2, 1)
     let rose = legende("Rose", "Doctor's companion (You can have two commanders if the other is the Doctor.)")
     let docteur = carte("Docteur", "Legendary Creature — Time Lord Doctor", "U", "", 4, 1)
-    for (x, y) in [(a.clone(), b.clone()), (c.clone(), d), (choix, passe.clone()), (docteur, rose)] { assert refus([x.clone(), y.clone()], []).is_empty() }
+    let jumelles = legende("Jumelles", "Partner with itself (A Commander deck can include two of this card, and they can be your commanders.)")
+    assert refus([jumelles.clone(), a.clone()], []).contains("ensemble")
+    for (x, y) in [(jumelles.clone(), jumelles.clone()), (a.clone(), b.clone()), (c.clone(), d), (choix, passe.clone()), (docteur, rose)] { assert refus([x.clone(), y.clone()], []).is_empty() }
     for (x, y) in [(a.clone(), seul), (a.clone(), c), (a, ami), (b, passe.clone())] { assert refus([x.clone(), y.clone()], []).contains("ensemble") }
     assert refus([passe], []).contains("ne peut pas être")
 }
@@ -170,6 +172,7 @@ fn inutiles() needs { std.r#test.Asserts } {
         ("Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped.", "G", false, true),
         ("Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped.", "UG", false, false),
         ("Search your library for a basic land card.", "G", false, false), ("Islandwalk", "G", false, false),
+        ("Red legendary creatures you control have reach.", "G", false, true), ("Red legendary creatures you control have reach.", "R", false, false),
         ("As this enters, choose a creature type.", "G", false, true), ("As this enters, choose a creature type.", "G", true, false),
     ] { assert inutile(carte("X", "Artifact", "", texte, 2, 1), identite, tribal) == attendu }
 }

@@ -7,12 +7,7 @@ fn carte(nom: str, cout: str, mv: f64, types: str, identite: str, texte: str, ra
     }
 }
 
-fn libre() -> Contraintes {
-    Contraintes {
-        bannis: [], jamais: [], gardes: [], liberes: [], imposes: [], bracket: 0, planchers: Map.new(), famille: "", sans_basiques: false, avec_basiques: false, libre: false, sans_degats: false,
-        prix_max: .None, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
-    }
-}
+fn libre() -> Contraintes { sans_contrainte() }
 
 /// 12 Forest, 3 Island, 1 Utility et 24 sorts bleus : tout pousse vers le bleu.
 fn essai(k: Contraintes, max: u64) -> Resultat { avec("12 Forest\n3 Island\n1 Utility\n24 Sort\n", k, max) }
@@ -116,7 +111,7 @@ test "un triome cherché reste, le terrain sans type part à sa place" {
     let r = triome("Farseek")
     assert r.echanges.len() == 1
     assert r.echanges[0].retire == "Arcane Sanctum"
-    assert !r.echanges[0].type_perdu
+    assert !r.echanges[0].type_perdu()
     // Three Visits ne trouve pas ce triome : aucun type perdu, l'ordre des terrains décide
     assert triome("Three Visits").echanges[0].retire == "Raffine's Tower"
 }
@@ -249,7 +244,7 @@ test "landfall, gain et perte de vie départagent des terrains équivalents" {
     let k = libre()
     k.gain_vie = true
     let r = style(k, "")
-    assert r.echanges[0].ajoute == "Repos" && r.echanges[0].atout && r.texte().contains("(sert le style du deck)")
+    assert r.echanges[0].ajoute == "Repos" && r.echanges[0].atout() && r.texte().contains("(sert le style du deck)")
     k = libre()
     k.landfall = true
     assert style(k, "").echanges[0].ajoute == "Fetch"
@@ -523,5 +518,56 @@ test "sans terrains de base, un terrain qui en veut deux arrive toujours engagé
     k.sans_basiques = true
     assert cinq("9 Lent\n60 Sort\n", "{G}{W}", [vista.clone(), lent.clone()], k, 1).echanges.is_empty()
     let r = cinq("9 Lent\n2 Plains\n60 Sort\n", "{G}{W}", [vista, lent], k, 1)
-    assert r.echanges.len() == 1 && r.echanges[0].ajoute == "Vista" && r.echanges[0].plus_rapide
+    assert r.echanges.len() == 1 && r.echanges[0].ajoute == "Vista" && r.echanges[0].plus_rapide()
+}
+
+fn troc(retire: str, ajoute: str) -> Echange {
+    Echange { retire: retire.clone(), ajoute: ajoute.clone(), gain: 0.01, banni: false, lenteur: -0.5, service: 0.0, style: 0.0, impose: "" }
+}
+
+test "échanges qui se suivent : un seul reste, aucun si le terrain revient" {
+    let faits: Vec<Echange> = []
+    for (a, b) in [("A", "B"), ("C", "D"), ("B", "C")] { fondre(mut faits, troc(a, b)) }
+    assert faits.len() == 1 && faits[0].retire == "A" && faits[0].ajoute == "D"
+    assert (faits[0].gain - 0.03).abs() < 0.000001 && faits[0].plus_rapide()
+    fondre(mut faits, troc("D", "A"))
+    assert faits.is_empty()
+}
+
+/// Échanges encore proposés une fois ceux du premier passage faits, avec les ajouts qui tiennent dans le deck.
+fn second_passage(liste: str, max: u64) -> (Resultat, u64) {
+    let cartes: Vec<mtg.carte.Carte> = [
+        carte("Chef", "{W}{U}{B}{R}{G}", 5.0, "Legendary Creature", "WUBRG", "", 1), wilds(),
+        carte("Sort", "{G}{U}", 2.0, "Instant", "GU", "", 5), carte("Aura", "{W}{B}", 2.0, "Instant", "WB", "", 5),
+        fetch("Heath", "Forest", "Plains"), fetch("Strand", "Plains", "Island"), fetch("Mire", "Swamp", "Mountain"),
+        carte("Bayou", "", 0.0, "Land — Swamp Forest", "BG", "({T}: Add {B} or {G}.)", 3),
+        carte("Tundra", "", 0.0, "Land — Plains Island", "WU", "({T}: Add {W} or {U}.)", 4),
+        carte("Tour", "", 0.0, "Land", "", "{T}: Add one mana of any color in your commander's color identity.", 1),
+        carte("Lent", "", 0.0, "Land", "WUB", "This land enters tapped.\n{T}: Add {W}, {U}, or {B}.", 6),
+    ]
+    for w in 0..5u64 {
+        let type_ = mtg.terrain.TYPES[w].clone()
+        cartes.push(carte(type_, "", 0.0, "Basic Land — $type_", mtg.analyse.COULEURS[w], "({T}: Add {${mtg.analyse.COULEURS[w]}}.)", 1))
+    }
+    let c = mtg.catalogue.Catalogue.new(cartes.clone())
+    let l = mtg.deck.lire(liste)
+    let d = mtg.analyse.relier(c, l, ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    let r = optimiser(c, d, cartes, libre(), max)
+    let (l2, _, _) = mtg.chaine.completer(c, mtg.chaine.echanger(c, l, r.echanges), r, d.taille(), 99)
+    let d2 = mtg.analyse.relier(c, l2, ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    assert d2.taille() > 0
+    let suite = optimiser(c, d2, cartes, libre(), max)
+    (r, suite.echanges.len())
+}
+
+test "un second passage ne change plus rien, que le deck soit plein ou à court de terrains" {
+    for liste in ["8 Forest\n8 Island\n8 Plains\n8 Swamp\n4 Mountain\n1 Lent\n31 Sort\n31 Aura\n", "5 Forest\n5 Island\n5 Plains\n5 Swamp\n4 Mountain\n1 Lent\n30 Sort\n30 Aura\n"] {
+        let (r, reste) = second_passage(liste, 40)
+        assert !r.echanges.is_empty() && r.remarque.is_empty() && reste == 0
+    }
+}
+
+test "limite d'échanges atteinte : dite, puis le passage suivant continue" {
+    let (r, reste) = second_passage("8 Forest\n8 Island\n8 Plains\n8 Swamp\n4 Mountain\n1 Lent\n31 Sort\n31 Aura\n", 1)
+    assert r.echanges.len() == 1 && r.texte().contains("Limite de 1 échange(s) par passage") && reste == 1
 }

@@ -89,3 +89,27 @@ fn essai_regle(texte: str, liste: str, taille: u64) -> Bilan {
     let d = relier(c, mtg.deck.lire(liste), ["Chef"]) catch { Inconnues { .. } => Deck { cartes: [], commandants: [] } }
     analyser(c, d, taille)
 }
+
+test "deux exemplaires d'une carte qui le permet, au deck ou aux commandes" {
+    let jumelles = carte("Jumelles", "{R}", 1.0, "Legendary Creature", "R", "")
+    jumelles.texte = "Partner with itself (A Commander deck can include two of this card, and they can be your commanders.)"
+    let c = mtg.catalogue.Catalogue.new([jumelles, carte("Mountain", "", 0.0, "Basic Land — Mountain", "R", "R")])
+    let deux = relier(c, mtg.deck.lire("2 Jumelles\n3 Mountain\n"), ["Jumelles", "Jumelles"])?
+    assert deux.commandants.len() == 2 && deux.taille() == 3 && analyser(c, deux, 3).alertes.is_empty()
+    // la seconde reste au deck, même sur une autre ligne
+    let une = relier(c, mtg.deck.lire("1 Jumelles (CMM) 1\n1 Jumelles (LTC) 2\n3 Mountain\n"), ["Jumelles"])?
+    assert une.taille() == 4 && analyser(c, une, 4).alertes.is_empty()
+    let trois = relier(c, mtg.deck.lire("3 Jumelles\n3 Mountain\n"), ["Jumelles"])?
+    assert analyser(c, trois, 5).alertes == [Alerte { carte: "Jumelles", raison: "3 exemplaires, 2 au plus" }].to_vec()
+}
+
+test "un symbole hybride se paie par l'une de ses deux couleurs" {
+    let c = mtg.catalogue.Catalogue.new([
+        carte("Hybride", "{G/W}{G/W}", 2.0, "Instant", "GW", ""), carte("Vert", "{G}{G}", 2.0, "Instant", "G", ""),
+        carte("Forest", "", 0.0, "Basic Land — Forest", "G", "G"), carte("Plains", "", 0.0, "Basic Land — Plains", "W", "W"),
+    ])
+    let b = analyser(c, relier(c, mtg.deck.lire("5 Forest\n5 Plains\n10 Hybride\n10 Vert\n"), [])?, 30)
+    assert b.symboles[0] == 20 && b.symboles[4] == 40 && b.sources[0] == 5 && b.sources[4] == 5
+    assert b.sorts[0].nom == "Vert" && b.sorts[0].couleur == "Vert" && proche(b.sorts[0].chance, au_moins(30, 5, 9, 2))
+    assert b.sorts[1].couleur == "Blanc ou Vert" && proche(b.sorts[1].chance, au_moins(30, 10, 9, 2))
+}

@@ -48,6 +48,8 @@ priv fn alliance(c: mtg.carte.Carte) -> str {
 
 priv fn s_allient(a: mtg.carte.Carte, b: mtg.carte.Carte) -> bool {
     let x = alliance(a)
+    // [[Cartes/Mothers Yamazaki]] : s'allie à son second exemplaire
+    if x == "Partner with itself" { return a.nom == b.nom }
     if x.starts_with("Partner with ") { return x == "Partner with ${b.nom}" }
     (!x.is_empty() && x == alliance(b)) || (a.texte.contains("Choose a Background") && b.types.contains("Background"))
         || (a.texte.contains("Doctor's companion") && b.types.contains("Time Lord Doctor"))
@@ -138,7 +140,7 @@ pub fn inutile(c: mtg.carte.Carte, identite: str, tribal: bool) -> bool {
     let ici = false
     for w in 0..5u64 {
         let sert = false
-        for suite in [" spell", " creatures you control", " creature you control", " permanents you control", " permanent you control"] {
+        for suite in [" spell", " creatures you control", " legendary creatures you control", " creature you control", " permanents you control", " permanent you control"] {
             if texte.contains("${MOTS[w]}$suite") { sert = true }
         }
         if sert { if identite.contains(mtg.analyse.COULEURS[w]) { ici = true } else { ailleurs = true } }

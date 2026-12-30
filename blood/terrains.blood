@@ -34,15 +34,29 @@ pub struct Contraintes {
     pub themes: Vec<mtg.theme.Theme>,
 }
 
-pub struct Echange { pub retire: str, pub ajoute: str, pub gain: f64, pub banni: bool, pub plus_rapide: bool, pub type_perdu: bool,
-    /// Sert mieux le landfall, le gain ou la perte de vie du deck.
-    pub atout: bool,
+/// Aucune contrainte : le mana du deck tel qu'il est.
+pub fn sans_contrainte() -> Contraintes {
+    Contraintes {
+        bannis: [], jamais: [], gardes: [], liberes: [], imposes: [], bracket: 0, planchers: Map.new(), famille: "", sans_basiques: false, avec_basiques: false, libre: false, sans_degats: false,
+        prix_max: .None, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
+    }
+}
+
+/// Les écarts sont ceux du terrain ajouté moins ceux du terrain retiré : deux échanges qui se suivent s'additionnent.
+pub struct Echange { pub retire: str, pub ajoute: str, pub gain: f64, pub banni: bool, pub lenteur: f64, pub service: f64,
+    /// Landfall, gain ou perte de vie du deck.
+    pub style: f64,
     /// Pourquoi le terrain ajouté est imposé ; vide s'il ne l'est pas.
     pub impose: str }
 
 /// `n` terrains écartés pour la même raison ; `noms` : les plus joués.
 pub struct Ecartes { pub raison: str, pub n: u64, pub noms: Vec<str> }
 priv const CITES: u64 = 5
+
+priv const NUL: f64 = 0.000000001
+pub fn Echange.plus_rapide(e: Echange) -> bool { e.lenteur < 0.0 - NUL }
+pub fn Echange.type_perdu(e: Echange) -> bool { e.service < 0.0 - NUL }
+pub fn Echange.atout(e: Echange) -> bool { e.style > NUL }
 
 /// Un commandant au tour que dit son coût : chance d'avoir autant de terrains, puis d'avoir ses couleurs, avant et après les
 /// échanges. `mana` : si le sien compte, et sinon pourquoi ; vide s'il n'en
@@ -542,10 +556,10 @@ pub fn optimiser(
         let sans = k.clone()
         sans.sans_basiques = true
         let r = optimiser(c, d, tous, sans, max)
-        r.remarque = "Aucun terrain de base proposé : le deck n'en a pas, et ses sorts cherchent des types de terrain. Option « avec-basiques » pour en proposer."
+        r.remarque = "Aucun terrain de base proposé : le deck n'en a pas, et ses sorts cherchent des types de terrain. Option « avec-basiques » pour en proposer. ${r.remarque}".trim().clone()
         return r
     }
-    let r = essayer(c, d, tous, k, max)
+    let r = repeter(c, d, tous, k, max)
     // un deck à court de terrains ne doit pas en échanger un pour le reprendre ensuite : il le garde
     let repris: Vec<str> = []
     for e in r.echanges { if r.ajouts.contains(e.retire) && !basique(c, e.retire) { repris.push(mtg.catalogue.cle(e.retire)) } }
@@ -553,6 +567,174 @@ pub fn optimiser(
     let suite = k.clone()
     for n in repris { suite.gardes.push(n.clone()) }
     optimiser(c, d, tous, suite, max)
+}
+
+/// Passages au plus : les decks mesurés n'en demandent pas plus de trois.
+priv const PASSAGES: u64 = 10
+
+/// Refait le calcul sur le deck obtenu, tant qu'il y trouve quelque chose : un terrain ajouté peut alors repartir. Sans cela,
+/// une liste déjà passée recevrait encore des propositions.
+priv fn repeter(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, tous: Vec<mtg.carte.Carte>, k: Contraintes, max: u64) -> Resultat {
+    let r = essayer(c, d, tous, k, max)
+    let debut = r.clone()
+    let faits: Vec<Echange> = []
+    let ajoutes: Vec<str> = []
+    let retires: Vec<str> = []
+    let (c2, d2) = (c.clone(), d.clone())
+    for _ in 0..PASSAGES {
+        let (plus, moins) = r.appliques(d2.taille(), mtg.analyse.visee(d.taille(), d.commandants.len()))
+        if r.echanges.is_empty() && plus + moins == 0 { break }
+        for e in r.echanges {
+            // un terrain ajouté qui repart n'a jamais été ajouté ; un terrain retiré qui revient n'est jamais parti
+            if rang(ajoutes, e.retire) is .Some(i) { ajoutes[i] = e.ajoute.clone() }
+            else if rang(retires, e.ajoute) is .Some(i) { retires[i] = e.retire.clone() }
+            else { fondre(mut faits, e) }
+        }
+        let (c3, d3) = appliquer(c2, d2, tous, r.echanges, r.ajouts.slice(0, plus), r.retraits.slice(0, moins))
+        c2 = c3
+        d2 = d3
+        for n in r.ajouts.slice(0, plus) { ajoutes.push(n.clone()) }
+        for n in r.retraits.slice(0, moins) { retires.push(n.clone()) }
+        // retiré puis rajouté : il n'est pas parti, et seul son remplaçant s'ajoute
+        for n in mut ajoutes {
+            for i in 0..faits.len() {
+                if faits[i].retire != n || basique(c, n) { continue }
+                n = faits[i].ajoute.clone()
+                faits = sauf(faits, i)
+                break
+            }
+        }
+        r = essayer(c2, d2, tous, k, if faits.len() < max { max - faits.len() } else { 0 })
+    }
+    if max > 0 && faits.len() >= max {
+        let encore = essayer(c2, d2, tous, k, 1)
+        if !encore.echanges.is_empty() {
+            r.remarque = "Limite de $max échange(s) par passage atteinte : le prochain passage en proposera d'autres."
+            // un imposé que seule la limite retient aura sa place au prochain passage
+            r.sans_place = encore.sans_place.clone()
+        }
+    }
+    // un échange peut avoir apporté un terrain que le nombre conseillé retire ensuite : c'est l'ancien qui part
+    for n in mut retires {
+        for i in 0..faits.len() {
+            if faits[i].ajoute != n { continue }
+            n = faits[i].retire.clone()
+            faits = sauf(faits, i)
+            break
+        }
+    }
+    for n in r.ajouts { ajoutes.push(n.clone()) }
+    // proposer au retrait, dans le même rapport, un terrain qui vient d'entrer n'aurait pas de sens
+    let gardes = k.clone()
+    for e in faits { if r.retraits.contains(e.ajoute) && !basique(c2, e.ajoute) { gardes.gardes.push(mtg.catalogue.cle(e.ajoute)) } }
+    if gardes.gardes.len() > k.gardes.len() { r.retraits = essayer(c2, d2, tous, gardes, 0).retraits.clone() }
+    for n in r.retraits { retires.push(n.clone()) }
+    // les chances d'après ne comptent que les échanges : les ajouts sont proposés à part
+    let (c3, d3) = appliquer(c, d, tous, faits, [], [])
+    let seuls = essayer(c3, d3, tous, k, 0)
+    r.avant = debut.avant
+    r.apres = seuls.apres
+    r.sources_avant = debut.sources_avant
+    r.sources_apres = seuls.sources_apres
+    r.chefs = seuls.chefs.clone()
+    for i in 0..debut.chefs.len() { r.chefs[i].avant = debut.chefs[i].avant }
+    r.terrains = debut.terrains
+    r.echanges = faits
+    r.ajouts = ajoutes
+    r.retraits = retires
+    r
+}
+
+/// Ajouts et retraits qui rapprochent un deck de `taille` cartes de sa taille `visee` ; les autres demandent de changer un sort.
+pub fn Resultat.appliques(r: Resultat, taille: u64, visee: u64) -> (u64, u64) {
+    (if visee > taille { std.num.min(visee - taille, r.ajouts.len()) } else { 0 }, if taille > visee { std.num.min(taille - visee, r.retraits.len()) } else { 0 })
+}
+
+priv fn rang(noms: Vec<str>, nom: str) -> Option<u64> {
+    for i in 0..noms.len() { if noms[i] == nom { return .Some(i) } }
+    .None
+}
+
+priv fn sauf(faits: Vec<Echange>, i: u64) -> Vec<Echange> {
+    let out: Vec<Echange> = []
+    for j in 0..faits.len() { if j != i { out.push(faits[j].clone()) } }
+    out
+}
+
+/// Le deck après ces changements, et le catalogue avec les terrains ajoutés.
+priv fn appliquer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, tous: Vec<mtg.carte.Carte>, echanges: Vec<Echange>, ajouts: Vec<str>, retraits: Vec<str>) -> (mtg.catalogue.Catalogue, mtg.analyse.Deck) {
+    let entrent = ajouts.clone()
+    let sortent = retraits.clone()
+    for e in echanges { entrent.push(e.ajoute.clone()); sortent.push(e.retire.clone()) }
+    let cartes = c.cartes.clone()
+    for n in entrent {
+        if c.cherche(n) is .Some(_) { continue }
+        for x in tous { if x.nom == n { cartes.push(x.clone()); break } }
+    }
+    let suite = mtg.catalogue.Catalogue.new(cartes)
+    let compte = d.cartes.clone()
+    for n in entrent {
+        // les terrains proposés viennent de `tous`
+        let i = suite.cherche(n) ?? suite.cartes.len()
+        assert i < suite.cartes.len()
+        let deja = for p in mut compte { if p.carte == i { p.qte += 1; break true } } else { false }
+        if !deja { compte.push(mtg.analyse.Place { carte: i, qte: 1 }) }
+    }
+    for n in sortent { for p in mut compte { if p.qte > 0 && suite.cartes[p.carte].nom == n { p.qte -= 1; break } } }
+    let restent: Vec<mtg.analyse.Place> = []
+    for p in compte { if p.qte > 0 { restent.push(p) } }
+    (suite, mtg.analyse.Deck { cartes: restent, commandants: d.commandants.clone() })
+}
+
+/// Ajoute un échange à ceux déjà faits : A contre B puis B contre C, c'est A contre C.
+fn fondre(mut faits: Vec<Echange>, e: Echange) {
+    for i in 0..faits.len() {
+        let avant = faits[i].ajoute == e.retire
+        if !avant && faits[i].retire != e.ajoute { continue }
+        let f = faits[i].clone()
+        faits = sauf(faits, i)
+        let retire = if avant { f.retire.clone() } else { e.retire.clone() }
+        let ajoute = if avant { e.ajoute.clone() } else { f.ajoute.clone() }
+        if retire == ajoute { return }
+        fondre(mut faits, Echange {
+            retire, ajoute, gain: f.gain + e.gain, banni: f.banni || e.banni, lenteur: f.lenteur + e.lenteur, service: f.service + e.service,
+            style: f.style + e.style, impose: if avant { e.impose.clone() } else { f.impose.clone() },
+        })
+        return
+    }
+    faits.push(e.clone())
+}
+
+/// Ce que disent les terrains d'un deck, par couleur et par sort, commandants compris.
+pub struct Mana { pub sources: [u64; 5], pub sorts: Vec<mtg.analyse.Sort> }
+
+/// Le deck tel qu'il est, compté comme pour les échanges : un sort garde son exigence la plus dure.
+pub fn a_temps(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> Mana {
+    let deck = du_deck(c, d, mtg.regle.du_deck(c, d), sans_contrainte(), trouvables(c, d))
+    let taille: u64 = 0
+    let terrains: u64 = 0
+    for p in d.cartes { taille += p.qte }
+    for t in deck { terrains += t.qte }
+    let sorts = d.commandants.clone()
+    for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sorts.push(p.carte) } }
+    let out = Mana { sources: par_couleur(deck), sorts: [] }
+    for i in sorts {
+        let x: view mtg.carte.Carte = c.cartes[i]
+        let mesures: Vec<Mesure> = []
+        let s = sort(x, 1.0, taille, terrains, [], mut mesures)
+        let sources = compter(mesures, deck)
+        let r = mtg.analyse.Sort { nom: x.nom.clone(), mv: x.mv.to_u64(), chance: 1.0, couleur: "" }
+        for j in 0..s.rangs.len() {
+            let p = entre(s.tables[j], sources[s.rangs[j]])
+            if p >= r.chance { continue }
+            r.chance = p
+            let noms: Vec<str> = []
+            for w in 0..5u64 { if mesures[s.rangs[j]].une[w] { noms.push(mtg.analyse.NOMS[w].clone()) } }
+            r.couleur = std.text.join(noms, " ou ")
+        }
+        out.sorts.push(r)
+    }
+    out
 }
 
 /// Un deck qui a des terrains mais aucun de base, et dont les sorts en cherchent par type : c'est voulu.
@@ -629,6 +811,7 @@ priv fn essayer(
             faire(mut r, sorts, mesures, demandes, mut deck, mut offre, i, b, mut sources, mut actuelle, raison)
         } else { reste.push((b, raison)) }
     }
+    let refuses: Vec<(str, str)> = []
     while r.echanges.len() < max {
         let meilleur: f64 = GAIN_MIN
         let choix: Option<(u64, u64)> = .None
@@ -643,7 +826,7 @@ priv fn essayer(
             for j in 0..offre.len() {
                 let b: view Terrain = offre[j]
                 if b.qte == 0 || b.cle == a.cle || present(deck, b) { continue }
-                if (b.de_base && !a.de_base && (chercheurs + 1) * BASES_PAR_CHERCHEUR > bases) || sans_cible(deck, a, b) { continue }
+                if (b.de_base && !a.de_base && (chercheurs + 1) * BASES_PAR_CHERCHEUR > bases) || sans_cible(deck, a, b) || refuses.contains((a.cle.clone(), b.cle.clone())) { continue }
                 let genre = (b.lent * 2.0).to_u64() * 8 + b.choix
                 for w in 0..5u64 {
                     genre = genre * 6 + (if b.sur[w] { 4 } else if b.donne[w] { 2 } else { 0 }) + (if b.types[w] { 1 } else { 0 })
@@ -656,8 +839,12 @@ priv fn essayer(
             }
         }
         let .Some((i, j)) = choix else { break }
-        offre[j].qte -= 1
         let b = offre[j].clone()
+        // le retrait d'une cible peut coûter plus aux fetchs que l'échange ne rapporte : il se reproposerait sans fin
+        let essai = deck.clone()
+        if echange(sorts, mesures, mut essai, i, b) - actuelle + agrements(demandes, deck[i], b) <= GAIN_MIN { refuses.push((deck[i].cle.clone(), b.cle.clone())); continue }
+        refuses = []
+        offre[j].qte -= 1
         faire(mut r, sorts, mesures, demandes, mut deck, mut offre, i, b, mut sources, mut actuelle, "")
     }
     r.apres = actuelle
@@ -681,7 +868,12 @@ priv fn essayer(
 
 /// Valeur du deck après l'échange de `a` contre `b`, en probabilité moyenne.
 priv fn interet(sorts: Vec<Sort>, mesures: Vec<Mesure>, sources: Vec<f64>, demandes: Vec<Demande>, a: Terrain, b: Terrain) -> f64 {
-    let note = chance(sorts, echanger(mesures, sources, a, b)) + (a.lent - b.lent) * COUT_ENGAGE
+    chance(sorts, echanger(mesures, sources, a, b)) + agrements(demandes, a, b)
+}
+
+/// Ce que l'échange change en plus des couleurs.
+priv fn agrements(demandes: Vec<Demande>, a: Terrain, b: Terrain) -> f64 {
+    let note = (a.lent - b.lent) * COUT_ENGAGE
     // une perte se paie, un type gagné ne rapporte rien : sinon la recherche court après les types
     note -= std.num.max(service(demandes, a) - service(demandes, b), 0.0)
     for w in 0..5u64 { if b.donne[w] { note += BONUS_COULEUR } }
@@ -690,23 +882,28 @@ priv fn interet(sorts: Vec<Sort>, mesures: Vec<Mesure>, sources: Vec<f64>, deman
     note
 }
 
+/// Échange le terrain `i` contre `b` et rend la chance obtenue : l'échange a pu changer ce que trouvent les chercheurs.
+priv fn echange(sorts: Vec<Sort>, mesures: Vec<Mesure>, mut deck: Vec<Terrain>, i: u64, b: Terrain) -> f64 {
+    deck[i].qte -= 1
+    ajouter(mut deck, b)
+    let tr = reserve(deck)
+    for t in mut deck { trouver(mut t, tr) }
+    chance(sorts, compter(mesures, deck))
+}
+
 priv fn faire(
     mut r: Resultat, sorts: Vec<Sort>, mesures: Vec<Mesure>, demandes: Vec<Demande>, mut deck: Vec<Terrain>, mut offre: Vec<Terrain>, i: u64, b: Terrain, mut sources: Vec<f64>,
     mut actuelle: f64, impose: str,
 ) {
     let a = deck[i].clone()
-    deck[i].qte -= 1
-    ajouter(mut deck, b)
-    // l'échange a pu changer ce que trouvent les chercheurs
+    let nouvelle = echange(sorts, mesures, mut deck, i, b)
     let tr = reserve(deck)
-    for t in mut deck { trouver(mut t, tr) }
     for t in mut offre { trouver(mut t, tr) }
     sources = compter(mesures, deck)
-    let nouvelle = chance(sorts, sources)
     r.echanges.push(Echange {
         retire: a.nom.clone(), ajoute: b.nom.clone(), gain: nouvelle - actuelle, banni: a.banni,
-        plus_rapide: b.lent < a.lent, type_perdu: service(demandes, b) < service(demandes, a),
-        atout: b.atout && !a.atout, impose: impose.clone(),
+        lenteur: b.lent - a.lent, service: service(demandes, b) - service(demandes, a),
+        style: atout(b) - atout(a), impose: impose.clone(),
     })
     actuelle = nouvelle
 }
@@ -891,9 +1088,9 @@ pub fn Resultat.texte(r: Resultat) -> str {
     out.push("\nÉchanges, du plus utile au moins utile\n")
     for e in r.echanges {
         let impose = if e.impose.is_empty() { "" } else { " (imposé : ${e.impose})" }
-        let note = if e.banni { " (terrain écarté par tes choix)" } else if e.plus_rapide { " (arrive plus souvent dégagé)" } else { "" }
-        let types = if e.type_perdu { " (perd un type cherché par le deck)" } else { "" }
-        let atout = if e.atout { " (sert le style du deck)" } else { "" }
+        let note = if e.banni { " (terrain écarté par tes choix)" } else if e.plus_rapide() { " (arrive plus souvent dégagé)" } else { "" }
+        let types = if e.type_perdu() { " (perd un type cherché par le deck)" } else { "" }
+        let atout = if e.atout() { " (sert le style du deck)" } else { "" }
         out.push("  - ${e.retire}  + ${e.ajoute} : ${points(e.gain)} pt$impose$note$atout$types\n")
     }
     out.push("\nTerrains par couleur\n")

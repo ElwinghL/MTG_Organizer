@@ -87,6 +87,7 @@ Une sauvegarde est écrite avant chaque modification : la toute dernière modifi
 
 - Linux seulement.
 - Les combos ne sont pas reconnues, et le bracket affiché est un minimum : il ne compte que les Game Changers.
+- La chaîne fait 10 échanges de terrains au plus par deck ; `--max` change cette limite. Le rapport dit quand elle est atteinte : relancer la chaîne sur la liste obtenue en proposera alors d'autres.
 - Certaines cartes changent les règles de construction d'un deck d'une façon que le programme ne sait pas lire. Il les signale « à vérifier ».
 
 ## Travailler sur le code

@@ -43,7 +43,8 @@ fn yaml(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"")}\"" 
 
 priv fn genre(c: mtg.carte.Carte) -> u64 {
     let faces = c.types.split(" // ")
-    for i in 0..TYPES.len() { if faces[0].contains(TYPES[i].0) { return i } }
+    // [[Cartes/Dryad Arbor]] : créature aussi, mais le deck la compte parmi ses terrains
+    for i in 0..TYPES.len() { if faces[0].contains(TYPES[i].0) && (TYPES[i].0 == "Land" || !faces[0].contains("Land")) { return i } }
     TYPES.len() - 1
 }
 

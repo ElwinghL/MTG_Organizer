@@ -13,8 +13,7 @@ pub fn echanger(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, echanges: Vec<mtg
 /// sort, ce qui reste à l'utilisateur. Rend aussi leur nombre.
 pub fn completer(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, t: mtg.terrains.Resultat, taille: u64, visee: u64) -> (mtg.deck.Liste, u64, u64) {
     let out = mtg.deck.Liste { lignes: l.lignes.clone(), ignorees: l.ignorees.clone() }
-    let plus = if visee > taille { std.num.min(visee - taille, t.ajouts.len()) } else { 0 }
-    let moins = if taille > visee { std.num.min(taille - visee, t.retraits.len()) } else { 0 }
+    let (plus, moins) = t.appliques(taille, visee)
     for i in 0..plus { ajouter(c, mut out.lignes, t.ajouts[i]) }
     for i in 0..moins { retirer(c, mut out.lignes, t.retraits[i]) }
     presentes(mut out)
