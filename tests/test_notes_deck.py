@@ -54,19 +54,19 @@ class NotesDeType(unittest.TestCase):
     DECKS = {"Craterhoof Behemoth": {"A", "B"}, "Llanowar Elves": {"B"}}
 
     def test_compte_par_deck(self):
-        t = vn.type_notes(self.DECKS, CARTES.get, False)["Créatures.md"]
+        t = vn.type_notes(self.DECKS, CARTES.get, with_cards=False)["Créatures.md"]
         self.assertIn("2 carte(s) différente(s) de ce type dans tes decks.", t)
         self.assertIn("- [[Decks/A|A]] (1)\n- [[Decks/B|B]] (2)\n", t)
 
     def test_lien_de_carte_seulement_avec_les_notes_de_carte(self):
-        sans = vn.type_notes(self.DECKS, CARTES.get, False)["Créatures.md"]
-        avec = vn.type_notes(self.DECKS, CARTES.get, True)["Créatures.md"]
+        sans = vn.type_notes(self.DECKS, CARTES.get, with_cards=False)["Créatures.md"]
+        avec = vn.type_notes(self.DECKS, CARTES.get, with_cards=True)["Créatures.md"]
         self.assertIn("\n- Craterhoof Behemoth\n", sans)
         self.assertNotIn("[[Cartes/", sans)
         self.assertIn("\n- [[Cartes/Craterhoof Behemoth|Craterhoof Behemoth]]\n", avec)
 
     def test_types_de_creature(self):
-        notes = vn.creature_type_notes(self.DECKS, CARTES.get, False)
+        notes = vn.creature_type_notes(self.DECKS, CARTES.get, with_cards=False)
         self.assertEqual(sorted(notes), ["Beast.md", "Druid.md", "Elf.md"])
         self.assertIn("tags: [creature-type]", notes["Elf.md"])
         self.assertIn("- [[Decks/B|B]] (1)", notes["Elf.md"])

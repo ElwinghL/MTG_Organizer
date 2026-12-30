@@ -77,9 +77,6 @@ extend-ignore-names = ["L", "N", "K"]
 "src/atelier.py" = [
     "SLF001",  # argparse n'expose pas les actions d'un parseur : options affichées par l'atelier, options d'une fiche filtrées par parseur
 ]
-"src/vues/notes.py" = [
-    "FBT001",  # transition : with_cards passé en position par controleurs/vault.py (étape 1 de la doc d'Agent principal) et tests/test_notes_deck.py ; à retirer en le passant par mot-clé
-]
 "src/controleurs/relance.py" = [
     "BLE001",  # relance de plusieurs decks : un bug sur un deck est affiché (trace) et le deck suivant est traité
 ]

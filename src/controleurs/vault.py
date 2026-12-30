@@ -363,19 +363,19 @@ def _write_notes(d, notes):
 
 
 def write_keyword_notes(vault, kw_cards, kw_decks, with_cards, cr=None):
-    notes = vn.keyword_notes(kw_cards, kw_decks, with_cards, cr)
+    notes = vn.keyword_notes(kw_cards, kw_decks, with_cards=with_cards, cr=cr)
     _write_notes(vault / "Mots-cles", notes)
     vm.ecrire(f"{len(notes)} note(s) de mot-clé dans {lien(vault / 'Mots-cles')}")
 
 
 def write_type_notes(vault, card_decks, find, with_cards):
-    notes = vn.type_notes(card_decks, find, with_cards)
+    notes = vn.type_notes(card_decks, find, with_cards=with_cards)
     _write_notes(vault / "Types", notes)
     vm.ecrire(f"{len(notes)} note(s) de type dans {lien(vault / 'Types')}")
 
 
 def write_creature_type_notes(vault, card_decks, find, with_cards):
-    notes = vn.creature_type_notes(card_decks, find, with_cards)
+    notes = vn.creature_type_notes(card_decks, find, with_cards=with_cards)
     _write_notes(vault / "Types-creatures", notes)
     vm.ecrire(f"{len(notes)} note(s) de type de créature dans {lien(vault / 'Types-creatures')}")
 

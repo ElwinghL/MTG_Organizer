@@ -914,7 +914,7 @@ def presentation_block(
 
 
 def keyword_notes(
-    kw_cards: dict[str, Collection[str]], kw_decks: dict[str, Iterable[str]], with_cards: bool, cr: str | None = None
+    kw_cards: dict[str, Collection[str]], kw_decks: dict[str, Iterable[str]], *, with_cards: bool, cr: str | None = None
 ) -> dict[str, str]:
     """{nom de fichier : texte} des notes Mots-cles/. cr : texte des Comprehensive Rules (règle de chaque mot-clé
     recopiée dans sa note), None si indisponible."""
@@ -970,7 +970,7 @@ def _note_de_type(
     return "\n".join(L)
 
 
-def type_notes(card_decks: dict[str, list[str]], find: Find, with_cards: bool) -> dict[str, str]:
+def type_notes(card_decks: dict[str, list[str]], find: Find, *, with_cards: bool) -> dict[str, str]:
     """{nom de fichier : texte} : une note par type de carte (Types/<type>.md), decks et cartes de ce type, d'après
     le type principal (main_type) des cartes de toutes les decklists (card_decks : {nom Scryfall: decks})."""
     notes: dict[str, str] = {}
@@ -988,7 +988,7 @@ def type_notes(card_decks: dict[str, list[str]], find: Find, with_cards: bool) -
     return notes
 
 
-def creature_type_notes(card_decks: dict[str, list[str]], find: Find, with_cards: bool) -> dict[str, str]:
+def creature_type_notes(card_decks: dict[str, list[str]], find: Find, *, with_cards: bool) -> dict[str, str]:
     """{nom de fichier : texte} : une note par type de créature présent dans les decks (Types-creatures/<type>.md),
     decks et cartes de ce type. Les notes de carte y renvoient : chaque type devient un nœud du graphe."""
     notes: dict[str, str] = {}
