@@ -7,7 +7,6 @@ import glob
 import http.client
 import io
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -24,9 +23,11 @@ from pathlib import Path
 from typing import NamedTuple
 
 import commentaires as cm
+import doc_code as dc
 import doc_projet as dp
 import esthetique as es
 import vault_obsidian as vo
+import vues.doc_code as vdc
 import vues.messages as vm
 from controleurs import config, donnees
 from controleurs.donnees import ROOT
@@ -296,85 +297,30 @@ def card_refs(paths):
     return out
 
 
-def code_notes(paths, tests=(), tete=()):
-    """{module: note Projet/Code/<module>.md} lues dans le source : docstring, modules du projet importés
-    (liens [[Projet/Code/...]] entre notes de code seulement : un îlot à part des decks dans le graphe),
-    fonctions et classes de premier niveau, fichiers de tests qui importent le module. tete : lignes mises sous
-    les propriétés de chaque note (avertissement daté de la CI)."""
-    trees = {module_name(p): (p, ast.parse(p.read_text(encoding="utf-8"))) for p in paths}
-    refs = card_refs(paths)
-
-    def imported(tree):
-        out = set()
-        for n in ast.walk(tree):
-            if isinstance(n, ast.Import):
-                out |= {a.name for a in n.names}
-            elif isinstance(n, ast.ImportFrom) and n.module:  # « from controleurs import vault » : controleurs.vault
-                out |= {n.module} | {f"{n.module}.{a.name}" for a in n.names}
-        return out
-
+def code_notes(paths, tests=(), tete=(), *, depot=None, commit=None):
+    """{module: note Projet/Code/<module>.md}, plus « Index du code », lues dans le source (doc_code) et écrites par
+    vues/doc_code : une section par fonction, classe et méthode, modules importés et importateurs, tests qui
+    importent le module, cartes citées. tete : lignes sous les propriétés de chaque note (avertissement daté de la
+    CI) ; depot et commit : liens vers les lignes du source (entrée doc lancée par la CI), sinon ligne en texte."""
+    sources = {module_name(p): p.read_text(encoding="utf-8") for p in paths}
+    chemins = {module_name(p): (p.relative_to(ROOT) if p.is_relative_to(ROOT) else p).as_posix() for p in paths}
+    modules = dc.analyse(sources)
     tested = {}
     for t in tests:
-        for m in imported(ast.parse(t.read_text(encoding="utf-8"))):
+        for m in dc.imports(ast.parse(t.read_text(encoding="utf-8"))):
             tested.setdefault(m, []).append(t.name)
-    notes = {}
-    for m, (p, tree) in trees.items():
-        rel = p.relative_to(ROOT) if p.is_relative_to(ROOT) else p
-        doc = ast.get_docstring(tree) or "(pas de docstring)"
-        # bloc de code : un [[...]] du docstring ne crée pas de lien
-        L = [
-            "---",
-            "tags: [code, module]",
-            f'fichier: "{rel}"',
-            "---",
-            "",
-            *tete,
-            f"# {m}",
-            "",
-            f"`{rel}`",
-            "",
-            f"Voir aussi : [[{dp.DOSSIER}/Couverture|couverture des tests]], [[{dp.DOSSIER}/Qualite|qualité du code]]",
-            "",
-            "```text",
-            doc,
-            "```",
-            "",
-        ]
-        deps = sorted((imported(tree) & trees.keys()) - {m})
-        if deps:
-            L += ["## Utilise", ""] + [f"- {dp.lien_module(d, trees)}" for d in deps] + [""]
-        defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
-        if defs:
-            L += ["## Fonctions et classes", ""]
-            for n in defs:
-                d = (ast.get_docstring(n) or "").split("\n")[0]
-                L.append(f"- `{n.name}` (ligne {n.lineno})" + (f" : {d}" if d else ""))
-            L.append("")
-        if m in tested:
-            L += ["## Tests", ""] + [f"- `tests/{t}`" for t in sorted(tested[m])] + [""]
-        if m in refs:  # un titre par carte : cible des liens [[Code/<module>#<carte>]] des notes de carte
-            L += ["## Cartes particulières", ""]
-            for n, where in sorted(vo.refs_by_card({m: refs[m]}).items()):
-                L += [f"### {n}", "", f"[[Cartes/{n}|{n}]]", ""]
-                L += [f"- ligne {ln}" + (f" : {why}" if why else "") for _m, ln, why in where] + [""]
-        notes[m] = "\n".join(L)
-    idx = [
-        "---",
-        "tags: [code, index]",
-        "---",
-        "",
-        *tete,
-        "# Code du projet",
-        "",
-        "| Module | Rôle |",
-        "|---|---|",
-    ]
-    for m, (p, tree) in trees.items():
-        first = (ast.get_docstring(tree) or "").strip().split("\n")[0]
-        first = re.sub(rf"^{re.escape(p.name)}\s*\S\s*", "", first)  # « tts.py — prépare... » -> « prépare... »
-        idx.append(f"| {dp.lien_module(m, trees, table=True)} | {first} |")
-    notes["Index du code"] = "\n".join(idx + [""])
-    return notes
+    ctx = vdc.Contexte(
+        modules=modules,
+        chemins=chemins,
+        utilisations=dc.utilisations(sources, modules),
+        importateurs=dc.importateurs(modules),
+        tests=tested,
+        refs=card_refs(paths),
+        tete=list(tete),
+        depot=depot,
+        commit=commit,
+    )
+    return {**{m: vdc.note_module(m, ctx) for m in modules}, "Index du code": vdc.index(ctx)}
 
 
 # dépôt git d'où la doc est récupérée (les tests le remplacent : jamais de réseau)

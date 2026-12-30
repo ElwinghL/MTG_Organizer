@@ -544,7 +544,8 @@ class DocumentationDuCode(unittest.TestCase):
         self.assertIn("- [[Projet/Code/beta|beta]]", a)  # import local, dans une fonction
         self.assertNotIn("Code/json", a)  # bibliothèque standard : pas de note
         self.assertIn("```text\nalpha.py — lit les [[wiki]] des decks.\n```", a)  # bloc : pas de lien vers « wiki »
-        self.assertIn("- `f` (ligne 3) : Fait f.", a)
+        self.assertIn("## Fonctions\n\n### f\n\n```python\ndef f()\n```\n", a)
+        self.assertIn("```text\nFait f.\nSuite.\n```", a)  # docstring complète, plus seulement sa 1re ligne
         self.assertIn("- `tests/test_a.py`", a)
         self.assertNotIn("## Tests", self.notes["beta"])
 

@@ -22,6 +22,12 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--ruff", required=True, metavar="JSON", help="Rapport de « ruff check --output-format json »")
     ap.add_argument("--commit", required=True, metavar="SHA", help="Commit documenté")
     ap.add_argument("--date", default=dt.date.today().isoformat(), help="Date du relevé (défaut : aujourd'hui)")
+    ap.add_argument(
+        "--depot",
+        metavar="URL",
+        help="Adresse du dépôt (la CI passe $GITHUB_SERVER_URL/$GITHUB_REPOSITORY) : liens vers les lignes du source "
+        "au commit documenté ; sans elle, les lignes restent en texte",
+    )
     return ap
 
 
@@ -33,7 +39,9 @@ def main(argv: list[str] | None = None) -> None:
     cov = json.loads(Path(args.coverage).read_text(encoding="utf-8"))
     ruff = json.loads(Path(args.ruff).read_text(encoding="utf-8"))
     tete = [dp.avertissement(args.commit, args.date), ""]
-    code = cv.code_notes(cv.code_files(), sorted((ROOT / "tests").glob("test_*.py")), tete)
+    code = cv.code_notes(
+        cv.code_files(), sorted((ROOT / "tests").glob("test_*.py")), tete, depot=args.depot, commit=args.commit
+    )
 
     def nom(
         f: str,

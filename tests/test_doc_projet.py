@@ -60,7 +60,7 @@ class EntreeDoc(unittest.TestCase):
         ]
         (self.tmp / "ruff.json").write_text(json.dumps(ruff), encoding="utf-8")
 
-    def lancer(self, sortie):
+    def lancer(self, sortie, *autres):
         argv = [
             "--sortie",
             str(sortie),
@@ -72,6 +72,7 @@ class EntreeDoc(unittest.TestCase):
             "abc1234",
             "--date",
             "2026-12-22",
+            *autres,
         ]
         with redirect_stdout(io.StringIO()):
             doc.main(argv)
@@ -86,6 +87,19 @@ class EntreeDoc(unittest.TestCase):
         self.assertIn("commit abc1234, 2026-12-22", note)
         self.assertIn("[[Projet/Couverture|couverture des tests]]", note)
         self.assertTrue((out / "Code" / "Index du code.md").exists())
+
+    def test_lignes_du_source_liees_au_depot_au_commit_documente(self):
+        self.lancer(self.tmp / "avec", "--depot", "https://exemple.org/moi/projet")
+        self.lancer(self.tmp / "sans")
+        avec = (self.tmp / "avec" / "Code" / "controleurs.doc.md").read_text(encoding="utf-8")
+        sans = (self.tmp / "sans" / "Code" / "controleurs.doc.md").read_text(encoding="utf-8")
+        self.assertRegex(
+            avec,
+            r"Ligne : \[src/controleurs/doc\.py:\d+\]\(https://exemple\.org/moi/projet/blob/abc1234/"
+            r"src/controleurs/doc\.py#L\d+\)",
+        )
+        self.assertRegex(sans, r"Ligne : `src/controleurs/doc\.py:\d+`")
+        self.assertNotIn("https://", sans)
 
     def test_dossier_non_vide_refuse(self):
         (self.tmp / "doc").mkdir()

@@ -120,7 +120,7 @@ jobs:
       - name: Génération
         run: |
           .venv/bin/python lanceur.py doc --sortie "$RUNNER_TEMP/doc" --coverage rapports-ci/coverage.json \
-            --ruff rapports-ci/ruff.json --commit "$GITHUB_SHA"
+            --ruff rapports-ci/ruff.json --commit "$GITHUB_SHA" --depot "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
       - name: Publication dans la branche doc
         # Branche sans historique, écrasée à chaque fois : elle ne contient que la doc.
         working-directory: ${{ runner.temp }}/doc
