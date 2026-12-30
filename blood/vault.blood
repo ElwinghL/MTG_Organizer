@@ -249,20 +249,23 @@ priv fn note_deck(f: Fiche) -> str {
     if !commandants.is_empty() { out.push("**Commandant** : ${std.text.join(commandants, " · ")}\n\n") }
     let b = mtg.analyse.analyser(f.c, f.d, taille)
     let total = taille + f.d.commandants.len()
-    if !b.alertes.is_empty() || total != 100 {
+    let bracket = mtg.analyse.hors_bracket(mtg.choix.limites(f.r.options).bracket, b.game_changers.len())
+    if !b.alertes.is_empty() || total != 100 || !bracket.is_empty() {
         out.push("> [!warning] Hors des règles (simple avertissement)\n")
         if total != 100 { out.push("> - $total cartes, commandant compris : un deck Commander en a 100\n") }
         for a in b.alertes { out.push("> - ${lien("Cartes", a.carte)} : ${a.raison}\n") }
+        if !bracket.is_empty() { out.push("> - $bracket\n") }
         out.push("\n")
     }
     for a in f.adresses { if a.sorte == "moxfield" { out.push("**Moxfield** : ${a.url}\n\n") } }
     for b in f.r.buts { out.push("**But** : ${b.sorte} ${b.nom}\n\n") }
     if !f.propos.presentation.is_empty() { out.push("${f.propos.presentation}\n\n") }
     out.push("## Fonctions\n\n")
-    let e = mtg.equilibre.equilibrer(f.c, f.d, [], mtg.equilibre.Preferences { bannies: [], coeur: [], types: [], themes: [] })
+    let limites = mtg.choix.limites(f.r.options)
+    let e = mtg.equilibre.equilibrer(f.c, f.d, [], mtg.equilibre.Preferences { bannies: [], coeur: [], types: [], themes: [], limites })
     for k in 0..mtg.fonction.NOMBRE {
         let x: view mtg.equilibre.Etat = e.etats[k]
-        out.push("- **${mtg.fonction.NOMS[k]}** (${x.n}, conseillé ${x.min} à ${x.max})")
+        out.push("- **${mtg.fonction.NOMS[k]}** (${x.n}, ${if x.ignoree { "ignorée" } else { "conseillé ${x.min} à ${x.max}" }})")
         let liens: Vec<str> = []
         for i in 0..x.cartes.len() { liens.push(lien("Cartes", x.cartes[i].replace(" (commandant)", ""))) }
         if !liens.is_empty() { out.push(" : ${std.text.join(liens, ", ")}") }
@@ -274,7 +277,7 @@ priv fn note_deck(f: Fiche) -> str {
     if !b.game_changers.is_empty() {
         let liens: Vec<str> = []
         for n in b.game_changers { liens.push(lien("Cartes", n)) }
-        out.push("- Game Changers : ${std.text.join(liens, ", ")}\n")
+        out.push("- Game Changers : ${std.text.join(liens, ", ")}, donc bracket ${mtg.analyse.bracket_au_moins(liens.len())} au moins\n")
     }
     let mots: Vec<str> = []
     for (m, n) in mots_cles(f) { mots.push("${lien("Mots-cles", m)} ($n)") }

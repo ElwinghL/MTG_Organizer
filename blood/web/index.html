@@ -59,6 +59,19 @@
   <form method="dialog"><button>Fermer</button></form>
 </dialog>
 
+<datalist id="options">
+  <option value="favoriser-type creature">Type à favoriser dans les ajouts</option>
+  <option value="sans-fonction ramp">Fonction à ignorer</option>
+  <option value="sans-fonction pioche">Fonction à ignorer</option>
+  <option value="sans-fonction removal">Fonction à ignorer</option>
+  <option value="sans-fonction balayage">Fonction à ignorer</option>
+  <option value="cout-min 2">Valeur de mana minimale des ajouts</option>
+  <option value="cout-max 5">Valeur de mana maximale des ajouts</option>
+  <option value="bracket 3">Bracket voulu, de 1 à 5</option>
+  <option value="sans-basiques">Aucun terrain de base proposé</option>
+  <option value="bilands-engages 10">Prix à partir duquel un terrain bicolore est évité</option>
+</datalist>
+
 <template id="modele-tirage">
   <li class="carte">
     <div class="image"><span class="sans-image"></span></div>
@@ -126,7 +139,7 @@
         <button>Ajouter le but</button>
       </form>
       <form class="option">
-        <label>Option <input name="option" required placeholder="favoriser-type instant"></label>
+        <label>Option <input name="option" required placeholder="favoriser-type instant" list="options"></label>
         <button>Ajouter l'option</button>
       </form>
       <form class="plancher">

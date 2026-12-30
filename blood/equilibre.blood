@@ -11,9 +11,17 @@ priv const CHOIX_EN_PLUS: u64 = 2
 /// Rang EDHREC divisé d'autant pour un type favorisé, ou par fonction manquante en plus. Estimation à mesurer.
 priv const FAVEUR: f64 = 2.0
 
-pub struct Preferences { pub bannies: Vec<str>, pub coeur: Vec<str>, pub types: Vec<str>, pub themes: Vec<mtg.theme.Theme> }
+/// Limites voulues pour un deck. `ignorees` : fonctions que le deck laisse de côté exprès, ni comblées ni allégées.
+/// `mv_min`, `mv_max` : valeur de mana des cartes proposées. `bracket` : 0 s'il n'est pas dit.
+@derive(Copy)
+pub struct Limites { pub ignorees: [bool; 4], pub mv_min: f64, pub mv_max: f64, pub bracket: u64 }
 
-pub struct Etat { pub n: u64, pub min: u64, pub max: u64, pub tour: u64, pub chance: f64, pub cartes: Vec<str> }
+pub fn sans_limite() -> Limites { Limites { ignorees: [false; 4], mv_min: 0.0, mv_max: 1000000.0, bracket: 0 } }
+
+pub struct Preferences { pub bannies: Vec<str>, pub coeur: Vec<str>, pub types: Vec<str>, pub themes: Vec<mtg.theme.Theme>, pub limites: Limites }
+
+/// `ignoree` : `min` et `max` ne comptent pas.
+pub struct Etat { pub ignoree: bool, pub n: u64, pub min: u64, pub max: u64, pub tour: u64, pub chance: f64, pub cartes: Vec<str> }
 
 /// `themes` : ceux du deck que la carte sert.
 pub struct Ajout { pub nom: str, pub fonctions: [bool; 4], pub themes: Vec<str> }
@@ -61,13 +69,13 @@ pub fn equilibrer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mt
         let (min, max, tour) = BORNES[k]
         let sources = std.num.min(compte[k], taille)
         r.etats.push(Etat {
-            n: compte[k], min: std.num.max((min * echelle).round().to_u64(), 1),
+            ignoree: p.limites.ignorees[k], n: compte[k], min: std.num.max((min * echelle).round().to_u64(), 1),
             max: std.num.max((max * echelle).round().to_u64(), 1), tour,
             chance: mtg.analyse.au_moins(taille, sources, std.num.min(7 + tour, taille), 1), cartes: noms[k].clone(),
         })
     }
     let candidates: Vec<Candidate> = []
-    for x in move possibles(offre, identite, dans, p) {
+    for x in move possibles(offre, identite, dans, p, place(c, d, p)) {
         let aucune = true
         for f in x.fonctions { if f { aucune = false } }
         if !aucune { candidates.push(move x) }
@@ -98,7 +106,7 @@ pub fn classer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.c
         dans.insert(mtg.catalogue.cle(carte.nom), true)
         if !carte.est_terrain() { servis.push(mtg.theme.servis(carte, p.themes)) }
     }
-    let candidates = possibles(offre, identite, dans, p)
+    let candidates = possibles(offre, identite, dans, p, place(c, d, p))
     let poids: Map<str, f64> = Map.new()
     for t in p.themes {
         let ailleurs: u64 = 0
@@ -132,11 +140,16 @@ priv fn candidate(x: mtg.carte.Carte, rang: i64, p: Preferences) -> Candidate {
 /// Sort qu'on peut proposer : il a les couleurs du deck, et n'y est pas.
 struct Candidate { nom: str, types: str, rang: f64, fonctions: [bool; 4], themes: Vec<str> }
 
-priv fn possibles(offre: Vec<mtg.carte.Carte>, identite: str, dans: Map<str, bool>, p: Preferences) -> Vec<Candidate> {
+/// Vrai s'il reste de la place pour un Game Changer. Sans bracket, aucun n'est proposé : c'est un choix délibéré.
+priv fn place(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, p: Preferences) -> bool {
+    p.limites.bracket > 0 && mtg.analyse.game_changers(c, d).len() < mtg.analyse.permis(p.limites.bracket)
+}
+
+priv fn possibles(offre: Vec<mtg.carte.Carte>, identite: str, dans: Map<str, bool>, p: Preferences, game_changers: bool) -> Vec<Candidate> {
     let out: Vec<Candidate> = []
     for x in offre {
         let .Some(rang) = x.rang else { continue }
-        if !x.legale || x.game_changer || x.est_terrain() { continue }
+        if !x.legale || (x.game_changer && !game_changers) || x.est_terrain() || x.mv < p.limites.mv_min || x.mv > p.limites.mv_max { continue }
         if hors(x, identite) { continue }
         let cle = mtg.catalogue.cle(x.nom)
         if dans.contains(cle) || p.bannies.contains(cle) { continue }
@@ -173,7 +186,7 @@ priv fn ajouter(mut r: Resultat, candidates: Vec<Candidate>, poids: Map<str, f64
     let rien = true
     for k in 0..mtg.fonction.NOMBRE {
         r.ajouts.push([])
-        if r.etats[k].n < r.etats[k].min { manque[k] = true; rien = false }
+        if !r.etats[k].ignoree && r.etats[k].n < r.etats[k].min { manque[k] = true; rien = false }
     }
     if rien { return }
     let retenus: Vec<(f64, Ajout)> = []
@@ -219,7 +232,7 @@ priv fn retirer(
         let aucune = true
         let trop = true
         for k in 0..mtg.fonction.NOMBRE {
-            if f[k] { aucune = false; if reste[k] <= r.etats[k].max { trop = false } }
+            if f[k] && !r.etats[k].ignoree { aucune = false; if reste[k] <= r.etats[k].max { trop = false } }
         }
         if aucune || !trop { continue }
         for k in 0..mtg.fonction.NOMBRE { if f[k] { reste[k] -= 1 } }
@@ -238,7 +251,7 @@ pub fn Resultat.texte(r: Resultat) -> str {
     let out = "Fonctions, commandants compris\n"
     for k in 0..mtg.fonction.NOMBRE {
         let e: view Etat = r.etats[k]
-        let avis = if e.n < e.min { "manque ${e.min - e.n}" } else if e.n > e.max { "${e.n - e.max} de trop" } else { "bien" }
+        let avis = if e.ignoree { "ignorée" } else if e.n < e.min { "manque ${e.min - e.n}" } else if e.n > e.max { "${e.n - e.max} de trop" } else { "bien" }
         out.push("  ${mtg.fonction.NOMS[k]} : ${e.n} (${e.min} à ${e.max}), $avis ; au moins une au tour ${e.tour} : ${(e.chance * 100.0).round().to_u64()} %\n")
         if !e.cartes.is_empty() { out.push("    ${std.text.join(e.cartes, " ; ")}\n") }
     }

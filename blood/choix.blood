@@ -60,7 +60,23 @@ priv fn noms(deck: str, sorte: str) -> Vec<str> needs { sql.Db } fails { sql.Err
 pub fn preferences(deck: str, r: mtg.reglages.Reglages) -> mtg.equilibre.Preferences needs { sql.Db } fails { sql.Error } {
     let types: Vec<str> = []
     for i in 1..r.options.len() { if r.options[i - 1] == "--favoriser-type" { types.push(r.options[i].clone()) } }
-    mtg.equilibre.Preferences { bannies: noms(deck, "suggestion_bannie")?, coeur: noms(deck, "coeur")?, types, themes: mtg.theme.du_deck(r) }
+    mtg.equilibre.Preferences { bannies: noms(deck, "suggestion_bannie")?, coeur: noms(deck, "coeur")?, types, themes: mtg.theme.du_deck(r), limites: limites(r.options) }
+}
+
+/// Limites lues dans les options d'un deck ; `saisie` a vérifié leurs valeurs.
+pub fn limites(options: Vec<str>) -> mtg.equilibre.Limites {
+    let l = mtg.equilibre.sans_limite()
+    for i in 1..options.len() {
+        let v = options[i].clone()
+        match options[i - 1] {
+            "--sans-fonction" => for k in 0..mtg.fonction.NOMBRE { if mtg.fonction.CLES[k] == v { l.ignorees[k] = true } },
+            "--cout-min" => l.mv_min = std.num.parse_f64(v) catch { Malformed { .. } => l.mv_min },
+            "--cout-max" => l.mv_max = std.num.parse_f64(v) catch { Malformed { .. } => l.mv_max },
+            "--bracket" => for b in 1..6u64 { if v == "$b" { l.bracket = b } },
+            _ => {},
+        }
+    }
+    l
 }
 
 pub const FAMILLES: [(str, str); 6] = [

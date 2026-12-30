@@ -432,6 +432,7 @@ function effetTerrain(e) {
 }
 
 function avis(f) {
+  if (f.ignoree) return "ignorée";
   if (f.n < f.min) return `manque ${f.min - f.n}`;
   if (f.n > f.max) return `${f.n - f.max} de trop`;
   return "bien";
@@ -442,7 +443,7 @@ function fonction(f) {
   const nom = el("th", f.nom);
   nom.scope = "row";
   nom.title = f.cartes.join(", ");
-  tr.append(nom, el("td", f.n), el("td", `${f.min} à ${f.max}`), el("td", avis(f), f.n < f.min || f.n > f.max ? "ecart" : ""), el("td", `${pourcent(f.chance, 0)} au tour ${f.tour}`));
+  tr.append(nom, el("td", f.n), el("td", f.ignoree ? "" : `${f.min} à ${f.max}`), el("td", avis(f), !f.ignoree && (f.n < f.min || f.n > f.max) ? "ecart" : ""), el("td", `${pourcent(f.chance, 0)} au tour ${f.tour}`));
   return tr;
 }
 
@@ -549,6 +550,7 @@ function deck(d, vue) {
   const a = copie("modele-deck");
   a.querySelector(".nom").textContent = lisible(d.nom);
   a.querySelector(".resume").textContent = d.liste ? `${d.total} cartes, commandant compris` : "Aucune liste";
+  if (d.game_changers.length) a.querySelector(".resume").textContent += ` ; ${d.game_changers.length} Game Changer${d.game_changers.length > 1 ? "s" : ""} (${d.game_changers.join(", ")}) : bracket ${d.bracket} au moins`;
   const lien = d.adresses.find((x) => x.sorte === "moxfield");
   a.querySelector(".moxfield").hidden = !lien;
   if (lien) a.querySelector(".moxfield a").href = lien.url;

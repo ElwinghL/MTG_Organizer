@@ -69,7 +69,7 @@ test "cent cartes légales, dans les couleurs, avec les cartes imposées" {
         for n in ["Autre 59", "Forte", "Tour"] { assert g.liste.contains("1 $n\n") }
         assert g.liste.starts_with("1 Chef\n") && !g.liste.contains("Island") && g.bilan.contains("Game Changers imposés : Forte")
         // fonctions à leur minimum, sans dépasser le maximum, et le reste pour les ours
-        let e = mtg.equilibre.equilibrer(g.c, g.d, [], mtg.equilibre.Preferences { bannies: [], coeur: [], types: [], themes: mtg.theme.du_deck(ours()) })
+        let e = mtg.equilibre.equilibrer(g.c, g.d, [], mtg.equilibre.Preferences { limites: mtg.equilibre.sans_limite(), bannies: [], coeur: [], types: [], themes: mtg.theme.du_deck(ours()) })
         for k in 0..mtg.fonction.NOMBRE { assert e.etats[k].n >= e.etats[k].min && e.etats[k].n <= e.etats[k].max }
         assert e.themes[0].1 >= 30
     }
@@ -134,7 +134,7 @@ fn paires() needs { std.r#test.Asserts } {
 }
 
 test "peu de changelins tant que le type a ses propres cartes" {
-    let p = mtg.equilibre.Preferences { bannies: [], coeur: [], types: [], themes: mtg.theme.du_deck(ours()) }
+    let p = mtg.equilibre.Preferences { limites: mtg.equilibre.sans_limite(), bannies: [], coeur: [], types: [], themes: mtg.theme.du_deck(ours()) }
     let xs = offre()
     let chef = prendre_dans(xs, "Chef")
     let changelins: Vec<mtg.carte.Carte> = []
@@ -182,7 +182,7 @@ test "terrains de base répartis selon les coûts" {
 }
 
 test "trop peu de cartes : le programme le dit" {
-    let p = mtg.equilibre.Preferences { bannies: [], coeur: [], types: [], themes: [] }
+    let p = mtg.equilibre.Preferences { limites: mtg.equilibre.sans_limite(), bannies: [], coeur: [], types: [], themes: [] }
     let xs = offre()
     let r = try { let _ = choisir([prendre_dans(xs, "Chef")], [], [prendre_dans(xs, "Ours 1")], p, 99)?; "" } catch { Refus { raison } => raison.clone() }
     assert r.contains("Pas assez de cartes possibles : 1 sorts")

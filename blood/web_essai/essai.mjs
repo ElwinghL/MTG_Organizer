@@ -188,6 +188,12 @@ async function essayer(adresse, p) {
   await clic(".reglages .etiquette button[aria-label*=Moxfield]");
   await voir("lien Moxfield retiré", `document.querySelector(".moxfield").hidden && ${absent(".reglages .etiquette", "Moxfield")}`);
 
+  for (const o of ["bracket 9", "sans-fonction pioche"]) {
+    await ecrire(".option [name=option]", o);
+    await clic(".option button");
+    await voir(`option « ${o} »`, o === "bracket 9" ? `etat.textContent.includes("Option refusée")` : present(".reglages .etiquette", o));
+  }
+
   // --- liste
   await clic(".rayon:nth-child(2) .modifier");
   await clic("#fenetre .voir");
@@ -220,6 +226,7 @@ async function essayer(adresse, p) {
 
   // --- propositions
   await aller("#Essai_Ours/propositions");
+  await voir("fonction ignorée", present(".fonctions tbody tr", "ignorée"));
   await voir("propositions calculées", `document.querySelectorAll(".fonctions tbody tr").length > 3 && document.querySelector(".chances").textContent.includes("%")`);
   await clic(".ajouts .modifier", "");
   await clic("#fenetre .cases button", "ne plus proposer");

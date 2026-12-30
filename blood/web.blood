@@ -35,6 +35,9 @@ struct Fiche {
     inconnues: Vec<str>,
     /// Cartes en trop, interdites ou hors des couleurs : signalées, jamais refusées.
     alertes: Vec<str>,
+    game_changers: Vec<str>,
+    /// Le plus bas que permettent ses Game Changers.
+    bracket: u64,
     commandants: Vec<str>, buts: Vec<str>, options: Vec<str>, planchers: Vec<Plancher>, choix: Vec<Choix>,
     presentation: str,
     /// Commentaires sur des cartes sorties de la liste.
@@ -85,7 +88,7 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
     let c = mtg.base.charger(voulues)?
     let f = Fiche {
         nom: deck.clone(), liste: presente, total: if presente { compter(r.commandant, lignes)? } else { 0 }, cartes: [],
-        inconnues: [], alertes: [], commandants: r.commandant.clone(), buts: [], options: [], choix: [],
+        inconnues: [], alertes: [], game_changers: [], bracket: 0, commandants: r.commandant.clone(), buts: [], options: [], choix: [],
         planchers: sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck ORDER BY terrain".query_as<Plancher>()?,
         presentation: propos.presentation.clone(), remarques: [], adresses: [], tts: mtg.tts.Export { liste: "", exclues: [] },
     }
@@ -110,7 +113,12 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
         let d = mtg.analyse.relier(c, mtg.deck.Liste { lignes: lignes.clone(), ignorees: [] }, r.commandant) catch {
             mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] }
         }
-        for a in mtg.analyse.analyser(c, d, 0).alertes { if !a.carte.is_empty() { f.alertes.push("${a.carte} : ${a.raison}") } }
+        let b = mtg.analyse.analyser(c, d, 0)
+        for a in b.alertes { if !a.carte.is_empty() { f.alertes.push("${a.carte} : ${a.raison}") } }
+        let hors = mtg.analyse.hors_bracket(mtg.choix.limites(r.options).bracket, b.game_changers.len())
+        if !hors.is_empty() { f.alertes.push(hors) }
+        f.bracket = mtg.analyse.bracket_au_moins(b.game_changers.len())
+        f.game_changers = b.game_changers.clone()
     }
     for m in propos.commentaires {
         let i = c.cherche(m.carte)

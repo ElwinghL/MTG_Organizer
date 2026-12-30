@@ -63,6 +63,30 @@ pub struct Bilan {
     pub game_changers: Vec<str>,
 }
 
+/// Game Changers d'un deck, commandants compris.
+pub fn game_changers(c: mtg.catalogue.Catalogue, d: Deck) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in d.commandants { if c.cartes[i].game_changer { out.push(c.cartes[i].nom.clone()) } }
+    for p in d.cartes { if c.cartes[p.carte].game_changer { out.push(c.cartes[p.carte].nom.clone()) } }
+    out
+}
+
+/// Game Changers permis dans un bracket, selon Wizards of the Coast.
+pub fn permis(bracket: u64) -> u64 { if bracket < 3 { 0 } else if bracket == 3 { 3 } else { std.u64.MAX } }
+
+/// Bracket le plus bas que permettent `n` Game Changers. Les autres critères (combos à deux cartes, tours en plus,
+/// destruction de terrains) ne sont pas lus : le vrai bracket peut être plus haut.
+pub fn bracket_au_moins(n: u64) -> u64 {
+    for b in 1..5u64 { if n <= permis(b) { return b } }
+    5
+}
+
+/// Vide si le bracket voulu n'est pas dit (0), ou s'il est tenu.
+pub fn hors_bracket(bracket: u64, n: u64) -> str {
+    if bracket == 0 || n <= permis(bracket) { return "" }
+    "$n Game Changers : ${permis(bracket)} au plus en bracket $bracket"
+}
+
 /// Écart aux règles, signalé sans rien refuser. `carte` vide : le deck entier.
 @derive(Eq, Show)
 pub struct Alerte { pub carte: str, pub raison: str }
@@ -84,7 +108,7 @@ priv fn maximum(c: mtg.carte.Carte) -> u64 {
 pub fn analyser(c: mtg.catalogue.Catalogue, d: Deck, taille: u64) -> Bilan {
     let b = Bilan {
         taille: 0, terrains: 0, autres_mana: 0, courbe: [0; 8], sources: [0; 5], symboles: [0; 5], mv_total: 0.0,
-        sorts: [], alertes: [], game_changers: [],
+        sorts: [], alertes: [], game_changers: game_changers(c, d),
     }
     let identite = ""
     for i in d.commandants { identite.push(c.cartes[i].identite) }
@@ -97,7 +121,6 @@ pub fn analyser(c: mtg.catalogue.Catalogue, d: Deck, taille: u64) -> Bilan {
         let permis = maximum(x)
         if total > permis { b.alertes.push(Alerte { carte: x.nom.clone(), raison: "$total exemplaires, $permis au plus" }) }
         if !x.legale { b.alertes.push(Alerte { carte: x.nom.clone(), raison: "interdite en Commander" }) }
-        if x.game_changer { b.game_changers.push(x.nom.clone()) }
         if d.commandants.len() > 0 {
             for w in COULEURS {
                 if x.identite.contains(w) && !identite.contains(w) {
@@ -172,7 +195,7 @@ pub fn Bilan.texte(b: Bilan) -> str {
     }
     if n == 0 { out.push("  aucun sous 90 %\n") }
     if b.game_changers.len() > 0 {
-        out.push("\nGame Changers (${b.game_changers.len()}) : ${std.text.join(b.game_changers, ", ")}\n")
+        out.push("\nGame Changers (${b.game_changers.len()}) : ${std.text.join(b.game_changers, ", ")}, donc bracket ${bracket_au_moins(b.game_changers.len())} au moins\n")
     }
     if b.alertes.len() > 0 {
         out.push("\nÀ vérifier\n")

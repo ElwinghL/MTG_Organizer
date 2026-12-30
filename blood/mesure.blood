@@ -48,7 +48,7 @@ pub struct Place { pub nom: str, pub theme: bool, pub place: u64, pub rang: u64 
 /// Chaque sort du deck, caché à son tour. Une carte que la recherche ne propose jamais (Game Changer, bannie des
 /// propositions, sans rang) n'a pas de place.
 pub fn places(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.carte.Carte>, p: mtg.equilibre.Preferences) -> Vec<Place> {
-    let sans = mtg.equilibre.Preferences { bannies: p.bannies.clone(), coeur: [], types: [], themes: [] }
+    let sans = mtg.equilibre.Preferences { limites: p.limites, bannies: p.bannies.clone(), coeur: [], types: [], themes: [] }
     let out: Vec<Place> = []
     for cachee in d.cartes {
         let x: view mtg.carte.Carte = c.cartes[cachee.carte]

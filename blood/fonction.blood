@@ -3,6 +3,8 @@ namespace mtg.fonction
 
 pub const NOMBRE: u64 = 4
 pub const NOMS: [str; 4] = ["Ramp", "Pioche", "Removal ciblé", "Balayage"]
+/// Comme l'utilisateur les écrit dans une option.
+pub const CLES: [str; 4] = ["ramp", "pioche", "removal", "balayage"]
 
 /// Morceaux de `s` qui suivent chaque `verbe`, coupés à la première virgule.
 priv fn apres(s: str, verbe: str) -> Vec<str> {

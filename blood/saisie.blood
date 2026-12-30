@@ -447,8 +447,8 @@ priv fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str
     let i: u64 = 0
     while i < avant.len() {
         let v = if i + 1 < avant.len() && !avant[i + 1].starts_with("--") { avant[i + 1].clone() } else { "" }
-        // seule favoriser-type peut être là plusieurs fois, une par type
-        let meme = avant[i] == o && (nom != "favoriser-type" || v == valeur)
+        // ces deux-là peuvent être plusieurs, une par valeur
+        let meme = avant[i] == o && ((nom != "favoriser-type" && nom != "sans-fonction") || v == valeur)
         if meme { trouvee = true } else { out.push(avant[i].clone()); if !v.is_empty() { out.push(v.clone()) } }
         i += if v.is_empty() { 1 } else { 2 }
     }
@@ -457,18 +457,23 @@ priv fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str
         return out
     }
     let famille = false
-    let noms = "favoriser-type <type>, sans-basiques, bilands-engages [prix]"
+    let noms = "favoriser-type <type>, sans-fonction <${std.text.join(mtg.fonction.CLES.to_vec(), "|")}>, cout-min <n>, cout-max <n>, bracket <1 à 5>, sans-basiques, bilands-engages [prix]"
     for (f, _) in mtg.choix.FAMILLES { if f == o { famille = true }; noms.push(", ${f[2..f.len()]}") }
     let prix = std.num.parse_f64(valeur) catch { Malformed { .. } => -1.0 }
     let bonne = match nom {
         "favoriser-type" => contient(TYPES, valeur),
         "bilands-engages" => valeur.is_empty() || prix >= 0.0,
+        "sans-fonction" => mtg.fonction.CLES.to_vec().contains(valeur),
+        "cout-min" | "cout-max" => prix >= 0.0,
+        "bracket" => ["1", "2", "3", "4", "5"].to_vec().contains(valeur),
         "sans-basiques" => valeur.is_empty(),
         _ => famille && valeur.is_empty(),
     }
     if !bonne { fail Refus { raison: "Option refusée : ${"$nom $valeur".trim()}. Possibles : $noms." } }
     out.push(o)
     if !valeur.is_empty() { out.push(valeur.clone()) }
+    let l = mtg.choix.limites(out)
+    if l.mv_min > l.mv_max { fail Refus { raison: "Option refusée : $nom $valeur. Le coût minimum dépasserait le maximum." } }
     out
 }
 

@@ -170,6 +170,13 @@ test "régler un deck, puis tout retirer" {
         assert k.famille == "Gate" && k.prix_max == .Some(2.5) && k.planchers.lookup("forest") == .Some(4)
         assert mtg.choix.preferences("D", r)?.types == ["instant", "artifact"]
         assert mtg.vue.deck("D")?.contains("Options : favoriser-type instant favoriser-type artifact gate bilands-engages 2.5")
+        let sans_limites = mtg.sauvegarde.exporter()?
+        for (nom, valeur) in [("sans-fonction", "pioche"), ("sans-fonction", "ramp"), ("cout-max", "5"), ("cout-min", "2"), ("bracket", "2"), ("bracket", "4")] { ok(regle(false, opt(nom, valeur)))? }
+        let l = mtg.choix.limites(mtg.reglages.lire("D")?.options)
+        assert l.ignorees == [true, true, false, false] && l.mv_min == 2.0 && l.mv_max == 5.0 && l.bracket == 4
+        for (nom, valeur) in [("sans-fonction", "terrain"), ("cout-min", "6"), ("cout-max", ""), ("cout-max", "-1"), ("bracket", "6"), ("bracket", "")] { assert refus(regle(false, opt(nom, valeur)))?.contains("Option refusée") }
+        for (nom, valeur) in [("sans-fonction", "pioche"), ("sans-fonction", "ramp"), ("cout-max", "5"), ("cout-min", "2"), ("bracket", "4")] { ok(regle(true, opt(nom, valeur)))? }
+        assert mtg.sauvegarde.exporter()? == sans_limites
         assert refus(regle(false, opt("gates", "")))?.contains("Possibles")
         assert refus(regle(false, opt("gate", "3")))?.contains("Possibles")
         assert refus(regle(false, opt("bilands-engages", "cher")))?.contains("Possibles")

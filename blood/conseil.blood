@@ -24,7 +24,7 @@ pub struct Proposition { pub carte: Vignette, pub fonctions: Vec<str>, pub theme
 
 @derive(std.Json)
 pub struct Fonction {
-    pub nom: str, pub n: u64, pub min: u64, pub max: u64, pub tour: u64, pub chance: f64,
+    pub nom: str, pub ignoree: bool, pub n: u64, pub min: u64, pub max: u64, pub tour: u64, pub chance: f64,
     pub cartes: Vec<str>, pub ajouts: Vec<Proposition>,
 }
 
@@ -110,7 +110,7 @@ pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
     for i in 0..mtg.fonction.NOMBRE {
         let s: view mtg.equilibre.Etat = e.etats[i]
         k.fonctions.push(Fonction {
-            nom: mtg.fonction.NOMS[i].clone(), n: s.n, min: s.min, max: s.max, tour: s.tour, chance: s.chance,
+            nom: mtg.fonction.NOMS[i].clone(), ignoree: s.ignoree, n: s.n, min: s.min, max: s.max, tour: s.tour, chance: s.chance,
             cartes: s.cartes.clone(), ajouts: propositions(e.ajouts[i])?,
         })
     }

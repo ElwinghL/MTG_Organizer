@@ -583,13 +583,21 @@ fn relier(nom: str, l: mtg.deck.Liste, r: mtg.reglages.Reglages, commandants: Ve
     .Some(Prepare { nom: nom.clone(), l: l.clone(), c, d, r: r.clone() })
 }
 
+/// Analyse d'un deck, avec le bracket voulu s'il est dépassé.
+fn bilan(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, taille: u64, options: Vec<str>) -> mtg.analyse.Bilan {
+    let b = mtg.analyse.analyser(c, d, taille)
+    let hors = mtg.analyse.hors_bracket(mtg.choix.limites(options).bracket, b.game_changers.len())
+    if !hors.is_empty() { b.alertes.push(mtg.analyse.Alerte { carte: "", raison: hors }) }
+    b
+}
+
 fn deck(liste: str, commandant: Option<str>, taille: Option<u64>) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { std.sys.IoError, sql.Error } {
     let .Some(p) = preparer(liste, commandant)? else { return 1 }
     for b in p.r.buts { std.sys.Stdio.write_out("But : ${b.sorte} ${b.nom}\n")? }
     let n = p.d.commandants.len()
-    std.sys.Stdio.write_out(mtg.analyse.analyser(p.c, p.d, std.num.max(taille ?? 100, n) - n).texte())?
+    std.sys.Stdio.write_out(bilan(p.c, p.d, std.num.max(taille ?? 100, n) - n, p.r.options).texte())?
     0
 }
 
@@ -746,7 +754,7 @@ fn chaine(sortie: str, max: u64) -> u8
         let compte = if total == 100 { "100 cartes" } else { "$total cartes (attention : 100 attendues, commandant compris)" }
         fichiers.push(mtg.ecriture.Note {
             chemin: "Rapports/${p.nom}.txt",
-            texte: "${p.nom} : $compte\n\nTERRAINS (échanges déjà faits dans la liste)\n${t.texte()}\nANALYSE\n${mtg.analyse.analyser(q.c, q.d, taille).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n",
+            texte: "${p.nom} : $compte\n\nTERRAINS (échanges déjà faits dans la liste)\n${t.texte()}\nANALYSE\n${bilan(q.c, q.d, taille, q.r.options).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n",
         })
         bilans.push("${p.nom} : $compte, ${t.echanges.len()} échange(s) de terrains\n")
         let propos = mtg.propos.lire(p.nom)?
