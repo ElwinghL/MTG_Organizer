@@ -222,8 +222,7 @@ enum Commande {
         @cli.Command(positional: true) numero: Option<str>,
         @cli.Command(long: "retirer") retirer: bool,
     },
-    /// Pour chaque liste de la base : applique les échanges de terrains, choisit les impressions, écrit la liste, un
-    /// rapport et le vault. La base ne change pas, ni les fichiers des decks laissés de côté.
+    /// Refait tous les decks dans un dossier : liste aux meilleurs terrains et impressions, rapport, vault ; la base ne change pas
     Chaine {
         @cli.Command(positional: true) base: str,
         /// Dossier écrit : Listes, Rapports et Vault
@@ -235,7 +234,7 @@ enum Commande {
         /// Ne refait pas ce deck ; répétable
         @cli.Command(long: "sauf") sauf: Vec<str>,
     },
-    /// Ouvre l'interface dans le navigateur, sur ce PC seulement ; Ctrl+C l'arrête
+    /// Sert l'interface, à ouvrir dans un navigateur de ce PC ; Ctrl+C l'arrête
     Web {
         @cli.Command(positional: true) base: str,
         @cli.Command(long: "port") port: u16 = 8790,
