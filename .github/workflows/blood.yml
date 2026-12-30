@@ -50,6 +50,10 @@ jobs:
       - name: Installation, comme dans README.md
         working-directory: blood
         run: sh installer.sh "$RUNNER_TEMP/installe"
+      - name: Pertes de données
+        working-directory: blood
+        timeout-minutes: 3
+        run: node essais/pertes.mjs "$RUNNER_TEMP/installe/mtg"
       - name: Page dans Chrome
         working-directory: blood
         # Node 22 et Chrome sont déjà dans l'image ; le journal affiche leur version.

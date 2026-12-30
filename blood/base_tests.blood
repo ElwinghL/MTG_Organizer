@@ -7,6 +7,16 @@ fn carte(nom: str, alias: Vec<str>) -> mtg.carte.Carte {
     }
 }
 
+@derive(sql.Row, Copy)
+struct Synchro { synchronous: i64 }
+
+test "un changement enregistré survit à une coupure de courant : écriture complète demandée" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        migrer()?
+        assert sql"PRAGMA synchronous".query_as<Synchro>()?[0].synchronous == 2
+    }
+}
+
 test "cartes retrouvées par nom ou alias, remplacées sans reste" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         migrer()?

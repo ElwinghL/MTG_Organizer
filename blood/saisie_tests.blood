@@ -54,7 +54,7 @@ test "commenter, retirer, et revenir à la sauvegarde d'avant" {
         modifier("/b.db", .RetirerCommentaire { deck: "D", carte: "Bojuka Bog", numero: 1 })?
         modifier("/b.db", commentaire("Bojuka Bog", "quatre"))?
         assert commentaires("D", "Bojuka Bog")?.1.len() == 2
-        modifier("/b.db", .Restaurer { texte, remplacer: true })?
+        modifier("/b.db", .Restaurer { texte, dossier: "/b.db.sauvegardes", sans_images: false, remplacer: true })?
         assert mtg.sauvegarde.exporter()? == avant
     }
 }
@@ -69,9 +69,9 @@ test "une saisie refusée ne change rien" {
         assert refus(commentaire("Forest", " "))?.contains("vide")
         assert refus(.RetirerCommentaire { deck: "D", carte: "Forest", numero: 2 })?.contains("n° 2")
         assert refus(.Importer { donnees: donnees(), remplacer: false })?.contains("--remplacer")
-        assert refus(.Restaurer { texte: avant.clone(), remplacer: false })?.contains("--remplacer")
+        assert refus(.Restaurer { texte: avant.clone(), dossier: "/", sans_images: false, remplacer: false })?.contains("--remplacer")
         // celle-ci échoue après avoir tout effacé et déjà repris des lignes
-        assert refus(.Restaurer { texte: avant[0..avant.len() - 20].clone(), remplacer: true })?.contains("illisible")
+        assert refus(.Restaurer { texte: avant[0..avant.len() - 20].clone(), dossier: "/", sans_images: false, remplacer: true })?.contains("empreinte")
         assert mtg.sauvegarde.exporter()? == avant
         modifier("/b.db", .Importer { donnees: donnees(), remplacer: true })?
         assert commentaires("Neuf", "Forest")?.1.is_empty()
@@ -254,8 +254,8 @@ test "une carte maison retirée rend son nom à la vraie carte" {
         assert mtg.sauvegarde.exporter()? == avant
         assert refus(.RetirerCarte { nom: "Forest" })?.contains("Aucune carte maison")
         // mêmes règles quand une reprise ou une importation remplace les cartes maison
-        ok(.Restaurer { texte: avec, remplacer: true })?
-        ok(.Restaurer { texte: avant, remplacer: true })?
+        ok(.Restaurer { texte: avec, dossier: "/", sans_images: false, remplacer: true })?
+        ok(.Restaurer { texte: avant, dossier: "/", sans_images: false, remplacer: true })?
         assert mtg.base.charger(["forest"])?.cartes[0].texte.is_empty()
         ok(.AjouterCarte { carte: maison, image: .None })?
         ok(.ImporterListes { listes: [mtg.liste.comprendre("D", "1 Forest")?], remplacer: false })?
@@ -337,7 +337,7 @@ test "supprimer un deck : rien n'en reste, les autres decks et la sauvegarde son
         let derniere = ""
         for f in std.sys.Fs.list("/b.db.sauvegardes")? { if f.name > derniere { derniere = f.name.clone() } }
         let texte = std.sys.Fs.read_text(std.path.join("/b.db.sauvegardes", derniere))?
-        ok(.Restaurer { texte, remplacer: true })?
+        ok(.Restaurer { texte, dossier: "/b.db.sauvegardes", sans_images: false, remplacer: true })?
         assert mtg.sauvegarde.exporter()? == avant
     }
 }

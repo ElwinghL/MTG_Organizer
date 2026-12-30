@@ -69,7 +69,19 @@ Chaque modification est précédée d'une sauvegarde dans `donnees/mtg.db.sauveg
 
 `--remplacer` accepte de remplacer les données actuelles ; elles sont sauvegardées avant, elles aussi.
 
-Les images des cartes maison ne sont pas dans ces sauvegardes. Pour tout garder, copie aussi le dossier `donnees/`, l'interface arrêtée.
+Les images des cartes maison sont dans le dossier `images/`, à côté des sauvegardes : si tu copies une sauvegarde ailleurs, copie-le avec elle. Si des images manquent, `restaurer` le dit et ne change rien ; `--sans-images` reprend le reste.
+
+### Base perdue ou abîmée
+
+L'interface arrêtée, mets tout le dossier de côté, puis refais la base avec la sauvegarde la plus récente (le nom des fichiers contient la date) :
+
+```sh
+mv donnees donnees-abimees
+./mtg restaurer donnees/mtg.db donnees-abimees/mtg.db.sauvegardes/<fichier>
+./mtg telecharger donnees/mtg.db
+```
+
+Une sauvegarde est écrite avant chaque modification : la toute dernière modification n'y est donc pas. Pour ne rien perdre si le disque lâche, écris de temps en temps une sauvegarde sur un autre disque : `./mtg sauvegarder donnees/mtg.db <dossier>`.
 
 ## Limites
 

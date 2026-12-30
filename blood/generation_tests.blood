@@ -88,14 +88,14 @@ test "même deck sur deux bases chargées séparément, même après une sauvega
         assert !premier.contains("1 Ours 0\n") && !premier.contains("1 Roche 1\n")
         sauvegarde = mtg.sauvegarde.exporter()?
     }
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         mtg.base.migrer()?
         // le fichier de Scryfall n'a pas d'ordre garanti
         let envers: Vec<mtg.carte.Carte> = []
         let tous = offre()
         for i in 0..tous.len() { envers.push(tous[tous.len() - 1 - i].clone()) }
         mtg.base.remplacer(.Scryfall, envers)?
-        let _ = mtg.sauvegarde.restaurer(sauvegarde)?
+        let _ = mtg.sauvegarde.restaurer(sauvegarde, "/", false)?
         assert generer(["Colère"])?.liste == premier
     }
 }

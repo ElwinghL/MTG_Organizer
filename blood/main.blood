@@ -109,16 +109,18 @@ enum Commande {
         /// Dossier du vault, créé s'il manque
         @cli.Command(positional: true) sortie: str,
     },
-    /// Écrit les données de l'utilisateur (réglages, choix, cartes maison sans leurs images, commentaires) dans un nouveau fichier daté
+    /// Écrit les données de l'utilisateur (réglages, choix, cartes maison, commentaires) dans un nouveau fichier daté ; les images des cartes maison vont à côté, dans « images »
     Sauvegarder {
         @cli.Command(positional: true) base: str,
         /// Dossier de la sauvegarde, créé s'il manque
         @cli.Command(positional: true) dossier: str,
     },
-    /// Reprend une sauvegarde ; crée la base si elle manque. Images des cartes maison absentes de la sauvegarde : dans une base neuve, lancer d'abord « mtg importer »
+    /// Reprend une sauvegarde ; crée la base si elle manque. Les images des cartes maison sont lues dans le dossier « images » à côté du fichier
     Restaurer {
         @cli.Command(positional: true) base: str,
         @cli.Command(positional: true) fichier: str,
+        /// Reprend le reste si des images de cartes maison manquent
+        @cli.Command(long: "sans-images") sans_images: bool,
         /// Accepte de remplacer les données déjà dans la base ; elles sont sauvegardées avant
         @cli.Command(long: "remplacer") remplacer: bool,
     },
@@ -417,16 +419,18 @@ fn importer(base: str, projet: str, remplacer: bool) -> u8
 fn sauvegarder(dossier: str) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db } fails { mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
     // une transaction : toutes les tables au même instant
-    let texte = sql.tx(|mut tx: sql.Tx| -> str { provide { sql.InTx(tx.id()) } { mtg.sauvegarde.exporter()? } })?
-    let chemin = mtg.sauvegarde.ecrire(dossier, texte)?
+    let chemin = sql.tx(|mut tx: sql.Tx| -> str { provide { sql.InTx(tx.id()) } { mtg.sauvegarde.sauvegarder(dossier)? } })?
     std.sys.Stdio.write_out("$chemin\n")?
     0
 }
 
-fn restaurer(base: str, fichier: str, remplacer: bool) -> u8
+priv fn restaurer(base: str, fichier: str, sans_images: bool, remplacer: bool) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db }
     fails { mtg.saisie.Refus, mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
-    mtg.saisie.modifier(base, .Restaurer { texte: std.sys.Fs.read_text(fichier)?, remplacer })?
+    let texte = std.sys.Fs.read_text(fichier) catch {
+        std.Malformed => fail mtg.sauvegarde.Refus { raison: "$fichier est abîmé, ou n'est pas une sauvegarde." }, _ => ?
+    }
+    mtg.saisie.modifier(base, .Restaurer { texte, dossier: std.path.parent(fichier) ?? ".", sans_images, remplacer })?
     std.sys.Stdio.write_out("Sauvegarde reprise\n")?
     0
 }
@@ -907,10 +911,10 @@ fn lancer(c: Commande) -> u8
                 sauvegarder(dossier)?
             }
         },
-        .Restaurer { base, fichier, remplacer } => {
+        .Restaurer { base, fichier, sans_images, remplacer } => {
             provide { sql.sqlite.Open(base, .{}) } {
                 mtg.base.migrer()?
-                restaurer(base, fichier, remplacer)?
+                restaurer(base, fichier, sans_images, remplacer)?
             }
         },
         .Commenter { base, deck, carte, texte, retirer } => {
@@ -1067,6 +1071,10 @@ pub fn main() -> u8 fails { http.RouteConflict, std.os.Errno, std.json.Bad, std.
             }
             sql.Error.Busy | sql.Error.Timeout => {
                 std.sys.Stdio.eprintln("Base occupée par un autre programme : réessayer.")
+                1
+            }
+            sql.Error.Connection | sql.Error.Internal => {
+                std.sys.Stdio.eprintln(mtg.base.ILLISIBLE)
                 1
             }
             _ => ?

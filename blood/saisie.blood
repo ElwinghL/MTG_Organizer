@@ -25,7 +25,8 @@ pub struct Importation {
 
 pub enum Action {
     Importer { donnees: Importation, remplacer: bool },
-    Restaurer { texte: str, remplacer: bool },
+    /// `dossier` : celui de la sauvegarde, qui a ses images ; `sans_images` : reprendre le reste si des images y manquent
+    Restaurer { texte: str, dossier: str, sans_images: bool, remplacer: bool },
     Commenter { deck: str, carte: str, texte: str },
     /// `numero` : place affichée par `mtg commenter`, à partir de 1
     RetirerCommentaire { deck: str, carte: str, numero: u64 },
@@ -107,12 +108,12 @@ pub fn dossier(base: str) -> str { "$base.sauvegardes" }
 pub fn modifier(base: str, a: Action)
     needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { Refus, mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
     sql.tx_write(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } {
-        if !mtg.sauvegarde.vide()? { let _ = mtg.sauvegarde.ecrire(dossier(base), mtg.sauvegarde.exporter()?)? }
+        if !mtg.sauvegarde.vide()? { let _ = mtg.sauvegarde.sauvegarder(dossier(base))? }
         appliquer(a)?
     } })?
 }
 
-priv fn appliquer(a: Action) needs { std.sys.Clock, sql.Db } fails { Refus, mtg.sauvegarde.Refus, sql.Error } {
+priv fn appliquer(a: Action) needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { Refus, mtg.sauvegarde.Refus, std.sys.IoError, sql.Error } {
     match a {
         .Importer { donnees: d, remplacer } => {
             if !remplacer && !mtg.sauvegarde.vide()? {
@@ -126,15 +127,15 @@ priv fn appliquer(a: Action) needs { std.sys.Clock, sql.Db } fails { Refus, mtg.
             let _ = sql"DELETE FROM lignes".exec()?
             mtg.reglages.remplacer(d.decks)?
             for x in d.chefs { let ls = mtg.liste.lire(x.deck)?; ls.push(x.ligne.clone()); mtg.liste.ecrire(x.deck, ls)? }
-            for x in d.images { mtg.maison.ranger_image(x.carte, x.png)? }
+            for x in d.images { mtg.maison.ranger_image(mtg.catalogue.cle(x.carte), x.png)? }
             for x in d.adresses { bonne(x)? }
             mtg.adresse.remplacer(d.adresses)?
             // complété, jamais remplacé : les choix faits dans cette version restent
             mtg.journal.ajouter(d.journal)?
         },
-        .Restaurer { texte, remplacer } => {
+        .Restaurer { texte, dossier: ici, sans_images, remplacer } => {
             if remplacer { mtg.sauvegarde.vider()? }
-            let _ = mtg.sauvegarde.restaurer(texte)?
+            let _ = mtg.sauvegarde.restaurer(texte, ici, sans_images)?
         },
         .Commenter { deck, carte, texte } => {
             if texte.trim().is_empty() { fail Refus { raison: "Commentaire vide." } }
@@ -221,7 +222,7 @@ priv fn appliquer(a: Action) needs { std.sys.Clock, sql.Db } fails { Refus, mtg.
         },
         .AjouterCarte { carte, image } => {
             mtg.base.ajouter_maison(carte)?
-            if image is .Some(png) { mtg.maison.ranger_image(carte.nom, png)? }
+            if image is .Some(png) { mtg.maison.ranger_image(mtg.catalogue.cle(carte.nom), png)? }
         },
         .RetirerCarte { nom } => {
             if !mtg.base.retirer_maison(nom)? { fail Refus { raison: "Aucune carte maison ne s'appelle $nom." } }

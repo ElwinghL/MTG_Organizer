@@ -1,8 +1,13 @@
 /// Base SQLite de l'outil : un seul fichier, une migration par évolution du schéma.
 namespace mtg.base
 
+/// SQLite ne dit pas lequel des trois.
+pub const ILLISIBLE: str = "La base ne peut pas être lue ou écrite : disque plein, accès refusé, ou fichier abîmé. Si elle est abîmée, voir « Sauvegardes » dans README.md."
+
 /// Ne jamais modifier une migration publiée (sa somme est vérifiée) : en ajouter une.
 pub fn migrer() needs { sql.Db } fails { sql.Error } {
+    // sinon une coupure de courant peut défaire les derniers changements enregistrés
+    let _ = sql.exec("PRAGMA synchronous = FULL", [])?
     let _ = sql.migrate([
         sql.Migration { version: 1, name: "cartes", up: """
 CREATE TABLE cartes(
@@ -101,7 +106,10 @@ CREATE TABLE journal(seance TEXT NOT NULL, rang INTEGER NOT NULL, date TEXT NOT 
 CREATE TABLE motifs(mot TEXT NOT NULL, edition TEXT NOT NULL, numero TEXT NOT NULL, PRIMARY KEY(mot, edition, numero)) WITHOUT ROWID;
 """ },
         sql.Migration { version: 16, name: "images_maison", up: "CREATE TABLE images_maison(cle TEXT NOT NULL PRIMARY KEY, png BLOB NOT NULL);" },
+        // à part : dans `images_maison`, la lire passerait par toute l'image
+        sql.Migration { version: 17, name: "empreintes_maison", up: "CREATE TABLE empreintes_maison(cle TEXT NOT NULL PRIMARY KEY, empreinte TEXT NOT NULL);" },
     ])?
+    mtg.maison.completer_empreintes()?
 }
 
 /// Origine d'une carte. Les identifiants des cartes maison sont négatifs : les deux séries ne se croisent jamais.

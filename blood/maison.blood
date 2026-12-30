@@ -101,10 +101,22 @@ pub fn image_de(fichier: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { Re
     .Some(png)
 }
 
-/// Les images ne sont pas dans les sauvegardes, écrites avant chaque changement : elles pèsent plusieurs Mo. Retirer une
-/// carte laisse donc la sienne, sans quoi restaurer ne la rendrait pas.
-pub fn ranger_image(nom: str, png: Vec<u8>) needs { sql.Db } fails { sql.Error } {
-    let _ = sql"INSERT OR REPLACE INTO images_maison VALUES(${mtg.catalogue.cle(nom)}, $png)".exec()?
+/// Retirer une carte laisse son image : une sauvegarde d'avant la version « mtg-blood 5 » ne la rendrait pas.
+pub fn ranger_image(cle: str, png: Vec<u8>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT OR REPLACE INTO images_maison VALUES($cle, $png)".exec()?
+    let _ = sql"INSERT OR REPLACE INTO empreintes_maison VALUES($cle, ${empreinte(png)})".exec()?
+}
+
+pub fn empreinte(png: [u8]) -> str { mtg.mtgjson.hexa(std.crypto.sha256(png)) }
+
+@derive(sql.Row)
+struct SansEmpreinte { cle: str }
+
+/// Images rangées avant que la base garde leur empreinte.
+pub fn completer_empreintes() needs { sql.Db } fails { sql.Error } {
+    for x in sql"SELECT cle FROM images_maison WHERE cle NOT IN (SELECT cle FROM empreintes_maison)".query_as<SansEmpreinte>()? {
+        if image(x.cle)? is .Some(png) { ranger_image(x.cle, png)? }
+    }
 }
 
 @derive(sql.Row)

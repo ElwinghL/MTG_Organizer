@@ -1,13 +1,14 @@
 /// Sauvegarde des données de l'utilisateur, en texte : une ligne JSON par ligne de table. Les cartes et impressions
-/// de Scryfall n'y sont pas, elles se retéléchargent ; les images des cartes maison non plus, trop lourdes : dans une base
-/// neuve, importer d'abord l'ancien projet, qui les a dans `custom/`, puis restaurer par-dessus.
+/// de Scryfall n'y sont pas, elles se retéléchargent. Une sauvegarde précède chaque changement et les images des cartes
+/// maison pèsent des dizaines de Mo : le texte n'a que leur empreinte, et chacune est écrite une seule fois, sous ce nom,
+/// dans `images/` à côté. La dernière ligne est l'empreinte du texte, pour voir un fichier abîmé.
 namespace mtg.sauvegarde
 
 @derive(Show)
 pub struct Refus { pub raison: str }
 
 /// Table, colonnes, lignes à garder (vide : toutes). Dans l'ordre des références : `decks` avant ses détails.
-pub const TABLES: [(str, str, str); 17] = [
+pub const TABLES: [(str, str, str); 18] = [
     ("decks", "nom", ""),
     ("deck_commandants", "deck,rang,nom", ""),
     ("deck_buts", "deck,rang,sorte,nom", ""),
@@ -26,11 +27,15 @@ pub const TABLES: [(str, str, str); 17] = [
     ("adresses", "deck,identite,sorte,url", ""),
     ("lignes", "deck,rang,quantite,carte,edition,numero", ""),
     ("journal", "seance,rang,date,deck,ecran,sens,carte,action,precochee", ""),
+    (IMAGES, "cle,empreinte", ""),
 ]
 
-const FORMAT: str = "mtg-blood 4"
+/// Tient lieu des images ; `vide` et `vider` la sautent : une sauvegarde sans images ne doit pas effacer celles de la base.
+const IMAGES: str = "empreintes_maison"
+
+const FORMAT: str = "mtg-blood 5"
 /// Formats lus, et combien de `TABLES` ils ont : une table nouvelle s'ajoute donc à la fin, avec un nouveau format.
-const FORMATS: [(str, u64); 4] = [("mtg-blood 1", 14), ("mtg-blood 2", 15), ("mtg-blood 3", 16), (FORMAT, 17)]
+const FORMATS: [(str, u64); 5] = [("mtg-blood 1", 14), ("mtg-blood 2", 15), ("mtg-blood 3", 16), ("mtg-blood 4", 17), (FORMAT, 18)]
 
 /// Début d'une table ; `lignes` permet de reconnaître un fichier coupé.
 @derive(std.Json)
@@ -53,12 +58,32 @@ pub fn exporter() -> str needs { sql.Db } fails { sql.Error } {
         out.push("\n")
         for l in ls { out.push(l.json); out.push("\n") }
     }
-    out
+    let fin = mtg.maison.empreinte(out)
+    "$out$fin\n"
+}
+
+@derive(sql.Row)
+struct Image { cle: str, empreinte: str, taille: u64 }
+
+fn fichier_image(dossier: str, empreinte: str) -> str { std.path.join(dossier, "images/$empreinte.png") }
+
+/// Sauvegarde dans `dossier` et rend le chemin du texte ; à appeler dans une transaction. Les images d'abord : coupé en
+/// route, il reste des images sans texte, jamais l'inverse.
+pub fn sauvegarder(dossier: str) -> str
+    needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    for x in sql"SELECT e.cle, e.empreinte, length(i.png) AS taille FROM empreintes_maison e JOIN images_maison i ON i.cle = e.cle".query_as<Image>()? {
+        let chemin = fichier_image(dossier, x.empreinte)
+        // shortcut: même taille = même image, un octet changé sur place ne se voit qu'à la restauration ; tout relire si cela arrive
+        if std.sys.Fs.exists(chemin)? && std.sys.Fs.stat(chemin)?.len == x.taille { continue }
+        std.sys.Fs.make_dir_all(std.path.join(dossier, "images"))?
+        if mtg.maison.image(x.cle)? is .Some(png) { std.sys.Fs.write_durable(chemin, png, .Stable)? }
+    }
+    ecrire(dossier, exporter()?)?
 }
 
 /// Vrai si la base n'a aucune donnée de l'utilisateur.
 pub fn vide() -> bool needs { sql.Db } fails { sql.Error } {
-    for (table, _, filtre) in TABLES { if !lignes(table, "1", filtre)?.is_empty() { return false } }
+    for (table, _, filtre) in TABLES { if table != IMAGES && !lignes(table, "1", filtre)?.is_empty() { return false } }
     true
 }
 
@@ -67,6 +92,7 @@ pub fn vider() needs { sql.Db } fails { sql.Error } {
     let cles = mtg.base.cles_maison()?
     for i in 0..TABLES.len() {
         let (table, _, filtre) = TABLES[TABLES.len() - 1 - i]
+        if table == IMAGES { continue }
         let ou = if filtre.is_empty() { "" } else { " WHERE $filtre" }
         let _ = sql.frag("DELETE FROM $table$ou").exec()?
     }
@@ -91,14 +117,30 @@ pub fn ecrire(dossier: str, texte: str) -> str
     for n in 1..1000u64 {
         let chemin = std.path.join(dossier, "mtg-$date-${n / 100}${n / 10 % 10}${n % 10}.jsonl")
         if std.sys.Fs.exists(chemin)? { continue }
-        std.sys.Fs.write_atomic(chemin, texte)?
+        std.sys.Fs.write_durable(chemin, texte, .Stable)?
         return chemin
     }
     fail Refus { raison: "Trop de sauvegardes dans la même seconde ($date)." }
 }
 
-/// Remplit une base qui n'a encore aucune donnée de l'utilisateur ; à appeler dans une transaction.
-pub fn restaurer(texte: str) -> u64 needs { sql.Db } fails { Refus, sql.Error } {
+@derive(sql.Row)
+struct Cle { cle: str }
+
+/// Remet l'image d'une ligne de sauvegarde, sauf si la base l'a déjà ; faux si son fichier manque ou est abîmé.
+fn remettre_image(cle: str, empreinte: str, dossier: str) -> bool needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } {
+    if !sql"SELECT cle FROM empreintes_maison WHERE cle = $cle AND empreinte = $empreinte".query_as<Cle>()?.is_empty() { return true }
+    let chemin = fichier_image(dossier, empreinte)
+    if !std.sys.Fs.exists(chemin)? { return false }
+    let png = std.sys.Fs.read(chemin)?
+    if mtg.maison.empreinte(png) != empreinte { return false }
+    mtg.maison.ranger_image(cle, png)?
+    true
+}
+
+/// Remplit une base qui n'a encore aucune donnée de l'utilisateur ; à appeler dans une transaction. `dossier` a les
+/// images ; s'il en manque, refus, ou avec `sans_images` la base garde celles qu'elle a.
+pub fn restaurer(texte: str, dossier: str, sans_images: bool) -> u64
+    needs { std.sys.Fs, sql.Db } fails { Refus, std.sys.IoError, sql.Error } {
     if !vide()? { fail Refus { raison: "La base contient déjà des données : restaurer dans une base neuve, ou ajouter --remplacer." } }
     let ls = texte.split("\n")
     let presentes: u64 = 0
@@ -106,6 +148,8 @@ pub fn restaurer(texte: str) -> u64 needs { sql.Db } fails { Refus, sql.Error } 
     if presentes == 0 { fail Refus { raison: "Ce fichier n'est pas une sauvegarde de cette version (« $FORMAT » attendu)." } }
     let n: u64 = 0
     let i: u64 = 1
+    let images: Vec<str> = []
+    let manquent: Vec<str> = []
     for t in 0..presentes {
         let (table, connues, _) = TABLES[t]
         if i >= ls.len() { fail Refus { raison: "Sauvegarde coupée avant la table $table." } }
@@ -125,10 +169,38 @@ pub fn restaurer(texte: str) -> u64 needs { sql.Db } fails { Refus, sql.Error } 
             if i >= ls.len() || !ls[i].starts_with("[") { fail Refus { raison: "Sauvegarde coupée dans la table $table." } }
             // avant SQLite, dont l'erreur ne dirait pas quelle ligne est abîmée
             try { let _ = std.json.decode<std.json.Value>(ls[i])? } catch { _ => fail Refus { raison: "Sauvegarde abîmée ou coupée à la ligne ${i + 1}." } }
+            if table == IMAGES {
+                let paire: Vec<str> = try { std.json.decode<Vec<str>>(ls[i])? } catch { _ => fail Refus { raison: "Ligne ${i + 1} illisible." } }
+                if paire.len() != 2 { fail Refus { raison: "Ligne ${i + 1} inattendue." } }
+                let cle = paire[0].clone()
+                let empreinte = paire[1].clone()
+                // l'empreinte entre dans un chemin
+                if empreinte.len() != 64 || empreinte.contains("/") { fail Refus { raison: "Ligne ${i + 1} : empreinte d'image inattendue." } }
+                if !remettre_image(cle, empreinte, dossier)? { manquent.push(cle.clone()) }
+                images.push(cle.clone())
+                i += 1
+                n += 1
+                continue
+            }
             let insertion = sql.frag("INSERT $ou INTO $table(${e.colonnes}) SELECT ${std.text.join(valeurs, ", ")} FROM (SELECT ")
             let _ = sql"$insertion${ls[i]} AS j)".exec()?
             i += 1
             n += 1
+        }
+    }
+    // les formats 1 à 4 n'ont ni images ni empreinte de fin
+    if presentes >= 18 {
+        if i + 1 >= ls.len() || mtg.maison.empreinte(texte[0..texte.len() - ls[i].len() - 1]) != ls[i] {
+            fail Refus { raison: "Sauvegarde abîmée ou modifiée : son contenu ne correspond plus à son empreinte." }
+        }
+        i += 1
+        if !manquent.is_empty() && !sans_images {
+            fail Refus { raison: "Images de cartes maison absentes ou abîmées dans ${std.path.join(dossier, "images")} : ${std.text.join(manquent, ", ")}. Les y remettre, ou ajouter --sans-images pour reprendre le reste." }
+        }
+        for x in sql"SELECT cle FROM empreintes_maison".query_as<Cle>()? {
+            if images.contains(x.cle) { continue }
+            let _ = sql"DELETE FROM images_maison WHERE cle = ${x.cle}".exec()?
+            let _ = sql"DELETE FROM empreintes_maison WHERE cle = ${x.cle}".exec()?
         }
     }
     if i + 1 != ls.len() || !ls[i].is_empty() { fail Refus { raison: "Ligne ${i + 1} en trop dans la sauvegarde." } }

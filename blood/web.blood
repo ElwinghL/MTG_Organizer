@@ -526,6 +526,7 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
         std.sys.IoError { path, kind } => http.Response.error_json(500, "fichier", "Fichier inaccessible : $path ($kind)"),
         std.Malformed { .. } => http.Response.error_json(400, "texte", "Adresse mal écrite (UTF-8 attendu)."),
         sql.Error.Busy | sql.Error.Timeout => http.Response.error_json(503, "base", "Base occupée par un autre programme : réessayer."),
+        sql.Error.Connection | sql.Error.Internal => http.Response.error_json(500, "base", mtg.base.ILLISIBLE),
         _ => ?
     }
 }
