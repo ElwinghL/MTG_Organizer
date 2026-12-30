@@ -9,10 +9,10 @@ const FICHIER: str = "https://mtgjson.com/api/v5/AtomicCards.json.gz"
 priv const PART: u64 = 90
 
 /// Lettre écrite par MTGJSON, et ce qu'on compare : « eclair » trouve « Éclair ».
-priv const PLIS: [(str, str); 32] = [
+priv const PLIS: [(str, str); 35] = [
     ("é", "e"), ("è", "e"), ("ê", "e"), ("ë", "e"), ("É", "e"), ("È", "e"), ("Ê", "e"), ("à", "a"), ("â", "a"), ("ä", "a"), ("á", "a"),
     ("À", "a"), ("Â", "a"), ("î", "i"), ("ï", "i"), ("í", "i"), ("Î", "i"), ("ô", "o"), ("ö", "o"), ("ó", "o"), ("Ô", "o"), ("û", "u"),
-    ("ù", "u"), ("ú", "u"), ("ü", "u"), ("ç", "c"), ("Ç", "c"), ("œ", "oe"), ("Œ", "oe"), ("æ", "ae"), ("’", "'"), ("\u{a0}", " "),
+    ("ù", "u"), ("ú", "u"), ("ü", "u"), ("ç", "c"), ("Ç", "c"), ("œ", "oe"), ("Œ", "oe"), ("æ", "ae"), ("ñ", "n"), ("ō", "o"), ("õ", "o"), ("’", "'"), ("\u{a0}", " "),
 ]
 
 @derive(std.Json)

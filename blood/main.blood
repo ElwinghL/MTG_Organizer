@@ -842,6 +842,8 @@ fn vault(sortie: str) -> u8
     let x = mtg.chaine.annexes(decks, mut absentes)?
     for a in absentes { std.sys.Stdio.eprintln(a) }
     let r = mtg.ecriture.ecrire(sortie, mtg.ecriture.VAULT, mtg.vault.notes(decks, x))?
+    let graphe = mtg.graphe.colorer(sortie)?
+    if !graphe.is_empty() { std.sys.Stdio.eprintln(graphe) }
     std.sys.Stdio.write_out("${decks.len()} decks : ${r.ecrites} notes écrites, ${r.inchangees} inchangées, ${r.retirees} retirées\n")?
     0
 }

@@ -229,12 +229,19 @@ pub fn jouees(n: i64) -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error
     out
 }
 
+@derive(sql.Row)
+struct Accentue { cle: str, carte: i64 }
+
 /// Cartes dont le nom anglais, ou français, contient ce texte ; les plus jouées si elles sont trop nombreuses.
 pub fn contenant(texte: str) -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error } {
     let cle = mtg.catalogue.cle(texte)
     let plie = mtg.mtgjson.plier(texte)
+    // « lorien » trouve Lórien Revealed : SQLite ne sait pas ôter les accents, et peu de noms anglais en ont
+    let accentues: Vec<i64> = []
+    for n in sql"SELECT cle, carte FROM noms WHERE cle GLOB '*[^ -~]*'".query_as<Accentue>()? { if mtg.mtgjson.plier(n.cle).contains(plie) { accentues.push(n.carte) } }
+    let ids = std.json.encode(accentues)
     let out: Vec<mtg.carte.Carte> = []
-    for l in sql"SELECT * FROM cartes WHERE id IN (SELECT carte FROM noms WHERE instr(cle, $cle) UNION SELECT o.carte FROM noms_fr f JOIN oracles o ON o.id = f.oracle WHERE instr(f.cle, $plie)) ORDER BY rang IS NULL, rang, nom, id LIMIT 300".query_as<Ligne>()? { out.push(l.carte()) }
+    for l in sql"SELECT * FROM cartes WHERE id IN (SELECT carte FROM noms WHERE instr(cle, $cle) UNION SELECT value FROM json_each($ids) UNION SELECT o.carte FROM noms_fr f JOIN oracles o ON o.id = f.oracle WHERE instr(f.cle, $plie)) ORDER BY rang IS NULL, rang, nom, id LIMIT 300".query_as<Ligne>()? { out.push(l.carte()) }
     out
 }
 

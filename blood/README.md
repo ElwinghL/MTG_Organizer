@@ -56,6 +56,10 @@ La première commande reprend les réglages, les choix de cartes, les cartes mai
 
 **N'écris rien dans les notes de ce vault** : elles sont réécrites à chaque passage, et ton texte serait perdu. Écris-le dans la page, en présentation du deck ou en commentaire d'une carte : il est repris dans les notes. Les notes que tu crées toi-même ne sont jamais touchées.
 
+Le graphe d'Obsidian y a une couleur par sorte de note : decks, terrains, créatures, etc. Tes réglages et tes groupes de couleurs restent, et tu peux changer les couleurs proposées. Lance le premier passage avec ce vault fermé dans Obsidian, qui pourrait sinon remettre ses anciens réglages.
+
+Les fichiers cachés `.mtg-blood-*` et `..mtg-blood-*.lock` des dossiers de sortie disent au programme lesquels de leurs fichiers sont à lui. Ne les efface pas : il refuserait ensuite de mettre à jour le dossier.
+
 ## La ligne de commande
 
 `./mtg --help` donne toutes les commandes, `./mtg <commande> --help` leurs options. Les plus utiles :

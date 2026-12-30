@@ -136,6 +136,7 @@ test "chaine d'un seul deck : les fichiers des autres ne bougent pas, le vault g
         assert std.sys.Fs.exists("/s/Vault/Decks/Un.md")? && !std.sys.Fs.exists("/s/Vault/Decks/Deux.md")? && !std.sys.Fs.exists("/s/Listes/Deux.txt")?
         assert chaine("/s", 1, tous())? == 0
         assert std.sys.Fs.read_text("/s/Rapports/Un.txt")?.contains("Changements d'impression (2), 0 gardée(s)\n  Chef : sans édition -> ESS 0\n")
+        assert std.sys.Fs.read_text("/s/Vault/.obsidian/graph.json")?.contains("tag:#deck")
         let liste = std.sys.Fs.read_text("/s/Listes/Deux.txt")?
         let rapport = std.sys.Fs.read_text("/s/Rapports/Deux.txt")?
         let _ = sql"UPDATE lignes SET carte = 'Loup'".exec()?
