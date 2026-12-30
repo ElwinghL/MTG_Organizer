@@ -107,13 +107,16 @@ async function essayer(adresse, p) {
     const { errorText } = await p.cdp("Page.navigate", { url: dehors, frameId });
     if (errorText !== "net::ERR_NAME_NOT_RESOLVED") throw new Error(`réseau non bloqué : ${dehors} donne ${errorText}`);
   }
-  p.requetes.length = p.soucis.length = 0;
-
   const js = async (expression) => {
     const r = await p.cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(`${expression}\n${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
     return r.result.value;
   };
+  // la page d'erreur de Chrome charge ses propres images : la quitter avant de compter
+  await p.cdp("Page.navigate", { url: "about:blank" });
+  await attendre("page vide", () => js(`location.href === "about:blank" && document.readyState === "complete"`));
+  p.requetes.length = p.soucis.length = 0;
+
   const s = JSON.stringify;
   const etat = () => js(`" | message de la page : " + (etat.textContent || fenetre.querySelector(".erreur").textContent || "aucun")`);
   const voir = async (quoi, e) => { await attendre(quoi, () => js(e), etat); console.log("ok  ", quoi); };
@@ -206,7 +209,7 @@ async function essayer(adresse, p) {
   await voir("deck supprimé, liste toujours affichée", `${present(".alertes button", "Créer ses réglages")} && ${present(".rayon .titre", "Ourson d'essai")}`);
 
   const dehors = p.requetes.filter((u) => new URL(u).origin !== adresse);
-  if (dehors.length) throw new Error(`requêtes hors de ${adresse} : ${dehors.join(", ")}`);
+  if (dehors.length) throw new Error(`requêtes hors de ${adresse} : ${dehors.map((u) => u.slice(0, 200)).join(", ")}`);
   if (p.soucis.length) throw new Error(`erreurs dans la console :\n${p.soucis.join("\n")}`);
   for (const f of fs.readdirSync(path.join(ici, "listes"))) {
     if (!fs.readFileSync(path.join(ici, "listes", f)).equals(fs.readFileSync(path.join(listes, f)))) throw new Error(`liste modifiée : ${f}`);
@@ -216,7 +219,16 @@ async function essayer(adresse, p) {
 
 async function ranger() {
   await Promise.all(programmes.map((p) => new Promise((r) => { if (p.exitCode !== null || !p.pid) return r(); p.once("exit", r); p.kill(); })));
-  fs.rmSync(dossier, { recursive: true, force: true, maxRetries: 5 });
+  // des processus de Chrome lui survivent un instant et écrivent encore dans le profil
+  await attendre("effacement du dossier temporaire", () => {
+    try {
+      fs.rmSync(dossier, { recursive: true, force: true });
+      return true;
+    } catch (e) {
+      if (e.code !== "ENOTEMPTY") throw e;
+      return false;
+    }
+  });
 }
 
 // Ctrl+C ou limite de temps de la CI : `finally` ne passerait pas
