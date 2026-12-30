@@ -407,8 +407,10 @@ class PageAtelier(Dossiers):
 FAUX_LANCEUR = [
     sys.executable,
     "-c",
-    "import os, sys, time; print('lignes', sys.argv[1:]); time.sleep(float(os.environ.get('ATTENTE', '0')));"
-    " sys.exit(3 if sys.argv[1] == 'equilibrage' else 0)",
+    (
+        "import os, sys, time; print('lignes', sys.argv[1:]); time.sleep(float(os.environ.get('ATTENTE', '0')));"
+        " sys.exit(3 if sys.argv[1] == 'equilibrage' else 0)"
+    ),
 ]
 
 

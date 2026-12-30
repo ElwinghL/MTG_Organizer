@@ -505,23 +505,29 @@ WIN_GROUPS = [
     ),
     (
         "Dégâts / pertes de vie de masse",
-        r"deals? (?:\d+|x|twice x|that much) damage to each (?:opponent|creature|player)|deals? damage to each opponent|"
-        r"each opponent loses (?:\d+|x|life equal)|damage equal to (?:the )?(?:total |that creature's |number of )?(?:power|[A-Za-z]+s you control)|double (?:the damage|all damage)|"
-        r"(?:an )?additional combat phase|doubles? the (?:amount of )?(?:damage|life)",
+        (
+            r"deals? (?:\d+|x|twice x|that much) damage to each (?:opponent|creature|player)|deals? damage to each opponent|"
+            r"each opponent loses (?:\d+|x|life equal)|damage equal to (?:the )?(?:total |that creature's |number of )?(?:power|[A-Za-z]+s you control)|double (?:the damage|all damage)|"
+            r"(?:an )?additional combat phase|doubles? the (?:amount of )?(?:damage|life)"
+        ),
         False,
     ),
     (
         "Mill massif (vider la bibliothèque)",
-        r"(?:each opponent|target (?:player|opponent)|enchanted player) mills? (?:\w+ cards|half|x)|mills? (?:twelve|\w+) cards.*target player|"
-        r"whenever you draw a card, (?:each )?(?:opponent|target opponent) mills",
+        (
+            r"(?:each opponent|target (?:player|opponent)|enchanted player) mills? (?:\w+ cards|half|x)|mills? (?:twelve|\w+) cards.*target player|"
+            r"whenever you draw a card, (?:each )?(?:opponent|target opponent) mills"
+        ),
         False,
     ),
     (
         "Boost de masse / finisseurs (go-wide, jetons)",
-        r"creatures you control (?:each )?(?:get|gain|have) (?:\+|trample|double strike|haste|menace|flying|"
-        r"can't be blocked|\w+ and (?:trample|haste))|put (?:a|an additional|\w+) \+1/\+1 counters? on each creature you control|"
-        r"for each creature you control|double the power|each creature you control (?:gets|gains|assigns)|"
-        r"creatures you control have base power|target creature gets \+x/\+x[^.]*for each",
+        (
+            r"creatures you control (?:each )?(?:get|gain|have) (?:\+|trample|double strike|haste|menace|flying|"
+            r"can't be blocked|\w+ and (?:trample|haste))|put (?:a|an additional|\w+) \+1/\+1 counters? on each creature you control|"
+            r"for each creature you control|double the power|each creature you control (?:gets|gains|assigns)|"
+            r"creatures you control have base power|target creature gets \+x/\+x[^.]*for each"
+        ),
         False,
     ),
 ]

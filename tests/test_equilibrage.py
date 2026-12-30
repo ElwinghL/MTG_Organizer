@@ -99,30 +99,38 @@ class RolesPartages(unittest.TestCase):
         # textes Oracle ; écarts relevés en comparant au classement de Blood, puis leurs voisins dans l'index
         oui = {
             "Suppression ciblée": (
-                "The owner of target permanent shuffles it into their library, then reveals the top card of their "
-                "library. If it's a permanent card, they put it onto the battlefield.",
+                (
+                    "The owner of target permanent shuffles it into their library, then reveals the top card of their "
+                    "library. If it's a permanent card, they put it onto the battlefield."
+                ),
                 "Put target attacking or blocking creature on top of its owner's library.",
                 "Sanctum deals X damage to target creature or planeswalker, where X is the number of Shrines you control.",
                 "+2: Arzakon deals 3 damage to any other target.",
                 "When this creature dies, you may have target creature get -2/-2 until end of turn.",
             ),
             "Balayage": (
-                "This spell costs {1} less to cast for each creature on the battlefield.\n"
-                "Blasphemous Act deals 13 damage to each creature.",
+                (
+                    "This spell costs {1} less to cast for each creature on the battlefield.\n"
+                    "Blasphemous Act deals 13 damage to each creature."
+                ),
                 "Return all attacking creatures to their owner's hand.",
                 "Put all creatures on the bottom of their owners' libraries.",
                 "As an additional cost to cast this spell, pay X life.\nAll creatures get -X/-X until end of turn.",
                 "Put X -1/-1 counters on each creature.",
                 "When this creature enters, creatures your opponents control get -2/-2 until end of turn.",
-                "Return target nonland permanent you don't control to its owner's hand.\nOverload {6}{U} (You may cast "
-                'this spell for its overload cost. If you do, change "target" in its text to "each.")',
+                (
+                    "Return target nonland permanent you don't control to its owner's hand.\nOverload {6}{U} (You may cast "
+                    'this spell for its overload cost. If you do, change "target" in its text to "each.")'
+                ),
             ),
         }
         non = {
             "Suppression ciblée": (
                 "Landfall — Whenever a land you control enters, this creature deals 1 damage to target opponent.",
-                "Landfall — Whenever a land you control enters, exile target permanent card with mana value 3 or less "
-                "from your graveyard.",
+                (
+                    "Landfall — Whenever a land you control enters, exile target permanent card with mana value 3 or less "
+                    "from your graveyard."
+                ),
                 "Target creature you don't control gets -4/-0 until end of turn.",
                 "Lava Axe deals 5 damage to target player or planeswalker.",
                 "Put up to four target basic land cards from a player's graveyard on top of their library.",

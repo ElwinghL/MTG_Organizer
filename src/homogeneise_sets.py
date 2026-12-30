@@ -930,8 +930,10 @@ def bilan_final(res, rg):
         ("texte", "\n" + "=" * 60),
         (
             "success",
-            f"Terminé : {res['changes']} changements, {res['inchangees']} déjà optimales, "
-            f"{res['introuvables']} introuvables.",
+            (
+                f"Terminé : {res['changes']} changements, {res['inchangees']} déjà optimales, "
+                f"{res['introuvables']} introuvables."
+            ),
         ),
     ]
     if res["basiques_connus"] or res["basiques_absents"]:
@@ -947,8 +949,10 @@ def bilan_final(res, rg):
         lignes.append(
             (
                 "warn",
-                f"Aucun terrain de base du set {land_set} trouvé dans "
-                f"le bulk : basiques laissés inchangés (essaie --refresh).",
+                (
+                    f"Aucun terrain de base du set {land_set} trouvé dans "
+                    f"le bulk : basiques laissés inchangés (essaie --refresh)."
+                ),
             )
         )
     return lignes

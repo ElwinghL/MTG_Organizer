@@ -124,11 +124,15 @@ class Recettes(unittest.TestCase):
         # « duplication d'effets d'entrée » (génération) n'avait aucun style : Panharmonicon restait hors thème
         etb = styles.patterns(["etb"])
         for texte in (
-            "If an artifact or creature entering the battlefield causes a triggered ability of a permanent you control "
-            "to trigger, that ability triggers an additional time.",  # Panharmonicon
+            (
+                "If an artifact or creature entering the battlefield causes a triggered ability of a permanent you control "
+                "to trigger, that ability triggers an additional time."
+            ),  # Panharmonicon
             "Whenever another creature you control enters, put a +1/+1 counter on each creature you control.",
-            "{1}, {T}: Exile target creature you control, then return that card to the battlefield under your "
-            "control.",  # Conjurer's Closet : blink
+            (
+                "{1}, {T}: Exile target creature you control, then return that card to the battlefield under your "
+                "control."
+            ),  # Conjurer's Closet : blink
         ):
             with self.subTest(texte=texte):
                 self.assertTrue(styles.theme_hit(carte("C", "Artifact", texte), etb))
