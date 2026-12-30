@@ -133,6 +133,47 @@ fn paires() needs { std.r#test.Asserts } {
     assert refus([passe], []).contains("ne peut pas être")
 }
 
+test "peu de changelins tant que le type a ses propres cartes" {
+    let p = mtg.equilibre.Preferences { bannies: [], coeur: [], types: [], themes: mtg.theme.du_deck(ours()) }
+    let xs = offre()
+    let chef = prendre_dans(xs, "Chef")
+    let changelins: Vec<mtg.carte.Carte> = []
+    for i in 0..40u64 {
+        // plus joués que tous les ours
+        let c = carte("Forme $i", "Creature — Shapeshifter", "G", "", 1 + i % 6, 1)
+        c.mots_cles = ["Changeling"]
+        changelins.push(c.clone())
+        xs.push(c)
+    }
+    let x = choisir([chef.clone()], [], xs, p, 99)?
+    let n: u64 = 0
+    let vrais: u64 = 0
+    for s in x.sorts { if s.nom.starts_with("Forme") { n += 1 }; if s.nom.starts_with("Ours") { vrais += 1 } }
+    assert vrais >= 25 && n >= 1 && n * 7 <= vrais
+    // un type sans autre carte : les changelins font le deck
+    let sans: Vec<mtg.carte.Carte> = changelins
+    for c in offre() { if !c.nom.starts_with("Ours") { sans.push(c.clone()) } }
+    n = 0
+    for s in choisir([chef], [], sans, p, 99)?.sorts { if s.nom.starts_with("Forme") { n += 1 } }
+    assert n >= 25
+}
+
+test "écarte ce qui ne sert que d'autres couleurs, d'autres terrains ou un type non visé" {
+    inutiles()
+}
+
+fn inutiles() needs { std.r#test.Asserts } {
+    for (texte, identite, tribal, attendu) in [
+        ("Black spells you cast cost {1} less to cast.", "", false, true), ("Black spells you cast cost {1} less to cast.", "B", false, false),
+        ("White creatures you control get +1/+1. Blue creatures you control have flying.", "U", false, false),
+        ("Equipped creature has protection from red and from blue.", "G", false, false), ("Destroy target black creature.", "G", false, false),
+        ("Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped.", "G", false, true),
+        ("Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped.", "UG", false, false),
+        ("Search your library for a basic land card.", "G", false, false), ("Islandwalk", "G", false, false),
+        ("As this enters, choose a creature type.", "G", false, true), ("As this enters, choose a creature type.", "G", true, false),
+    ] { assert inutile(carte("X", "Artifact", "", texte, 2, 1), identite, tribal) == attendu }
+}
+
 test "terrains de base répartis selon les coûts" {
     assert repartir([0, 0, 0, 0, 5], "G", 7) == [("Forest", 7)]
     assert repartir([1, 0, 0, 0, 1], "WG", 5) == [("Plains", 3), ("Forest", 2)]

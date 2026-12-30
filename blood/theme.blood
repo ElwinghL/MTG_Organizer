@@ -6,10 +6,16 @@ namespace mtg.theme
 pub struct Theme { pub nom: str, mot: str, phrases: Vec<str>, tribu: bool }
 
 /// Phrases qui trahissent un style ; `*` : n'importe quoi dans la même phrase ; un style absent d'ici est cherché comme un mot.
-priv const STYLES: [(str, str); 3] = [
+priv const STYLES: [(str, str); 8] = [
     ("landfall", "landfall|land you control enters|land enters the battlefield under your control|land enters under your control|additional land|play lands from|land card from your graveyard|land cards from your graveyard|put a land card * onto the battlefield|search your library for * land card * onto the battlefield|search your library for * mountain * onto the battlefield|search your library for * forest * onto the battlefield"),
     ("lifegain", "you gain * life|gain life|lifelink"),
     ("lifeloss", "loses * life|lose * life|lost life"),
+    // « its controller creates a » donne le jeton à un autre : le nombre doit suivre « create »
+    ("tokens", "create a * creature token|create two * creature token|create three * creature token|create four * creature token|create x * creature token|create that many * creature token|tokens would be created|creature tokens you control|whenever * token|populate"),
+    ("sacrifice", "sacrifice a creature|sacrifice another|sacrifice a permanent|whenever you sacrifice|whenever * creature you control dies|whenever * creatures you control die"),
+    ("graveyard", "from your graveyard|from a graveyard|cards in your graveyard|into your graveyard|you mill|mill * cards"),
+    ("counters", "+1/+1 counter|proliferate|counters on * creatures you control"),
+    ("blink", "exile * then return|to the battlefield under * owner's control|triggers an additional time"),
 ]
 
 /// Sous-types qui ne sont pas des types de créature : un changelin ne les a pas.
@@ -25,7 +31,8 @@ pub fn du_deck(r: mtg.reglages.Reglages) -> Vec<Theme> {
     for b in r.buts {
         let phrases: Vec<str> = []
         if b.sorte == "style" { for (s, p) in STYLES { if s == b.nom { phrases = p.split("|") } } }
-        let mot = std.text.lower(b.nom)
+        // « sacrifice » ou « counters » se lisent sur bien trop de cartes : un style décrit n'est pas cherché comme un mot
+        let mot = if phrases.is_empty() { std.text.lower(b.nom) } else { "" }
         let tribu = b.sorte == "tribal"
         for t in AUTRES_TYPES { if t == mot { tribu = false } }
         if tribu { tribus = true }

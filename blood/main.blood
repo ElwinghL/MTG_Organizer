@@ -51,6 +51,12 @@ enum Commande {
         /// Cartes à mettre à coup sûr, séparées par « ; »
         @cli.Command(long: "carte") cartes: Option<str>,
     },
+    /// Compare chaque liste à un deck généré avec le même commandant et les mêmes buts ; tableau sur la sortie standard
+    Mesurer {
+        @cli.Command(positional: true) base: str,
+        /// Dossier des listes, une par deck ; celles de plus de 100 cartes sont passées
+        @cli.Command(positional: true) listes: str,
+    },
     /// Écrit la liste avec une impression par carte et le moins d'éditions possible ; le bilan va sur la sortie d'erreur
     Impressions {
         @cli.Command(positional: true) base: str,
@@ -501,6 +507,24 @@ fn generer(commandant: str, buts: str, imposees: str) -> u8
     0
 }
 
+fn mesurer(listes: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db } fails { mtg.generation.Refus, std.sys.IoError, sql.Error } {
+    let out = mtg.mesure.TITRES.clone()
+    for n in listes_de(listes)? {
+        let .Some(p) = preparer_choix(std.path.join(listes, n), .None)? else { return 1 }
+        let taille: u64 = p.d.commandants.len()
+        for x in p.d.cartes { taille += x.qte }
+        if taille > 100 { std.sys.Stdio.eprintln("Passée, $taille cartes : $n"); continue }
+        let chefs: Vec<mtg.carte.Carte> = []
+        for i in p.d.commandants { chefs.push(p.c.cartes[i].clone()) }
+        let g = mtg.conseil.generer(chefs, [], p.r)?
+        // le nom du commandant : celui du fichier appartient à l'utilisateur
+        out.push(mtg.mesure.lignes(std.text.join(p.r.commandant, " ; "), mtg.mesure.compter(p.c, p.d, p.r), mtg.mesure.compter(g.c, g.d, p.r)))
+    }
+    std.sys.Stdio.write_out(out)?
+    0
+}
+
 fn rangs_presents() -> bool needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
     let la = mtg.conseil.rangs_presents()?
     // colonne vide après la migration 3 : sans rang, les propositions seraient prises au hasard des noms
@@ -742,6 +766,13 @@ fn lancer(c: Commande) -> u8
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
                 generer(commandant, buts ?? "", cartes ?? "")?
+            }
+        },
+        .Mesurer { base, listes } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                mesurer(listes)?
             }
         },
         .Impressions { base, liste, commandant } => {

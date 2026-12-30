@@ -51,8 +51,8 @@ pub fn types(c: mtg.carte.Carte) -> [bool; 5] {
 }
 
 /// Lignes où un type nommé ne demande rien aux terrains du deck : type donné (Urborg), jeton (Awaken the Woods),
-/// destruction, ou terrain de base exigé (les triomes n'y servent pas).
-priv const SANS_DEMANDE: [str; 5] = ["Each land is", "reate ", "estroy ", "basic ", "in addition to"]
+/// destruction, traversée (Swampwalk vise les terrains adverses), ou terrain de base exigé (les triomes n'y servent pas).
+priv const SANS_DEMANDE: [str; 6] = ["walk", "Each land is", "reate ", "estroy ", "basic ", "in addition to"]
 
 /// Types de terrain dont la carte se sert, un seul suffit : Farseek, fetchs, check lands, domaine.
 pub fn demandes(c: mtg.carte.Carte) -> [bool; 5] {

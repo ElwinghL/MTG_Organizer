@@ -23,13 +23,18 @@ priv const TERRAINS_A_TEMPS: f64 = 0.78
 priv const TERRAINS_MAX: u64 = 5
 /// Part d'un deck tribal pour les cartes « type de créature au choix », comparée à celle d'un but.
 priv const PART_AU_CHOIX: f64 = 0.25
+/// Un changelin au plus pour autant de cartes du thème : il a tous les types, mais ne parle d'aucun. Au-delà, seulement
+/// quand le type n'a plus d'autre carte.
+priv const PAR_CHANGELIN: u64 = 8
 /// Rang EDHREC divisé d'autant par fonction manquante ou thème en plus. Estimation à mesurer.
 priv const FAVEUR: f64 = 2.0
+/// Couleurs dans l'ordre WUBRG, comme les cartes les écrivent.
+priv const MOTS: [str; 5] = ["white", "blue", "black", "red", "green"]
 priv const BASES: [str; 5] = ["Plains", "Island", "Swamp", "Mountain", "Forest"]
 
-struct Candidate { nom: str, cle: str, rang: f64, tranche: u64, fonctions: [bool; 4], themes: Vec<str> }
+struct Candidate { nom: str, cle: str, rang: f64, tranche: u64, fonctions: [bool; 4], themes: Vec<str>, changelin: bool }
 
-struct Etat { compte: [u64; 4], courbe: [u64; 8], servis: Map<str, u64>, dans: Map<str, bool>, valeurs: Vec<u64> }
+struct Etat { compte: [u64; 4], courbe: [u64; 8], servis: Map<str, u64>, changelins: u64, dans: Map<str, bool>, valeurs: Vec<u64> }
 
 /// Ligne qui permet un second commandant : « Partner », « Partner with X », « Friends forever »... ; vide sinon.
 priv fn alliance(c: mtg.carte.Carte) -> str {
@@ -81,7 +86,7 @@ pub fn choisir(
     taille: u64,
 ) -> Choix fails { Refus } {
     let out = Choix { sorts: [], imposes: [], bases: [] }
-    let e = Etat { compte: [0; 4], courbe: [0; 8], servis: Map.new(), dans: Map.new(), valeurs: [] }
+    let e = Etat { compte: [0; 4], courbe: [0; 8], servis: Map.new(), changelins: 0, dans: Map.new(), valeurs: [] }
     let identite = ""
     let symboles: [u64; 5] = [0; 5]
     for c in commandants {
@@ -100,10 +105,12 @@ pub fn choisir(
         prendre(mut e, mut out, candidate(c, p.themes), IMPOSEE)
     }
     let libres: Vec<Candidate> = []
+    let tribal = false
+    for t in p.themes { if t.nom == mtg.theme.AU_CHOIX { tribal = true } }
     for c in offre {
         if !c.legale || c.game_changer || c.est_terrain() || c.rang is .None || hors(c.identite, identite) { continue }
         let cle = mtg.catalogue.cle(c.nom)
-        if e.dans.contains(cle) || p.bannies.contains(cle) { continue }
+        if e.dans.contains(cle) || p.bannies.contains(cle) || inutile(c, identite, tribal) { continue }
         couts.insert(c.nom.clone(), c.cout.clone())
         libres.push(candidate(c, p.themes))
     }
@@ -124,10 +131,32 @@ pub fn choisir(
     out
 }
 
+/// Carte permise mais sans effet utile dans ce deck : elle ne sert que des couleurs ou des terrains qu'il n'a pas, ou
+/// elle demande un type de créature quand aucun n'est visé. Les règles l'acceptent, donc l'utilisateur peut l'imposer.
+fn inutile(c: mtg.carte.Carte, identite: str, tribal: bool) -> bool {
+    let texte = std.text.lower(c.texte)
+    if !tribal && texte.contains("choose a creature type") { return true }
+    let ailleurs = false
+    let ici = false
+    for w in 0..5u64 {
+        let sert = false
+        for suite in [" spell", " creatures you control", " creature you control", " permanents you control", " permanent you control"] {
+            if texte.contains("${MOTS[w]}$suite") { sert = true }
+        }
+        if sert { if identite.contains(mtg.analyse.COULEURS[w]) { ici = true } else { ailleurs = true } }
+    }
+    if ailleurs && !ici { return true }
+    let types = mtg.terrain.demandes(c)
+    ailleurs = false
+    ici = false
+    for w in 0..5u64 { if types[w] { if identite.contains(mtg.analyse.COULEURS[w]) { ici = true } else { ailleurs = true } } }
+    ailleurs && !ici
+}
+
 priv fn candidate(c: mtg.carte.Carte, themes: Vec<mtg.theme.Theme>) -> Candidate {
     Candidate {
         nom: c.nom.clone(), cle: mtg.catalogue.cle(c.nom), rang: (c.rang ?? std.i64.MAX).to_f64(), tranche: std.num.min(c.mv.to_u64(), 7),
-        fonctions: mtg.fonction.lire(c), themes: mtg.theme.servis(c, themes),
+        fonctions: mtg.fonction.lire(c), themes: mtg.theme.servis(c, themes), changelin: c.mots_cles.contains("Changeling"),
     }
 }
 
@@ -135,6 +164,7 @@ priv fn prendre(mut e: Etat, mut out: Choix, x: Candidate, motif: str) {
     e.dans.insert(x.cle.clone(), true)
     for k in 0..mtg.fonction.NOMBRE { if x.fonctions[k] { e.compte[k] += 1 } }
     e.courbe[x.tranche] += 1
+    if x.changelin { e.changelins += 1 }
     e.valeurs.push(x.tranche)
     for t in x.themes { e.servis.insert(t.clone(), (e.servis.lookup(t) ?? 0) + 1) }
     out.sorts.push(Pris { nom: x.nom.clone(), motif: motif.clone() })
@@ -178,7 +208,7 @@ priv fn utile(possibles: Vec<u64>, libres: Vec<Candidate>, manque: [bool; 4]) ->
         for k in 0..mtg.fonction.NOMBRE { if x.fonctions[k] && manque[k] { n += 1 } }
         if n == 0 { continue }
         let ici = x.rang
-        for _ in 1..n + x.themes.len() { ici = ici / FAVEUR }
+        for _ in 1..n + (if x.changelin { 0 } else { x.themes.len() }) { ici = ici / FAVEUR }
         if mieux is .None || ici < note { mieux = .Some(i); note = ici }
     }
     mieux
@@ -193,16 +223,20 @@ priv fn du_theme(e: Etat, possibles: Vec<u64>, libres: Vec<Candidate>, p: mtg.eq
     }
     ordre.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.cmp(b.1) } }
     for (_, nom) in ordre {
-        let mieux: Option<u64> = .None
-        let note = 0.0
-        for i in possibles {
-            let x: view Candidate = libres[i]
-            if !x.themes.contains(nom) { continue }
-            let ici = x.rang
-            for _ in 1..x.themes.len() { ici = ici / FAVEUR }
-            if mieux is .None || ici < note { mieux = .Some(i); note = ici }
+        let assez = (e.changelins + 1) * PAR_CHANGELIN <= (e.servis.lookup(nom) ?? 0)
+        for changelins in [assez, true] {
+            let mieux: Option<u64> = .None
+            let note = 0.0
+            for i in possibles {
+                let x: view Candidate = libres[i]
+                if !x.themes.contains(nom) || (x.changelin && !changelins) { continue }
+                // un changelin sert tous les types du deck : ce n'est pas un avantage de plus
+                let ici = x.rang
+                if !x.changelin { for _ in 1..x.themes.len() { ici = ici / FAVEUR } }
+                if mieux is .None || ici < note { mieux = .Some(i); note = ici }
+            }
+            if mieux is .Some(i) { return .Some((i, nom.clone())) }
         }
-        if mieux is .Some(i) { return .Some((i, nom.clone())) }
     }
     .None
 }

@@ -1,0 +1,41 @@
+/// Mesure de la génération : pour chaque liste réelle, un deck généré avec le même commandant et les mêmes buts.
+namespace mtg.mesure
+
+/// Une liste ou un deck généré, en chiffres.
+pub struct Chiffres { pub fonctions: [u64; 4], pub theme: u64, pub changelins: u64, pub terrains: u64, pub mv: f64, pub noms: Vec<str> }
+
+/// Terrains et commandants à part. `theme` : sorts qui servent au moins un but.
+pub fn compter(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, r: mtg.reglages.Reglages) -> Chiffres {
+    let out = Chiffres { fonctions: [0; 4], theme: 0, changelins: 0, terrains: 0, mv: 0.0, noms: [] }
+    let themes = mtg.theme.du_deck(r)
+    let sorts: u64 = 0
+    for p in d.cartes {
+        let x: view mtg.carte.Carte = c.cartes[p.carte]
+        if x.est_terrain() { out.terrains += p.qte; continue }
+        sorts += p.qte
+        out.mv += x.mv * p.qte.to_f64()
+        out.noms.push(x.nom.clone())
+        if x.mots_cles.contains("Changeling") { out.changelins += p.qte }
+        if !mtg.theme.servis(x, themes).is_empty() { out.theme += p.qte }
+        let f = mtg.fonction.lire(x)
+        for k in 0..mtg.fonction.NOMBRE { if f[k] { out.fonctions[k] += p.qte } }
+    }
+    if sorts > 0 { out.mv = out.mv / sorts.to_f64() }
+    out
+}
+
+pub const TITRES: str = "| Deck | Version | Terrains | Valeur de mana | Ramp | Pioche | Removal | Balayage | Thème | Changelins | Sorts communs |\n|---|---|---|---|---|---|---|---|---|---|---|\n"
+
+/// Deux lignes du tableau : la liste réelle, puis le deck généré.
+pub fn lignes(nom: str, reel: Chiffres, genere: Chiffres) -> str {
+    let communs: u64 = 0
+    for n in genere.noms { if reel.noms.contains(n) { communs += 1 } }
+    "${ligne(nom, "liste", reel, "")}${ligne(nom, "généré", genere, "$communs")}"
+}
+
+priv fn ligne(nom: str, version: str, x: Chiffres, communs: str) -> str {
+    let out = "| $nom | $version | ${x.terrains} | ${mtg.analyse.deux_decimales(x.mv)} |"
+    for k in 0..mtg.fonction.NOMBRE { out.push(" ${x.fonctions[k]} |") }
+    out.push(" ${x.theme} | ${x.changelins} | $communs |\n")
+    out
+}

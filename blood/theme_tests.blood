@@ -52,3 +52,16 @@ test "un sanctuaire n'est pas un type de créature ; le type au choix est un th�
     assert servis(banniere, themes()) == ["type de créature au choix"]
     assert servis(carte("A", "Sorcery", "Search your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand.", []), themes()) == ["landfall"]
 }
+
+test "un style décrit se lit dans ses phrases, pas dans son nom" {
+    for (style, texte, sert) in [
+        ("tokens", "Create two 1/1 white Soldier creature tokens.", true), ("tokens", "Destroy target permanent. Its controller creates a 3/3 green Beast creature token.", false),
+        ("sacrifice", "Sacrifice a creature: Draw a card.", true), ("sacrifice", "{T}, Sacrifice this artifact: Draw a card.", false),
+        ("graveyard", "Return target creature card from your graveyard to the battlefield.", true), ("graveyard", "Exile target player's graveyard.", false),
+        ("counters", "Put a +1/+1 counter on target creature.", true), ("counters", "Put a charge counter on this artifact.", false),
+        ("blink", "Exile target creature you control, then return it to the battlefield under its owner's control.", true), ("blink", "Exile target creature.", false),
+    ] {
+        let t = du_deck(mtg.reglages.Reglages { commandant: [], options: [], buts: [mtg.reglages.But { sorte: "style", nom: style.clone() }] })
+        assert servis(carte("A", "Sorcery", texte, []), t).is_empty() != sert
+    }
+}
