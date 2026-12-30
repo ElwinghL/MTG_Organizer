@@ -30,12 +30,28 @@ ROLE_PATTERNS = {
     # [[Cartes/Smothering Tithe]] ; [[Cartes/Prophesied End]] ; [[Cartes/Master of the Feast]] ; [[Cartes/Apple of Eden, Isu Relic]] : pioche d'un autre joueur, hors Pioche
     "Pioche": r"(?<!would )(?<!opponent )(?<!its controller )(?<!its owner )\bdraws? (?:a|two|three|\w+) (?:additional )?cards?\b",
     # [[Cartes/Rest in Peace]] : exil d'un cimetière ou d'une carte d'un cimetière, « Exil du cimetière », pas du removal
+    # (« target permanent card with mana value 3 or less from your graveyard » : la carte n'est pas en jeu)
+    # dégâts à un joueur ou à un adversaire seul : du drain ou de la pression, pas du removal
+    # renvoi dans la bibliothèque de son propriétaire, mélangée ou au-dessus/au-dessous : du removal
+    # « gets -4/-0 » n'ôte que de la force : la créature reste, pas du removal ; « creatures ... get -2/-2 » : balayage
     "Suppression ciblée": r"(?:destroy|exile) target (?!(?:[\w-]+ ){0,2}creatures? you control|player's graveyard"
-    r"|(?:[\w-]+ ){0,3}cards? from [^.]*graveyard)|deals? \d+ damage to (?:any|target)|gets? -\d+/-\d+|return target [^.]*to its owner's hand",
+    r"|(?:[\w-]+ ){0,3}cards?\b[^.]*\bgraveyard)"
+    r"|deals? (?:\d+|x) damage to (?:any (?:other )?target|target (?!opponents?\b|players?\b))"
+    r"|(?<!each creature )\b(?:gets|target creature get) -(?:\d+|x)/-(?:[1-9]\d*|x)\b|return target [^.]*to its owner's hand"
+    r"|(?:owner of target [^.]*shuffles it|(?:put|shuffle) target (?!(?:[\w-]+ ){0,3}cards?\b)[^.]*)"
+    r" (?:into|on (?:the )?(?:top|bottom) of) (?:their|its owner's) library",
     # [[Cartes/Crux of Fate]] : « non-Dragon creatures », balayage
-    # [[Cartes/Cyclonic Rift]] : « return each ... you don't control » (surchargé), balayage
-    # le renvoi seul ne suffit pas, « return all creature cards from your graveyard » est de la récursion
-    "Balayage": r"(?:destroy|exile) (?:all|each) (?:non-?[\w-]+ )?(?:creature|nonland|permanent|artifact|enchantment)|return (?:all|each) [^.]*you don't control|each creature gets -",
+    # [[Cartes/Cyclonic Rift]] : la surcharge d'une suppression ciblée en fait un balayage, ajouté par card_roles
+    # le renvoi seul ne suffit pas, « return all creature cards from your graveyard » est de la récursion ; vers la
+    # main de leurs propriétaires (« return all attacking creatures to their owner's hand ») ou dans leur
+    # bibliothèque, c'est un balayage, sauf pour ses propres créatures (« each other creature you control »)
+    "Balayage": r"(?:destroy|exile) (?:all|each) (?:non-?[\w-]+ )?(?:creature|nonland|permanent|artifact|enchantment)"
+    r"|return (?:all|each) [^.]*you don't control"
+    r"|(?:each creature gets|creatures (?!you control)[^.]*?\bget) -(?:\d+|x)/-(?:[1-9]\d*|x)\b"
+    r"|-1/-1 counters? on each creature"
+    r"|return (?:all|each) (?![^.]*(?:graveyard|you control))[^.]*to (?:their|its) owners?(?:'s?)? hands?"
+    r"|(?:put|shuffle) (?:all|each) [^.]*(?:into|on (?:the )?(?:top|bottom) of) their owners?(?:'s?)? librar(?:y|ies)"
+    r"|deals? (?:\d+|x) damage to each (?:other )?creature",
     "Protection": r"hexproof|indestructible|protection from|counter target (?:spell|noncreature)|phase[sd]? out|prevent all (?:combat )?damage|can't be countered|(?<!can't be )regenerate",
     # [[Cartes/Reanimate]] : « put ... from a graveyard onto the battlefield », réanimation sans le mot « return »
     "Recursion": r"return [^.]*(?:card|permanent|creature)[^.]*from (?:your|a) graveyard|from your graveyard (?:onto|to)"
@@ -131,6 +147,10 @@ def card_roles(c):
     gifted = re.sub(GIFTED_MANA_RE, "", c["text"], flags=re.IGNORECASE)
     no_reminder = re.sub(r"\([^)]*\)", "", c["text"])
     text = {"Ramp": gifted, "Jetons de créature": gifted, "Lancement gratuit": no_reminder}
-    return {
+    out = {
         r for r, pat in ROLE_PATTERNS.items() if re.search(pat, text.get(r, c["text"]), re.IGNORECASE | re.MULTILINE)
     }
+    # Overload remplace « target » par « each » : la suppression ciblée devient un balayage, que le texte ne dit pas
+    if "Suppression ciblée" in out and re.search(r"^Overload\b", c["text"], re.MULTILINE):
+        out.add("Balayage")
+    return out
