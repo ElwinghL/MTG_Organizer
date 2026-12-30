@@ -180,7 +180,8 @@ def leaves_board_for_nothing(c, text):
 # Fixing pur malgré un effet annexe (Path of Ancestry : toutes les couleurs de l'identité + scry)
 # [[Cartes/Path of Ancestry]] : fixing pur malgré le scry
 PURE_FIXING_EXCEPTIONS = {"path of ancestry"}
-LIBRE_KEEP = {"temple of the false god", "reliquary tower"}  # seuls terrains gardés avec --libre
+# [[Cartes/Temple of the False God]] ; [[Cartes/Reliquary Tower]] : seuls terrains gardés avec --libre
+LIBRE_KEEP = {"temple of the false god", "reliquary tower"}
 # [[Cartes/The World Tree]] ; [[Cartes/Temple of the False God]] ; [[Cartes/Bojuka Bog]] : toujours autorisés
 ALWAYS_ALLOWED_LANDS = {"world tree", "the world tree", "temple of the false god", "bojuka bog"}
 # [[Cartes/Urborg, Tomb of Yawgmoth]] ; [[Cartes/Bojuka Bog]] : imposés dans tout deck avec du noir
@@ -508,6 +509,7 @@ MEDALLION_RE = re.compile(r"spells you cast that are ([a-z]+) cost \{1\} less", 
 _COLOR_WORD = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
 
 
+# [[Cartes/Leyline of the Guildpact]] : rend tous les terrains non basiques de toutes les couleurs
 def is_leyline_guildpact(c):
     """Vrai pour Leyline of the Guildpact (tous les terrains non basiques de toutes les couleurs)."""
     return c["name"].lower() == "leyline of the guildpact"

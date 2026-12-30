@@ -375,6 +375,7 @@ def detect_archetypes(allc, ccards, deck_kw):
     return res
 
 
+# Table de données (cartes rangées par catégorie), pas une exception par carte : pas de lien vers les notes de cartes
 KNOWN_FINISHERS = {  # catégorie : cartes qui concluent une partie (ordre = force décroissante)
     "go-wide / jetons": [
         "Craterhoof Behemoth",

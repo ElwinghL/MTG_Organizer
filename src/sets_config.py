@@ -57,6 +57,7 @@ HISTORIQUE = {
     "bannis": [],
     "terrains": "sos",
     "lairs": "dmr",  # les Lairs (trilands à rebond) : DMR si possible
+    # table de données figée (impressions de l'ancienne config), pas une exception par carte : pas de lien vers les notes de cartes
     "impressions": {
         "yavimaya, cradle of growth": ["ltc", "377"],  # alias : Fangorn Forest
         "urborg, tomb of yawgmoth": ["ltc", "375"],  # alias : The Dead Marshes
