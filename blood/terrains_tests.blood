@@ -9,7 +9,7 @@ fn carte(nom: str, cout: str, mv: f64, types: str, identite: str, texte: str, ra
 
 fn libre() -> Contraintes {
     Contraintes {
-        bannis: [], jamais: [], gardes: [], liberes: [], planchers: Map.new(), famille: "", sans_basiques: false,
+        bannis: [], jamais: [], gardes: [], liberes: [], imposes: [], bracket: 0, planchers: Map.new(), famille: "", sans_basiques: false,
         prix_max: .None, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
     }
 }
@@ -198,7 +198,7 @@ fn utiles(k: Contraintes) -> str {
         duo("Présent", "{T}: Add {C}.\n{T}, Sacrifice a creature: Add {C}.", 1),
     ]
     let out: Vec<str> = []
-    for u in mtg.utile.choisir(tous, "GU", ["présent"], k) { out.push("${u.nom} (${u.raison})") }
+    for u in mtg.utile.choisir(tous, "GU", ["présent"], false, k) { out.push("${u.nom} (${u.raison})") }
     std.text.join(out, ", ")
 }
 
@@ -258,4 +258,48 @@ test "landfall, gain et perte de vie départagent des terrains équivalents" {
     k.perte_vie = true
     assert style(k, "Each opponent loses 1 life.").echanges.is_empty()
     assert style(k, "Whenever you lose life, draw a card.").echanges[0].ajoute == "Choc"
+}
+
+/// Deck vert plein, avec Yavimaya, une Gate et un terrain hors des couleurs dans la base.
+fn impose(liste: str, k: Contraintes) -> Resultat {
+    let cartes: Vec<mtg.carte.Carte> = [
+        carte("Chef", "{G}", 1.0, "Legendary Creature", "G", "", 1),
+        carte("Forest", "", 0.0, "Basic Land — Forest", "G", "({T}: Add {G}.)", 1),
+        carte("Yavimaya, Cradle of Growth", "", 0.0, "Legendary Land", "", "Each land is a Forest in addition to its other land types.", 2),
+        carte("Arène", "", 0.0, "Land", "", "{T}: Add {C}.\n{4}, {T}: Draw a card.", 3),
+        carte("Marais", "", 0.0, "Land", "B", "{T}: Add {B}.", 4),
+        carte("Sort", "{G}", 1.0, "Instant", "G", "", 5),
+    ]
+    let c = mtg.catalogue.Catalogue.new(cartes.clone())
+    let d = mtg.analyse.relier(c, mtg.deck.lire(liste), ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    optimiser(c, d, cartes, k, 10)
+}
+
+test "terrains imposés : échangés contre un terrain de base, sauf si le deck les exclut" {
+    let plein = "40 Forest\n59 Sort\n"
+    let r = impose(plein, libre())
+    assert r.echanges.len() == 1 && r.echanges[0].retire == "Forest" && r.echanges[0].ajoute == "Yavimaya, Cradle of Growth"
+    assert r.texte().contains("(imposé : tout deck avec du vert)") && r.sans_place.is_empty()
+    let k = libre()
+    k.jamais = ["yavimaya, cradle of growth"]
+    assert impose(plein, k).echanges.is_empty()
+    // voulu par l'utilisateur : passe avant un bannissement général
+    k.bannis = ["arène"]
+    k.imposes = ["arène", "marais", "fantôme"]
+    let s = impose(plein, k)
+    assert s.echanges.len() == 1 && s.echanges[0].ajoute == "Arène" && s.echanges[0].impose == mtg.impose.VOULU
+    assert s.sans_place.len() == 2 && s.texte().contains("marais (hors des couleurs du deck)") && s.texte().contains("fantôme (absent de la base)")
+    // déjà au deck et libre : il reste
+    let l = libre()
+    l.liberes = ["yavimaya, cradle of growth"]
+    assert impose("39 Forest\n1 Yavimaya, Cradle of Growth\n59 Sort\n", l).echanges.is_empty()
+}
+
+test "terrain imposé sans terrain à échanger : ajouté s'il en manque, sinon dit" {
+    let k = libre()
+    k.gardes = ["forest"]
+    let peu = impose("10 Forest\n50 Sort\n", k)
+    assert peu.echanges.is_empty() && peu.ajouts[0] == "Yavimaya, Cradle of Growth" && peu.ajouts.len() == peu.conseilles - 10
+    let plein = impose("40 Forest\n59 Sort\n", k)
+    assert plein.ajouts.is_empty() && plein.sans_place.len() == 1 && plein.texte().contains("Terrain imposé pas proposé : Yavimaya")
 }

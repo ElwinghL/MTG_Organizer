@@ -15,14 +15,15 @@ priv const APPORTS: [(str, str, str); 4] = [
     ("lifeloss", "each opponent loses|deals * damage to each opponent", "fait perdre des points de vie"),
 ]
 
-/// `presents` : terrains et sorts déjà au deck, sous la forme de `mtg.catalogue.cle`.
-pub fn choisir(tous: Vec<mtg.carte.Carte>, identite: str, presents: Vec<str>, k: mtg.terrains.Contraintes) -> Vec<Utile> {
+/// `presents` : terrains et sorts déjà au deck, sous la forme de `mtg.catalogue.cle`. `game_changers` : le bracket du deck en
+/// laisse encore un.
+pub fn choisir(tous: Vec<mtg.carte.Carte>, identite: str, presents: Vec<str>, game_changers: bool, k: mtg.terrains.Contraintes) -> Vec<Utile> {
     if k.themes.is_empty() { return [] }
     let tribal = false
     for t in k.themes { if t.nom == mtg.theme.AU_CHOIX { tribal = true } }
     let notes: Vec<(f64, Utile)> = []
     for x in tous {
-        if !x.legale || !x.est_terrain() || x.game_changer || x.types.starts_with("Basic") { continue }
+        if !x.legale || !x.est_terrain() || (x.game_changer && !game_changers) || x.types.starts_with("Basic") { continue }
         let .Some(rang) = x.rang else { continue }
         if !mtg.analyse.permise(x.identite, identite) || (!k.famille.is_empty() && !x.types.contains(k.famille)) { continue }
         let cle = mtg.catalogue.cle(x.nom)

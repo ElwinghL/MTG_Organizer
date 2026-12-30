@@ -1,0 +1,15 @@
+namespace mtg.impose
+
+fn noms(identite: str, famille: str, gates: u64, possibles: u64) -> str {
+    let out: Vec<str> = []
+    for m in regles(identite, famille, gates, possibles) { out.push(m.nom.clone()) }
+    std.text.join(out, " ; ")
+}
+
+test "terrains dus à un deck" {
+    assert noms("WU", "", 0, 40) == ""
+    assert noms("BG", "", 0, 40) == "Urborg, Tomb of Yawgmoth ; Bojuka Bog ; Yavimaya, Cradle of Growth"
+    assert noms("W", "", 3, 40) == "Gond Gate"
+    assert noms("W", "", 10, 40) == "Maze's End ; Gond Gate" && noms("W", "Gate", 0, 10) == "Maze's End ; Gond Gate"
+    assert noms("W", "Gate", 0, 9) == "Gond Gate" && noms("W", "Desert", 0, 40) == ""
+}

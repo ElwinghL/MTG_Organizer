@@ -8,6 +8,10 @@ pub struct Contraintes {
     pub jamais: Vec<str>,
     pub gardes: Vec<str>,
     pub liberes: Vec<str>,
+    /// Toujours au deck, même bannis d'habitude.
+    pub imposes: Vec<str>,
+    /// 0 s'il n'est pas dit.
+    pub bracket: u64,
     pub planchers: Map<str, u64>,
     /// `Gate`, `Desert`... : ces terrains restent, et eux seuls sont proposés avec les basiques.
     pub famille: str,
@@ -26,7 +30,9 @@ pub struct Contraintes {
 
 pub struct Echange { pub retire: str, pub ajoute: str, pub gain: f64, pub banni: bool, pub plus_rapide: bool, pub type_perdu: bool,
     /// Sert mieux le landfall, le gain ou la perte de vie du deck.
-    pub atout: bool }
+    pub atout: bool,
+    /// Pourquoi le terrain ajouté est imposé ; vide s'il ne l'est pas.
+    pub impose: str }
 
 pub struct Resultat {
     pub avant: f64,
@@ -41,6 +47,8 @@ pub struct Resultat {
     pub retraits: Vec<str>,
     /// À choisir soi-même ; pas comptés dans `ajouts`.
     pub utiles: Vec<mtg.utile.Utile>,
+    /// Imposés que rien ne peut laisser entrer, avec la raison.
+    pub sans_place: Vec<mtg.impose.Impose>,
 }
 
 /// Terrains de plus que le conseil avant d'en proposer au retrait : les decks réels mesurés en jouent jusque-là de plus
@@ -176,22 +184,77 @@ priv fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, k: Contraintes,
         if !x.est_terrain() { continue }
         let cle = mtg.catalogue.cle(x.nom)
         if rang.lookup(cle) is .Some(i) { out[i].qte += p.qte; continue }
-        let f = mtg.terrain.lire(x)
-        let mini = if est_basique(x) { k.planchers.lookup(cle) ?? base } else { 0 }
-        let famille = !k.famille.is_empty() && x.types.contains(k.famille)
-        // un terrain au mana réservé garde les couleurs annoncées : il reste dans le deck
-        let couleurs = donne(if f.couleurs.is_empty() { x.couleurs() } else { f.couleurs.clone() })
-        limiter(mut couleurs, f.cherche, tr)
-        rang.insert(cle.clone(), out.len())
-        out.push(Terrain {
-            cle: cle.clone(), nom: x.nom.clone(), qte: p.qte,
-            donne: couleurs,
-            lent: lenteur(f.entree), banni: k.bannis.contains(cle),
-            fixe: k.gardes.contains(cle) || famille || (!f.simple && !k.liberes.contains(cle) && !(k.sans_tribal && x.texte.contains("creature type"))), mini,
-            de_base: f.cherche == .DeBase, basique: est_basique(x), types: mtg.terrain.types(x), atout: sert(x, f.cherche, k),
-        })
+        rang.insert(cle, out.len())
+        let t = decrire(x, k, tr)
+        t.qte = p.qte
+        if est_basique(x) { t.mini = k.planchers.lookup(t.cle) ?? base }
+        out.push(t)
     }
     out
+}
+
+/// Un terrain du deck, ou qui doit y être ; aucun exemplaire.
+priv fn decrire(x: mtg.carte.Carte, k: Contraintes, tr: [[bool; 5]; 2]) -> Terrain {
+    let cle = mtg.catalogue.cle(x.nom)
+    let f = mtg.terrain.lire(x)
+    let famille = !k.famille.is_empty() && x.types.contains(k.famille)
+    let impose = k.imposes.contains(cle)
+    // un terrain au mana réservé garde les couleurs annoncées : il reste dans le deck
+    let couleurs = donne(if f.couleurs.is_empty() { x.couleurs() } else { f.couleurs.clone() })
+    limiter(mut couleurs, f.cherche, tr)
+    Terrain {
+        nom: x.nom.clone(), qte: 0, donne: couleurs, lent: lenteur(f.entree), banni: k.bannis.contains(cle) && !impose,
+        fixe: k.gardes.contains(cle) || famille || impose || (!f.simple && !k.liberes.contains(cle) && !(k.sans_tribal && x.texte.contains("creature type"))),
+        mini: 0, de_base: f.cherche == .DeBase, basique: est_basique(x), types: mtg.terrain.types(x), atout: sert(x, f.cherche, k), cle,
+    }
+}
+
+/// Terrains imposés que le deck n'a pas, avec la raison ; dans `sans_place`, ceux que les règles refusent.
+priv fn attendus(mut r: Resultat, tous: Vec<mtg.carte.Carte>, mut deck: Vec<Terrain>, identite: str, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<(Terrain, str)> {
+    let gates: u64 = 0
+    let possibles: u64 = 0
+    let par_cle: Map<str, u64> = Map.new()
+    for i in 0..tous.len() {
+        let x: view mtg.carte.Carte = tous[i]
+        let cle = mtg.catalogue.cle(x.nom)
+        // [[Cartes/Gond Gate]] : seule, elle ne sert pas de raison à s'imposer elle-même
+        if x.types.contains("Gate") && cle != "gond gate" {
+            if x.legale && mtg.analyse.permise(x.identite, identite) { possibles += 1 }
+            for t in deck { if t.cle == cle { gates += 1 } }
+        }
+        par_cle.insert(cle, i)
+    }
+    let out: Vec<(Terrain, str)> = []
+    let vus: Vec<str> = []
+    for cle in k.imposes {
+        vus.push(cle.clone())
+        if a_deja(deck, cle) { continue }
+        let refus = if par_cle.lookup(cle) is .Some(i) {
+            let x: view mtg.carte.Carte = tous[i]
+            if !x.legale { "interdit en Commander" } else if !mtg.analyse.permise(x.identite, identite) { "hors des couleurs du deck" } else { out.push((decrire(x, k, tr), mtg.impose.VOULU.clone())); "" }
+        } else { "absent de la base" }
+        if !refus.is_empty() { r.sans_place.push(mtg.impose.Impose { nom: cle.clone(), raison: refus.clone() }) }
+    }
+    for m in mtg.impose.regles(identite, k.famille, gates, possibles) {
+        let cle = mtg.catalogue.cle(m.nom)
+        if vus.contains(cle) || k.bannis.contains(cle) || k.jamais.contains(cle) { continue }
+        // déjà là : il ne part pas, même libre, sinon il reviendrait au passage suivant
+        for t in mut deck { if t.cle == cle { t.fixe = true } }
+        if a_deja(deck, cle) { continue }
+        // absent d'une base réduite : aucune règle n'est due
+        if par_cle.lookup(cle) is .Some(i) {
+            if !tous[i].legale { continue }
+            let t = decrire(tous[i], k, tr)
+            t.fixe = true
+            out.push((t, m.raison.clone()))
+        }
+    }
+    out
+}
+
+priv fn a_deja(deck: Vec<Terrain>, cle: str) -> bool {
+    for t in deck { if t.cle == cle && t.qte > 0 { return true } }
+    false
 }
 
 /// Terrains proposables, les plus joués d'abord : à couleurs et vitesse égales, le premier gagne.
@@ -292,7 +355,24 @@ priv fn essayer(
         if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, terrains)) }
     }
     let actuelle = chance(sorts, sources)
-    let r = Resultat { avant: actuelle, apres: actuelle, sources_avant: sources, sources_apres: sources, echanges: [], terrains, conseilles: 0, ajouts: [], retraits: [], utiles: [] }
+    let r = Resultat { avant: actuelle, apres: actuelle, sources_avant: sources, sources_apres: sources, echanges: [], terrains, conseilles: 0, ajouts: [], retraits: [], utiles: [], sans_place: [] }
+    // les imposés d'abord, chacun contre le terrain qui manquera le moins, même à perte
+    let reste: Vec<(Terrain, str)> = []
+    let noms_imposes: Vec<str> = []
+    for (b, raison) in move attendus(mut r, tous, mut deck, identite, k, tr) {
+        noms_imposes.push(b.cle.clone())
+        let choix: Option<u64> = .None
+        let meilleur = 0.0
+        for i in 0..deck.len() {
+            let a: view Terrain = deck[i]
+            if r.echanges.len() >= max || a.qte == 0 || (!a.banni && (a.fixe || a.qte <= a.mini)) { continue }
+            let gain = interet(sorts, sources, demandes, a, b)
+            if choix is .None || gain > meilleur { choix = .Some(i); meilleur = gain }
+        }
+        if choix is .Some(i) {
+            faire(mut r, sorts, demandes, mut deck, i, b, mut sources, mut actuelle, raison)
+        } else { reste.push((b, raison)) }
+    }
     while r.echanges.len() < max {
         let meilleur: f64 = GAIN_MIN
         let choix: Option<(u64, u64)> = .None
@@ -314,42 +394,56 @@ priv fn essayer(
                 if b.atout { genre += 1000000000 }
                 if vus.contains(genre) { continue }
                 vus.push(genre)
-                let s = echanger(sources, a, b)
-                let gain = chance(sorts, s) - actuelle + (a.lent - b.lent) * COUT_ENGAGE
-                // une perte se paie, un type gagné ne rapporte rien : sinon la recherche court après les types
-                gain -= std.num.max(service(demandes, a) - service(demandes, b), 0.0)
-                for w in 0..5u64 { if b.donne[w] { gain += BONUS_COULEUR } }
-                gain += atout(b) - atout(a)
-                if a.banni { gain += COUT_BANNI }
+                let gain = interet(sorts, sources, demandes, a, b) - actuelle
                 if gain > meilleur { meilleur = gain; choix = .Some((i, j)) }
             }
         }
         let .Some((i, j)) = choix else { break }
-        sources = echanger(sources, deck[i], offre[j])
-        let nouvelle = chance(sorts, sources)
-        r.echanges.push(Echange {
-            retire: deck[i].nom.clone(), ajoute: offre[j].nom.clone(), gain: nouvelle - actuelle, banni: deck[i].banni,
-            plus_rapide: offre[j].lent < deck[i].lent,
-            type_perdu: service(demandes, offre[j]) < service(demandes, deck[i]), atout: offre[j].atout && !deck[i].atout,
-        })
-        actuelle = nouvelle
-        deck[i].qte -= 1
+        faire(mut r, sorts, demandes, mut deck, i, offre[j], mut sources, mut actuelle, "")
         offre[j].qte -= 1
-        ajouter(mut deck, offre[j])
     }
     r.apres = actuelle
     r.sources_apres = sources
     let presents: Vec<str> = []
     for p in d.cartes { presents.push(mtg.catalogue.cle(c.cartes[p.carte].nom)) }
-    r.utiles = mtg.utile.choisir(tous, identite, presents, k)
-    nombre(mut r, c, d, mut deck, mut offre, k, demandes, bases)
+    for n in noms_imposes { presents.push(n.clone()) }
+    let permis = k.bracket > 0 && mtg.analyse.game_changers(c, d).len() < mtg.analyse.permis(k.bracket)
+    r.utiles = mtg.utile.choisir(tous, identite, presents, permis, k)
+    nombre(mut r, c, d, mut deck, mut offre, k, demandes, bases, reste)
     r
+}
+
+/// Valeur du deck après l'échange de `a` contre `b`, en probabilité moyenne.
+priv fn interet(sorts: Vec<Sort>, sources: [u64; 5], demandes: Vec<Demande>, a: Terrain, b: Terrain) -> f64 {
+    let note = chance(sorts, echanger(sources, a, b)) + (a.lent - b.lent) * COUT_ENGAGE
+    // une perte se paie, un type gagné ne rapporte rien : sinon la recherche court après les types
+    note -= std.num.max(service(demandes, a) - service(demandes, b), 0.0)
+    for w in 0..5u64 { if b.donne[w] { note += BONUS_COULEUR } }
+    note += atout(b) - atout(a)
+    if a.banni { note += COUT_BANNI }
+    note
+}
+
+priv fn faire(
+    mut r: Resultat, sorts: Vec<Sort>, demandes: Vec<Demande>, mut deck: Vec<Terrain>, i: u64, b: Terrain, mut sources: [u64; 5],
+    mut actuelle: f64, impose: str,
+) {
+    sources = echanger(sources, deck[i], b)
+    let nouvelle = chance(sorts, sources)
+    r.echanges.push(Echange {
+        retire: deck[i].nom.clone(), ajoute: b.nom.clone(), gain: nouvelle - actuelle, banni: deck[i].banni,
+        plus_rapide: b.lent < deck[i].lent, type_perdu: service(demandes, b) < service(demandes, deck[i]),
+        atout: b.atout && !deck[i].atout, impose: impose.clone(),
+    })
+    actuelle = nouvelle
+    deck[i].qte -= 1
+    ajouter(mut deck, b)
 }
 
 /// Ajouts ou retraits qui approchent le nombre conseillé, un terrain à la fois.
 priv fn nombre(
     mut r: Resultat, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, mut deck: Vec<Terrain>, mut offre: Vec<Terrain>, k: Contraintes,
-    demandes: Vec<Demande>, bases: u64,
+    demandes: Vec<Demande>, bases: u64, imposes: Vec<(Terrain, str)>,
 ) {
     let valeurs: Vec<f64> = []
     let presentes: u64 = 0
@@ -358,7 +452,7 @@ priv fn nombre(
         if !c.cartes[p.carte].est_terrain() { for _ in 0..p.qte { valeurs.push(c.cartes[p.carte].mv) } }
     }
     // sans sort, rien ne dit combien de terrains il faut
-    if valeurs.is_empty() { return }
+    if valeurs.is_empty() { sans_place(mut r, imposes, 0); return }
     let visee = mtg.analyse.visee(presentes, d.commandants.len())
     r.conseilles = mtg.generation.conseilles(valeurs, visee)
     let taille = std.num.max(presentes, visee)
@@ -371,7 +465,16 @@ priv fn nombre(
     let chercheurs: u64 = 0
     for t in deck { if t.de_base { chercheurs += t.qte } }
     let base = plancher(c, d)
-    for _ in r.terrains..r.conseilles {
+    // les imposés restés dehors prennent les premières places
+    let entres = std.num.min(imposes.len(), if r.conseilles > r.terrains { r.conseilles - r.terrains } else { 0 })
+    for i in 0..entres {
+        sources = echanger(sources, rien, imposes[i].0)
+        if imposes[i].0.de_base { chercheurs += 1 }
+        r.ajouts.push(imposes[i].0.nom.clone())
+        ajouter(mut deck, imposes[i].0)
+    }
+    sans_place(mut r, imposes, entres)
+    for _ in r.terrains + entres..r.conseilles {
         // les terrains de base d'abord, tant qu'une couleur est sous son plancher
         let bas = false
         for b in offre { if b.qte > 0 && sous_plancher(deck, b, k, base) { bas = true } }
@@ -408,6 +511,12 @@ priv fn nombre(
         sources = echanger(sources, deck[i], rien)
         r.retraits.push(deck[i].nom.clone())
         deck[i].qte -= 1
+    }
+}
+
+priv fn sans_place(mut r: Resultat, imposes: Vec<(Terrain, str)>, debut: u64) {
+    for i in debut..imposes.len() {
+        r.sans_place.push(mtg.impose.Impose { nom: imposes[i].0.nom.clone(), raison: "${imposes[i].1}, mais aucun terrain ne peut lui laisser sa place" })
     }
 }
 
@@ -494,15 +603,17 @@ fn Resultat.texte_nombre(r: Resultat) -> str {
 pub fn Resultat.texte(r: Resultat) -> str {
     let out = "Couleurs à temps (moyenne des sorts, terrains seuls) : ${points(r.avant)} % -> ${points(r.apres)} %\n"
     out.push(r.texte_nombre())
+    for m in r.sans_place { out.push("Terrain imposé pas proposé : ${m.nom} (${m.raison})\n") }
     if !r.utiles.is_empty() { out.push("Terrains à effet utile pour ce deck, à choisir soi-même\n") }
     for u in r.utiles { out.push("  ? ${u.nom} (${u.raison})\n") }
     if r.echanges.is_empty() { out.push("Aucun échange utile.\n"); return out }
     out.push("\nÉchanges, du plus utile au moins utile\n")
     for e in r.echanges {
+        let impose = if e.impose.is_empty() { "" } else { " (imposé : ${e.impose})" }
         let note = if e.banni { " (terrain banni)" } else if e.plus_rapide { " (arrive plus souvent dégagé)" } else { "" }
         let types = if e.type_perdu { " (perd un type cherché par le deck)" } else { "" }
         let atout = if e.atout { " (sert le style du deck)" } else { "" }
-        out.push("  - ${e.retire}  + ${e.ajoute} : ${points(e.gain)} pt$note$atout$types\n")
+        out.push("  - ${e.retire}  + ${e.ajoute} : ${points(e.gain)} pt$impose$note$atout$types\n")
     }
     out.push("\nTerrains par couleur\n")
     for w in 0..5u64 {

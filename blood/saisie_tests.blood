@@ -149,6 +149,13 @@ test "choisir : pris en compte par les calculs, puis annulé" {
         assert mtg.choix.preferences("D", mtg.reglages.lire("D")?)?.bannies == ["opt"]
         assert mtg.choix.preferences("E", mtg.reglages.lire("E")?)?.bannies.is_empty()
         assert refus(choix("terrain-exclu", "Opt", "D", false))?.contains("pas un terrain")
+        // imposé puis exclu : le dernier choix gagne
+        ok(choix("terrain-impose", "Bojuka Bog", "D", false))?
+        assert mtg.choix.contraintes("D", mtg.reglages.lire("D")?)?.imposes == ["bojuka bog"]
+        ok(choix("terrain-exclu", "Bojuka Bog", "D", false))?
+        let exclu = mtg.choix.contraintes("D", mtg.reglages.lire("D")?)?
+        assert exclu.imposes.is_empty() && exclu.jamais == ["bojuka bog"]
+        ok(choix("terrain-exclu", "Bojuka Bog", "D", true))?
         assert refus(choix("coeurs", "Opt", "D", false))?.contains("Possibles : coeur,")
         assert refus(choix("suggestion-bannie", "Opt", "", true))?.contains("tous les decks")
         ok(choix("terrain-banni", "Bojuka Bog", "", true))?

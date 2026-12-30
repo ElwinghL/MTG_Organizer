@@ -114,7 +114,7 @@ enum Commande {
     },
     /// Affiche les données enregistrées : celles d'un deck, ou celles communes à tous
     Voir { @cli.Command(positional: true) base: str, @cli.Command(positional: true) deck: Option<str> },
-    /// Choix sur une carte : coeur, suggestion-bannie, terrain-banni, terrain-exclu ou terrain-libre
+    /// Choix sur une carte : coeur, suggestion-bannie, terrain-banni, terrain-exclu, terrain-libre ou terrain-impose
     Choisir {
         @cli.Command(positional: true) base: str,
         @cli.Command(positional: true) sorte: str,

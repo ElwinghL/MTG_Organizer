@@ -51,6 +51,7 @@ function reserve() {
   const carte = (name, type_line, oracle_text, plus = {}) => JSON.stringify({ ...modele, oracle_id: name, name, type_line, oracle_text, collector_number: name, edhrec_rank: 900, ...plus });
   const terrain = (name, lettre) => carte(name, `Basic Land — ${name}`, `({T}: Add {${lettre}}.)`, { mana_cost: "", cmc: 0, color_identity: [lettre] });
   const out = [terrain("Forest", "G"), terrain("Plains", "W"),
+    carte("Yavimaya, Cradle of Growth", "Legendary Land", "Each land is a Forest in addition to its other land types.", { mana_cost: "", cmc: 0, color_identity: [], produced_mana: ["G"] }),
     carte("Caverne d'essai", "Land", "As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type.", { mana_cost: "", cmc: 0, color_identity: [] })];
   for (let i = 0; i < 30; i++) {
     const cmc = 1 + i % 5;
@@ -231,6 +232,7 @@ async function essayer(adresse, p) {
   await aller("#Essai_Ours/propositions");
   await voir("fonction ignorée", present(".fonctions tbody tr", "ignorée"));
   await voir("propositions calculées", `document.querySelectorAll(".fonctions tbody tr").length > 3 && document.querySelector(".chances").textContent.includes("%")`);
+  await voir("terrain imposé, avec la raison", present(".terrains .effet", "imposé : tout deck avec du vert"));
   await voir("terrain utile proposé avec sa raison", present(".utiles .impression", "type de créature au choix"));
   await voir("autres fonctions comptées", `!document.querySelector(".autres").hidden && document.querySelector(".autres li").textContent === "Protection (1) : Élan d'essai"`);
   await clic(".ajouts .modifier", "");

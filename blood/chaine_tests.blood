@@ -8,7 +8,7 @@ fn carte(nom: str, alias: Vec<str>) -> mtg.carte.Carte {
 }
 
 fn echange(retire: str, ajoute: str) -> mtg.terrains.Echange {
-    mtg.terrains.Echange { retire: retire.clone(), ajoute: ajoute.clone(), gain: 0.0, banni: false, plus_rapide: false, type_perdu: false, atout: false }
+    mtg.terrains.Echange { retire: retire.clone(), ajoute: ajoute.clone(), gain: 0.0, banni: false, plus_rapide: false, type_perdu: false, atout: false, impose: "" }
 }
 
 test "échanges un pour un, sous n'importe quel nom, taille gardée" {
@@ -30,7 +30,7 @@ test "terrains ajoutés ou retirés seulement vers la taille du deck" {
     let l = mtg.deck.lire("3 Forest\n1 Island\n")
     let t = mtg.terrains.Resultat {
         avant: 0.0, apres: 0.0, sources_avant: [0; 5], sources_apres: [0; 5], echanges: [], terrains: 4, conseilles: 6,
-        ajouts: ["Island", "Command Tower"], retraits: [], utiles: [],
+        ajouts: ["Island", "Command Tower"], retraits: [], utiles: [], sans_place: [],
     }
     let (a, plus, moins) = completer(c, l, t, 98, 99)
     assert plus == 1 && moins == 0 && a.lignes.len() == 2 && a.lignes[1].qte == 2

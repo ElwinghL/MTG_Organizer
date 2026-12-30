@@ -1,0 +1,28 @@
+/// Terrains que tout deck de ces couleurs, ou de cette famille, joue d'office ; « terrain-exclu » les retire d'un deck,
+/// « terrain-impose » en ajoute un.
+namespace mtg.impose
+
+pub struct Impose { pub nom: str, pub raison: str }
+
+// [[Cartes/Urborg, Tomb of Yawgmoth]] ; [[Cartes/Bojuka Bog]] ; [[Cartes/Yavimaya, Cradle of Growth]] : utiles à tout deck
+// qui a leur couleur, sans rien coûter de plus qu'un terrain de base
+priv const PAR_COULEUR: [(str, str, str); 3] = [
+    ("Urborg, Tomb of Yawgmoth", "B", "tout deck avec du noir"), ("Bojuka Bog", "B", "tout deck avec du noir"),
+    ("Yavimaya, Cradle of Growth", "G", "tout deck avec du vert"),
+]
+/// Gates de noms différents qui font gagner Maze's End.
+priv const GATES_GAGNANTES: u64 = 10
+pub const VOULU: str = "voulu pour ce deck"
+
+/// Terrains à avoir, présents ou non. `gates` : noms différents de Gates du deck ; `possibles` : que ses couleurs permettent.
+pub fn regles(identite: str, famille: str, gates: u64, possibles: u64) -> Vec<Impose> {
+    let out: Vec<Impose> = []
+    for (nom, couleur, raison) in PAR_COULEUR { if identite.contains(couleur) { out.push(Impose { nom: nom.clone(), raison: raison.clone() }) } }
+    // [[Cartes/Maze's End]] : gagne la partie avec dix Gates
+    if gates >= GATES_GAGNANTES || (famille == "Gate" && possibles >= GATES_GAGNANTES) {
+        out.push(Impose { nom: "Maze's End", raison: "gagne avec dix Gates" })
+    }
+    // [[Cartes/Gond Gate]] : les Gates arrivent dégagées
+    if gates > 0 || famille == "Gate" { out.push(Impose { nom: "Gond Gate", raison: "tout deck avec des Gates" }) }
+    out
+}

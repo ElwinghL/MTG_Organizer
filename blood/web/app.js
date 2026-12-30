@@ -139,6 +139,7 @@ const CHOIX = {
   "terrain-banni": "Terrains bannis",
   "terrain-exclu": "Terrains à ne pas proposer",
   "terrain-libre": "Terrains spéciaux qui peuvent être échangés",
+  "terrain-impose": "Terrains toujours dans le deck",
 };
 
 const ORDRE = ["Commandant", "Créatures", "Planeswalkers", "Éphémères", "Rituels", "Artefacts", "Enchantements", "Autres", "Terrains", "Inconnues"];
@@ -447,6 +448,7 @@ function effetTerrain(e) {
   const points = nombre(e.gain * 100);
   // zéro ou une perte : l'intérêt est ailleurs, terrain banni, plus rapide ou qui sert le style du deck
   const notes = [`${e.gain >= 0.0005 ? "+" : ""}${points === "-0" ? "0" : points} point`];
+  if (e.impose) notes.push(`imposé : ${e.impose} ; « ${CHOIX["terrain-exclu"]} » l'enlève de ce deck`);
   if (e.banni) notes.push("le terrain retiré est banni");
   if (e.plus_rapide) notes.push("arrive plus souvent dégagé");
   if (e.atout) notes.push("sert le style du deck");
@@ -521,6 +523,7 @@ function vuePropositions(k) {
   a.querySelector(".terrains .echanges").append(...t.echanges.map((e) => prendre(echange(e.retire, e.ajoute, effetTerrain(e)), "Échanger", `${e.retire.nom} contre ${e.ajoute.nom}`, (r) => r.echanges.push({ retire: e.retire.nom, ajoute: e.ajoute.nom }))));
   a.querySelector(".nombre").textContent = t.conseilles ? `${t.n} terrains, ${t.conseilles} conseillés pour les sorts de ce deck.` : "Aucun sort : rien ne dit combien de terrains il faut.";
   a.querySelector(".manque").append(...poses("Terrains à ajouter", t.ajouts, "terrains_ajoutes"), ...poses("Terrains à retirer", t.retraits, "terrains_retires"));
+  a.querySelector(".sans-place").append(...t.sans_place.map((x) => el("li", x)));
   a.querySelector(".utiles").hidden = !t.utiles.length;
   a.querySelector(".utiles ul").append(...t.utiles.map((u) => {
     const li = carte(u.carte);

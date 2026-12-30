@@ -83,9 +83,10 @@ pub enum Reglage {
 }
 
 /// Nom écrit par l'utilisateur, nom dans la base.
-pub const SORTES: [(str, str); 5] = [
+pub const SORTES: [(str, str); 6] = [
     ("coeur", "coeur"), ("suggestion-bannie", "suggestion_bannie"), ("terrain-banni", "terrain_banni"),
     ("terrain-exclu", "terrain_exclu"), ("terrain-libre", "terrain_libre"),
+    ("terrain-impose", "terrain_impose"),
 ]
 /// Une édition n'a qu'un des trois premiers niveaux ; les deux derniers ne gardent qu'une édition.
 pub const NIVEAUX: [str; 5] = ["favori", "deconseille", "banni", "terrains", "lairs"]
@@ -431,6 +432,9 @@ priv fn choisir(sorte: str, carte: str, deck: str, retirer: bool) needs { sql.Db
         return
     }
     if s.starts_with("terrain") && !c.est_terrain() { fail Refus { raison: "${c.nom} n'est pas un terrain." } }
+    // imposé et exclu à la fois ne veut rien dire : le dernier choix gagne
+    let contraire = match s { "terrain_impose" => "terrain_exclu", "terrain_exclu" => "terrain_impose", _ => "" }
+    let _ = sql"DELETE FROM choix WHERE deck = $deck AND sorte = $contraire AND carte = $k".exec()?
     let _ = sql"INSERT OR IGNORE INTO choix VALUES($deck, $s, $k)".exec()?
 }
 
