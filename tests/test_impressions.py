@@ -1,11 +1,18 @@
 """Choix des impressions : clés Scryfall des cartes, recherche des impressions, set-cover glouton."""
 
+import contextlib
+import io
+import tempfile
 import unittest
+from pathlib import Path
 
 import aide
+from test_illustration import impression as impression_illustration
 
 import homogeneise_sets as hs
 import sets_config as sc
+from controleurs import config, donnees
+from controleurs import deck as ctrl
 
 
 class CleOracle(unittest.TestCase):
@@ -102,17 +109,15 @@ class ImpressionDuDeckDansLeMemeSet(unittest.TestCase):
     """Sort déjà dans le set choisi : son numéro ne change que si son impression n'est pas lisible."""
 
     def setUp(self):
-        from test_illustration import impression
-
         self.cfg = sc.normalise({"esthetique": {"cartes": {"effets": {"ecarter": ["showcase"]}}}})
         self.oracle = {}
         self.oracle["owlbear"] = {
             "name": "Owlbear",
             "type": "Creature — Bird Bear",
             "prints": [
-                impression("afr", "331", frame_effects=["showcase"]),
-                impression("afr", "198"),
-                impression("afr", "400"),
+                impression_illustration("afr", "331", frame_effects=["showcase"]),
+                impression_illustration("afr", "198"),
+                impression_illustration("afr", "400"),
             ],
         }
 
@@ -133,9 +138,6 @@ class ConfigRelueAChaqueHomogeneisation(unittest.TestCase):
     (entrée « sets », page d'aperçu, fichier modifié à la main) vaut pour la suivante."""
 
     def setUp(self):
-        from controleurs import config
-        from controleurs import deck as ctrl
-
         self.config, self.ctrl, self._vrai = config, ctrl, config.load_config
         self.lus, vrais_reglages = [], hs.reglages
         hs.reglages = lambda cfg: self.lus.append(vrais_reglages(cfg)) or self.lus[-1]
@@ -193,9 +195,6 @@ class HomogeneisationSurUnIndexFactice(unittest.TestCase):
     }
 
     def test_lignes_commandant_et_decomptes(self):
-        import contextlib
-        import io
-
         a = hs.parser().parse_args(["Deck.txt", "--commandant", "Chef"])
         cherches = []
         with contextlib.redirect_stdout(io.StringIO()):
@@ -219,9 +218,6 @@ class HomogeneisationSurUnIndexFactice(unittest.TestCase):
         self.assertEqual(fin[1], ("success", "Terminé : 1 changements, 1 déjà optimales, 1 introuvables."))
 
     def test_deux_partenaires_sortis_de_la_liste(self):
-        import contextlib
-        import io
-
         a = hs.parser().parse_args(["Deck.txt", "--commandant", "Chef ; Tymna"])
         with contextlib.redirect_stdout(io.StringIO()):
             res = hs.homogenise(
@@ -236,12 +232,6 @@ class SortieDeLHomogeneisation(unittest.TestCase):
     pas suivi par git)."""
 
     def setUp(self):
-        import tempfile
-        from pathlib import Path
-
-        from controleurs import config, donnees
-        from controleurs import deck as ctrl
-
         self.ctrl = ctrl
         self._dossier = tempfile.TemporaryDirectory()
         self.addCleanup(self._dossier.cleanup)
@@ -278,9 +268,6 @@ class SortieDeLHomogeneisation(unittest.TestCase):
         self.entree.write_text("1 Ours\n", encoding="utf-8")
 
     def lancer(self, *opts, vault=False):
-        import contextlib
-        import io
-
         with contextlib.redirect_stdout(io.StringIO()):
             self.ctrl.homogeneisation(
                 [

@@ -28,15 +28,14 @@ ignore = [
     "S603", "S607",  # commandes fixes sans shell (git, xdg-open, xdotool, pbcopy...), cherchées dans le PATH exprès
 
     # --- À corriger (transition) : une famille quitte cette liste dans le commit qui la corrige, la CI reste verte.
-    # Comptes au 2026-12-30 (main 763807a). D : avec « Documentation du code ».
+    # Comptes au 2026-12-30 (main d0f830b). D : avec « Documentation du code ».
     # ANN et PLR0911-PLR0917/C901 attendent une décision de l'utilisateur (qui a demandé toutes les règles) : ANN relève
     # d'un choix typage + mypy, la complexité de la tâche « Duplication et longueur du code ». Pas d'ignore pour de bon.
-    "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",                       # 3909
+    "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",                       # 3910
     "ARG001", "ARG002",                                                     # 2
     "C901",                                                                 # 45
     "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D415",  # 132
     "FBT002", "FBT003",                                                     # 20
-    "PLC0415",                                                              # 116
     "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 144
     "SLF001",                                                               # 12
     "TRY004", "TRY301",                                                     # 5
@@ -68,6 +67,9 @@ extend-ignore-names = ["L", "N", "K"]
     "T201",    # rapports au développeur (signaux des decks de référence, script qui régénère leur oracle), pas la console du programme
     # docstrings : le nom d'un test est une phrase qui dit le comportement vérifié ; la répéter serait du remplissage
     "D100", "D101", "D102", "D103", "D105", "D106", "D107",
+]
+"src/controleurs/deck.py" = [
+    "PLC0415",  # transition : 4 imports locaux, à remonter puis à retirer d'ici à l'étape 4 d'Agent principal (deck.py)
 ]
 "src/controleurs/relance.py" = [
     "BLE001",  # relance de plusieurs decks : un bug sur un deck est affiché (trace) et le deck suivant est traité

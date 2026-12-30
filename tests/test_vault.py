@@ -15,6 +15,7 @@ from unittest import mock
 from aide import FIXTURES, index_reel
 from test_rapport_texte import rapport
 
+import esthetique as es
 import scryfall_bulk as sb
 import vault_obsidian as vo
 from controleurs import config as cf
@@ -499,8 +500,6 @@ class JetonsDuDeck(unittest.TestCase):
         )
 
     def test_reglages_esthetiques_avant_le_set_du_deck(self):
-        import esthetique as es
-
         prints = {
             "tresor": dict(
                 self.PRINTS["tresor"],

@@ -42,6 +42,7 @@ suivants sont donc quasi instantanés (pas de retéléchargement, sauf --refresh
 Aucune dépendance externe (urllib + json suffisent).
 """
 
+import argparse
 import difflib
 import re
 from collections import Counter
@@ -639,8 +640,6 @@ def report_data(stem, entries, counts, res, covered, cards, preferred):
 
 def parser():
     """Options de l'homogénéisation (lues par controleurs/deck.py)."""
-    import argparse
-
     ap = argparse.ArgumentParser(prog="lanceur.py homogeneise", description="Homogénéise les impressions d'une liste.")
     ap.add_argument("deck", help="decklist à homogénéiser")
     ap.add_argument("--refresh", action="store_true", help="Retélécharge les données Scryfall et MTGJSON")
