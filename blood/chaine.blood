@@ -1,0 +1,30 @@
+/// Chaîne complète d'un deck : échanges de terrains appliqués à la liste, puis tout ce qui en découle.
+namespace mtg.chaine
+
+/// Liste après les échanges, un exemplaire chacun ; `c` doit connaître toutes les cartes de `l`.
+pub fn echanger(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, echanges: Vec<mtg.terrains.Echange>) -> mtg.deck.Liste {
+    let out = mtg.deck.Liste { lignes: l.lignes.clone(), ignorees: l.ignorees.clone() }
+    for e in echanges {
+        let i = place(c, out.lignes, e.retire)
+        // les échanges viennent de cette liste
+        assert i < out.lignes.len()
+        out.lignes[i].qte -= 1
+        let j = place(c, out.lignes, e.ajoute)
+        if j < out.lignes.len() { out.lignes[j].qte += 1 }
+            else { out.lignes.push(mtg.deck.Ligne { qte: 1, nom: e.ajoute.clone(), edition: "", numero: "" }) }
+    }
+    let reste: Vec<mtg.deck.Ligne> = []
+    for x in out.lignes { if x.qte > 0 { reste.push(x.clone()) } }
+    out.lignes = reste
+    out
+}
+
+/// Ligne de la carte, sous n'importe lequel de ses noms ; la longueur de la liste si elle n'y est pas.
+priv fn place(c: mtg.catalogue.Catalogue, lignes: Vec<mtg.deck.Ligne>, nom: str) -> u64 {
+    for i in 0..lignes.len() {
+        if lignes[i].qte == 0 { continue }
+        let vrai = if c.cherche(lignes[i].nom) is .Some(k) { c.cartes[k].nom.clone() } else { lignes[i].nom.clone() }
+        if mtg.catalogue.cle(vrai) == mtg.catalogue.cle(nom) { return i }
+    }
+    lignes.len()
+}

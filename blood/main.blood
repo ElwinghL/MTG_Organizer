@@ -127,6 +127,17 @@ enum Commande {
         @cli.Command(positional: true) numero: Option<str>,
         @cli.Command(long: "retirer") retirer: bool,
     },
+    /// Pour chaque liste d'un dossier : applique les échanges de terrains, choisit les impressions, écrit la liste, un
+    /// rapport et le vault. Les listes de départ ne changent pas.
+    Chaine {
+        @cli.Command(positional: true) base: str,
+        /// Dossier des listes, une par deck
+        @cli.Command(positional: true) listes: str,
+        /// Dossier écrit : Listes, Rapports et Vault
+        @cli.Command(positional: true) sortie: str,
+        /// Échanges de terrains au plus par deck ; 0 pour garder les terrains
+        @cli.Command(long: "max") max: u64 = 10,
+    },
     /// Analyse une liste au format Moxfield
     Deck {
         @cli.Command(positional: true) base: str,
@@ -304,24 +315,30 @@ fn preparer(liste: str, commandant: Option<str>) -> Option<Prepare>
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { std.sys.IoError, std.Malformed, sql.Error } {
     let l = mtg.deck.lire(std.sys.Fs.read_text(liste)?)
-    for x in l.ignorees { std.sys.Stdio.eprintln("Ligne sans quantité ignorée : $x") }
+    for x in l.ignorees { std.sys.Stdio.eprintln("Ignoré dans la liste : $x") }
     let noms: Vec<str> = []
     for n in (commandant ?? "").split(";") { if !n.trim().is_empty() { noms.push(n.trim()) } }
     let nom = (std.path.file_name(liste) ?? "").replace(".txt", "")
     let r = mtg.reglages.lire(nom)?
     if noms.is_empty() { noms = r.commandant.clone() }
-    let voulues = noms.clone()
+    // sur la sortie d'erreur : « mtg impressions » écrit une liste seule sur la sortie standard
+    if noms.len() > 0 { std.sys.Stdio.eprintln("Commandant : ${std.text.join(noms, " ; ")}") }
+    relier(nom, l, r, noms)?
+}
+
+/// Cartes de la liste cherchées dans la base ; `.None` après avoir signalé les inconnues.
+fn relier(nom: str, l: mtg.deck.Liste, r: mtg.reglages.Reglages, commandants: Vec<str>) -> Option<Prepare>
+    needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
+    let voulues = commandants.clone()
     for x in l.lignes { voulues.push(x.nom.clone()) }
     let c = mtg.base.charger(voulues)?
-    let d = try { mtg.analyse.relier(c, l, noms)? } catch {
+    let d = try { mtg.analyse.relier(c, l, commandants)? } catch {
         mtg.analyse.Inconnues { noms: absentes } => {
-            std.sys.Stdio.eprintln("Cartes inconnues de la base : ${std.text.join(absentes, ", ")}")
+            std.sys.Stdio.eprintln("$nom, cartes inconnues de la base : ${std.text.join(absentes, ", ")}")
             return .None
         }
     }
-    // sur la sortie d'erreur : « mtg impressions » écrit une liste seule sur la sortie standard
-    if noms.len() > 0 { std.sys.Stdio.eprintln("Commandant : ${std.text.join(noms, " ; ")}") }
-    .Some(Prepare { nom, l, c, d, r })
+    .Some(Prepare { nom: nom.clone(), l: l.clone(), c, d, r: r.clone() })
 }
 
 fn deck(liste: str, commandant: Option<str>, taille: Option<u64>) -> u8
@@ -345,7 +362,7 @@ fn preparer_choix(liste: str, commandant: Option<str>) -> Option<Prepare>
     }
     // colonne vide après la migration 3 : sans rang, les propositions seraient prises au hasard des noms
     if sql"SELECT count(rang) FROM cartes".scalar<i64>()? == 0 {
-        std.sys.Stdio.eprintln("Rangs EDHREC absents de la base : relancer « mtg cartes ».")
+        std.sys.Stdio.eprintln("Rangs EDHREC absents de la base : lancer « mtg telecharger ».")
         return .None
     }
     .Some(p)
@@ -360,33 +377,81 @@ fn equilibre(liste: str, commandant: Option<str>) -> u8
     0
 }
 
+fn habiller(p: Prepare) -> mtg.habillage.Resultat needs { sql.Db } fails { sql.Error } {
+    let g = mtg.gout.enregistres()?
+    let offre: Vec<Vec<mtg.tirage.Tirage>> = []
+    for c in p.c.cartes { offre.push(mtg.tirage.de(c.nom)?) }
+    mtg.habillage.habiller(p.c, p.d, p.l, offre, g)
+}
+
+fn impressions_presentes() -> bool needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
+    let la = sql"SELECT count(*) FROM impressions".scalar<i64>()? > 0
+    if !la { std.sys.Stdio.eprintln("Impressions absentes de la base : lancer « mtg telecharger ».") }
+    la
+}
+
 fn impressions(liste: str, commandant: Option<str>) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { std.sys.IoError, std.Malformed, sql.Error } {
     let .Some(p) = preparer(liste, commandant)? else { return 1 }
-    if sql"SELECT count(*) FROM impressions".scalar<i64>()? == 0 {
-        std.sys.Stdio.eprintln("Impressions absentes de la base : relancer « mtg cartes ».")
-        return 1
-    }
-    let g = mtg.gout.enregistres()?
-    let offre: Vec<Vec<mtg.tirage.Tirage>> = []
-    for c in p.c.cartes { offre.push(mtg.tirage.de(c.nom)?) }
-    let r = mtg.habillage.habiller(p.c, p.d, p.l, offre, g)
+    if !impressions_presentes()? { return 1 }
+    let r = habiller(p)?
     std.sys.Stdio.write_out(r.liste())?
     std.sys.Stdio.eprintln(r.bilan())
+    0
+}
+
+/// Fichiers `.txt` d'un dossier, par ordre de nom ; vide après l'avoir signalé.
+fn listes_de(dossier: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let noms: Vec<str> = []
+    for f in std.sys.Fs.list(dossier)? { if f.name.ends_with(".txt") { noms.push(f.name.clone()) } }
+    noms.sort()
+    if noms.is_empty() { std.sys.Stdio.eprintln("Aucune liste dans $dossier : rien n'a été écrit.") }
+    noms
+}
+
+fn chaine(listes: str, sortie: str, max: u64) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db }
+    fails { mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    let noms = listes_de(listes)?
+    if noms.is_empty() || !impressions_presentes()? { return 1 }
+    let tous = mtg.base.terrains()?
+    let sorts = mtg.base.sorts()?
+    let fichiers: Vec<mtg.ecriture.Note> = []
+    let fiches: Vec<mtg.vault.Fiche> = []
+    let bilans = ""
+    let refus = false
+    for n in noms {
+        // un deck refusé n'arrête pas la lecture des autres : toutes les erreurs d'un coup, puis rien n'est écrit
+        let .Some(p) = preparer_choix(std.path.join(listes, n), .None)? else { refus = true; continue }
+        let t = mtg.terrains.optimiser(p.c, p.d, tous, mtg.choix.contraintes(p.nom, p.r.options)?, max)
+        let .Some(q) = relier(p.nom, mtg.chaine.echanger(p.c, p.l, t.echanges), p.r, p.r.commandant)? else { refus = true; continue }
+        let h = habiller(q)?
+        let taille: u64 = 0
+        for x in q.d.cartes { taille += x.qte }
+        let e = mtg.equilibre.equilibrer(q.c, q.d, sorts, mtg.choix.preferences(p.nom, p.r.options)?)
+        fichiers.push(mtg.ecriture.Note { chemin: "Listes/${p.nom}.txt", texte: h.liste() })
+        fichiers.push(mtg.ecriture.Note {
+            chemin: "Rapports/${p.nom}.txt",
+            texte: "${p.nom}\n\nTERRAINS (échanges déjà faits dans la liste)\n${t.texte()}\nANALYSE\n${mtg.analyse.analyser(q.c, q.d, taille).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n",
+        })
+        bilans.push("${p.nom} : ${taille + q.d.commandants.len()} cartes, ${t.echanges.len()} échange(s) de terrains\n")
+        let propos = mtg.propos.lire(p.nom)?
+        let Prepare { nom, c, d, r, .. } = q
+        fiches.push(mtg.vault.Fiche { nom, l: mtg.deck.lire(h.liste()), c, d, r, propos })
+    }
+    if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
+    for x in mtg.vault.notes(fiches) { fichiers.push(mtg.ecriture.Note { chemin: "Vault/${x.chemin}", texte: x.texte.clone() }) }
+    let b = mtg.ecriture.ecrire(sortie, mtg.ecriture.CHAINE, fichiers)?
+    std.sys.Stdio.write_out("$bilans${b.ecrites} fichiers écrits, ${b.inchangees} inchangés, ${b.retirees} retirés\n")?
     0
 }
 
 fn vault(listes: str, sortie: str) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
-    let noms: Vec<str> = []
-    for f in std.sys.Fs.list(listes)? { if f.name.ends_with(".txt") { noms.push(f.name.clone()) } }
-    noms.sort()
-    if noms.is_empty() {
-        std.sys.Stdio.eprintln("Aucune liste dans $listes : rien n'a été écrit.")
-        return 1
-    }
+    let noms = listes_de(listes)?
+    if noms.is_empty() { return 1 }
     let decks: Vec<mtg.vault.Fiche> = []
     for n in noms {
         let .Some(p) = preparer(std.path.join(listes, n), .None)? else { return 1 }
@@ -394,7 +459,7 @@ fn vault(listes: str, sortie: str) -> u8
         let propos = mtg.propos.lire(nom)?
         decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos })
     }
-    let r = mtg.ecriture.ecrire(sortie, mtg.vault.notes(decks))?
+    let r = mtg.ecriture.ecrire(sortie, mtg.ecriture.VAULT, mtg.vault.notes(decks))?
     std.sys.Stdio.write_out("${decks.len()} decks : ${r.ecrites} notes écrites, ${r.inchangees} inchangées, ${r.retirees} retirées\n")?
     0
 }
@@ -492,6 +557,13 @@ fn lancer(c: Commande) -> u8
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
                 vault(listes, sortie)?
+            }
+        },
+        .Chaine { base, listes, sortie, max } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                chaine(listes, sortie, max)?
             }
         },
         .Terrains { base, liste, commandant, max } => {

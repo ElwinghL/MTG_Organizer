@@ -10,16 +10,18 @@ pub struct Refus { pub raison: str }
 @derive(Copy)
 pub struct Bilan { pub ecrites: u64, pub inchangees: u64, pub retirees: u64 }
 
-priv const REGISTRE: str = ".mtg-blood"
+/// Un registre par usage : écrire un vault dans le dossier d'une chaîne n'en retire pas les listes.
+pub const VAULT: str = ".mtg-blood"
+pub const CHAINE: str = ".mtg-blood-chaine"
 
-priv fn registre(dossier: str) -> Vec<str> needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } {
+priv fn registre(dossier: str, nom: str) -> Vec<str> needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } {
     let out: Vec<str> = []
-    let chemin = std.path.join(dossier, REGISTRE)
+    let chemin = std.path.join(dossier, nom)
     if !std.sys.Fs.exists(chemin)? { return out }
     for l in std.sys.Fs.read_text(chemin)?.lines() {
         if l.is_empty() { continue }
         // le registre commande des suppressions : jamais hors du dossier
-        if l.starts_with("/") || l.contains("..") || !l.ends_with(".md") {
+        if l.starts_with("/") || l.contains("..") || !(l.ends_with(".md") || l.ends_with(".txt")) {
             fail Refus { raison: "Registre $chemin abîmé : ligne « $l »." }
         }
         out.push(l.clone())
@@ -28,9 +30,9 @@ priv fn registre(dossier: str) -> Vec<str> needs { std.sys.Fs } fails { Refus, s
 }
 
 /// Vérifie tout avant la première écriture, puis écrit les notes changées et retire celles qui n'existent plus.
-pub fn ecrire(dossier: str, notes: Vec<Note>) -> Bilan
+pub fn ecrire(dossier: str, nom_registre: str, notes: Vec<Note>) -> Bilan
     needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } {
-    let avant = registre(dossier)?
+    let avant = registre(dossier, nom_registre)?
     let connues: Map<str, bool> = Map.new()
     for a in avant { connues.insert(a.clone(), true) }
     let voulues: Map<str, bool> = Map.new()
@@ -46,15 +48,16 @@ pub fn ecrire(dossier: str, notes: Vec<Note>) -> Bilan
     for a in avant { tout.push(a.clone()) }
     for n in notes { if !connues.contains(n.chemin) { tout.push(n.chemin.clone()) } }
     std.sys.Fs.make_dir_all(dossier)?
-    std.sys.Fs.write_atomic(std.path.join(dossier, REGISTRE), std.text.join(tout, "\n"))?
+    std.sys.Fs.write_atomic(std.path.join(dossier, nom_registre), std.text.join(tout, "\n"))?
     let b = Bilan { ecrites: 0, inchangees: 0, retirees: 0 }
     let faits: Vec<str> = []
     for n in notes {
         let chemin = std.path.join(dossier, n.chemin)
         let parts = n.chemin.split("/")
-        if parts.len() == 2 && !faits.contains(parts[0]) {
-            std.sys.Fs.make_dir_all(std.path.join(dossier, parts[0]))?
-            faits.push(parts[0].clone())
+        let sous = n.chemin[0..n.chemin.len() - parts[parts.len() - 1].len()].clone()
+        if !sous.is_empty() && !faits.contains(sous) {
+            std.sys.Fs.make_dir_all(std.path.join(dossier, sous))?
+            faits.push(sous)
         }
         if std.sys.Fs.exists(chemin)? && std.sys.Fs.read_text(chemin)? == n.texte { b.inchangees += 1; continue }
         std.sys.Fs.write_atomic(chemin, n.texte)?
@@ -67,6 +70,6 @@ pub fn ecrire(dossier: str, notes: Vec<Note>) -> Bilan
         let chemin = std.path.join(dossier, a)
         if std.sys.Fs.exists(chemin)? { std.sys.Fs.remove(chemin)?; b.retirees += 1 }
     }
-    std.sys.Fs.write_atomic(std.path.join(dossier, REGISTRE), std.text.join(reste, "\n"))?
+    std.sys.Fs.write_atomic(std.path.join(dossier, nom_registre), std.text.join(reste, "\n"))?
     b
 }

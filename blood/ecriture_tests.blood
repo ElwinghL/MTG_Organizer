@@ -4,15 +4,15 @@ fn note(chemin: str, texte: str) -> Note { Note { chemin: chemin.clone(), texte:
 
 test "écrit, laisse l'inchangé, retire seulement ses propres notes" {
     provide { std.sys.MemFs } {
-        let b = ecrire("/v", [note("Decks/A.md", "a"), note("Cartes/B.md", "b")])?
+        let b = ecrire("/v", VAULT, [note("Decks/A.md", "a"), note("Cartes/B.md", "b")])?
         assert b.ecrites == 2
         std.sys.Fs.write_atomic("/v/Cartes/Perso.md", "à moi")?
-        let c = ecrire("/v", [note("Decks/A.md", "a2")])?
+        let c = ecrire("/v", VAULT, [note("Decks/A.md", "a2")])?
         assert c.ecrites == 1 && c.retirees == 1
         assert std.sys.Fs.read_text("/v/Decks/A.md")? == "a2"
         assert !std.sys.Fs.exists("/v/Cartes/B.md")?
         assert std.sys.Fs.read_text("/v/Cartes/Perso.md")? == "à moi"
-        assert ecrire("/v", [note("Decks/A.md", "a2")])?.inchangees == 1
+        assert ecrire("/v", VAULT, [note("Decks/A.md", "a2")])?.inchangees == 1
     }
 }
 
@@ -21,7 +21,7 @@ test "refuse un fichier étranger sans rien écrire" {
         std.sys.Fs.make_dir_all("/v/Decks")?
         std.sys.Fs.write_atomic("/v/Decks/A.md", "ancien outil")?
         let refuse = false
-        let _ = ecrire("/v", [note("Cartes/B.md", "b"), note("Decks/A.md", "a")]) catch {
+        let _ = ecrire("/v", VAULT, [note("Cartes/B.md", "b"), note("Decks/A.md", "a")]) catch {
             Refus { .. } => { refuse = true; Bilan { ecrites: 0, inchangees: 0, retirees: 0 } }
             _ => ?
         }
@@ -38,11 +38,24 @@ test "registre abîmé : aucune suppression hors du dossier" {
         std.sys.Fs.write_atomic("/precieux.md", "x")?
         std.sys.Fs.write_atomic("/v/.mtg-blood", "../precieux.md")?
         let refuse = false
-        let _ = ecrire("/v", [note("Decks/A.md", "a")]) catch {
+        let _ = ecrire("/v", VAULT, [note("Decks/A.md", "a")]) catch {
             Refus { .. } => { refuse = true; Bilan { ecrites: 0, inchangees: 0, retirees: 0 } }
             _ => ?
         }
         assert refuse
         assert std.sys.Fs.exists("/precieux.md")?
+    }
+}
+
+test "deux usages du même dossier ne s'effacent pas l'un l'autre" {
+    provide { std.sys.MemFs } {
+        let _ = ecrire("/v", CHAINE, [note("Listes/A.txt", "1 Forest"), note("Vault/Decks/A.md", "a")])?
+        let _ = ecrire("/v", VAULT, [note("Decks/A.md", "a")])?
+        let _ = ecrire("/v", VAULT, [note("Decks/B.md", "b")])?
+        assert std.sys.Fs.read_text("/v/Listes/A.txt")? == "1 Forest"
+        assert std.sys.Fs.read_text("/v/Vault/Decks/A.md")? == "a"
+        assert !std.sys.Fs.exists("/v/Decks/A.md")?
+        // un deck retiré : sa liste et sa note partent
+        assert ecrire("/v", CHAINE, [note("Listes/B.txt", "1 Forest")])?.retirees == 2
     }
 }

@@ -13,6 +13,6 @@ test "impression, marque et nom entre parenthèses" {
 
 test "titre signalé, réserve exclue" {
     let l = lire("Kraum, Ludevic's Opus\n\n1 Island\nSIDEBOARD:\n1 Forest\n")
-    assert l.ignorees.len() == 1
+    assert l.ignorees.len() == 2 && l.ignorees[1].contains("réserve")
     assert l.lignes.len() == 1
 }

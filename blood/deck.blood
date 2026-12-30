@@ -12,7 +12,7 @@ pub struct Ligne {
 
 pub struct Liste {
     pub lignes: Vec<Ligne>,
-    /// Lignes sans quantité (titres) : signalées, jamais perdues en silence.
+    /// Lignes sans quantité (titres) et réserve : signalées, jamais perdues en silence.
     pub ignorees: Vec<str>,
 }
 
@@ -42,7 +42,7 @@ pub fn lire(texte: str) -> Liste {
         let l = brute.trim()
         if l.is_empty() { continue }
         // la réserve ne fait pas partie du deck
-        if l.starts_with("SIDEBOARD") { break }
+        if l.starts_with("SIDEBOARD") { out.ignorees.push("$l et la suite (réserve)"); break }
         let i: u64 = 0
         let qte: u64 = 0
         while i < l.len() && i < 6 && l.byte(i) >= '0' && l.byte(i) <= '9' {

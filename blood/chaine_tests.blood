@@ -1,0 +1,26 @@
+namespace mtg.chaine
+
+fn carte(nom: str, alias: Vec<str>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: alias.clone(), cout: "", mv: 0.0, types: "Land", texte: "", identite: "", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+    }
+}
+
+fn echange(retire: str, ajoute: str) -> mtg.terrains.Echange {
+    mtg.terrains.Echange { retire: retire.clone(), ajoute: ajoute.clone(), gain: 0.0, banni: false, plus_rapide: false, type_perdu: false }
+}
+
+test "échanges un pour un, sous n'importe quel nom, taille gardée" {
+    let c = mtg.catalogue.Catalogue.new([carte("Forest", []), carte("Island", []), carte("Bojuka Bog", ["Barrow-Downs"])])
+    let l = mtg.deck.lire("2 Forest (CMM) 1\n1 Island\n1 Barrow-Downs (LTC) 358\n")
+    let r = echanger(c, l, [
+        echange("Forest", "Command Tower"), echange("Bojuka Bog", "Island"), echange("Forest", "Ash Barrens"),
+        echange("Island", "Command Tower"),
+    ])
+    let texte = ""
+    let n: u64 = 0
+    for x in r.lignes { texte.push("${x.qte} ${x.nom};"); n += x.qte }
+    assert texte == "1 Island;2 Command Tower;1 Ash Barrens;"
+    assert n == 4
+}
