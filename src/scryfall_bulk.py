@@ -87,6 +87,13 @@ def build_shared(cards: Iterable[Carte]) -> tuple[Oracle, Alias]:
             continue
         key = name.lower()
         info = oracle.get(key)
+        # homonymes : une carte memorabilia ou funny (autre oracle_id) porte le nom d'une vraie carte. La légalité
+        # vaut pour un oracle, pas pour une impression : l'entrée garde la carte légale en Commander et ses seules
+        # impressions ; entre deux cartes non légales, la première lue
+        if info is not None and info["oid"] and c.get("oracle_id") and c["oracle_id"] != info["oid"]:
+            if info["legal"] or (c.get("legalities") or {}).get("commander") != "legal":
+                continue
+            info = None
         if info is None:
             faces = c.get("card_faces") or []
             text = c.get("oracle_text") or "\n".join(fc.get("oracle_text", "") for fc in faces)
