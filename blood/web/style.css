@@ -102,3 +102,6 @@ select.propre { border-color: var(--accent); font-weight: 600; }
 
 form[hidden] { display: none; }
 pre { overflow-x: auto; white-space: pre-wrap; }
+.appliquer { position: sticky; top: 0; z-index: 1; align-items: center; padding: .6rem 0; background: var(--fond); border-bottom: 1px solid var(--trait); }
+.prendre { display: flex; align-items: center; gap: .4rem; margin-top: .35rem; color: var(--encre); }
+.prendre input { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }

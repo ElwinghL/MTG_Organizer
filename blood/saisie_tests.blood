@@ -384,3 +384,39 @@ test "liste : ajouter, changer et retirer une carte, une ligne à la fois" {
         assert mtg.liste.lire("D")?.len() == 2
     }
 }
+
+fn retenues(echanges: Vec<(str, str)>, ajouts: Vec<str>, retraits: Vec<str>, impressions: Vec<str>) -> Retenues {
+    let r = Retenues { echanges: [], ajouts: ajouts.clone(), retraits: retraits.clone(), impressions: [] }
+    for (retire, ajoute) in echanges { r.echanges.push(Troc { retire: retire.clone(), ajoute: ajoute.clone() }) }
+    for carte in impressions { r.impressions.push(Rhabillee { carte: carte.clone(), edition: "AAA", numero: "1" }) }
+    r
+}
+
+/// Avec l'empreinte de la liste du moment.
+fn appliquer_a(r: Retenues) -> Action needs { sql.Db } fails { sql.Error } { .Appliquer { deck: "D", empreinte: mtg.liste.empreinte(mtg.liste.lire("D")?), retenues: r.clone() } }
+
+test "propositions cochées : toutes ou aucune, et seulement sur la liste qui a servi au calcul" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [carte("Chef", []), carte("Forest", []), carte("Swamp", []), carte("Tour", []), carte("Neuve", [])])?
+        let _ = sql.exec("INSERT INTO decks VALUES('D')", [])?
+        let _ = sql.exec("INSERT INTO deck_commandants VALUES('D', 0, 'Chef')", [])?
+        let _ = sql.exec("INSERT INTO impressions SELECT id, 'aaa', '1', '2025', '', '', '', '', '', 0, 0, 0, 0, '' FROM cartes", [])?
+        ok(.ImporterListes { listes: [mtg.liste.comprendre("D", "2 Forest (VV) 1\n1 Swamp\n1 Forest (VV) 2\n1 Tour")?], remplacer: false })?
+        let ancien = appliquer_a(retenues([], [], ["Tour"], []))?
+        let avant = mtg.sauvegarde.exporter()?
+        for (r, raison) in [
+            (retenues([], [], [], []), "Aucune proposition"), (retenues([], ["Tour"], [], []), "déjà dans la liste"),
+            // la première moitié passerait : rien n'est gardé
+            (retenues([("Forest", "Swamp")], [], ["Neuve"], []), "n'est plus dans la liste"), (retenues([], [], ["Tour", "Tour"], []), "n'est plus dans la liste"),
+            (retenues([], [], [], ["Neuve"]), "n'est pas dans la liste"),
+        ] {
+            assert refus(appliquer_a(r)?)?.contains(raison)
+            assert mtg.sauvegarde.exporter()? == avant
+        }
+        // lignes d'une même carte réunies, commandant absent mis en tête, terrain de base déjà là
+        ok(appliquer_a(retenues([("Forest", "Swamp"), ("Forest", "Swamp")], ["Neuve"], ["Tour"], ["Forest", "Chef"]))?)?
+        assert mtg.liste.texte("D")? == "1 Chef (AAA) 1\n1 Forest (AAA) 1\n3 Swamp\n1 Neuve\n"
+        assert refus(ancien)?.contains("a changé depuis")
+    }
+}

@@ -214,6 +214,19 @@ async function essayer(adresse, p) {
   await clic("#fenetre .cases button", "ne plus proposer");
   await voir("carte plus proposée", `!${trouver(".ajouts .titre")} || ![...document.querySelectorAll(".ajouts .titre")].some((x) => x.textContent === fenetre.querySelector("h2").textContent)`);
 
+  await clic("#fenetre form[method=dialog] button");
+  await voir("rien de coché : bouton inactif", `document.querySelector(".appliquer button").disabled && ${present(".compte", "Rien de coché")}`);
+  await clic(".ajouts .prendre input");
+  await voir("effet annoncé", `!document.querySelector(".appliquer button").disabled && ${present(".compte", "1 coché ; le deck aura 14 cartes, au lieu de 100")}`);
+  const ajoutee = await js(`document.querySelector(".ajouts .titre").textContent`);
+  await clic(".appliquer button");
+  await voir("proposition appliquée, propositions refaites", `${present(".resume", "14 cartes")} && ${present(".compte", "Rien de coché")} && ![...document.querySelectorAll(".ajouts .titre")].some((x) => x.textContent === ${s(ajoutee)})`);
+  await clic(".ajouts .prendre input");
+  // la liste change dans un autre programme, après le calcul affiché
+  lancer("changer", base, "Essai_Ours", ajoutee, "--nombre", "0");
+  await clic(".appliquer button");
+  await voir("liste changée ailleurs : refus, propositions à jour", `etat.textContent.includes("a changé depuis ce calcul") && ${present(".resume", "13 cartes")} && ${present(".compte", "Rien de coché")}`);
+
   // --- tous les decks
   await aller("");
   await voir("réglages communs", present(".editions form button"));

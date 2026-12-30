@@ -35,6 +35,8 @@ pub enum Action {
     Ajouter { deck: str, carte: str, nombre: u64, impression: Option<mtg.liste.Impression> },
     /// Change une ligne de la liste ; `de` : son impression actuelle, utile si la carte a plusieurs lignes ; nombre 0 : la retire
     Changer { deck: str, carte: str, de: Option<mtg.liste.Impression>, nombre: Option<u64>, vers: Option<mtg.liste.Impression> },
+    /// Propositions retenues, toutes ou aucune ; `empreinte` : celle de la liste qui a servi à les calculer
+    Appliquer { deck: str, empreinte: str, retenues: Retenues },
     /// Texte vide : retire la présentation
     Presenter { deck: str, texte: str },
     AjouterCarte { carte: mtg.carte.Carte },
@@ -46,6 +48,16 @@ pub enum Action {
     /// Adresse vide : la retire
     Adresser { adresse: mtg.adresse.Adresse },
 }
+
+/// Un exemplaire de chaque carte ; une impression vaut pour tous les exemplaires de sa carte.
+@derive(std.Json)
+pub struct Retenues { pub echanges: Vec<Troc>, pub ajouts: Vec<str>, pub retraits: Vec<str>, pub impressions: Vec<Rhabillee> }
+
+@derive(std.Json)
+pub struct Troc { pub retire: str, pub ajoute: str }
+
+@derive(std.Json)
+pub struct Rhabillee { pub carte: str, pub edition: str, pub numero: str }
 
 /// Style d'impression. `edition` vide : toutes ; `valeur` : `*` pour toutes les autres ; `niveau` vide : retire le réglage.
 @derive(std.Json)
@@ -177,6 +189,12 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
             }
             mtg.liste.ecrire(deck, reste)?
         },
+        .Appliquer { deck, empreinte, retenues } => {
+            deck_connu(deck)?
+            let lignes = mtg.liste.lire(deck)?
+            if mtg.liste.empreinte(lignes) != empreinte { fail Refus { raison: "La liste de $deck a changé depuis ce calcul : rien n'est appliqué, voici les propositions à jour." } }
+            mtg.liste.ecrire(deck, retenir(lignes, retenues, mtg.reglages.lire(deck)?.commandant)?)?
+        },
         .Presenter { deck, texte } => {
             deck_connu(deck)?
             let n = sql"DELETE FROM presentations WHERE deck = $deck".exec()?
@@ -225,6 +243,58 @@ priv fn de_la_carte(lignes: Vec<mtg.deck.Ligne>, nom: str, de: Option<mtg.liste.
         out.push(i)
     }
     out
+}
+
+priv fn retenir(lignes: Vec<mtg.deck.Ligne>, r: Retenues, commandants: Vec<str>) -> Vec<mtg.deck.Ligne> needs { sql.Db } fails { Refus, sql.Error } {
+    if r.echanges.is_empty() && r.ajouts.is_empty() && r.retraits.is_empty() && r.impressions.is_empty() { fail Refus { raison: "Aucune proposition cochée." } }
+    let out = lignes.clone()
+    // avant les échanges, qui peuvent retirer un exemplaire de la même carte
+    for x in r.impressions {
+        let c = carte_connue(x.carte)?
+        imprimee(c.nom, mtg.liste.Impression { edition: x.edition.clone(), numero: x.numero.clone() })?
+        let neuve = mtg.deck.Ligne { qte: 0, nom: c.nom.clone(), edition: std.text.lower(x.edition), numero: x.numero.clone() }
+        let places = de_la_carte(out, c.nom, .None)
+        if places.is_empty() {
+            // un commandant peut manquer dans la liste : sa ligne ne sert qu'à garder son impression
+            if !contient_carte(commandants, c.nom) { fail Refus { raison: "${c.nom} n'est pas dans la liste." } }
+            neuve.qte = 1
+        }
+        for i in places { neuve.qte += out[i].qte }
+        let suite: Vec<mtg.deck.Ligne> = []
+        if places.is_empty() { suite.push(neuve.clone()) }
+        for i in 0..out.len() {
+            if !places.contains(i) { suite.push(out[i].clone()) } else if i == places[0] { suite.push(neuve.clone()) }
+        }
+        out = suite
+    }
+    for x in r.echanges { retirer_un(mut out, x.retire)?; ajouter_un(mut out, x.ajoute)? }
+    for n in r.retraits { retirer_un(mut out, n)? }
+    for n in r.ajouts {
+        if !de_la_carte(out, carte_connue(n)?.nom, .None).is_empty() { fail Refus { raison: "$n est déjà dans la liste." } }
+        ajouter_un(mut out, n)?
+    }
+    out
+}
+
+priv fn contient_carte(noms: Vec<str>, nom: str) -> bool {
+    for n in noms { if mtg.catalogue.cle(n) == mtg.catalogue.cle(nom) { return true } }
+    false
+}
+
+priv fn retirer_un(mut lignes: Vec<mtg.deck.Ligne>, nom: str) needs { sql.Db } fails { Refus, sql.Error } {
+    let places = de_la_carte(lignes, carte_connue(nom)?.nom, .None)
+    if places.is_empty() { fail Refus { raison: "$nom n'est plus dans la liste : une autre proposition cochée la retire peut-être déjà." } }
+    lignes[places[0]].qte -= 1
+    if lignes[places[0]].qte > 0 { return }
+    let reste: Vec<mtg.deck.Ligne> = []
+    for x in lignes { if x.qte > 0 { reste.push(x.clone()) } }
+    lignes = reste
+}
+
+priv fn ajouter_un(mut lignes: Vec<mtg.deck.Ligne>, nom: str) needs { sql.Db } fails { Refus, sql.Error } {
+    let c = carte_connue(nom)?
+    let places = de_la_carte(lignes, c.nom, .None)
+    if places.is_empty() { lignes.push(mtg.deck.Ligne { qte: 1, nom: c.nom.clone(), edition: "", numero: "" }) } else { lignes[places[0]].qte += 1 }
 }
 
 priv fn quantite(n: u64, min: u64) -> u64 fails { Refus } {

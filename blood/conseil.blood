@@ -37,6 +37,8 @@ pub struct Habit { pub avant: Vignette, pub apres: Vignette, pub raison: str }
 
 @derive(std.Json)
 pub struct Conseils {
+    /// Celle de la liste qui a servi au calcul.
+    pub empreinte: str,
     pub terrains: Terrains,
     pub fonctions: Vec<Fonction>, pub retraits: Vec<Proposition>, pub plan: u64, pub themes: Vec<Compte>,
     pub editions: Vec<Compte>, pub changements: Vec<Habit>, pub gardees: u64,
@@ -100,6 +102,7 @@ pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
     let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, mtg.choix.contraintes(nom, r.options)?, 10)
     let e = mtg.equilibre.equilibrer(c, d, mtg.base.sorts()?, mtg.choix.preferences(nom, r)?)
     let k = Conseils {
+        empreinte: mtg.liste.empreinte(l.lignes),
         terrains: terrains(c, l, t)?, fonctions: [], retraits: propositions(e.retraits)?, plan: e.plan, themes: [],
         editions: [], changements: [], gardees: 0,
     }

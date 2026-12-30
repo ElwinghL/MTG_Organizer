@@ -138,7 +138,7 @@ fn poster(chemin: str, corps: str, origine: str, jeton: str) -> http.TestRes nee
 }
 
 /// Une demande par action, dans un ordre où chacune change quelque chose.
-const DEMANDES: [str; 27] = [
+const DEMANDES: [str; 28] = [
     r#"{"Commenter":{"deck":"Été","carte":"Ours","texte":"à tester"}}"#,
     r#"{"RetirerCommentaire":{"deck":"Été","carte":"Barrow-Downs","texte":"garder"}}"#,
     r#"{"Choisir":{"sorte":"coeur","carte":"Ours","deck":"Été","retirer":false}}"#,
@@ -151,6 +151,7 @@ const DEMANDES: [str; 27] = [
     r#"{"Ajouter":{"deck":"Colle","carte":"Bojuka Bog","nombre":1,"impression":{"edition":"LTC","numero":"358"}}}"#,
     r#"{"Changer":{"deck":"Colle","carte":"bojuka bog","de":{"edition":"ltc","numero":"358"},"nombre":2,"vers":{"edition":"new","numero":"1"}}}"#,
     r#"{"Changer":{"deck":"Colle","carte":"Ours","de":{"edition":"","numero":""},"nombre":0,"vers":null}}"#,
+    r#"{"Appliquer":{"deck":"Colle","empreinte":"EMPREINTE","retenues":{"echanges":[],"ajouts":["Ours"],"retraits":["Bojuka Bog"],"impressions":[{"carte":"Bojuka Bog","edition":"ltc","numero":"358"}]}}}"#,
     r#"{"Regler":{"deck":"Été","nouveau":false,"retirer":false,"reglages":[{"Option":{"nom":"favoriser-type","valeur":"instant"}},{"But":{"sorte":"style","nom":"landfall"}}]}}"#,
     r#"{"Regler":{"deck":"Été","nouveau":false,"retirer":true,"reglages":[{"But":{"sorte":"tribal","nom":"Bear"}}]}}"#,
     r#"{"Presenter":{"deck":"Été","texte":"Mon plan"}}"#,
@@ -182,7 +183,9 @@ test "chaque action : refusée sans jeton ou d'une autre origine, sans rien écr
         preparer()?
         provide { Service(ouverture()) } {
             let ici = "http://127.0.0.1:8790"
-            for d in DEMANDES {
+            for brute in DEMANDES {
+                // calculée sur la liste du moment, comme le fait la page
+                let d = brute.replace("EMPREINTE", mtg.liste.empreinte(mtg.liste.lire("Colle")?))
                 let avant = mtg.sauvegarde.exporter()?
                 let n = sauvegardes()?
                 for (origine, jeton) in [
@@ -201,7 +204,7 @@ test "chaque action : refusée sans jeton ou d'une autre origine, sans rien écr
             let f = demander("/api/deck?nom=%C3%89t%C3%A9").json<Fiche>()?
             assert f.options == ["favoriser-type instant"].to_vec() && f.buts == ["style landfall"].to_vec()
             assert f.presentation == "Mon plan"
-            assert mtg.liste.texte("Propose")? == "1 Chef\n1 Ours\n" && mtg.liste.texte("Colle")? == "2 Bojuka Bog (NEW) 1\n"
+            assert mtg.liste.texte("Propose")? == "1 Chef\n1 Ours\n" && mtg.liste.texte("Colle")? == "1 Bojuka Bog (LTC) 358\n1 Ours\n"
             let note = envoyer(r#"{"ImporterListe":{"deck":"Autre","texte":"1 Ours *F*\nSIDEBOARD\n1 Chef","remplacer":false}}"#, ici, "secret").body_text()?
             assert note.contains("foil") && note.contains("réserve")
             let p = demander("/api/styles?famille=terrains").json<mtg.style.Page>()?
@@ -265,6 +268,7 @@ test "demande refusée ou mal écrite : raison donnée, rien de changé" {
                 (r#"{"Creer":{"deck":"Neuf","commandants":["Absente"],"buts":[],"liste":"1 Ours"}}"#, 409, "Carte inconnue"),
                 (r#"{"ImporterListe":{"deck":"Été","texte":"1 Ours","remplacer":false}}"#, 409, "déjà une liste"),
                 (r#"{"Changer":{"deck":"Été","carte":"Ours","de":{"edition":"new","numero":"1"},"nombre":1,"vers":null}}"#, 409, "n'est pas dans la liste"),
+                (r#"{"Appliquer":{"deck":"Été","empreinte":"vieille","retenues":{"echanges":[],"ajouts":[],"retraits":["Ours"],"impressions":[]}}}"#, 409, "a changé depuis"),
                 (r#"{"Restaurer":{"texte":"","remplacer":true}}"#, 400, "mal écrite"),
                 ("", 400, "mal écrite"), ("[", 400, "mal écrite"),
             ] {

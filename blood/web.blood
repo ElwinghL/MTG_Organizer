@@ -188,6 +188,7 @@ enum Saisie {
     ImporterListe { deck: str, texte: str, remplacer: bool },
     Ajouter { deck: str, carte: str, nombre: u64, impression: Option<mtg.liste.Impression> },
     Changer { deck: str, carte: str, de: mtg.liste.Impression, nombre: u64, vers: Option<mtg.liste.Impression> },
+    Appliquer { deck: str, empreinte: str, retenues: mtg.saisie.Retenues },
     Presenter { deck: str, texte: str },
     /// `texte` : une carte au format de `custom/_modele.txt`
     AjouterCarte { texte: str },
@@ -221,6 +222,7 @@ priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.sais
         .ImporterListe { deck, texte, remplacer } => .ImporterListes { listes: [entree(deck, texte)?], remplacer },
         .Ajouter { deck, carte, nombre, impression } => .Ajouter { deck: deck.clone(), carte: carte.clone(), nombre, impression: impression.clone() },
         .Changer { deck, carte, de, nombre, vers } => .Changer { deck: deck.clone(), carte: carte.clone(), de: .Some(de.clone()), nombre: .Some(nombre), vers: vers.clone() },
+        .Appliquer { deck, empreinte, retenues } => .Appliquer { deck: deck.clone(), empreinte: empreinte.clone(), retenues: retenues.clone() },
         .Presenter { deck, texte } => .Presenter { deck: deck.clone(), texte: texte.clone() },
         .AjouterCarte { texte } => .AjouterCarte {
             carte: mtg.maison.lire(texte) catch { mtg.maison.Refus { raison } => fail mtg.saisie.Refus { raison: "Carte refusée, $raison." } },

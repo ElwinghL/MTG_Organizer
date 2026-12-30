@@ -391,17 +391,30 @@ function fonction(f) {
   return tr;
 }
 
+/** Case à cocher sous une proposition ; `retenir` range ce qu'elle représente dans l'envoi. */
+function prendre(li, titre, nom, retenir) {
+  const label = el("label", undefined, "prendre");
+  const case_ = el("input");
+  case_.type = "checkbox";
+  case_.setAttribute("aria-label", `${titre} : ${nom}`);
+  case_.retenir = retenir;
+  label.append(case_, titre);
+  li.append(label);
+  return li;
+}
+
 function proposition(p) {
   const li = carte(p.carte);
   li.querySelector(".impression").textContent = [p.fonctions.join(", "), p.themes.length ? `thème : ${p.themes.join(", ")}` : ""].filter(Boolean).join(" ; ");
   return li;
 }
 
-function propositions(titre, liste) {
+function propositions(titre, liste, sorte) {
   if (!liste.length) return [];
   const s = copie("modele-rayon");
   s.querySelector("h3").replaceWith(el("h4", titre));
-  s.querySelector("ul").append(...liste.map(proposition));
+  const verbe = sorte === "ajouts" ? "Ajouter" : "Retirer";
+  s.querySelector("ul").append(...liste.map((p) => prendre(proposition(p), verbe, p.carte.nom, (r) => r[sorte].push(p.carte.nom))));
   return [s];
 }
 
@@ -410,7 +423,9 @@ const pareille = (h) => h.avant.edition === h.apres.edition && h.avant.numero ==
 function impression(h) {
   // sans impression dans la liste (cas du commandant), l'image d'avant serait inventée
   const etat = pareille(h) ? "gardée" : h.avant.edition ? "" : "aucune impression dans la liste";
-  return echange(pareille(h) || !h.avant.edition ? null : h.avant, h.apres, [etat, h.raison].filter(Boolean).join(" ; "));
+  const li = echange(pareille(h) || !h.avant.edition ? null : h.avant, h.apres, [etat, h.raison].filter(Boolean).join(" ; "));
+  if (pareille(h)) return li;
+  return prendre(li, "Changer l'impression", h.apres.nom, (r) => r.impressions.push({ carte: h.apres.nom, edition: h.apres.edition, numero: h.apres.numero }));
 }
 
 function vuePropositions(k) {
@@ -419,20 +434,60 @@ function vuePropositions(k) {
   a.querySelector(".chances").textContent = t.echanges.length
     ? `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)} aujourd'hui, ${pourcent(t.apres)} avec ces échanges.`
     : `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)}. Aucun échange utile.`;
-  a.querySelector(".terrains .echanges").append(...t.echanges.map((e) => echange(e.retire, e.ajoute, effetTerrain(e))));
+  a.querySelector(".terrains .echanges").append(...t.echanges.map((e) => prendre(echange(e.retire, e.ajoute, effetTerrain(e)), "Échanger", `${e.retire.nom} contre ${e.ajoute.nom}`, (r) => r.echanges.push({ retire: e.retire.nom, ajoute: e.ajoute.nom }))));
   a.querySelector(".couleurs").textContent = `Terrains par couleur : ${t.couleurs.map((c) => `${c.nom} ${c.avant === c.apres ? c.avant : `${c.avant} → ${c.apres}`}`).join(", ")}.`;
 
   a.querySelector("tbody").append(...k.fonctions.map(fonction));
   a.querySelector(".plan").textContent = [`${k.plan} cartes sans ces fonctions, pour le plan du deck`, ...k.themes.map((x) => `thème ${x.nom} : ${x.n} cartes`)].join(" ; ") + ".";
   a.querySelector(".ajouts").append(
-    ...k.fonctions.flatMap((f) => propositions(`Ajouts possibles : ${f.nom}`, f.ajouts)),
-    ...propositions("Retraits possibles : fonctions en excès", k.retraits),
+    ...k.fonctions.flatMap((f) => propositions(`Ajouts possibles : ${f.nom}`, f.ajouts, "ajouts")),
+    ...propositions("Retraits possibles : fonctions en excès", k.retraits, "retraits"),
   );
 
   const changees = k.changements.filter((h) => !pareille(h)).length;
   a.querySelector(".bilan").textContent = `Impressions à changer : ${changees} ; à garder : ${k.gardees}. Éditions du résultat : ${k.editions.map((e) => `${e.nom.toUpperCase()} ${e.n}`).join(", ")}.`;
   a.querySelector(".impressions .echanges").append(...k.changements.map(impression));
+  appliquer(k, a);
   return a;
+}
+
+function retenues(a) {
+  const r = { echanges: [], ajouts: [], retraits: [], impressions: [] };
+  for (const c of a.querySelectorAll(".prendre input:checked")) c.retenir(r);
+  return r;
+}
+
+function appliquer(k, a) {
+  const { nom, total } = fiche;
+  const f = a.querySelector(".appliquer");
+  const compter = () => {
+    const r = retenues(a);
+    const n = r.echanges.length + r.ajouts.length + r.retraits.length + r.impressions.length;
+    const apres = total + r.ajouts.length - r.retraits.length;
+    f.querySelector(".compte").textContent = n ? `${n} coché${n > 1 ? "s" : ""} ; le deck aura ${apres} cartes${apres === 100 ? "" : ", au lieu de 100"}.` : "Rien de coché.";
+    f.querySelector("button").disabled = !n;
+  };
+  a.addEventListener("change", compter);
+  for (const b of a.querySelectorAll(".tout")) {
+    const cases = [...b.parentElement.querySelectorAll(".prendre input")];
+    b.hidden = cases.length < 2;
+    b.addEventListener("click", () => {
+      const cocher = cases.some((c) => !c.checked);
+      for (const c of cases) c.checked = cocher;
+      compter();
+    });
+  }
+  compter();
+  brancher(f, "submit", async () => {
+    try {
+      await modifier("Appliquer", { deck: nom, empreinte: k.empreinte, retenues: retenues(a) });
+    } catch (e) {
+      // la liste a pu changer ailleurs : montrer les propositions à jour avec la raison
+      donnees = null;
+      await afficher({ garder: true });
+      throw e;
+    }
+  });
 }
 
 function deck(d, vue) {

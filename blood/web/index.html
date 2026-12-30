@@ -119,10 +119,15 @@
 
 <template id="modele-propositions">
   <div>
-    <p class="note">Calculées sur la liste telle qu'elle est. Rien n'est modifié : c'est à toi de choisir.</p>
+    <p class="note">Calculées sur la liste telle qu'elle est. Coche ce qui te convient, puis applique : une sauvegarde est faite avant, et les propositions sont refaites après.</p>
+    <form class="appliquer">
+      <span class="compte" role="status"></span>
+      <button>Appliquer les choix cochés</button>
+    </form>
     <section class="terrains">
       <h3>Terrains</h3>
       <p class="chances"></p>
+      <button class="tout" type="button">Tout cocher ou décocher</button>
       <ol class="echanges"></ol>
       <p class="couleurs"></p>
     </section>
@@ -138,6 +143,7 @@
     <section class="impressions">
       <h3>Impressions</h3>
       <p class="bilan"></p>
+      <button class="tout" type="button">Tout cocher ou décocher</button>
       <ol class="echanges"></ol>
     </section>
   </div>

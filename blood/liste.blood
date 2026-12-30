@@ -38,6 +38,13 @@ pub fn lire(deck: str) -> Vec<mtg.deck.Ligne> needs { sql.Db } fails { sql.Error
     out
 }
 
+/// Change avec la liste : des propositions calculées sur une autre version ne s'y appliquent pas.
+pub fn empreinte(lignes: Vec<mtg.deck.Ligne>) -> str {
+    let texte = ""
+    for x in lignes { texte.push(x.texte()); texte.push("\n") }
+    mtg.mtgjson.hexa(std.crypto.sha256(texte))
+}
+
 /// Texte au format Moxfield, à enregistrer pour `deck`. Une carte inconnue refuse tout le deck : il serait incomplet.
 pub fn comprendre(deck: str, texte: str) -> Entree needs { sql.Db } fails { mtg.saisie.Refus, sql.Error } {
     let l = mtg.deck.lire(texte)
