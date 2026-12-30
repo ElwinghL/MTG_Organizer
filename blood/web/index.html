@@ -41,6 +41,12 @@
     <h3>Choix pour ce deck</h3>
     <ul class="cases"></ul>
   </section>
+  <section class="tirages">
+    <h3>Toutes les impressions</h3>
+    <p><button class="voir" type="button">Voir les impressions de cette carte</button></p>
+    <p class="combien" role="status"></p>
+    <ul class="cartes"></ul>
+  </section>
   <section class="imposer">
     <h3>Impression imposée, pour tous les decks</h3>
     <form>
@@ -52,6 +58,16 @@
   <p class="erreur" role="alert"></p>
   <form method="dialog"><button>Fermer</button></form>
 </dialog>
+
+<template id="modele-tirage">
+  <li class="carte">
+    <div class="image"><span class="sans-image"></span></div>
+    <p class="legende"></p>
+    <p class="impression"></p>
+    <button class="prendre-ici" type="button">Prendre pour ce deck</button>
+    <button class="partout" type="button">Imposer partout</button>
+  </li>
+</template>
 
 <template id="modele-deck">
   <article>

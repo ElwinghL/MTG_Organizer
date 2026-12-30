@@ -145,6 +145,26 @@ priv fn choix(deck: str) -> Vec<Choix> needs { sql.Db } fails { sql.Error } {
     out
 }
 
+/// Une impression à choisir. `notes` : ce qui peut la faire écarter.
+@derive(std.Json)
+struct Tirage { edition: str, numero: str, annee: str, image: str, notes: Vec<str> }
+
+@derive(std.Json)
+struct Tirages { tirages: Vec<Tirage> }
+
+priv fn tirages(carte: str) -> Tirages needs { sql.Db } fails { sql.Error } {
+    let bannies = noms(sql"SELECT code AS nom FROM editions WHERE sorte = 'banni'")?
+    let out = Tirages { tirages: [] }
+    for t in mtg.tirage.de(carte)? {
+        let notes: Vec<str> = []
+        if t.numerique { notes.push("numérique seulement") }
+        if t.foil_seul { notes.push("foil seulement") }
+        if bannies.contains(t.edition) { notes.push("édition bannie") }
+        out.tirages.push(Tirage { edition: t.edition.clone(), numero: t.numero.clone(), annee: if t.date.len() >= 4 { t.date[0..4].clone() } else { "" }, image: t.scryfall_id.clone(), notes })
+    }
+    out
+}
+
 @derive(std.Json)
 struct Niveau { niveau: str, codes: Vec<str> }
 
@@ -342,6 +362,7 @@ pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock
         b.add_endpoint(http.get_route("/api/styles"), 5)?
         b.add_endpoint(http.post_route("/api/apercu"), APERCU)?
         b.add_endpoint(http.get_route("/api/cartes"), 9)?
+        b.add_endpoint(http.get_route("/api/tirages"), 10)?
         b.add_endpoint(http.get_route("/"), 6)?
         b.add_endpoint(http.get_route("/{fichier}"), 7)?
     }
@@ -390,6 +411,7 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
                 mtg.saisie.deck_connu(nom)?
                 http.Response.json(200, mtg.conseil.chercher(nom, parametre(req, "nom")?)?)
             },
+            10u32 => http.Response.json(200, tirages(parametre(req, "carte")?)?),
             6u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),
             _ => http.serve_file(std.path.OsPath.from_str(o.pages), req.param(0) ?? "", req),
         }

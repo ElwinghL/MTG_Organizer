@@ -88,6 +88,8 @@ button:disabled { opacity: .5; cursor: progress; }
 dialog { width: min(40rem, calc(100vw - 2rem)); padding: 1.25rem; color: var(--encre); background: var(--fond); border: 1px solid var(--trait); border-radius: .6rem; }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 dialog h3 { margin: 1.25rem 0 .5rem; }
+[aria-current="true"] .image { outline: 3px solid var(--accent); }
+.tirages button { margin-top: .35rem; }
 .cases { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; padding: 0; list-style: none; }
 .erreur { color: var(--alerte); font-weight: 600; }
 .erreur:empty, #etat:empty { display: none; }

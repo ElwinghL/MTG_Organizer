@@ -215,6 +215,26 @@ function presentation(d, zone) {
   });
 }
 
+/** `prendre` manque si la carte n'est ni dans la liste ni commandant : il n'y a rien à changer dans le deck. */
+function tirage(c, t, prendre, imposer) {
+  const li = copie("modele-tirage");
+  const nom = `${t.edition.toUpperCase()} ${t.numero}`;
+  li.querySelector(".sans-image").textContent = nom;
+  illustrer(li, t.image);
+  li.querySelector(".legende").textContent = `${nom} (${t.annee})`;
+  const actuelle = t.edition === c.edition && t.numero === c.numero;
+  li.querySelector(".impression").textContent = [actuelle && "impression actuelle", ...t.notes].filter(Boolean).join(", ");
+  if (actuelle) li.setAttribute("aria-current", "true");
+  const choix = { edition: t.edition, numero: t.numero };
+  for (const [classe, action] of [[".prendre-ici", !actuelle && prendre], [".partout", imposer]]) {
+    const b = li.querySelector(classe);
+    b.setAttribute("aria-label", `${b.textContent} : ${nom}`);
+    if (action) brancher(b, "click", () => action(choix));
+    else b.remove();
+  }
+  return li;
+}
+
 /** Fenêtre d'une carte ; elle reste ouverte après un changement, avec les données relues. */
 function ouvrir(c) {
   const cle = c.cle ?? c.nom.toLowerCase(); // une carte proposée porte déjà son nom complet
@@ -238,6 +258,10 @@ function ouvrir(c) {
     }));
   };
   remplir();
+  const imposer = async (v) => { await modifier("Imposer", { carte: cle, ...v }); fenetre.close(); };
+  let prendre;
+  // un commandant peut manquer dans la liste : il y entre avec l'impression choisie
+  if (c.rayon === "Commandant") prendre = async (impression) => { await modifier("Ajouter", { deck, carte: cle, nombre: 1, impression }); fenetre.close(); };
   const ligne = fenetre.querySelector(".ligne");
   ligne.hidden = !c.en_liste;
   if (c.en_liste) {
@@ -247,6 +271,7 @@ function ouvrir(c) {
     f.elements.edition.value = c.edition;
     f.elements.numero.value = c.numero;
     const changer = async (nombre, vers) => { await modifier("Changer", { deck, carte: cle, de, nombre, vers }); fenetre.close(); };
+    prendre = (vers) => changer(c.qte, vers);
     brancher(f, "submit", (v) => {
       const vers = { edition: v.edition.trim().toLowerCase(), numero: v.numero.trim() };
       // impression laissée telle quelle : elle n'est pas revérifiée
@@ -258,9 +283,18 @@ function ouvrir(c) {
   }
   const commenter = fenetre.querySelector(".commenter form");
   brancher(commenter, "submit", async (v) => { await modifier("Commenter", { deck, carte: cle, texte: v.texte }); commenter.reset(); remplir(); });
-  brancher(fenetre.querySelector(".imposer form"), "submit", async (v) => {
-    await modifier("Imposer", { carte: cle, edition: v.edition.trim(), numero: v.numero.trim() });
-    fenetre.close();
+  brancher(fenetre.querySelector(".imposer form"), "submit", (v) => imposer({ edition: v.edition.trim(), numero: v.numero.trim() }));
+  const tirages = fenetre.querySelector(".tirages");
+  tirages.replaceWith(tirages.cloneNode(true)); // sans le bouton ni les images de la carte ouverte avant
+  const [voir, combien, images] = [".voir", ".combien", ".cartes"].map((x) => fenetre.querySelector(`.tirages ${x}`));
+  images.replaceChildren();
+  combien.textContent = "";
+  voir.hidden = false;
+  brancher(voir, "click", async () => {
+    const r = await lire(`/api/tirages?carte=${encodeURIComponent(cle)}`);
+    combien.textContent = r.tirages.length ? `${r.tirages.length} impressions, la plus récente d'abord` : "Aucune impression connue de cette carte.";
+    images.replaceChildren(...r.tirages.map((t) => tirage(c, t, prendre, imposer)));
+    voir.hidden = true;
   });
   fenetre.showModal();
 }

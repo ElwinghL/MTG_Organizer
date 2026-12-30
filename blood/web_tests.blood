@@ -56,6 +56,9 @@ test "un deck : impressions, rayons, commentaires, et rien de perdu en silence" 
             assert tous.images && tous.decks.len() == 2
             assert tous.decks[0].nom == "SansListe" && !tous.decks[0].liste
             assert tous.decks[1].total == 5
+            let t = demander("/api/tirages?carte=Barrow-Downs").json<Tirages>()?.tirages
+            assert t.len() > 1 && t[0].annee >= t[1].annee && t[0].image != t[1].image
+            assert demander("/api/tirages?carte=Absente").json<Tirages>()?.tirages.is_empty()
             assert demander("/api/deck?nom=SansListe").json<Fiche>()?.tts.liste.is_empty()
             assert demander("/api/deck?nom=SansListe").json<Fiche>()?.cartes.is_empty()
         }

@@ -190,6 +190,17 @@ async function essayer(adresse, p) {
 
   // --- liste
   await clic(".rayon:nth-child(2) .modifier");
+  await clic("#fenetre .voir");
+  await voir("toutes les impressions, l'actuelle marquée et sans bouton pour la prendre", `document.querySelectorAll("#fenetre .tirages .carte").length === 2 && document.querySelectorAll("#fenetre .prendre-ici").length === 1 && document.querySelectorAll("#fenetre .partout").length === 2 && !document.querySelector("#fenetre [aria-current] .prendre-ici")`);
+  const prise = await js(`document.querySelector("#fenetre .tirages .carte:has(.prendre-ici) .legende").textContent.split(" (")[0]`);
+  await clic("#fenetre .prendre-ici");
+  await voir("impression prise pour le deck", `!fenetre.open && document.querySelector(".rayon:nth-child(2) .impression").textContent === ${s(prise)}`);
+  await clic(".rayon:first-child .modifier");
+  await voir("fenêtre suivante sans les images de la carte d'avant", `fenetre.open && !document.querySelector("#fenetre .tirages .carte") && !document.querySelector("#fenetre .voir").hidden`);
+  await clic("#fenetre .voir");
+  await voir("impressions du commandant", `!!document.querySelector("#fenetre .tirages .carte")`);
+  await js("fenetre.close()");
+  await clic(".rayon:nth-child(2) .modifier");
   await voir("ligne de la carte dans la fenêtre", `!fenetre.querySelector(".ligne").hidden && fenetre.querySelector(".ligne [name=nombre]").value === "1"`);
   await ecrire("#fenetre .ligne [name=nombre]", "2");
   await clic("#fenetre .ligne form button");
@@ -297,6 +308,11 @@ async function essayer(adresse, p) {
   await clic(".coller button");
   await confirmer(true, ["Remplacer toute la liste", "Neuf", "sauvegarde"]);
   await voir("liste remplacée, ligne non reprise nommée", `${present(".resume", "2 cartes")} && etat.textContent.includes("Non repris : Titre")`);
+  await clic(".rayon:first-child .modifier");
+  await clic("#fenetre .voir");
+  await voir("commandant absent de la liste : impression à prendre", present("#fenetre .prendre-ici"));
+  await clic("#fenetre .prendre-ici");
+  await voir("commandant entré dans la liste, compté une fois", `!fenetre.open && ${present(".resume", "2 cartes")} && document.querySelector(".rayon:first-child .impression").textContent === "ESS 1"`);
   await aller("#/nouveau");
   await voir("retour à la page d'un nouveau deck", present(".coller button", "Enregistrer ce deck"));
   await ecrire(".coller [name=deck]", "Colle");
