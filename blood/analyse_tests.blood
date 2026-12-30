@@ -30,9 +30,22 @@ test "doublon, identité et taille signalés" {
     assert b.terrains == 6
     assert b.symboles[4] == 2
     assert proche(b.moyenne(), 5.0 / 3.0)
-    assert b.alertes.len() == 2
+    assert b.alertes == [
+        Alerte { carte: "Ours", raison: "2 exemplaires, 1 au plus" }, Alerte { carte: "Choc", raison: "hors de l'identité du commandant" },
+    ].to_vec()
     assert b.sorts[0].nom == "Choc"
     assert b.sorts[0].chance == 0.0
+}
+
+test "exemplaires permis par la carte" {
+    let c = carte("Rats", "", 1.0, "Creature", "", "")
+    for (texte, n) in [
+        ("A deck can have any number of cards named Rats.", std.u64.MAX), ("A deck can have up to nine cards named Rats.", 9),
+        ("A deck can have up to seven cards named Rats.", 7), ("A deck can have only one card named Rats.", 1), ("", 1),
+    ] {
+        c.texte = texte.clone()
+        assert maximum(c) == n
+    }
 }
 
 test "carte inconnue refusée" {

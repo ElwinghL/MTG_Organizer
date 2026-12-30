@@ -59,18 +59,25 @@ pub struct Bilan {
     /// Somme des valeurs de mana des sorts, sans les commandants.
     pub mv_total: f64,
     pub sorts: Vec<Sort>,
-    pub alertes: Vec<str>,
+    pub alertes: Vec<Alerte>,
     pub game_changers: Vec<str>,
 }
+
+/// Écart aux règles, signalé sans rien refuser. `carte` vide : le deck entier.
+@derive(Eq, Show)
+pub struct Alerte { pub carte: str, pub raison: str }
 
 pub fn Bilan.moyenne(b: Bilan) -> f64 {
     let n = b.taille - b.terrains
     if n == 0 { 0.0 } else { b.mv_total / n.to_f64() }
 }
 
-/// Exemplaires multiples permis par la carte elle-même (Relentless Rats, Seven Dwarves) ou terrain de base.
-priv fn multiple_permis(c: mtg.carte.Carte) -> bool {
-    c.types.contains("Basic") || c.texte.contains("A deck can have")
+/// Exemplaires permis : un seul, sauf pour un terrain de base ou si la carte le dit elle-même (Relentless Rats).
+priv fn maximum(c: mtg.carte.Carte) -> u64 {
+    if c.types.contains("Basic") || c.texte.contains("A deck can have any number") { return std.u64.MAX }
+    // [[Cartes/Seven Dwarves]] ; [[Cartes/Nazgûl]] : les deux seules cartes avec une limite écrite
+    for (texte, n) in [("up to seven", 7u64), ("up to nine", 9)] { if c.texte.contains("A deck can have $texte") { return n } }
+    1
 }
 
 /// `taille` : cartes attendues sans les commandants.
@@ -87,13 +94,14 @@ pub fn analyser(c: mtg.catalogue.Catalogue, d: Deck, taille: u64) -> Bilan {
         b.taille += p.qte
         let total = (vues.lookup(p.carte) ?? 0) + p.qte
         vues.insert(p.carte, total)
-        if total > 1 && !multiple_permis(x) { b.alertes.push("${x.nom} : $total exemplaires") }
-        if !x.legale { b.alertes.push("${x.nom} : interdite en Commander") }
+        let permis = maximum(x)
+        if total > permis { b.alertes.push(Alerte { carte: x.nom.clone(), raison: "$total exemplaires, $permis au plus" }) }
+        if !x.legale { b.alertes.push(Alerte { carte: x.nom.clone(), raison: "interdite en Commander" }) }
         if x.game_changer { b.game_changers.push(x.nom.clone()) }
         if d.commandants.len() > 0 {
             for w in COULEURS {
                 if x.identite.contains(w) && !identite.contains(w) {
-                    b.alertes.push("${x.nom} : hors de l'identité du commandant")
+                    b.alertes.push(Alerte { carte: x.nom.clone(), raison: "hors de l'identité du commandant" })
                     break
                 }
             }
@@ -109,7 +117,8 @@ pub fn analyser(c: mtg.catalogue.Catalogue, d: Deck, taille: u64) -> Bilan {
             for w in 0..5u64 { b.symboles[w] += mtg.carte.symboles(x.cout, COULEURS[w]) * p.qte }
         }
     }
-    if b.taille != taille { b.alertes.push("${b.taille} cartes au lieu de $taille") }
+    if b.taille != taille { b.alertes.push(Alerte { carte: "", raison: "${b.taille} cartes au lieu de $taille" }) }
+    for i in d.commandants { if !c.cartes[i].legale { b.alertes.push(Alerte { carte: c.cartes[i].nom.clone(), raison: "interdite en Commander" }) } }
     for i in d.commandants { sort(mut b, c.cartes[i]) }
     for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sort(mut b, c.cartes[p.carte]) } }
     b.sorts.sort_by { x, y =>
@@ -167,7 +176,7 @@ pub fn Bilan.texte(b: Bilan) -> str {
     }
     if b.alertes.len() > 0 {
         out.push("\nÀ vérifier\n")
-        for a in b.alertes { out.push("  $a\n") }
+        for a in b.alertes { out.push(if a.carte.is_empty() { "  ${a.raison}\n" } else { "  ${a.carte} : ${a.raison}\n" }) }
     }
     out
 }

@@ -22,7 +22,9 @@ priv const TYPES: [(str, str, str); 8] = [
 struct Usage { deck: str, edition: str, numero: str }
 struct Vue { fiche: u64, carte: u64, usages: Vec<Usage>, commentaires: Vec<(str, str)> }
 /// Cartes d'un type ou d'un mot-clé.
-struct Groupe { dossier: str, nom: str, tag: str, cartes: Vec<str> }
+struct Groupe { dossier: str, nom: str, tag: str, cartes: Vec<str>,
+    /// Decks qui en jouent, avec leur nombre de cartes différentes.
+    decks: Vec<(str, u64)> }
 
 /// Nom de fichier sans les signes qu'Obsidian ou un système de fichiers refuse ; `//` devient `--`.
 pub fn fichier(nom: str) -> str {
@@ -108,12 +110,13 @@ pub fn notes(decks: Vec<Fiche>, rulings: Map<str, Vec<mtg.ruling.Ruling>>) -> Ve
     for v in vues {
         let c: view mtg.carte.Carte = decks[v.fiche].c.cartes[v.carte]
         out.push(mtg.ecriture.Note { chemin: "Cartes/${fichier(c.nom)}.md", texte: note_carte(c, v, rulings.lookup(c.nom) ?? []) })
-        ranger(mut groupes, mut index, groupe("Types", TYPES[genre(c)].1), c.nom)
-        for t in creatures(c) { ranger(mut groupes, mut index, groupe("Types-creatures", t), c.nom) }
-        for i in 0..c.mots_cles.len() { ranger(mut groupes, mut index, groupe("Mots-cles", c.mots_cles[i]), c.nom) }
+        ranger(mut groupes, mut index, groupe("Types", TYPES[genre(c)].1), c.nom, v.usages)
+        for t in creatures(c) { ranger(mut groupes, mut index, groupe("Types-creatures", t), c.nom, v.usages) }
+        for i in 0..c.mots_cles.len() { ranger(mut groupes, mut index, groupe("Mots-cles", c.mots_cles[i]), c.nom, v.usages) }
     }
     for g in mut groupes {
         g.cartes.sort()
+        trier(mut g.decks)
         out.push(mtg.ecriture.Note { chemin: "${g.dossier}/${fichier(g.nom)}.md", texte: note_groupe(g) })
     }
     out
@@ -121,10 +124,10 @@ pub fn notes(decks: Vec<Fiche>, rulings: Map<str, Vec<mtg.ruling.Ruling>>) -> Ve
 
 priv fn groupe(dossier: str, nom: str) -> Groupe {
     let tag = match dossier { "Types" => "type", "Mots-cles" => "keyword", _ => "creature-type" }
-    Groupe { dossier: dossier.clone(), nom: nom.clone(), tag: tag.clone(), cartes: [] }
+    Groupe { dossier: dossier.clone(), nom: nom.clone(), tag: tag.clone(), cartes: [], decks: [] }
 }
 
-priv fn ranger(mut gs: Vec<Groupe>, mut index: Map<str, u64>, g: Groupe, carte: str) {
+priv fn ranger(mut gs: Vec<Groupe>, mut index: Map<str, u64>, g: Groupe, carte: str, usages: Vec<Usage>) {
     let cle = "${g.dossier}/${g.nom}"
     let i = index.lookup(cle) ?? gs.len()
     if i == gs.len() {
@@ -132,6 +135,11 @@ priv fn ranger(mut gs: Vec<Groupe>, mut index: Map<str, u64>, g: Groupe, carte: 
         gs.push(g.clone())
     }
     gs[i].cartes.push(carte.clone())
+    for u in usages {
+        let j: u64 = 0
+        while j < gs[i].decks.len() && gs[i].decks[j].0 != u.deck { j += 1 }
+        if j == gs[i].decks.len() { gs[i].decks.push((u.deck.clone(), 1)) } else { gs[i].decks[j].1 += 1 }
+    }
 }
 
 /// Impression écrite dans la liste ; vides si elle n'en donne pas.
@@ -140,9 +148,26 @@ priv fn impression(f: Fiche, carte: u64) -> (str, str) {
     ("", "")
 }
 
+/// Les plus nombreux d'abord, puis par nom.
+priv fn trier(mut xs: Vec<(str, u64)>) { xs.sort_by { a, b => if a.1 == b.1 { a.0.cmp(b.0) } else { b.1.cmp(a.1) } } }
+
+/// Mots-clés des cartes du deck, commandants compris, avec le nombre de cartes différentes.
+priv fn mots_cles(f: Fiche) -> Vec<(str, u64)> {
+    let ici: Vec<u64> = f.d.commandants.clone()
+    for p in f.d.cartes { if !ici.contains(p.carte) { ici.push(p.carte) } }
+    let n: Map<str, u64> = Map.new()
+    for i in ici { for m in f.c.cartes[i].mots_cles { n.insert(m.clone(), (n.lookup(m) ?? 0) + 1) } }
+    let out: Vec<(str, u64)> = []
+    for m in n.keys_view() { out.push((m.clone(), n.lookup(m) ?? 0)) }
+    trier(mut out)
+    out
+}
+
 priv fn note_groupe(g: Groupe) -> str {
     let out = "---\nnom: ${yaml(g.nom)}\ntags: [${g.tag}]\n---\n\n# ${g.nom}\n\n## Cartes de tes decks (${g.cartes.len()})\n\n"
     for c in g.cartes { out.push("- ${lien("Cartes", c)}\n") }
+    out.push("\n## Decks\n\n")
+    for (d, n) in g.decks { out.push("- ${lien("Decks", d)} ($n)\n") }
     out
 }
 
@@ -200,6 +225,12 @@ priv fn note_deck(f: Fiche) -> str {
     for p in f.d.cartes { taille += p.qte }
     let out = "---\ndeck: ${yaml(f.nom)}\nidentite: ${yaml(identite)}\ncartes: $taille\ntags: [deck]\n---\n\n# ${f.nom}\n\n"
     if !commandants.is_empty() { out.push("**Commandant** : ${std.text.join(commandants, " · ")}\n\n") }
+    let b = mtg.analyse.analyser(f.c, f.d, taille)
+    if !b.alertes.is_empty() {
+        out.push("> [!warning] Hors des règles (simple avertissement)\n")
+        for a in b.alertes { out.push("> - ${lien("Cartes", a.carte)} : ${a.raison}\n") }
+        out.push("\n")
+    }
     for b in f.r.buts { out.push("**But** : ${b.sorte} ${b.nom}\n\n") }
     if !f.propos.presentation.is_empty() { out.push("${f.propos.presentation}\n\n") }
     out.push("## Fonctions\n\n")
@@ -212,7 +243,6 @@ priv fn note_deck(f: Fiche) -> str {
         if !liens.is_empty() { out.push(" : ${std.text.join(liens, ", ")}") }
         out.push("\n")
     }
-    let b = mtg.analyse.analyser(f.c, f.d, taille)
     out.push("\n## Mana\n\n- ${b.terrains} terrains, valeur de mana moyenne ${mtg.analyse.deux_decimales(b.moyenne())}\n- Sorts par valeur de mana, de 0 à 7 et plus :")
     for n in b.courbe { out.push(" $n") }
     out.push("\n")
@@ -221,7 +251,9 @@ priv fn note_deck(f: Fiche) -> str {
         for n in b.game_changers { liens.push(lien("Cartes", n)) }
         out.push("- Game Changers : ${std.text.join(liens, ", ")}\n")
     }
-    for a in b.alertes { out.push("- Attention : $a\n") }
+    let mots: Vec<str> = []
+    for (m, n) in mots_cles(f) { mots.push("${lien("Mots-cles", m)} ($n)") }
+    if !mots.is_empty() { out.push("\n## Mots-clés du deck\n\n${std.text.join(mots, " · ")}\n") }
     commenter(mut out, f)
     prevoir(mut out, f.jetons)
     out.push("\n## Liste\n")
