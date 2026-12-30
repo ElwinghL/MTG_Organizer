@@ -581,7 +581,7 @@ priv fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str
         return out
     }
     let famille = false
-    let noms = "favoriser-type <type>, sans-fonction <${std.text.join(mtg.fonction.CLES.to_vec(), "|")}>, cout-min <n>, cout-max <n>, bracket <1 à 5>, illustration <mot anglais>, sans-basiques, bilands-engages [prix]"
+    let noms = "favoriser-type <type>, sans-fonction <${std.text.join(mtg.fonction.CLES.to_vec(), "|")}>, cout-min <n>, cout-max <n>, bracket <1 à 5>, illustration <mot anglais>, sans-basiques, no-tribal, bilands-engages [prix]"
     for (f, _) in mtg.choix.FAMILLES { if f == o { famille = true }; noms.push(", ${f[2..f.len()]}") }
     let prix = std.num.parse_f64(valeur) catch { Malformed { .. } => -1.0 }
     let bonne = match nom {
@@ -591,7 +591,7 @@ priv fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str
         "cout-min" | "cout-max" => prix >= 0.0,
         "bracket" => ["1", "2", "3", "4", "5"].to_vec().contains(valeur),
         "illustration" => !mtg.motif.mot(valeur).is_empty(),
-        "sans-basiques" => valeur.is_empty(),
+        "sans-basiques" | "no-tribal" => valeur.is_empty(),
         _ => famille && valeur.is_empty(),
     }
     if !bonne { fail Refus { raison: "Option refusée : ${"$nom $valeur".trim()}. Possibles : $noms." } }

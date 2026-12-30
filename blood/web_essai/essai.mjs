@@ -50,7 +50,8 @@ function reserve() {
   const modele = JSON.parse(fs.readFileSync(path.join(ici, "cartes.jsonl"), "utf8").split("\n")[1]);
   const carte = (name, type_line, oracle_text, plus = {}) => JSON.stringify({ ...modele, oracle_id: name, name, type_line, oracle_text, collector_number: name, edhrec_rank: 900, ...plus });
   const terrain = (name, lettre) => carte(name, `Basic Land — ${name}`, `({T}: Add {${lettre}}.)`, { mana_cost: "", cmc: 0, color_identity: [lettre] });
-  const out = [terrain("Forest", "G"), terrain("Plains", "W")];
+  const out = [terrain("Forest", "G"), terrain("Plains", "W"),
+    carte("Caverne d'essai", "Land", "As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type.", { mana_cost: "", cmc: 0, color_identity: [] })];
   for (let i = 0; i < 30; i++) {
     const cmc = 1 + i % 5;
     const cout = { cmc, mana_cost: `{${cmc - 1}}{G}` };
@@ -230,6 +231,7 @@ async function essayer(adresse, p) {
   await aller("#Essai_Ours/propositions");
   await voir("fonction ignorée", present(".fonctions tbody tr", "ignorée"));
   await voir("propositions calculées", `document.querySelectorAll(".fonctions tbody tr").length > 3 && document.querySelector(".chances").textContent.includes("%")`);
+  await voir("terrain utile proposé avec sa raison", present(".utiles .impression", "type de créature au choix"));
   await voir("autres fonctions comptées", `!document.querySelector(".autres").hidden && document.querySelector(".autres li").textContent === "Protection (1) : Élan d'essai"`);
   await clic(".ajouts .modifier", "");
   await clic("#fenetre .cases button", "ne plus proposer");

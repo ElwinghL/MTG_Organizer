@@ -16,9 +16,17 @@ pub struct Contraintes {
     pub prix_max: Option<f64>,
     /// Un deck « landfall » veut plus de terrains que son mana n'en demande.
     pub sans_plafond: bool,
+    /// Styles du deck qu'un terrain peut servir en plus de son mana.
+    pub landfall: bool, pub gain_vie: bool, pub perte_vie: bool,
+    /// Un terrain qui demande un type de créature n'est ni retenu ni proposé.
+    pub sans_tribal: bool,
+    /// Buts que l'effet d'un terrain peut servir.
+    pub themes: Vec<mtg.theme.Theme>,
 }
 
-pub struct Echange { pub retire: str, pub ajoute: str, pub gain: f64, pub banni: bool, pub plus_rapide: bool, pub type_perdu: bool }
+pub struct Echange { pub retire: str, pub ajoute: str, pub gain: f64, pub banni: bool, pub plus_rapide: bool, pub type_perdu: bool,
+    /// Sert mieux le landfall, le gain ou la perte de vie du deck.
+    pub atout: bool }
 
 pub struct Resultat {
     pub avant: f64,
@@ -31,6 +39,8 @@ pub struct Resultat {
     /// Après les échanges, un nom par exemplaire, le plus utile d'abord. L'un des deux est vide.
     pub ajouts: Vec<str>,
     pub retraits: Vec<str>,
+    /// À choisir soi-même ; pas comptés dans `ajouts`.
+    pub utiles: Vec<mtg.utile.Utile>,
 }
 
 /// Terrains de plus que le conseil avant d'en proposer au retrait : les decks réels mesurés en jouent jusque-là de plus
@@ -43,6 +53,11 @@ priv const COUT_TYPE: f64 = 0.005
 /// Un terrain engagé fait perdre un mana le tour où il est posé : ce prix, en probabilité moyenne. Estimation
 /// à mesurer.
 priv const COUT_ENGAGE: f64 = 0.0015
+/// Un terrain qui sert le style du deck (fetch d'un deck landfall) vaut autant qu'un terrain qui arrive dégagé. Estimation à
+/// mesurer.
+priv const GAIN_ATOUT: f64 = COUT_ENGAGE
+/// Cartes qui profitent des points de vie que perd leur propre joueur : sans elles, un terrain qui en coûte n'aide pas.
+priv const PERTES_UTILES: [str; 5] = ["whenever you lose", "you lost life", "life you lost", "you've lost life", "whenever a player loses life"]
 /// Sous ce gain, un échange ne vaut pas la carte à trouver. Estimation à mesurer.
 priv const GAIN_MIN: f64 = 0.0005
 /// Un terrain banni part avant tout autre échange.
@@ -59,7 +74,7 @@ priv const BASES_PAR_CHERCHEUR: u64 = 2
 /// Un commandant est toujours disponible : il compte autant que plusieurs sorts. Estimation à mesurer.
 priv const POIDS_COMMANDANT: f64 = 5.0
 
-struct Terrain { cle: str, nom: str, qte: u64, donne: [bool; 5], lent: f64, banni: bool, fixe: bool, mini: u64, de_base: bool, basique: bool, types: [bool; 5] }
+struct Terrain { cle: str, nom: str, qte: u64, donne: [bool; 5], lent: f64, banni: bool, fixe: bool, mini: u64, de_base: bool, basique: bool, types: [bool; 5], atout: bool }
 
 /// Cartes qui se servent d'un de ces types.
 @derive(Copy)
@@ -130,6 +145,13 @@ priv fn limiter(mut d: [bool; 5], cherche: mtg.terrain.Cherche, t: [[bool; 5]; 2
     }
 }
 
+/// Vrai si le terrain sert le landfall, le gain ou la perte de vie du deck.
+priv fn sert(x: mtg.carte.Carte, cherche: mtg.terrain.Cherche, k: Contraintes) -> bool {
+    // une fetch fait entrer deux terrains
+    (k.landfall && cherche != .Rien) || (k.gain_vie && x.texte.contains("you gain "))
+        || (k.perte_vie && mtg.terrain.contient(x.texte, ["pay 2 life", "Pay 1 life", "damage to you", "you lose "]))
+}
+
 priv fn est_basique(c: mtg.carte.Carte) -> bool { c.types.starts_with("Basic") }
 
 /// Terrains de base voulus par couleur : plus quand beaucoup de cartes en cherchent (Cultivate, Kodama's Reach).
@@ -165,8 +187,8 @@ priv fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, k: Contraintes,
             cle: cle.clone(), nom: x.nom.clone(), qte: p.qte,
             donne: couleurs,
             lent: lenteur(f.entree), banni: k.bannis.contains(cle),
-            fixe: k.gardes.contains(cle) || famille || (!f.simple && !k.liberes.contains(cle)), mini,
-            de_base: f.cherche == .DeBase, basique: est_basique(x), types: mtg.terrain.types(x),
+            fixe: k.gardes.contains(cle) || famille || (!f.simple && !k.liberes.contains(cle) && !(k.sans_tribal && x.texte.contains("creature type"))), mini,
+            de_base: f.cherche == .DeBase, basique: est_basique(x), types: mtg.terrain.types(x), atout: sert(x, f.cherche, k),
         })
     }
     out
@@ -177,8 +199,7 @@ priv fn proposables(tous: Vec<mtg.carte.Carte>, identite: str, k: Contraintes, t
     let retenus: Vec<(i64, Terrain)> = []
     for x in tous {
         if !x.legale || !x.est_terrain() || x.game_changer { continue }
-        let hors = false
-        for w in mtg.analyse.COULEURS { if x.identite.contains(w) && !identite.contains(w) { hors = true } }
+        let hors = !mtg.analyse.permise(x.identite, identite)
         let cle = mtg.catalogue.cle(x.nom)
         if hors || k.bannis.contains(cle) || k.jamais.contains(cle) { continue }
         let base = est_basique(x)
@@ -201,7 +222,7 @@ priv fn proposables(tous: Vec<mtg.carte.Carte>, identite: str, k: Contraintes, t
         retenus.push((x.rang ?? std.i64.MAX, Terrain {
             cle, nom: x.nom.clone(), qte: if base { 999 } else { 1 }, donne: d, lent: lenteur(f.entree),
             banni: false, fixe: false, mini: 0, de_base: f.cherche == .DeBase, basique: base,
-            types: mtg.terrain.types(x),
+            types: mtg.terrain.types(x), atout: sert(x, f.cherche, k),
         }))
     }
     retenus.sort_by { a, b =>
@@ -216,6 +237,11 @@ priv fn proposables(tous: Vec<mtg.carte.Carte>, identite: str, k: Contraintes, t
 pub fn optimiser(
     c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, tous: Vec<mtg.carte.Carte>, k: Contraintes, max: u64,
 ) -> Resultat {
+    if k.perte_vie && !profite(c, d) {
+        let sans = k.clone()
+        sans.perte_vie = false
+        return optimiser(c, d, tous, sans, max)
+    }
     let r = essayer(c, d, tous, k, max)
     // un deck à court de terrains ne doit pas en échanger un pour le reprendre ensuite : il le garde
     let repris: Vec<str> = []
@@ -224,6 +250,12 @@ pub fn optimiser(
     let suite = k.clone()
     for n in repris { suite.gardes.push(n.clone()) }
     optimiser(c, d, tous, suite, max)
+}
+
+priv fn profite(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> bool {
+    for i in d.commandants { if mtg.terrain.contient(std.text.lower(c.cartes[i].texte), PERTES_UTILES) { return true } }
+    for p in d.cartes { if mtg.terrain.contient(std.text.lower(c.cartes[p.carte].texte), PERTES_UTILES) { return true } }
+    false
 }
 
 priv fn basique(c: mtg.catalogue.Catalogue, nom: str) -> bool {
@@ -260,7 +292,7 @@ priv fn essayer(
         if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, terrains)) }
     }
     let actuelle = chance(sorts, sources)
-    let r = Resultat { avant: actuelle, apres: actuelle, sources_avant: sources, sources_apres: sources, echanges: [], terrains, conseilles: 0, ajouts: [], retraits: [] }
+    let r = Resultat { avant: actuelle, apres: actuelle, sources_avant: sources, sources_apres: sources, echanges: [], terrains, conseilles: 0, ajouts: [], retraits: [], utiles: [] }
     while r.echanges.len() < max {
         let meilleur: f64 = GAIN_MIN
         let choix: Option<(u64, u64)> = .None
@@ -279,6 +311,7 @@ priv fn essayer(
                 for w in 0..5u64 {
                     genre = genre * 4 + (if b.donne[w] { 2 } else { 0 }) + (if b.types[w] { 1 } else { 0 })
                 }
+                if b.atout { genre += 1000000000 }
                 if vus.contains(genre) { continue }
                 vus.push(genre)
                 let s = echanger(sources, a, b)
@@ -286,6 +319,7 @@ priv fn essayer(
                 // une perte se paie, un type gagné ne rapporte rien : sinon la recherche court après les types
                 gain -= std.num.max(service(demandes, a) - service(demandes, b), 0.0)
                 for w in 0..5u64 { if b.donne[w] { gain += BONUS_COULEUR } }
+                gain += atout(b) - atout(a)
                 if a.banni { gain += COUT_BANNI }
                 if gain > meilleur { meilleur = gain; choix = .Some((i, j)) }
             }
@@ -296,7 +330,7 @@ priv fn essayer(
         r.echanges.push(Echange {
             retire: deck[i].nom.clone(), ajoute: offre[j].nom.clone(), gain: nouvelle - actuelle, banni: deck[i].banni,
             plus_rapide: offre[j].lent < deck[i].lent,
-            type_perdu: service(demandes, offre[j]) < service(demandes, deck[i]),
+            type_perdu: service(demandes, offre[j]) < service(demandes, deck[i]), atout: offre[j].atout && !deck[i].atout,
         })
         actuelle = nouvelle
         deck[i].qte -= 1
@@ -305,6 +339,9 @@ priv fn essayer(
     }
     r.apres = actuelle
     r.sources_apres = sources
+    let presents: Vec<str> = []
+    for p in d.cartes { presents.push(mtg.catalogue.cle(c.cartes[p.carte].nom)) }
+    r.utiles = mtg.utile.choisir(tous, identite, presents, k)
     nombre(mut r, c, d, mut deck, mut offre, k, demandes, bases)
     r
 }
@@ -329,7 +366,7 @@ priv fn nombre(
     let sorts: Vec<Sort> = []
     for i in d.commandants { sorts.push(sort(c.cartes[i], POIDS_COMMANDANT, taille, max)) }
     for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, max)) } }
-    let rien = Terrain { cle: "", nom: "", qte: 0, donne: [false; 5], lent: 0.0, banni: false, fixe: true, mini: 0, de_base: false, basique: false, types: [false; 5] }
+    let rien = Terrain { cle: "", nom: "", qte: 0, donne: [false; 5], lent: 0.0, banni: false, fixe: true, mini: 0, de_base: false, basique: false, types: [false; 5], atout: false }
     let sources = r.sources_apres
     let chercheurs: u64 = 0
     for t in deck { if t.de_base { chercheurs += t.qte } }
@@ -344,7 +381,7 @@ priv fn nombre(
             let b: view Terrain = offre[j]
             if b.qte == 0 || present(deck, b) || (b.de_base && (chercheurs + 1) * BASES_PAR_CHERCHEUR > bases) { continue }
             if bas && !sous_plancher(deck, b, k, base) { continue }
-            let note = chance(sorts, echanger(sources, rien, b)) - b.lent * COUT_ENGAGE + service(demandes, b)
+            let note = chance(sorts, echanger(sources, rien, b)) - b.lent * COUT_ENGAGE + service(demandes, b) + atout(b)
             for w in 0..5u64 { if b.donne[w] { note += BONUS_COULEUR } }
             if choix is .None || note > meilleur { choix = .Some(j); meilleur = note }
         }
@@ -362,7 +399,7 @@ priv fn nombre(
         for i in 0..deck.len() {
             let a: view Terrain = deck[i]
             if a.qte == 0 || (!a.banni && (a.fixe || a.qte <= a.mini)) { continue }
-            let note = chance(sorts, echanger(sources, a, rien)) + a.lent * COUT_ENGAGE - service(demandes, a)
+            let note = chance(sorts, echanger(sources, a, rien)) + a.lent * COUT_ENGAGE - service(demandes, a) - atout(a)
             for w in 0..5u64 { if a.donne[w] { note -= BONUS_COULEUR } }
             if a.banni { note += COUT_BANNI }
             if choix is .None || note > meilleur { choix = .Some(i); meilleur = note }
@@ -376,6 +413,8 @@ priv fn nombre(
 
 /// Terrains que les propositions ajoutent, moins ceux qu'elles retirent.
 pub fn Resultat.solde(r: Resultat) -> i64 { r.ajouts.len().to_i64() - r.retraits.len().to_i64() }
+
+priv fn atout(t: Terrain) -> f64 { if t.atout { GAIN_ATOUT } else { 0.0 } }
 
 /// Valeur des types d'un terrain pour les cartes qui s'en servent.
 priv fn service(demandes: Vec<Demande>, t: Terrain) -> f64 {
@@ -398,7 +437,7 @@ priv fn ajouter(mut deck: Vec<Terrain>, b: Terrain) {
     for t in mut deck { if t.cle == b.cle { t.qte += 1; return } }
     deck.push(Terrain {
         cle: b.cle.clone(), nom: b.nom.clone(), qte: 1, donne: b.donne, lent: b.lent, banni: false, fixe: true, mini: 0,
-        de_base: b.de_base, basique: b.basique, types: b.types,
+        de_base: b.de_base, basique: b.basique, types: b.types, atout: b.atout,
     })
 }
 
@@ -455,12 +494,15 @@ fn Resultat.texte_nombre(r: Resultat) -> str {
 pub fn Resultat.texte(r: Resultat) -> str {
     let out = "Couleurs à temps (moyenne des sorts, terrains seuls) : ${points(r.avant)} % -> ${points(r.apres)} %\n"
     out.push(r.texte_nombre())
+    if !r.utiles.is_empty() { out.push("Terrains à effet utile pour ce deck, à choisir soi-même\n") }
+    for u in r.utiles { out.push("  ? ${u.nom} (${u.raison})\n") }
     if r.echanges.is_empty() { out.push("Aucun échange utile.\n"); return out }
     out.push("\nÉchanges, du plus utile au moins utile\n")
     for e in r.echanges {
         let note = if e.banni { " (terrain banni)" } else if e.plus_rapide { " (arrive plus souvent dégagé)" } else { "" }
         let types = if e.type_perdu { " (perd un type cherché par le deck)" } else { "" }
-        out.push("  - ${e.retire}  + ${e.ajoute} : ${points(e.gain)} pt$note$types\n")
+        let atout = if e.atout { " (sert le style du deck)" } else { "" }
+        out.push("  - ${e.retire}  + ${e.ajoute} : ${points(e.gain)} pt$note$atout$types\n")
     }
     out.push("\nTerrains par couleur\n")
     for w in 0..5u64 {

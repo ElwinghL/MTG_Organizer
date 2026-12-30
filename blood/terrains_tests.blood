@@ -10,7 +10,7 @@ fn carte(nom: str, cout: str, mv: f64, types: str, identite: str, texte: str, ra
 fn libre() -> Contraintes {
     Contraintes {
         bannis: [], jamais: [], gardes: [], liberes: [], planchers: Map.new(), famille: "", sans_basiques: false,
-        prix_max: .None, sans_plafond: false,
+        prix_max: .None, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
     }
 }
 
@@ -177,4 +177,85 @@ test "plancher des terrains de base : par type, enneigés compris, plus haut ave
     let k = libre()
     k.planchers.insert("forest", 1)
     assert bases_ajoutees(avec("20 Island\n60 Sort\n", k, 0)).0 == 1
+}
+
+fn duo(nom: str, texte: str, rang: i64) -> mtg.carte.Carte { carte(nom, "", 0.0, "Land", "", texte, rang) }
+
+fn buts(paires: [(str, str)]) -> Vec<mtg.theme.Theme> {
+    let b: Vec<mtg.reglages.But> = []
+    for (sorte, nom) in paires { b.push(mtg.reglages.But { sorte: sorte.clone(), nom: nom.clone() }) }
+    mtg.theme.du_deck(mtg.reglages.Reglages { commandant: [], buts: b, options: [] })
+}
+
+fn utiles(k: Contraintes) -> str {
+    let tous: Vec<mtg.carte.Carte> = [
+        duo("Caverne", "As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type.", 5),
+        duo("Passage", "{T}: Add {C}.\n{4}, {T}: Target creature can't be blocked this turn.", 6),
+        duo("Marché", "{T}: Add {C}.\n{T}, Sacrifice a creature: You gain 1 life.", 3),
+        duo("Quai", "{T}: Add {C}.\n{2}, {T}: Untap target land. Activate only as a sorcery.", 2),
+        duo("Tour", "{T}: Add {C}.\nYou have no maximum hand size.", 1),
+        carte("Marais", "", 0.0, "Land", "B", "{T}: Add {B}.\n{T}, Sacrifice a creature: You gain 1 life.", 1),
+        duo("Présent", "{T}: Add {C}.\n{T}, Sacrifice a creature: Add {C}.", 1),
+    ]
+    let out: Vec<str> = []
+    for u in mtg.utile.choisir(tous, "GU", ["présent"], k) { out.push("${u.nom} (${u.raison})") }
+    std.text.join(out, ", ")
+}
+
+test "terrains utiles : selon les buts, avec la raison" {
+    let k = libre()
+    assert utiles(k) == ""
+    k.themes = buts([("tribal", "Bear")])
+    assert utiles(k) == "Caverne (type de créature au choix)"
+    // « --no-tribal »
+    k.themes = mtg.theme.sans_tribus(k.themes)
+    assert utiles(k) == ""
+    k.themes = buts([("style", "voltron")])
+    assert utiles(k) == "Passage (aide une grosse attaquante)"
+    // deux raisons : rang 3 qui en vaut 1,5
+    k.themes = buts([("style", "sacrifice"), ("style", "lifegain")])
+    assert utiles(k) == "Marché (thème : sacrifice ; thème : lifegain)"
+    k.themes = buts([("mot-cle", "sorcery")])
+    assert utiles(k) == ""
+    k.themes = buts([("style", "lifegain")])
+    k.jamais = ["marché"]
+    assert utiles(k) == ""
+}
+
+/// Assez de terrains et de couleurs : seul le style du deck justifie de changer Lent.
+fn style(k: Contraintes, sort: str) -> Resultat {
+    let cartes: Vec<mtg.carte.Carte> = [
+        carte("Chef", "{U}", 2.0, "Legendary Creature", "GU", "", 1),
+        carte("Forest", "", 0.0, "Basic Land — Forest", "G", "({T}: Add {G}.)", 1),
+        carte("Island", "", 0.0, "Basic Land — Island", "U", "({T}: Add {U}.)", 2),
+        carte("Lent", "", 0.0, "Land", "GU", "This land enters tapped.\n{T}: Add {G} or {U}.", 6),
+        carte("Neutre", "", 0.0, "Land", "GU", "This land enters tapped.\n{T}: Add {G} or {U}.", 1),
+        carte("Repos", "", 0.0, "Land", "GU", "This land enters tapped.\nWhen this land enters, you gain 1 life.\n{T}: Add {G} or {U}.", 9),
+        carte("Fetch", "", 0.0, "Land", "", "{T}, Sacrifice this land: Search your library for a Forest or Island card, put it onto the battlefield tapped, then shuffle.", 10),
+        carte("Choc", "", 0.0, "Land", "GU", "This land enters tapped.\n{T}, Pay 1 life: Add {G} or {U}.", 11),
+        carte("Sort", "{U}", 1.0, "Instant", "U", sort, 4),
+    ]
+    let c = mtg.catalogue.Catalogue.new(cartes.clone())
+    let l = mtg.deck.lire("3 Forest\n36 Island\n1 Lent\n59 Sort\n")
+    let d = mtg.analyse.relier(c, l, ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    // sinon Lent part pour une Island, qui arrive dégagée
+    let sans = k.clone()
+    sans.sans_basiques = true
+    optimiser(c, d, cartes, sans, 1)
+}
+
+test "landfall, gain et perte de vie départagent des terrains équivalents" {
+    assert style(libre(), "").echanges.is_empty()
+    let k = libre()
+    k.gain_vie = true
+    let r = style(k, "")
+    assert r.echanges[0].ajoute == "Repos" && r.echanges[0].atout && r.texte().contains("(sert le style du deck)")
+    k = libre()
+    k.landfall = true
+    assert style(k, "").echanges[0].ajoute == "Fetch"
+    // payer de sa vie n'aide que si une carte en profite
+    k = libre()
+    k.perte_vie = true
+    assert style(k, "Each opponent loses 1 life.").echanges.is_empty()
+    assert style(k, "Whenever you lose life, draw a card.").echanges[0].ajoute == "Choc"
 }

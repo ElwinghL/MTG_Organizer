@@ -471,7 +471,7 @@ test "propositions cochées : toutes ou aucune, et seulement sur la liste qui a 
 test "options de l'ancien projet : traduites, et celles sans effet nommées" {
     let (o, s) = traduire(["--type", "creature>instant", "--no-tribal", "--sans-categorie", "mass", "--sans-categorie", "ramp", "--sans-categorie", "utilitaire", "--bracket", "9", "--gate"])
     assert o == ["--favoriser-type", "creature", "--favoriser-type", "instant", "--no-tribal", "--sans-fonction", "balayage", "--sans-fonction", "ramp", "--sans-categorie", "utilitaire", "--bracket", "9", "--gate"].to_vec()
-    assert s == ["--no-tribal", "--sans-categorie utilitaire", "--bracket 9"].to_vec()
+    assert s == ["--sans-categorie utilitaire", "--bracket 9"].to_vec()
     // déjà traduites : rien ne change
     let (o2, s2) = traduire(o)
     assert o2 == o && s2 == s

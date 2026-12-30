@@ -207,3 +207,9 @@ pub fn Bilan.texte(b: Bilan) -> str {
     }
     out
 }
+
+/// Vrai si une carte de cette identité ne sort pas des couleurs du deck.
+pub fn permise(carte: str, identite: str) -> bool {
+    for w in COULEURS { if carte.contains(w) && !identite.contains(w) { return false } }
+    true
+}

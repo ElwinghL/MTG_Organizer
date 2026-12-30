@@ -133,7 +133,7 @@ pub fn choisir(
 
 /// Carte permise mais sans effet utile dans ce deck : elle ne sert que des couleurs ou des terrains qu'il n'a pas, ou
 /// elle demande un type de créature quand aucun n'est visé. Les règles l'acceptent, donc l'utilisateur peut l'imposer.
-fn inutile(c: mtg.carte.Carte, identite: str, tribal: bool) -> bool {
+pub fn inutile(c: mtg.carte.Carte, identite: str, tribal: bool) -> bool {
     let texte = std.text.lower(c.texte)
     if !tribal && texte.contains("choose a creature type") { return true }
     let ailleurs = false

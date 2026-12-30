@@ -10,7 +10,11 @@ pub struct Refus { pub raison: str }
 pub struct Vignette { pub nom: str, pub edition: str, pub numero: str, pub image: str }
 
 @derive(std.Json)
-pub struct Echange { pub retire: Vignette, pub ajoute: Vignette, pub gain: f64, pub banni: bool, pub plus_rapide: bool, pub type_perdu: bool }
+pub struct Echange { pub retire: Vignette, pub ajoute: Vignette, pub gain: f64, pub banni: bool, pub plus_rapide: bool, pub type_perdu: bool, pub atout: bool }
+
+/// Terrain à choisir soi-même, et pourquoi.
+@derive(std.Json)
+pub struct Utile { pub carte: Vignette, pub raison: str }
 
 @derive(std.Json)
 pub struct Couleur { pub nom: str, pub avant: u64, pub apres: u64 }
@@ -18,7 +22,7 @@ pub struct Couleur { pub nom: str, pub avant: u64, pub apres: u64 }
 /// `avant` et `apres` : chance moyenne d'avoir les couleurs d'un sort à temps, de 0 à 1.
 @derive(std.Json)
 pub struct Terrains { pub avant: f64, pub apres: f64, pub echanges: Vec<Echange>, pub couleurs: Vec<Couleur>,
-    pub n: u64, pub conseilles: u64, pub ajouts: Vec<Vignette>, pub retraits: Vec<Vignette> }
+    pub n: u64, pub conseilles: u64, pub ajouts: Vec<Vignette>, pub retraits: Vec<Vignette>, pub utiles: Vec<Utile> }
 
 @derive(std.Json)
 pub struct Proposition { pub carte: Vignette, pub fonctions: Vec<str>, pub themes: Vec<str> }
@@ -138,7 +142,8 @@ pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
 }
 
 priv fn terrains(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, t: mtg.terrains.Resultat) -> Terrains needs { sql.Db } fails { sql.Error } {
-    let out = Terrains { avant: t.avant, apres: t.apres, echanges: [], couleurs: [], n: t.terrains, conseilles: t.conseilles, ajouts: [], retraits: [] }
+    let out = Terrains { avant: t.avant, apres: t.apres, echanges: [], couleurs: [], n: t.terrains, conseilles: t.conseilles, ajouts: [], retraits: [], utiles: [] }
+    for u in t.utiles { out.utiles.push(Utile { carte: vignette(u.nom, "", "")?, raison: u.raison.clone() }) }
     for nom in t.ajouts { out.ajouts.push(vignette(nom, "", "")?) }
     for nom in t.retraits {
         let (edition, numero) = actuelle(c, l, nom)
@@ -148,7 +153,7 @@ priv fn terrains(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, t: mtg.terrains.
         let (edition, numero) = actuelle(c, l, x.retire)
         out.echanges.push(Echange {
             retire: vignette(x.retire, edition, numero)?, ajoute: vignette(x.ajoute, "", "")?,
-            gain: x.gain, banni: x.banni, plus_rapide: x.plus_rapide, type_perdu: x.type_perdu,
+            gain: x.gain, banni: x.banni, plus_rapide: x.plus_rapide, type_perdu: x.type_perdu, atout: x.atout,
         })
     }
     for w in 0..5u64 {

@@ -87,12 +87,16 @@ pub const FAMILLES: [(str, str); 6] = [
 /// Contraintes de terrains d'un deck : choix de l'utilisateur et options de ses réglages.
 pub fn contraintes(deck: str, r: mtg.reglages.Reglages) -> mtg.terrains.Contraintes needs { sql.Db } fails { sql.Error } {
     let options: view Vec<str> = r.options
-    let landfall = false
-    for b in r.buts { if b.nom == "landfall" { landfall = true } }
+    let styles: Vec<str> = []
+    for b in r.buts { if b.sorte != "tribal" { styles.push(b.nom.clone()) } }
+    let sans_tribal = options.contains("--no-tribal")
+    let themes = mtg.theme.du_deck(r)
     let k = mtg.terrains.Contraintes {
         bannis: noms(deck, "terrain_banni")?, jamais: noms(deck, "terrain_exclu")?, gardes: noms(deck, "coeur")?,
         liberes: noms(deck, "terrain_libre")?, planchers: Map.new(), famille: "",
-        sans_basiques: options.contains("--sans-basiques"), prix_max: .None, sans_plafond: landfall,
+        sans_basiques: options.contains("--sans-basiques"), prix_max: .None,
+        sans_plafond: styles.contains("landfall"), landfall: styles.contains("landfall"), gain_vie: styles.contains("lifegain"),
+        perte_vie: styles.contains("lifeloss"), sans_tribal, themes: if sans_tribal { mtg.theme.sans_tribus(themes) } else { themes },
     }
     for l in sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck".query_as<Plancher>()? {
         k.planchers.insert(l.terrain.clone(), l.minimum.to_u64())

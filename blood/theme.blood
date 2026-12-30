@@ -115,6 +115,13 @@ pub fn du_deck(r: mtg.reglages.Reglages) -> Vec<Theme> {
     out
 }
 
+/// Sans les types de créature : « --no-tribal » ne veut aucun terrain qui en dépend.
+pub fn sans_tribus(themes: Vec<Theme>) -> Vec<Theme> {
+    let out: Vec<Theme> = []
+    for t in themes { if !t.tribu && t.nom != AU_CHOIX { out.push(t.clone()) } }
+    out
+}
+
 /// Noms des thèmes que la carte sert.
 pub fn servis(c: mtg.carte.Carte, themes: Vec<Theme>) -> Vec<str> {
     let out: Vec<str> = []
