@@ -524,6 +524,8 @@ function vuePropositions(k) {
 
   a.querySelector("tbody").append(...k.fonctions.map(fonction));
   a.querySelector(".plan").textContent = [`${k.plan} cartes sans ces fonctions, pour le plan du deck`, ...k.themes.map((x) => `thème ${x.nom} : ${x.n} cartes`)].join(" ; ") + ".";
+  a.querySelector(".autres").hidden = !k.autres.length;
+  a.querySelector(".autres ul").append(...k.autres.map((x) => el("li", `${x.nom} (${x.n}) : ${x.cartes.join(", ")}`)));
   a.querySelector(".ajouts").append(
     ...k.fonctions.flatMap((f) => propositions(`Ajouts possibles : ${f.nom}`, f.ajouts, "ajouts")),
     ...propositions("Retraits possibles : fonctions en excès", k.retraits, "retraits"),

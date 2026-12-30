@@ -1,4 +1,4 @@
-/// Fonctions d'une carte lues phrase par phrase dans son texte : ramp, pioche, removal, balayage.
+/// Fonctions d'une carte lues dans son texte : ramp, pioche, removal et balayage, qui ont une fourchette, puis les autres.
 namespace mtg.fonction
 
 pub const NOMBRE: u64 = 4
@@ -93,6 +93,8 @@ priv fn est_balayage(s: str) -> bool {
     for x in apres(s, "damage ") {
         if mtg.terrain.contient(x, ["to each creature", "to each other creature", "and each creature"]) && !x.contains("you control") { return true }
     }
+    // Massacre Wurm ; « -2/-0 » ne tue rien
+    if s.contains("opponents control get -") && !s.contains("/-0") { return true }
     mtg.terrain.contient(s, ["all creatures get -", "each creature gets -", "all other creatures get -"])
 }
 
@@ -124,4 +126,81 @@ pub fn lire(c: mtg.carte.Carte) -> [bool; 4] {
     // Cyclonic Rift : surchargé, « target » devient « each »
     if surcharge && f[2] { f[3] = true }
     f
+}
+
+/// Les autres fonctions, dites comme les styles de `mtg.theme` ; `style:x` reprend les phrases d'un style. Aucune fourchette :
+/// leur bon nombre dépend du plan du deck.
+pub const AUTRES: [(str, str); 31] = [
+    ("Protection", "hexproof sauf lose|indestructible sauf lose|=shroud|=ward|protection from|phase out|phases out|prevent all * damage|can't be countered|regenerate sauf can't be regenerated"),
+    ("Contresort", "style:counterspells"),
+    ("Récursion", "return * from your graveyard|put * from * graveyard onto the battlefield|play lands from your graveyard|cast * from your graveyard|play * from your graveyard"),
+    // un terrain cherché, c'est du ramp ou de la fixation
+    ("Recherche", "search your library for sauf land card, basic, plains, island, swamp, mountain, forest"),
+    // Juggernaut force sa propre attaque : pas ici
+    ("Attaque forcée", "=goad|goaded|creatures your opponents control attack * if able|creature an opponent controls attacks * if able|target creature * attacks * if able|all creatures attack * if able|each creature attacks * if able"),
+    ("Exil jouable", "l:exile the top * you may play|l:exile the top * you may cast"),
+    // « its controller creates » : le jeton est pour un autre
+    ("Jetons de créature", "create * creature token sauf creates"),
+    ("Réduction de coût", "spells * cost * less|spell you cast * costs * less|abilities * cost * less"),
+    ("Renfort d'équipe", "you control get +|each creature you control gets +|each other creature you control gets +"),
+    // « creatures you control have total power 8 or greater » est une condition
+    ("Capacités données", "creatures you control have sauf total power|creatures you control gain|creatures you control get * and gain|each creature you control has"),
+    ("Copie de sort", "style:spell-copy"),
+    // Trouble in Pairs fait sauter celui d'un adversaire
+    ("Tour supplémentaire", "extra turn sauf would begin"),
+    ("Drain", "style:drain|damage to each opponent"),
+    ("Marqueurs +1/+1", "+1/+1 counter"),
+    ("Clone", "style:clones"),
+    ("Sélection", "=scry|=surveil|l:look at the top * into your hand|l:reveal the top * into your hand"),
+    ("Lancement gratuit", "without paying * mana cost|=cascade|=discover|put a * card from your hand onto the battlefield sauf land card"),
+    ("Aller-retour en exil", "l:exile * return that card to the battlefield|l:exile * return those cards to the battlefield|l:exile * return it to the battlefield|l:exile * return them to the battlefield"),
+    // Swords to Plowshares, « its controller gains life » : la vie est pour un autre
+    ("Gain de vie", "you gain * life sauf control of|gain life|you gained life|=lifelink"),
+    ("Sacrifice et morts", "style:aristocrats"),
+    ("Combat supplémentaire", "style:extra-combats"),
+    ("Meule adverse", "opponent mills|opponents mill|player mills|controller mills"),
+    ("Meule de soi", "you mill|mill a card|mill two|mill three|mill four|mill five|mill x|mill that many"),
+    // Force of Negation exile un sort « instead of putting it into its owner's graveyard »
+    ("Exil de cimetière", "exile * graveyard sauf your graveyard, into|opponent's graveyard * exile"),
+    // « this spell costs {1} more » ne gêne que soi
+    ("Frein", "players can't|opponents can't|each opponent can't|each player can't|skip their|don't untap during|cost * more to cast sauf this spell|your opponents control enter tapped"),
+    // Pacifism handicape sa créature : rien ici
+    ("Équipement ou aura", "equipped creature gets +|equipped creature has|enchanted creature gets +|enchanted creature has|enchanted creature gains"),
+    ("Vol de contrôle", "gain control of|you control enchanted|exchange control of"),
+    ("Doubleur", "an additional time|twice that many|twice that much|double the number|that many plus one"),
+    ("Récompense de sorts", "whenever you cast * instant|whenever you cast * sorcery|whenever you cast * noncreature|=magecraft|=prowess"),
+    // « can't be blocked by » ou « except by » : certaines créatures bloquent encore
+    ("Imblocable", "can't be blocked sauf can't be blocked by, except by"),
+    ("Dégâts de force", "damage equal to its power|damage equal to that creature's power|damage equal to the sacrificed creature's power"),
+]
+
+/// Noms des autres fonctions de la carte, dans l'ordre d'`AUTRES`.
+pub fn autres(c: mtg.carte.Carte) -> Vec<str> {
+    let texte = mtg.theme.sans_rappels(std.text.lower(c.texte))
+    let types = std.text.lower(c.types)
+    let cout = std.text.lower(c.cout)
+    let out: Vec<str> = []
+    for (nom, dites) in AUTRES {
+        let phrases: Vec<str> = []
+        for p in dites.split("|") {
+            if p.starts_with("style:") { for q in mtg.theme.phrases(p[6..p.len()]) { phrases.push(q.clone()) } } else { phrases.push(p.clone()) }
+        }
+        if mtg.theme.repond(texte, types, cout, phrases) { out.push(nom.clone()) }
+    }
+    out
+}
+
+/// Balayage à sens unique : la phrase qui balaie dit aussi ce qu'elle épargne. « non-Dragon » n'en est pas un : cela
+/// dépend du deck, et son thème le fait déjà passer devant.
+pub fn epargne(c: mtg.carte.Carte) -> bool {
+    let texte = mtg.theme.sans_rappels(std.text.lower(c.texte))
+    let surcharge = texte.starts_with("overload ") || texte.contains("\noverload ")
+    for s in texte.replace("\n", ". ").split(". ") {
+        let nue = s.replace(" you don't control", "")
+        if (est_balayage(nue) || (surcharge && est_cible(nue))) && mtg.terrain.contient(s, [
+            "you don't control", "opponents control", "opponent controls", "target player controls", "that player controls",
+            "aren't of the chosen type", "isn't of the chosen type",
+        ]) { return true }
+    }
+    false
 }

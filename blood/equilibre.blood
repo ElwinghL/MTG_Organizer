@@ -23,10 +23,15 @@ pub struct Preferences { pub bannies: Vec<str>, pub coeur: Vec<str>, pub types: 
 /// `ignoree` : `min` et `max` ne comptent pas.
 pub struct Etat { pub ignoree: bool, pub n: u64, pub min: u64, pub max: u64, pub tour: u64, pub chance: f64, pub cartes: Vec<str> }
 
+/// Fonction sans fourchette, commandants compris.
+pub struct Autre { pub nom: str, pub n: u64, pub cartes: Vec<str> }
+
 /// `themes` : ceux du deck que la carte sert.
 pub struct Ajout { pub nom: str, pub fonctions: [bool; 4], pub themes: Vec<str> }
 
 pub struct Resultat { pub etats: Vec<Etat>, pub ajouts: Vec<Vec<Ajout>>, pub retraits: Vec<Ajout>, pub plan: u64,
+    /// Seulement celles que le deck a, dans l'ordre de `mtg.fonction.AUTRES`.
+    pub autres: Vec<Autre>,
     /// Thème, puis nombre de cartes du deck qui le servent, terrains et commandants à part.
     pub themes: Vec<(str, u64)>,
     /// Cherchent un terrain de base que le deck n'a presque pas : à retirer d'abord.
@@ -48,7 +53,7 @@ pub fn ajuster(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.c
 }
 
 priv fn calculer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.carte.Carte>, p: Preferences, terrains: Option<i64>) -> Resultat {
-    let r = Resultat { etats: [], ajouts: [], retraits: [], plan: 0, themes: [], mortes: [], complements: [], surplus: [] }
+    let r = Resultat { etats: [], ajouts: [], retraits: [], plan: 0, autres: [], themes: [], mortes: [], complements: [], surplus: [] }
     let taille: u64 = 0
     for x in d.cartes { taille += x.qte }
     let compte: [u64; 4] = [0; 4]
@@ -56,6 +61,7 @@ priv fn calculer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg
     let lues: Vec<([bool; 4], u64)> = []
     let servis: Vec<Vec<str>> = []
     let noms: Vec<Vec<str>> = [[], [], [], []]
+    let trouvees: Map<str, Autre> = Map.new()
     let identite = ""
     for i in d.commandants {
         let x: view mtg.carte.Carte = c.cartes[i]
@@ -63,6 +69,7 @@ priv fn calculer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg
         dans.insert(mtg.catalogue.cle(x.nom), true)
         let f = mtg.fonction.lire(x)
         for k in 0..mtg.fonction.NOMBRE { if f[k] { compte[k] += 1; noms[k].push("${x.nom} (commandant)") } }
+        noter(mut trouvees, mtg.fonction.autres(x), "${x.nom} (commandant)", 1)
     }
     for x in d.cartes {
         let carte: view mtg.carte.Carte = c.cartes[x.carte]
@@ -74,9 +81,11 @@ priv fn calculer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg
             if f[k] { compte[k] += x.qte; noms[k].push(carte.nom.clone()); aucune = false }
         }
         if aucune { r.plan += x.qte }
+        noter(mut trouvees, mtg.fonction.autres(carte), carte.nom, x.qte)
         lues.push((f, x.carte))
         servis.push(mtg.theme.servis(carte, p.themes))
     }
+    for (nom, _) in mtg.fonction.AUTRES { if trouvees.lookup(nom) is .Some(a) { r.autres.push(a) } }
     let presentes = taille
     // liste incomplète : les bornes visent quand même un deck entier
     taille = std.num.max(taille, 99)
@@ -117,6 +126,15 @@ priv fn calculer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg
         if places < 0 { alleger(mut r, c, lues, servis, poids, p, (0 - places).to_u64()) }
     }
     r
+}
+
+priv fn noter(mut trouvees: Map<str, Autre>, fonctions: Vec<str>, carte: str, qte: u64) {
+    for f in fonctions {
+        let a = trouvees.lookup(f) ?? Autre { nom: f.clone(), n: 0, cartes: [] }
+        a.n += qte
+        a.cartes.push(carte.clone())
+        trouvees.insert(f.clone(), a)
+    }
 }
 
 priv fn mortes(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, p: Preferences) -> Vec<Ajout> {
@@ -193,7 +211,7 @@ priv fn moins_utiles(c: mtg.catalogue.Catalogue, lues: Vec<([bool; 4], u64)>, se
         let x: view mtg.carte.Carte = c.cartes[lues[i].1]
         // sans rang : carte maison ou trop récente, rien ne dit qu'elle est moins bonne
         let .Some(rang) = x.rang else { continue }
-        if !p.coeur.contains(mtg.catalogue.cle(x.nom)) { ordre.push((divise(rang.to_f64(), servis[i], poids), i)) }
+        if !p.coeur.contains(mtg.catalogue.cle(x.nom)) { ordre.push((divise(rang.to_f64(), servis[i], poids) / sens_unique(x, lues[i].0), i)) }
     }
     ordre.sort_by { a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
     let out: Vec<u64> = []
@@ -242,11 +260,18 @@ priv fn hors(x: mtg.carte.Carte, identite: str) -> bool {
 }
 
 priv fn candidate(x: mtg.carte.Carte, rang: i64, p: Preferences) -> Candidate {
-    Candidate { nom: x.nom.clone(), types: std.text.lower(x.types), rang: rang.to_f64(), fonctions: mtg.fonction.lire(x), themes: mtg.theme.servis(x, p.themes) }
+    let fonctions = mtg.fonction.lire(x)
+    Candidate {
+        nom: x.nom.clone(), types: std.text.lower(x.types), rang: rang.to_f64(), fonctions,
+        themes: mtg.theme.servis(x, p.themes), sens_unique: sens_unique(x, fonctions),
+    }
 }
 
+/// Ce qui divise le rang d'un balayage qui épargne son camp : proposé avant les autres, retiré après.
+priv fn sens_unique(x: mtg.carte.Carte, fonctions: [bool; 4]) -> f64 { if fonctions[3] && mtg.fonction.epargne(x) { FAVEUR } else { 1.0 } }
+
 /// Sort qu'on peut proposer : il a les couleurs du deck, et n'y est pas.
-struct Candidate { nom: str, types: str, rang: f64, fonctions: [bool; 4], themes: Vec<str> }
+struct Candidate { nom: str, types: str, rang: f64, fonctions: [bool; 4], themes: Vec<str>, sens_unique: f64 }
 
 /// Vrai s'il reste de la place pour un Game Changer. Sans bracket, aucun n'est proposé : c'est un choix délibéré.
 priv fn place(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, p: Preferences) -> bool {
@@ -311,6 +336,8 @@ priv fn ajouter(mut r: Resultat, candidates: Vec<Candidate>, poids: Map<str, f64
         let note = divise(x.rang, x.themes, poids)
         for _ in 1..utiles { note = note / FAVEUR }
         note = note / faveur(x.types, p.types)
+        // seulement quand on cherche un balayage : la règle départage des balayages
+        if manque[3] { note = note / x.sens_unique }
         retenus.push((note, Ajout { nom: x.nom.clone(), fonctions: x.fonctions, themes: x.themes.clone() }))
     }
     retenus.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.nom.cmp(b.1.nom) } }
@@ -364,6 +391,8 @@ pub fn Resultat.texte(r: Resultat) -> str {
         if !e.cartes.is_empty() { out.push("    ${std.text.join(e.cartes, " ; ")}\n") }
     }
     out.push("  Plan du deck : ${r.plan} cartes sans ces fonctions\n")
+    if !r.autres.is_empty() { out.push("Autres fonctions, sans nombre conseillé\n") }
+    for a in r.autres { out.push("  ${a.nom} : ${a.n}\n    ${std.text.join(a.cartes, " ; ")}\n") }
     for (nom, n) in r.themes { if n > 0 || nom != mtg.theme.AU_CHOIX { out.push("  Thème $nom : $n cartes\n") } }
     for k in 0..mtg.fonction.NOMBRE {
         if r.ajouts[k].is_empty() { continue }

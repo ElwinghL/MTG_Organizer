@@ -32,7 +32,7 @@ priv const FAVEUR: f64 = 2.0
 priv const MOTS: [str; 5] = ["white", "blue", "black", "red", "green"]
 priv const BASES: [str; 5] = ["Plains", "Island", "Swamp", "Mountain", "Forest"]
 
-struct Candidate { nom: str, cle: str, rang: f64, tranche: u64, fonctions: [bool; 4], themes: Vec<str>, changelin: bool }
+struct Candidate { nom: str, cle: str, rang: f64, tranche: u64, fonctions: [bool; 4], themes: Vec<str>, changelin: bool, epargne: bool }
 
 struct Etat { compte: [u64; 4], courbe: [u64; 8], servis: Map<str, u64>, changelins: u64, dans: Map<str, bool>, valeurs: Vec<u64> }
 
@@ -157,6 +157,7 @@ priv fn candidate(c: mtg.carte.Carte, themes: Vec<mtg.theme.Theme>) -> Candidate
     Candidate {
         nom: c.nom.clone(), cle: mtg.catalogue.cle(c.nom), rang: (c.rang ?? std.i64.MAX).to_f64(), tranche: std.num.min(c.mv.to_u64(), 7),
         fonctions: mtg.fonction.lire(c), themes: mtg.theme.servis(c, themes), changelin: c.mots_cles.contains("Changeling"),
+        epargne: mtg.fonction.epargne(c),
     }
 }
 
@@ -209,6 +210,7 @@ priv fn utile(possibles: Vec<u64>, libres: Vec<Candidate>, manque: [bool; 4]) ->
         if n == 0 { continue }
         let ici = x.rang
         for _ in 1..n + (if x.changelin { 0 } else { x.themes.len() }) { ici = ici / FAVEUR }
+        if manque[3] && x.fonctions[3] && x.epargne { ici = ici / FAVEUR }
         if mieux is .None || ici < note { mieux = .Some(i); note = ici }
     }
     mieux

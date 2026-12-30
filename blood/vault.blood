@@ -201,6 +201,7 @@ priv fn note_carte(c: mtg.carte.Carte, v: Vue, rulings: Vec<mtg.ruling.Ruling>, 
     let f = mtg.fonction.lire(c)
     let noms: Vec<str> = []
     if !c.est_terrain() { for k in 0..mtg.fonction.NOMBRE { if f[k] { noms.push(mtg.fonction.NOMS[k].clone()) } } }
+    if !c.est_terrain() { for a in mtg.fonction.autres(c) { noms.push(a.clone()) } }
     if !noms.is_empty() { out.push("**Fonctions** : ${std.text.join(noms, ", ")}\n\n") }
     let liens: Vec<str> = []
     for t in creatures(c) { liens.push(lien("Types-creatures", t)) }
@@ -270,6 +271,12 @@ priv fn note_deck(f: Fiche) -> str {
         for i in 0..x.cartes.len() { liens.push(lien("Cartes", x.cartes[i].replace(" (commandant)", ""))) }
         if !liens.is_empty() { out.push(" : ${std.text.join(liens, ", ")}") }
         out.push("\n")
+    }
+    if !e.autres.is_empty() { out.push("\n### Autres fonctions\n\n") }
+    for a in e.autres {
+        let liens: Vec<str> = []
+        for nom in a.cartes { liens.push(lien("Cartes", nom.replace(" (commandant)", ""))) }
+        out.push("- **${a.nom}** (${a.n}) : ${std.text.join(liens, ", ")}\n")
     }
     out.push("\n## Mana\n\n- ${b.terrains} terrains, valeur de mana moyenne ${mtg.analyse.deux_decimales(b.moyenne())}\n- Sorts par valeur de mana, de 0 à 7 et plus :")
     for n in b.courbe { out.push(" $n") }

@@ -54,3 +54,54 @@ test "removal ciblé et balayage" {
     assert f("Creature", "Whenever this creature deals combat damage to a player, put a +1/+1 counter on target creature.") == ""
     assert f("Sorcery", "Return all creature cards from your graveyard to the battlefield.") == ""
 }
+
+fn une(types: str, texte: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: "T", alias: [], cout: "", mv: 0.0, types: types.clone(), texte: texte.clone(), identite: "", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+    }
+}
+
+fn a(texte: str) -> str { std.text.join(autres(une("Creature", texte)), ", ") }
+
+test "autres fonctions" {
+    assert a("Destroy all creatures. They can't be regenerated.") == ""
+    assert a("Creatures your opponents control lose hexproof and indestructible until end of turn.") == ""
+    assert a("Counter target spell. Its controller creates a 2/2 blue Bird creature token with flying.") == "Contresort"
+    assert a("Search your library for a card, put that card into your hand, then shuffle.") == "Recherche"
+    assert a("Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.") == ""
+    assert a("This creature attacks each combat if able.") == ""
+    assert a("Exile target creature. Its controller gains life equal to its power.") == ""
+    assert a("Exile the top card of your library. You may play that card this turn.") == "Exil jouable"
+    assert a("Exile target creature you control. Return that card to the battlefield under its owner's control.") == "Aller-retour en exil"
+    assert a("Enchanted creature can't attack or block.") == ""
+    assert a("This creature can't be blocked except by two or more creatures.") == ""
+    assert a("Escape—{3}{B}, Exile four other cards from your graveyard. (You may cast this card.)") == ""
+    assert a("Create a 1/1 white Soldier creature token. It gains lifelink until end of turn.") == "Jetons de créature, Gain de vie"
+}
+
+test "exil d'un sort et tour sauté : ni exil de cimetière, ni tour supplémentaire" {
+    assert a("Counter target noncreature spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard.") == "Contresort"
+    assert a("If an opponent would begin an extra turn, that player skips that turn instead.") == ""
+    assert a("Exile target player's graveyard.") == "Exil de cimetière"
+    assert a("Take an extra turn after this one.") == "Tour supplémentaire"
+}
+
+test "balayage à sens unique" {
+    assert epargne(une("Sorcery", "Destroy each creature you don't control."))
+    assert epargne(une("Creature", "When this creature enters, creatures your opponents control get -2/-2 until end of turn."))
+    assert epargne(une("Instant", "Return target nonland permanent you don't control to its owner's hand.\nOverload {6}{U}"))
+    assert epargne(une("Sorcery", "Choose a creature type. Destroy all creatures that aren't of the chosen type."))
+    // le camp adverse est nommé dans une autre phrase ; suppression ciblée
+    assert !epargne(une("Sorcery", "Destroy all creatures. Draw a card for each creature your opponents control."))
+    assert !epargne(une("Instant", "Destroy target creature an opponent controls."))
+    assert f("Creature", "Creatures your opponents control get -2/-0.") == ""
+}
+
+test "chaque style repris existe" {
+    let absents: Vec<str> = []
+    for (_, dites) in AUTRES {
+        for p in dites.split("|") { if p.starts_with("style:") && !mtg.theme.decrit(p[6..p.len()]) { absents.push(p.clone()) } }
+    }
+    assert absents.is_empty()
+}

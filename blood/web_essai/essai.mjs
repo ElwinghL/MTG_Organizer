@@ -230,6 +230,7 @@ async function essayer(adresse, p) {
   await aller("#Essai_Ours/propositions");
   await voir("fonction ignorée", present(".fonctions tbody tr", "ignorée"));
   await voir("propositions calculées", `document.querySelectorAll(".fonctions tbody tr").length > 3 && document.querySelector(".chances").textContent.includes("%")`);
+  await voir("autres fonctions comptées", `!document.querySelector(".autres").hidden && document.querySelector(".autres li").textContent === "Protection (1) : Élan d'essai"`);
   await clic(".ajouts .modifier", "");
   await clic("#fenetre .cases button", "ne plus proposer");
   await voir("carte plus proposée", `!${trouver(".ajouts .titre")} || ![...document.querySelectorAll(".ajouts .titre")].some((x) => x.textContent === fenetre.querySelector("h2").textContent)`);

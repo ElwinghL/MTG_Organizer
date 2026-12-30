@@ -171,3 +171,27 @@ test "types favorisés : le premier d'abord, un seul compte comme avant" {
     assert faveur("instant", favoris) == 4.0 && faveur("sorcery", favoris) == 3.0 && faveur("artifact creature", favoris) == 2.0
     assert faveur("creature", favoris) == 1.0 && faveur("instant", ["instant"]) == 2.0 && faveur("instant", []) == 1.0
 }
+
+test "un balayage à sens unique passe avant un autre, et sort après" {
+    let xs = cartes()
+    xs.push(carte("Raz", "Sorcery", "U", "Destroy each creature you don't control.", .Some(18)))
+    xs.push(carte("Fin", "Sorcery", "U", "Destroy all creatures.", .Some(17)))
+    let c = mtg.catalogue.Catalogue.new(xs.clone())
+    let p = Preferences { limites: sans_limite(), bannies: [], coeur: [], types: [], themes: [] }
+    let vide = mtg.analyse.relier(c, mtg.deck.lire("99 Forest\n"), ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    // rang 18 divisé par 2 : devant Colère, rang 10
+    assert equilibrer(c, vide, xs, p).ajouts[3][0].nom == "Raz"
+    let plein = mtg.analyse.relier(c, mtg.deck.lire("95 Forest\n2 Fin\n1 Raz\n1 Colère\n"), ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    let r = equilibrer(c, plein, xs, p)
+    assert r.retraits.len() == 1 && r.retraits[0].nom == "Fin"
+}
+
+test "autres fonctions comptées, commandant compris" {
+    let xs = cartes()
+    xs.push(carte("Garde", "Creature", "G", "Hexproof", .Some(5)))
+    xs.push(carte("Seigneur", "Legendary Creature", "G", "Creatures you control get +1/+1.\nHexproof", .Some(5)))
+    let c = mtg.catalogue.Catalogue.new(xs)
+    let d = mtg.analyse.relier(c, mtg.deck.lire("97 Forest\n2 Garde\n"), ["Seigneur"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    let r = equilibrer(c, d, [], Preferences { limites: sans_limite(), bannies: [], coeur: [], types: [], themes: [] })
+    assert r.texte().contains("  Protection : 3\n    Seigneur (commandant) ; Garde\n  Renfort d'équipe : 1\n")
+}

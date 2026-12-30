@@ -6,7 +6,8 @@ namespace mtg.theme
 pub struct Theme { pub nom: str, mot: str, phrases: Vec<str>, tribu: bool }
 
 /// Phrases qui trahissent un style, séparées par « | ». `*` : n'importe quoi dans la même phrase ; `=mot` : le mot entier,
-/// au singulier ou au pluriel ; `t:mot` : ce mot dans les types ; `c:{x}` : ce symbole dans le coût.
+/// au singulier ou au pluriel ; `t:mot` : ce mot dans les types ; `c:{x}` : ce symbole dans le coût ;
+/// `l:` : la suite se lit sur toute la ligne, pas dans une seule phrase ; `a sauf b, c` : pas si la phrase dit aussi b ou c.
 pub const STYLES: [(str, str); 70] = [
     ("landfall", "landfall|land you control enters|land enters the battlefield under your control|land enters under your control|additional land|play lands from|land card from your graveyard|land cards from your graveyard|put a land card * onto the battlefield|search your library for * land card * onto the battlefield|search your library for * mountain * onto the battlefield|search your library for * forest * onto the battlefield"),
     ("lifegain", "you gain * life|gain life|lifelink"),
@@ -99,7 +100,7 @@ pub fn du_deck(r: mtg.reglages.Reglages) -> Vec<Theme> {
     let tribus = false
     for b in r.buts {
         let phrases: Vec<str> = []
-        if b.sorte == "style" { for (s, p) in STYLES { if s == b.nom { phrases = p.split("|") } } }
+        if b.sorte == "style" { phrases = mtg.theme.phrases(b.nom) }
         // « sacrifice » ou « counters » se lisent sur bien trop de cartes : un style décrit n'est pas cherché comme un mot
         let mot = if phrases.is_empty() { std.text.lower(b.nom) } else { "" }
         let tribu = b.sorte == "tribal"
@@ -126,20 +127,34 @@ pub fn servis(c: mtg.carte.Carte, themes: Vec<Theme>) -> Vec<str> {
         for face in std.text.lower(c.nom).split(" // ") { if cite(face, t.mot) { regles = regles.replace(face, "") } }
         let oui = cite(types, t.mot) || cite(regles, t.mot)
         for m in c.mots_cles { if std.text.lower(m) == t.mot { oui = true } }
-        for p in t.phrases {
-            if p.starts_with("=") { if cite(texte, p[1..p.len()]) { oui = true } }
-                else if p.starts_with("t:") { if cite(types, p[2..p.len()]) { oui = true } }
-                else if p.starts_with("c:") { if std.text.lower(c.cout).contains(p[2..p.len()]) { oui = true } }
-                else if dit(texte, p) { oui = true }
-        }
+        if repond(texte, types, std.text.lower(c.cout), t.phrases) { oui = true }
         if t.tribu && c.mots_cles.contains("Changeling") { oui = true }
         if oui { out.push(t.nom.clone()) }
     }
     out
 }
 
+/// Phrases d'un style décrit ; aucune sinon.
+pub fn phrases(style: str) -> Vec<str> {
+    for (s, p) in STYLES { if s == style { return p.split("|") } }
+    []
+}
+
+/// Vrai si l'une des phrases se lit sur la carte ; tout est en minuscules, `texte` sans rappels.
+pub fn repond(texte: str, types: str, cout: str, phrases: Vec<str>) -> bool {
+    for p in phrases {
+        let oui = if p.starts_with("=") { cite(texte, p[1..p.len()]) }
+            else if p.starts_with("t:") { cite(types, p[2..p.len()]) }
+            else if p.starts_with("c:") { cout.contains(p[2..p.len()]) }
+            else if p.starts_with("l:") { dit(texte.replace(". ", " "), p[2..p.len()]) }
+            else { dit(texte, p) }
+        if oui { return true }
+    }
+    false
+}
+
 /// Texte sans les rappels de règle entre parenthèses.
-priv fn sans_rappels(s: str) -> str {
+pub fn sans_rappels(s: str) -> str {
     let out = ""
     let parts = s.split("(")
     for i in 0..parts.len() {
@@ -152,8 +167,11 @@ priv fn sans_rappels(s: str) -> str {
 
 /// `texte` contient la phrase ; « you gain * life » : « you gain 3 life », pas « you gain control of ».
 fn dit(texte: str, phrase: str) -> bool {
-    let bouts = phrase.split("*")
+    let parts = phrase.split(" sauf ")
+    let bouts = parts[0].split("*")
+    let sauf: Vec<str> = if parts.len() > 1 { parts[1].split(", ") } else { [] }
     for p in texte.replace("\n", ".").split(".") {
+        if mtg.terrain.contient(p, sauf) { continue }
         let debut: u64 = 0
         let tous = for b in bouts {
             let i = p.find_from(b.trim(), debut) catch { NotFound { .. } => p.len() }
