@@ -1,15 +1,21 @@
-/// Interface locale : des pages servies telles quelles et leurs données en JSON. Rien n'est modifié ici.
+/// Interface locale : des pages servies telles quelles et leurs données en JSON. Une seule route écrit, et seulement par
+/// `mtg.saisie.modifier`.
 namespace mtg.web
 
 @derive(std.Json)
-struct Decks { decks: Vec<Resume>, images: bool }
+struct Decks { decks: Vec<Resume>, images: bool,
+    /// À rendre avec chaque modification : une page d'un autre site ne peut pas le lire.
+    jeton: str,
+}
 
 @derive(std.Json)
 struct Resume { nom: str, commandants: Vec<str>, total: u64, liste: bool }
 
 /// `image` : identifiant de l'impression chez Scryfall, vide si la carte n'en a pas.
 @derive(std.Json)
-struct Carte { nom: str, qte: u64, rayon: str, types: str, edition: str, numero: str, image: str, commentaires: Vec<str> }
+struct Carte { nom: str,
+    /// Nom de la carte dans les choix.
+    cle: str, qte: u64, rayon: str, types: str, edition: str, numero: str, image: str, commentaires: Vec<str> }
 
 @derive(std.Json)
 struct Choix { sorte: str, cartes: Vec<str> }
@@ -23,9 +29,11 @@ struct Remarque { carte: str, texte: str }
 @derive(std.Json)
 struct Fiche {
     nom: str, liste: bool, total: u64, cartes: Vec<Carte>,
+    /// Faux si le deck n'a qu'une liste : il faut l'enregistrer avant de le régler.
+    connu: bool,
     /// Lignes de la liste non comprises, et cartes absentes de la base : montrées, jamais perdues en silence.
     ignorees: Vec<str>, inconnues: Vec<str>,
-    buts: Vec<str>, options: Vec<str>, planchers: Vec<Plancher>, choix: Vec<Choix>,
+    commandants: Vec<str>, buts: Vec<str>, options: Vec<str>, planchers: Vec<Plancher>, choix: Vec<Choix>,
     presentation: str,
     /// Commentaires sur des cartes sorties de la liste.
     remarques: Vec<Remarque>,
@@ -51,7 +59,7 @@ pub fn liste(dossier: str, deck: str) -> mtg.deck.Liste needs { std.sys.Fs } fai
     mtg.deck.lire(std.sys.Fs.read_text(std.path.join(dossier, "$deck.txt"))?)
 }
 
-priv fn decks(dossier: str) -> Decks needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
+priv fn decks(dossier: str, jeton: str) -> Decks needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
     let listes = listes_de(dossier)?
     let tous = listes.clone()
     for n in noms(sql"SELECT nom FROM decks")? { if !tous.contains(n) { tous.push(n.clone()) } }
@@ -64,7 +72,7 @@ priv fn decks(dossier: str) -> Decks needs { std.sys.Fs, sql.Db } fails { std.sy
         if present { total = compter(commandants, liste(dossier, n)?)? }
         out.push(Resume { nom: n.clone(), commandants, total, liste: present })
     }
-    Decks { decks: out, images: sql"SELECT count(*) FROM impressions WHERE scryfall_id != ''".scalar<i64>()? > 0 }
+    Decks { decks: out, images: sql"SELECT count(*) FROM impressions WHERE scryfall_id != ''".scalar<i64>()? > 0, jeton: jeton.clone() }
 }
 
 /// Cartes du deck, commandants compris ; une liste peut les contenir ou non.
@@ -89,7 +97,8 @@ priv fn fiche(dossier: str, deck: str) -> Fiche
     let c = mtg.base.charger(voulues)?
     let f = Fiche {
         nom: deck.clone(), liste: presente, total: if presente { compter(r.commandant, l)? } else { 0 }, cartes: [],
-        ignorees: l.ignorees.clone(), inconnues: [], buts: [], options: [], choix: [],
+        connu: sql"SELECT count(*) FROM decks WHERE nom = $deck".scalar<i64>()? > 0,
+        ignorees: l.ignorees.clone(), inconnues: [], commandants: r.commandant.clone(), buts: [], options: [], choix: [],
         planchers: sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck ORDER BY terrain".query_as<Plancher>()?,
         presentation: propos.presentation.clone(), remarques: [],
     }
@@ -112,23 +121,122 @@ priv fn fiche(dossier: str, deck: str) -> Fiche
         if !ici { f.remarques.push(Remarque { carte: m.carte.clone(), texte: m.texte.clone() }) }
     }
     for b in r.buts { f.buts.push("${b.sorte} ${b.nom}") }
-    for o in r.options { f.options.push(o.replace("--", "")) }
+    // la valeur d'une option la suit dans la liste
+    for o in r.options {
+        if o.starts_with("--") { f.options.push(o[2..o.len()].clone()) }
+            else if !f.options.is_empty() { f.options[f.options.len() - 1].push(" $o") }
+    }
+    f.choix = choix(deck)?
+    f
+}
+
+/// Choix d'un deck, ou ceux de tous les decks si `deck` est vide.
+priv fn choix(deck: str) -> Vec<Choix> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<Choix> = []
     for (ecrit, sorte) in mtg.saisie.SORTES {
         let cartes = noms(sql"SELECT carte AS nom FROM choix WHERE deck = $deck AND sorte = $sorte ORDER BY carte")?
-        if !cartes.is_empty() { f.choix.push(Choix { sorte: ecrit.clone(), cartes }) }
+        if !cartes.is_empty() { out.push(Choix { sorte: ecrit.clone(), cartes }) }
     }
-    f
+    out
+}
+
+@derive(std.Json)
+struct Niveau { niveau: str, codes: Vec<str> }
+
+@derive(std.Json, sql.Row)
+struct Imposee { carte: str, edition: str, numero: str }
+
+@derive(std.Json, sql.Row)
+struct Maison { nom: str, types: str }
+
+/// Ce qui vaut pour tous les decks.
+@derive(std.Json)
+struct Commun { choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, maison: Vec<Maison> }
+
+priv fn commun() -> Commun needs { sql.Db } fails { sql.Error } {
+    let editions: Vec<Niveau> = []
+    for n in mtg.saisie.NIVEAUX {
+        editions.push(Niveau { niveau: n.clone(), codes: noms(sql"SELECT code AS nom FROM editions WHERE sorte = $n ORDER BY rang")? })
+    }
+    Commun {
+        choix: choix("")?, editions,
+        imposees: sql"SELECT cle AS carte, edition, numero FROM impressions_imposees WHERE jeton = '' ORDER BY cle".query_as<Imposee>()?,
+        maison: sql"SELECT nom, types FROM cartes WHERE id < 0 ORDER BY nom".query_as<Maison>()?,
+    }
+}
+
+/// Ce que la page peut modifier. Importer et restaurer lisent un fichier du PC : ils restent des commandes.
+@derive(std.Json)
+enum Saisie {
+    Commenter { deck: str, carte: str, texte: str },
+    /// Désigné par son texte : un numéro lu sur une page ancienne viserait un autre commentaire.
+    RetirerCommentaire { deck: str, carte: str, texte: str },
+    Choisir { sorte: str, carte: str, deck: str, retirer: bool },
+    Regler { deck: str, nouveau: bool, retirer: bool, reglages: Vec<mtg.saisie.Reglage> },
+    Presenter { deck: str, texte: str },
+    /// `texte` : une carte au format de `custom/_modele.txt`
+    AjouterCarte { texte: str },
+    RetirerCarte { nom: str },
+    Edition { niveau: str, code: str, retirer: bool },
+    Imposer { carte: str, edition: str, numero: str },
+    NePlusImposer { carte: str },
+}
+
+priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.saisie.Refus, sql.Error } {
+    match s {
+        .Commenter { deck, carte, texte } => .Commenter { deck: deck.clone(), carte: carte.clone(), texte: texte.clone() },
+        .RetirerCommentaire { deck, carte, texte } => {
+            let (nom, liste) = mtg.saisie.commentaires(deck, carte)?
+            for i in 0..liste.len() {
+                if liste[i].texte == texte { return .RetirerCommentaire { deck: deck.clone(), carte: carte.clone(), numero: i + 1 } }
+            }
+            fail mtg.saisie.Refus { raison: "Ce commentaire de $nom n'existe plus : recharger la page." }
+        },
+        .Choisir { sorte, carte, deck, retirer } => .Choisir { sorte: sorte.clone(), carte: carte.clone(), deck: deck.clone(), retirer },
+        .Regler { deck, nouveau, retirer, reglages } => .Regler { deck: deck.clone(), nouveau, retirer, reglages: reglages.clone() },
+        .Presenter { deck, texte } => .Presenter { deck: deck.clone(), texte: texte.clone() },
+        .AjouterCarte { texte } => .AjouterCarte {
+            carte: mtg.maison.lire(texte) catch { mtg.maison.Refus { raison } => fail mtg.saisie.Refus { raison: "Carte refusée, $raison." } },
+        },
+        .RetirerCarte { nom } => .RetirerCarte { nom: nom.clone() },
+        .Edition { niveau, code, retirer } => .Edition { niveau: niveau.clone(), code: code.clone(), retirer },
+        .Imposer { carte, edition, numero } => .Imposer { carte: carte.clone(), edition: edition.clone(), numero: numero.clone() },
+        .NePlusImposer { carte } => .NePlusImposer { carte: carte.clone() },
+    }
+}
+
+@derive(std.Json, Copy)
+struct Fait { enregistre: bool }
+
+priv fn modifier(base: str, corps: [u8]) -> http.Response
+    needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
+    try {
+        mtg.saisie.modifier(base, action(std.json.decode_bytes<Saisie>(corps)?)?)?
+        http.Response.json(200, Fait { enregistre: true })
+    } catch {
+        mtg.saisie.Refus { raison } | mtg.sauvegarde.Refus { raison } => http.Response.error_json(409, "saisie", raison),
+        std.json.Bad => http.Response.error_json(400, "saisie", "Demande mal écrite."),
+        _ => ?
+    }
+}
+
+/// Secret d'une ouverture de l'interface.
+pub fn jeton() -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let out = ""
+    for b in std.sys.Random.bytes(32)? { out.push(std.text.show(b)); out.push("-") }
+    out
 }
 
 priv fn carte(c: mtg.catalogue.Catalogue, x: mtg.deck.Ligne, rayon: str, propos: mtg.propos.Propos) -> Carte
     needs { sql.Db } fails { sql.Error } {
     let out = Carte {
-        nom: x.nom.clone(), qte: x.qte, rayon: if rayon.is_empty() { "Inconnues" } else { rayon.clone() }, types: "",
+        nom: x.nom.clone(), cle: mtg.catalogue.cle(x.nom), qte: x.qte, rayon: if rayon.is_empty() { "Inconnues" } else { rayon.clone() }, types: "",
         edition: x.edition.clone(), numero: x.numero.clone(), image: mtg.tirage.image(x.nom, x.edition, x.numero)?, commentaires: [],
     }
     let i = c.cherche(x.nom)
     if i is .Some(k) {
         out.types = c.cartes[k].types.clone()
+        out.cle = mtg.catalogue.cle(c.cartes[k].nom)
         if rayon.is_empty() { out.rayon = mtg.vault.rayon(c.cartes[k]) }
     }
     for m in propos.commentaires {
@@ -140,45 +248,61 @@ priv fn carte(c: mtg.catalogue.Catalogue, x: mtg.deck.Ligne, rayon: str, propos:
 /// Seules les images viennent d'ailleurs, et Scryfall ne sait pas quelle page les demande.
 priv const REGLES: str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src https://cards.scryfall.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
+/// Seule route qui modifie quelque chose.
+priv const ECRITURE: u32 = 4
+
 priv fn proteger(move r: http.Response) -> http.Response {
     r.with_header("Content-Security-Policy", REGLES).with_header("Referrer-Policy", "no-referrer").with_header("Cache-Control", "no-cache")
 }
 
-pub layer Service(port: u16, move listes: str, move pages: str): http.App needs { std.sys.Fs, sql.Db } {
+/// Une ouverture de l'interface. `base` : chemin de la base, pour ranger les sauvegardes à côté.
+pub struct Ouverture { pub port: u16, pub jeton: str, pub base: str, pub listes: str, pub pages: str }
+
+pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock, sql.Db } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add_endpoint(http.get_route("/api/decks"), 0)?
         b.add_endpoint(http.get_route("/api/deck"), 1)?
         b.add_endpoint(http.get_route("/api/conseils"), 2)?
-        b.add_endpoint(http.get_route("/"), 3)?
-        b.add_endpoint(http.get_route("/{fichier}"), 4)?
+        b.add_endpoint(http.get_route("/api/commun"), 3)?
+        b.add_endpoint(http.post_route("/api/saisie"), ECRITURE)?
+        b.add_endpoint(http.get_route("/"), 5)?
+        b.add_endpoint(http.get_route("/{fichier}"), 6)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
         // un site qui fait pointer son nom vers 127.0.0.1 (DNS rebinding) lirait les réponses ; son nom reste dans Host
         let hote = req.header("Host") ?? ""
-        if hote != "127.0.0.1:$port" && hote != "localhost:$port" {
+        if hote != "127.0.0.1:${o.port}" && hote != "localhost:${o.port}" {
             return proteger(http.Response.error_json(403, "hote", "Adresse refusée."))
         }
         if http.unmatched_response(req) is .Some(r) { return proteger(r) }
-        proteger(repondre(listes, pages, req))
+        if req.route_id() == ECRITURE {
+            // Origin : posé par le navigateur, qu'aucun site ne peut falsifier ; le jeton arrête ce qui n'est pas la page
+            if req.header("Origin") != .Some("http://$hote") || req.header("X-Jeton") != .Some(o.jeton.clone()) {
+                return proteger(http.Response.error_json(403, "origine", "Modification refusée : recharger la page."))
+            }
+        }
+        proteger(repondre(o, req))
     }
 }
 
-priv fn repondre(listes: str, pages: str, req: http.Request) -> http.Response needs { std.sys.Fs, sql.Db } {
-    try { choisir(listes, pages, req)? } catch { e => http.Response.error_json(500, "base", "Base illisible : ${std.text.show(e)}") }
+priv fn repondre(o: Ouverture, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Clock, sql.Db } {
+    try { choisir(o, req)? } catch { e => http.Response.error_json(500, "base", "Base illisible : ${std.text.show(e)}") }
 }
 
-priv fn choisir(listes: str, pages: str, req: http.Request) -> http.Response needs { std.sys.Fs, sql.Db } fails { sql.Error } {
+priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { sql.Error } {
     try {
         match req.route_id() {
-            0u32 => http.Response.json(200, decks(listes)?),
+            0u32 => http.Response.json(200, decks(o.listes, o.jeton)?),
             1u32 | 2u32 => {
                 let demande = std.bytes.to_str(req.query())?
                 let nom = std.url.query_param(demande, "nom") catch { NotFound { .. } => return http.Response.error_json(404, "deck", "Aucun deck demandé."), _ => ? }
-                if req.route_id() == 1 { http.Response.json(200, fiche(listes, nom)?) } else { http.Response.json(200, mtg.conseil.deck(listes, nom)?) }
+                if req.route_id() == 1 { http.Response.json(200, fiche(o.listes, nom)?) } else { http.Response.json(200, mtg.conseil.deck(o.listes, nom)?) }
             },
-            3u32 => http.serve_file(std.path.OsPath.from_str(pages), "index.html", req),
-            _ => http.serve_file(std.path.OsPath.from_str(pages), req.param(0) ?? "", req),
+            3u32 => http.Response.json(200, commun()?),
+            ECRITURE => modifier(o.base, req.body_bytes())?,
+            5u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),
+            _ => http.serve_file(std.path.OsPath.from_str(o.pages), req.param(0) ?? "", req),
         }
     } catch {
         mtg.saisie.Refus { raison } => http.Response.error_json(404, "deck", raison),

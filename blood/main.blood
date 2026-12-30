@@ -477,9 +477,9 @@ fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
     0
 }
 
-fn web(listes: str, port: u16, pages: str) -> u8
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Poll, sql.Db }
-    fails { std.sys.IoError, http.RouteConflict } {
+fn web(base: str, listes: str, port: u16, pages: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Poll, sql.Db }
+    fails { std.sys.IoError, std.os.Errno, http.RouteConflict } {
     if !std.sys.Fs.exists(std.path.join(pages, "index.html"))? {
         std.sys.Stdio.eprintln("Pages absentes de $pages : donner leur dossier avec --pages.")
         return 1
@@ -494,15 +494,15 @@ fn web(listes: str, port: u16, pages: str) -> u8
     }
     defer { std.sys.Net.close(move prise) ?? () }
     std.sys.Stdio.eprintln("Interface ouverte sur http://127.0.0.1:$port (Ctrl+C pour arrêter)")
-    provide { mtg.web.Service(port, listes.clone(), pages.clone()) } {
+    provide { mtg.web.Service(mtg.web.Ouverture { port, jeton: mtg.web.jeton()?, base: base.clone(), listes: listes.clone(), pages: pages.clone() }) } {
         http.serve_on(prise, http.ServeOptions {}, |_ms: u64| -> http.TickAction { http.TickAction.Continue })?
     }
     0
 }
 
 fn lancer(c: Commande) -> u8
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Poll }
-    fails { http.RouteConflict, mtg.saisie.Refus, mtg.scryfall.Refus, mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.sys.Net, std.sys.Poll }
+    fails { http.RouteConflict, std.os.Errno, mtg.saisie.Refus, mtg.scryfall.Refus, mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
     match c {
         .Telecharger { base } => {
             provide { sql.sqlite.Open(base, .{}) } {
@@ -597,7 +597,7 @@ fn lancer(c: Commande) -> u8
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
-                web(listes, port, pages)?
+                web(base, listes, port, pages)?
             }
         },
         .Terrains { base, liste, commandant, max } => {
@@ -617,7 +617,7 @@ fn base_presente(base: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { 
     la
 }
 
-pub fn main() -> u8 fails { http.RouteConflict, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+pub fn main() -> u8 fails { http.RouteConflict, std.os.Errno, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
     provide { std.sys.Host } {
         let c = try { cli.parse_self<Commande>()? } catch { u => return cli.report(u) }
         try { lancer(c)? } catch {

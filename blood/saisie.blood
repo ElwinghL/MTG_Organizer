@@ -33,6 +33,7 @@ pub enum Action {
     NePlusImposer { carte: str },
 }
 
+@derive(std.Json)
 pub enum Reglage {
     /// Remplace les commandants ; vide : aucun
     Commandants { noms: Vec<str> },

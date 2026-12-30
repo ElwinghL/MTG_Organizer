@@ -14,6 +14,33 @@
   <nav id="decks" aria-label="Decks"></nav>
 </header>
 <main id="page" tabindex="-1"></main>
+<p id="etat" role="status"></p>
+
+<dialog id="fenetre" aria-labelledby="fenetre-titre">
+  <h2 id="fenetre-titre"></h2>
+  <section class="commenter">
+    <h3>Commentaires</h3>
+    <ul class="etiquettes"></ul>
+    <form>
+      <label>Nouveau commentaire <textarea name="texte" rows="2" required></textarea></label>
+      <button>Ajouter</button>
+    </form>
+  </section>
+  <section class="choisir">
+    <h3>Choix pour ce deck</h3>
+    <ul class="cases"></ul>
+  </section>
+  <section class="imposer">
+    <h3>Impression imposée, pour tous les decks</h3>
+    <form>
+      <label>Édition <input name="edition" size="6" required placeholder="sld"></label>
+      <label>Numéro <input name="numero" size="6" required placeholder="1494"></label>
+      <button>Imposer</button>
+    </form>
+  </section>
+  <p class="erreur" role="alert"></p>
+  <form method="dialog"><button>Fermer</button></form>
+</dialog>
 
 <template id="modele-deck">
   <article>
@@ -27,8 +54,33 @@
 <template id="modele-cartes">
   <div>
     <div class="alertes" role="status"></div>
-    <details class="presentation" hidden><summary>Présentation</summary><div></div></details>
-    <details class="reglages" hidden><summary>Réglages</summary><dl></dl></details>
+    <details class="presentation"><summary>Présentation</summary><div class="texte"></div>
+      <form>
+        <label>Texte de la présentation <textarea name="texte" rows="12"></textarea></label>
+        <button>Enregistrer</button>
+      </form>
+    </details>
+    <details class="reglages"><summary>Réglages</summary>
+      <dl></dl>
+      <form class="commandants">
+        <label>Commandants, séparés par « ; » <input name="noms" size="40"></label>
+        <button>Remplacer</button>
+      </form>
+      <form class="but">
+        <label>But <select name="sorte"><option value="tribal">Type de créature</option><option value="mot-cle">Mot-clé</option><option value="style">Style</option></select></label>
+        <label>Nom <input name="nom" required placeholder="Bear"></label>
+        <button>Ajouter le but</button>
+      </form>
+      <form class="option">
+        <label>Option <input name="option" required placeholder="favoriser-type instant"></label>
+        <button>Ajouter l'option</button>
+      </form>
+      <form class="plancher">
+        <label>Minimum du terrain de base <input name="terrain" required placeholder="Forest"></label>
+        <label>Nombre <input name="minimum" type="number" min="0" max="99" required></label>
+        <button>Fixer le minimum</button>
+      </form>
+    </details>
     <div class="rayons"></div>
     <section class="remarques" hidden><h3>Commentaires sur des cartes hors de la liste</h3><ul></ul></section>
   </div>
@@ -67,6 +119,44 @@
   </li>
 </template>
 
+<template id="modele-commun">
+  <div>
+    <h2>Tous les decks</h2>
+    <p class="note">Ces réglages valent pour tous les decks. Une sauvegarde est faite avant chaque changement ; « mtg restaurer » permet d'y revenir.</p>
+    <section class="choix">
+      <h3>Choix de cartes</h3>
+      <dl></dl>
+      <form>
+        <label>Choix <select name="sorte"></select></label>
+        <label>Carte <input name="carte" required placeholder="Sol Ring"></label>
+        <button>Ajouter</button>
+      </form>
+    </section>
+    <section class="editions">
+      <h3>Éditions</h3>
+      <dl></dl>
+      <form>
+        <label>Niveau <select name="niveau"></select></label>
+        <label>Code <input name="code" size="6" required placeholder="cmm"></label>
+        <button>Ajouter</button>
+      </form>
+    </section>
+    <section class="imposees">
+      <h3>Impressions imposées</h3>
+      <ul class="etiquettes"></ul>
+      <p class="note">Pour en imposer une : bouton « Modifier » d'une carte, dans un deck.</p>
+    </section>
+    <section class="maison">
+      <h3>Cartes maison</h3>
+      <ul class="etiquettes"></ul>
+      <form>
+        <label>Nouvelle carte, ou nouvelle version d'une carte du même nom <textarea name="texte" rows="7" required placeholder="Nom: Ma carte&#10;Coût: {2}{G}&#10;Type: Creature&#10;Texte:&#10;Trample"></textarea></label>
+        <button>Enregistrer la carte</button>
+      </form>
+    </section>
+  </div>
+</template>
+
 <template id="modele-rayon">
   <section class="rayon"><h3></h3><ul class="cartes"></ul></section>
 </template>
@@ -77,6 +167,7 @@
     <p class="legende"><span class="qte"></span> <span class="titre"></span></p>
     <p class="impression"></p>
     <ul class="commentaires"></ul>
+    <button class="modifier" type="button">Modifier</button>
   </li>
 </template>
 </body>

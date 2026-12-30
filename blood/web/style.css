@@ -70,3 +70,25 @@ td { font-variant-numeric: tabular-nums; }
 .echange .carte + .carte::before { content: "→" / "devient"; position: absolute; left: -1.75rem; width: 1.75rem; top: 25%; text-align: center; color: var(--accent); font-size: 1.25rem; }
 .effet { margin: .5rem 0 0; font-weight: 600; }
 .effet:empty { display: none; }
+
+form { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem .75rem; margin: .75rem 0; }
+label { display: grid; gap: .2rem; color: var(--discret); font-size: .9rem; }
+label:has(textarea) { flex: 1 1 100%; max-width: 70ch; }
+input, select, textarea, button { font: inherit; color: var(--encre); background: var(--carton); border: 1px solid var(--trait); border-radius: .35rem; padding: .35rem .6rem; }
+input { max-width: 100%; }
+button { cursor: pointer; border-color: var(--accent); }
+button:hover, button[aria-pressed="true"] { background: var(--accent); color: var(--fond); }
+button:disabled { opacity: .5; cursor: progress; }
+.etiquettes { display: flex; flex-wrap: wrap; gap: .35rem; padding: 0; list-style: none; }
+.etiquette { display: inline-flex; align-items: center; gap: .25rem; padding-left: .6rem; background: var(--carton); border: 1px solid var(--trait); border-radius: .35rem; }
+.etiquette span { overflow-wrap: anywhere; }
+.etiquette button { border: 0; background: none; min-width: 2rem; }
+.etiquette button:hover { background: var(--trait); color: var(--encre); }
+.modifier { margin-top: .35rem; padding: .15rem .6rem; font-size: .85rem; }
+dialog { width: min(40rem, calc(100vw - 2rem)); padding: 1.25rem; color: var(--encre); background: var(--fond); border: 1px solid var(--trait); border-radius: .6rem; }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+dialog h3 { margin: 1.25rem 0 .5rem; }
+.cases { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; padding: 0; list-style: none; }
+.erreur { color: var(--alerte); font-weight: 600; }
+.erreur:empty, #etat:empty { display: none; }
+#etat { position: fixed; right: 1rem; bottom: 1rem; max-width: 30rem; margin: 0; padding: .6rem 1rem; background: var(--carton); border: 1px solid var(--accent); border-radius: .4rem; }

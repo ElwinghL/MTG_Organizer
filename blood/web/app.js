@@ -2,7 +2,10 @@
 
 const page = document.getElementById("page");
 const nav = document.getElementById("decks");
-let donnees = null; // liste des decks, demandée une fois par ouverture de page
+const fenetre = document.getElementById("fenetre");
+const etat = document.getElementById("etat");
+let donnees = null; // liste des decks, relue après chaque changement
+let fiche = null; // deck affiché ; null sur la page commune
 let demande = 0; // une réponse en retard ne remplace pas le deck choisi après elle
 
 const lisible = (nom) => nom.replaceAll("_", " ");
@@ -18,16 +21,59 @@ function copie(id) {
   return document.getElementById(id).content.firstElementChild.cloneNode(true);
 }
 
-async function lire(adresse) {
+async function lire(adresse, options) {
   let r;
   try {
-    r = await fetch(adresse);
+    r = await fetch(adresse, options);
   } catch {
     throw new Error("Le programme ne répond plus. Relance « mtg web », puis recharge la page.");
   }
   const d = await r.json();
   if (!r.ok) throw new Error(d.message);
   return d;
+}
+
+/** Envoie une modification, puis relit tout : la page montre ce que la base contient, pas ce qu'elle suppose. */
+async function modifier(action, valeurs) {
+  etat.textContent = "";
+  await lire("/api/saisie", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Jeton": donnees.jeton },
+    body: JSON.stringify({ [action]: valeurs }),
+  });
+  donnees = null;
+  await afficher({ garder: true });
+  etat.textContent = "Enregistré.";
+}
+
+/** Lance `envoi` au clic ou à la validation ; un refus s'affiche, et la saisie reste dans le formulaire. */
+function brancher(element, evenement, envoi) {
+  element.addEventListener(evenement, async (e) => {
+    e.preventDefault();
+    const boutons = element.matches("form") ? element.querySelectorAll("button") : [element];
+    for (const b of boutons) b.disabled = true; // un double clic enverrait deux fois
+    const erreur = fenetre.open ? fenetre.querySelector(".erreur") : etat;
+    erreur.textContent = "";
+    try {
+      await envoi(element.matches("form") ? Object.fromEntries(new FormData(element)) : undefined);
+    } catch (x) {
+      erreur.textContent = x.message;
+    } finally {
+      for (const b of boutons) b.disabled = false;
+    }
+  });
+}
+
+/** Valeur avec un bouton pour la retirer. */
+function etiquette(texte, retirer, balise = "li") {
+  const e = el(balise, undefined, "etiquette");
+  const b = el("button", "×");
+  b.type = "button";
+  b.setAttribute("aria-label", `Retirer ${texte}`);
+  b.title = "Retirer";
+  brancher(b, "click", retirer);
+  e.append(el("span", texte), b);
+  return e;
 }
 
 function adresseImage(id) {
@@ -50,6 +96,10 @@ function carte(c) {
   li.querySelector(".titre").textContent = c.nom;
   li.querySelector(".impression").textContent = `${c.edition.toUpperCase()} ${c.numero}`.trim();
   li.querySelector(".commentaires").append(...(c.commentaires ?? []).map((t) => el("li", t)));
+  const b = li.querySelector(".modifier");
+  b.setAttribute("aria-label", `Modifier ${c.nom}`);
+  if (fiche.connu) b.addEventListener("click", () => ouvrir(c));
+  else b.remove();
   return li;
 }
 
@@ -98,14 +148,105 @@ function rayons(cartes) {
   });
 }
 
-function reglages(d) {
-  const lignes = [
-    ["Buts", d.buts.join(", ")],
-    ["Options", d.options.join(", ")],
-    ["Minimums de terrains", d.planchers.map((p) => `${p.terrain} ${p.minimum}`).join(", ")],
-    ...d.choix.map((c) => [CHOIX[c.sorte] ?? c.sorte, c.cartes.join(" ; ")]),
-  ];
-  return lignes.filter(([, v]) => v).flatMap(([t, v]) => [el("dt", t), el("dd", v)]);
+/** « tribal Bear » : le premier mot, puis le reste. */
+function couper(texte) {
+  const i = texte.trim().indexOf(" ");
+  return i < 0 ? [texte.trim(), ""] : [texte.trim().slice(0, i), texte.trim().slice(i + 1).trim()];
+}
+
+function rubrique(titre, etiquettes) {
+  if (!etiquettes.length) return [];
+  const dd = el("dd", undefined, "etiquettes");
+  dd.append(...etiquettes);
+  return [el("dt", titre), dd];
+}
+
+function listeChoix(choix, deck) {
+  return choix.flatMap((c) => rubrique(CHOIX[c.sorte] ?? c.sorte, c.cartes.map((carte) => etiquette(carte, () => modifier("Choisir", { sorte: c.sorte, carte, deck, retirer: true }), "span"))));
+}
+
+const but = (texte) => { const [sorte, nom] = couper(texte); return { But: { sorte, nom } }; };
+const option = (texte) => { const [nom, valeur] = couper(texte); return { Option: { nom, valeur } }; };
+
+function reglages(d, zone) {
+  const regler = (reglage, retirer = false) => modifier("Regler", { deck: d.nom, nouveau: false, retirer, reglages: [reglage] });
+  const retrait = (reglage) => () => regler(reglage, true);
+  zone.querySelector("dl").append(
+    ...rubrique("Buts", d.buts.map((b) => etiquette(b, retrait(but(b)), "span"))),
+    ...rubrique("Options", d.options.map((o) => etiquette(o, retrait(option(o)), "span"))),
+    ...rubrique("Minimums de terrains", d.planchers.map((p) => etiquette(`${p.terrain} ${p.minimum}`, retrait({ Plancher: p }), "span"))),
+    ...listeChoix(d.choix, d.nom),
+  );
+  zone.querySelector("[name=noms]").value = d.commandants.join(" ; ");
+  brancher(zone.querySelector(".commandants"), "submit", (v) => regler({ Commandants: { noms: v.noms.split(";").map((n) => n.trim()).filter(Boolean) } }));
+  brancher(zone.querySelector(".but"), "submit", (v) => regler({ But: { sorte: v.sorte, nom: v.nom.trim() } }));
+  brancher(zone.querySelector(".option"), "submit", (v) => regler(option(v.option)));
+  brancher(zone.querySelector(".plancher"), "submit", (v) => regler({ Plancher: { terrain: v.terrain, minimum: Number(v.minimum) } }));
+}
+
+function presentation(d, zone) {
+  zone.querySelector(".texte").append(...markdown(d.presentation));
+  zone.querySelector("textarea").value = d.presentation;
+  brancher(zone.querySelector("form"), "submit", async (v) => {
+    if (!v.texte.trim() && !confirm("Retirer la présentation de ce deck ?")) return;
+    await modifier("Presenter", { deck: d.nom, texte: v.texte });
+  });
+}
+
+/** Fenêtre d'une carte ; elle reste ouverte après un changement, avec les données relues. */
+function ouvrir(c) {
+  const cle = c.cle ?? c.nom.toLowerCase(); // une carte proposée porte déjà son nom complet
+  const deck = fiche.nom;
+  // formulaires neufs à chaque ouverture : les anciens garderaient l'envoi de la carte précédente
+  for (const f of fenetre.querySelectorAll("section form")) f.replaceWith(f.cloneNode(true));
+  fenetre.querySelector("h2").textContent = c.nom;
+  fenetre.querySelector(".erreur").textContent = "";
+  const remplir = () => {
+    const presente = fiche.cartes.find((x) => x.cle === cle);
+    fenetre.querySelector(".commenter ul").replaceChildren(...(presente?.commentaires ?? []).map((texte) => etiquette(texte, async () => { await modifier("RetirerCommentaire", { deck, carte: cle, texte }); remplir(); })));
+    fenetre.querySelector(".choisir ul").replaceChildren(...Object.entries(CHOIX).map(([sorte, titre]) => {
+      const pris = fiche.choix.some((x) => x.sorte === sorte && x.cartes.includes(cle));
+      const li = el("li");
+      const b = el("button", titre);
+      b.type = "button";
+      b.setAttribute("aria-pressed", pris);
+      brancher(b, "click", async () => { await modifier("Choisir", { sorte, carte: cle, deck, retirer: pris }); remplir(); });
+      li.append(b);
+      return li;
+    }));
+  };
+  remplir();
+  const commenter = fenetre.querySelector(".commenter form");
+  brancher(commenter, "submit", async (v) => { await modifier("Commenter", { deck, carte: cle, texte: v.texte }); commenter.reset(); remplir(); });
+  brancher(fenetre.querySelector(".imposer form"), "submit", async (v) => {
+    await modifier("Imposer", { carte: cle, edition: v.edition.trim(), numero: v.numero.trim() });
+    fenetre.close();
+  });
+  fenetre.showModal();
+}
+
+const NIVEAUX = { favori: "Favorites", deconseille: "Déconseillées", banni: "Bannies", terrains: "Terrains de base", lairs: "Édition des lairs" };
+
+function choisirDans(select, noms) {
+  select.append(...Object.entries(noms).map(([valeur, titre]) => { const o = el("option", titre); o.value = valeur; return o; }));
+}
+
+function commun(k) {
+  const a = copie("modele-commun");
+  a.querySelector(".choix dl").append(...listeChoix(k.choix, ""));
+  choisirDans(a.querySelector("[name=sorte]"), CHOIX);
+  brancher(a.querySelector(".choix form"), "submit", (v) => modifier("Choisir", { sorte: v.sorte, carte: v.carte, deck: "", retirer: false }));
+
+  a.querySelector(".editions dl").append(...k.editions.flatMap((n) => rubrique(NIVEAUX[n.niveau] ?? n.niveau, n.codes.map((code) => etiquette(code.toUpperCase(), () => modifier("Edition", { niveau: n.niveau, code, retirer: true }), "span")))));
+  choisirDans(a.querySelector("[name=niveau]"), NIVEAUX);
+  brancher(a.querySelector(".editions form"), "submit", (v) => modifier("Edition", { niveau: v.niveau, code: v.code.trim(), retirer: false }));
+
+  a.querySelector(".imposees ul").append(...k.imposees.map((i) => etiquette(`${i.carte} : ${i.edition.toUpperCase()} ${i.numero}`, () => modifier("NePlusImposer", { carte: i.carte }))));
+  a.querySelector(".maison ul").append(...k.maison.map((m) => etiquette(`${m.nom} (${m.types})`, async () => {
+    if (confirm(`Retirer la carte maison ${m.nom} ?`)) await modifier("RetirerCarte", { nom: m.nom });
+  })));
+  brancher(a.querySelector(".maison form"), "submit", (v) => modifier("AjouterCarte", { texte: v.texte }));
+  return a;
 }
 
 function alertes(d) {
@@ -115,7 +256,15 @@ function alertes(d) {
   if (d.inconnues.length) out.push(`Cartes absentes de la base : ${d.inconnues.join(", ")}.`);
   if (d.ignorees.length) out.push(`Lignes de la liste non prises en compte : ${d.ignorees.join(" ; ")}.`);
   if (!donnees.images) out.push("Images absentes de la base : lance « mtg telecharger » pour les obtenir.");
-  return out.map((t) => el("p", t));
+  const p = out.map((t) => el("p", t));
+  if (!d.connu) {
+    const b = el("button", "Créer ses réglages");
+    b.type = "button";
+    brancher(b, "click", () => modifier("Regler", { deck: d.nom, nouveau: true, retirer: false, reglages: [] }));
+    p.push(el("p", "Ce deck n'a qu'une liste : crée ses réglages pour pouvoir le modifier. "));
+    p.at(-1).append(b);
+  }
+  return p;
 }
 
 function montrer(section, enfants) {
@@ -126,10 +275,12 @@ function montrer(section, enfants) {
 function vueCartes(d) {
   const a = copie("modele-cartes");
   a.querySelector(".alertes").append(...alertes(d));
-  montrer(a.querySelector(".presentation"), markdown(d.presentation));
-  montrer(a.querySelector(".reglages"), reglages(d));
+  if (d.connu) {
+    presentation(d, a.querySelector(".presentation"));
+    reglages(d, a.querySelector(".reglages"));
+  } else for (const x of a.querySelectorAll("details")) x.remove();
   a.querySelector(".rayons").append(...rayons(d.cartes));
-  montrer(a.querySelector(".remarques"), d.remarques.map((r) => el("li", `${r.carte} : ${r.texte}`)));
+  montrer(a.querySelector(".remarques"), d.remarques.map((r) => etiquette(`${r.carte} : ${r.texte}`, () => modifier("RetirerCommentaire", { deck: d.nom, carte: r.carte, texte: r.texte }))));
   return a;
 }
 
@@ -228,6 +379,7 @@ function deck(d, vue) {
 
 async function chargerDeck(nom, vue) {
   const d = await lire(`/api/deck?nom=${encodeURIComponent(nom)}`);
+  fiche = d;
   const a = deck(d, vue);
   let contenu;
   if (vue === "propositions") {
@@ -247,23 +399,38 @@ function menu(choisi) {
   }));
 }
 
-function accueil() {
-  if (donnees.decks.length === 0) return [el("p", "Aucun deck : ajoute une liste .txt dans le dossier donné à « mtg web ».")];
-  return [el("p", "Choisis un deck pour voir ses cartes, ses réglages et ses commentaires.")];
+async function accueil() {
+  const contenu = [commun(await lire("/api/commun"))];
+  if (donnees.decks.length === 0) contenu.unshift(el("p", "Aucun deck : ajoute une liste .txt dans le dossier donné à « mtg web »."));
+  return contenu;
 }
 
-async function afficher() {
+/** `garder` : après un changement, la page reste où elle était, panneaux ouverts compris. */
+async function afficher({ garder = false } = {}) {
   const moi = ++demande;
   try {
-    donnees ??= await lire("/api/decks");
+    const decks = donnees ?? await lire("/api/decks");
+    if (moi !== demande) return;
+    donnees = decks;
     const [code, vue] = location.hash.slice(1).split("/");
     const nom = decodeURIComponent(code);
     menu(nom);
-    if (nom) page.replaceChildren(el("p", "Chargement..."));
-    const contenu = nom ? [await chargerDeck(nom, vue === "propositions" ? vue : "cartes")] : accueil();
+    if (nom && !garder) page.replaceChildren(el("p", "Chargement..."));
+    if (!nom) fiche = null;
+    const contenu = nom ? [await chargerDeck(nom, vue === "propositions" ? vue : "cartes")] : await accueil();
     if (moi !== demande) return;
     document.title = nom ? `${lisible(nom)} - MTG Organizer` : "MTG Organizer";
+    const ouverts = [...page.querySelectorAll("details[open]")].map((x) => x.className);
+    const y = window.scrollY;
     page.replaceChildren(...contenu);
+    if (garder) {
+      for (const x of page.querySelectorAll("details")) x.open = ouverts.includes(x.className);
+      window.scrollTo(0, y);
+      // le bouton utilisé vient d'être remplacé : sans cela, le clavier repartirait du haut
+      if (!fenetre.open) page.focus({ preventScroll: true });
+      return;
+    }
+    etat.textContent = "";
     window.scrollTo(0, 0);
     if (nom) page.focus({ preventScroll: true });
   } catch (e) {
@@ -271,5 +438,5 @@ async function afficher() {
   }
 }
 
-window.addEventListener("hashchange", afficher);
+window.addEventListener("hashchange", () => { fenetre.close(); afficher(); });
 afficher();

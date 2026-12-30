@@ -17,7 +17,7 @@ fn preparer() needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } 
     }
     for q in [
         "INSERT INTO decks VALUES('Été'), ('SansListe')", "INSERT INTO deck_commandants VALUES('Été', 0, 'Chef')",
-        "INSERT INTO deck_buts VALUES('Été', 0, 'tribal', 'Bear')", "INSERT INTO choix VALUES('Été', 'suggestion_bannie', 'Ours')",
+        "INSERT INTO deck_buts VALUES('Été', 0, 'tribal', 'Bear')", "INSERT INTO choix VALUES('Été', 'suggestion_bannie', 'ours')",
         "INSERT INTO commentaires VALUES('Été', 'Bojuka Bog', 0, 'garder'), ('Été', 'Partie', 0, 'à revoir')",
     ] { let _ = sql.exec(q, [])? }
     for d in ["/listes", "/web"] { std.sys.Fs.make_dir_all(d)? }
@@ -27,6 +27,8 @@ fn preparer() needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } 
     std.sys.Fs.write_atomic("/web/app.js", "\"use strict\"")?
 }
 
+fn ouverture() -> Ouverture { Ouverture { port: 8790, jeton: "secret", base: "/b.db", listes: "/listes", pages: "/web" } }
+
 fn demander(chemin: str) -> http.TestRes needs { http.App } {
     http.call_req(http.TestReq.get(chemin).host("127.0.0.1:8790"))
 }
@@ -34,7 +36,7 @@ fn demander(chemin: str) -> http.TestRes needs { http.App } {
 test "un deck : impressions, rayons, commentaires, et rien de perdu en silence" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         preparer()?
-        provide { Service(8790, move "/listes", move "/web") } {
+        provide { Service(ouverture()) } {
             let r = demander("/api/deck?nom=%C3%89t%C3%A9")
             assert r.status == 200
             let f = r.json<Fiche>()?
@@ -62,7 +64,7 @@ test "un deck : impressions, rayons, commentaires, et rien de perdu en silence" 
 test "adresse étrangère, deck inconnu et chemin piégé refusés" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         preparer()?
-        provide { Service(8790, move "/listes", move "/web") } {
+        provide { Service(ouverture()) } {
             for h in ["exemple.org", "exemple.org:8790", "127.0.0.1", "127.0.0.1:8791", "localhost.exemple.org:8790"] {
                 for chemin in ["/", "/api/decks"] { assert http.call_req(http.TestReq.get(chemin).host(h)).status == 403 }
             }
@@ -88,7 +90,7 @@ test "adresse étrangère, deck inconnu et chemin piégé refusés" {
 test "conseils : les mêmes que les commandes, et un refus clair quand il manque une donnée" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         preparer()?
-        provide { Service(8790, move "/listes", move "/web") } {
+        provide { Service(ouverture()) } {
             let incomplete = demander("/api/conseils?nom=%C3%89t%C3%A9")
             assert incomplete.status == 422 && incomplete.body_text()?.contains("mtg telecharger")
             let _ = sql.exec("UPDATE cartes SET rang = 100", [])?
@@ -109,6 +111,91 @@ test "conseils : les mêmes que les commandes, et un refus clair quand il manque
             // rien n'a été écrit
             assert std.sys.Fs.read_text("/listes/Été.txt")?.starts_with("2 Barrow-Downs (LTC) 358")
             assert std.sys.Fs.list("/listes")?.len() == 1
+        }
+    }
+}
+
+fn envoyer(corps: str, origine: str, jeton: str) -> http.TestRes needs { http.App } {
+    let r = http.TestReq.post("/api/saisie").host("127.0.0.1:8790").body_json(corps)
+    // vide : en-tête absent
+    if !origine.is_empty() { r = r.header("Origin", origine) }
+    if !jeton.is_empty() { r = r.header("X-Jeton", jeton) }
+    http.call_req(r)
+}
+
+/// Une demande par action, dans un ordre où chacune change quelque chose.
+const DEMANDES: [str; 14] = [
+    r#"{"Commenter":{"deck":"Été","carte":"Ours","texte":"à tester"}}"#,
+    r#"{"RetirerCommentaire":{"deck":"Été","carte":"Barrow-Downs","texte":"garder"}}"#,
+    r#"{"Choisir":{"sorte":"coeur","carte":"Ours","deck":"Été","retirer":false}}"#,
+    r#"{"Choisir":{"sorte":"suggestion-bannie","carte":"ours","deck":"Été","retirer":true}}"#,
+    r#"{"Regler":{"deck":"Neuf","nouveau":true,"retirer":false,"reglages":[]}}"#,
+    r#"{"Regler":{"deck":"Été","nouveau":false,"retirer":false,"reglages":[{"Option":{"nom":"favoriser-type","valeur":"instant"}},{"But":{"sorte":"style","nom":"landfall"}}]}}"#,
+    r#"{"Regler":{"deck":"Été","nouveau":false,"retirer":true,"reglages":[{"But":{"sorte":"tribal","nom":"Bear"}}]}}"#,
+    r#"{"Presenter":{"deck":"Été","texte":"Mon plan"}}"#,
+    r#"{"AjouterCarte":{"texte":"Nom: Mienne\nType: Creature\nTexte:\nVol"}}"#,
+    r#"{"RetirerCarte":{"nom":"Mienne"}}"#,
+    r#"{"Edition":{"niveau":"favori","code":"LTC","retirer":false}}"#,
+    r#"{"Edition":{"niveau":"favori","code":"ltc","retirer":true}}"#,
+    r#"{"Imposer":{"carte":"Bojuka Bog","edition":"ltc","numero":"358"}}"#,
+    r#"{"NePlusImposer":{"carte":"Bojuka Bog"}}"#,
+]
+
+fn sauvegardes() -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists("/b.db.sauvegardes")? { std.sys.Fs.list("/b.db.sauvegardes")?.len() } else { 0 }
+}
+
+test "chaque action : refusée sans jeton ou d'une autre origine, sans rien écrire ; sinon une sauvegarde, puis le changement" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        provide { Service(ouverture()) } {
+            let ici = "http://127.0.0.1:8790"
+            for d in DEMANDES {
+                let avant = mtg.sauvegarde.exporter()?
+                let n = sauvegardes()?
+                for (origine, jeton) in [
+                    (ici.clone(), ""), (ici.clone(), "autre"), ("", "secret"), ("null", "secret"), ("http://exemple.org", "secret"),
+                    ("http://127.0.0.1:8791", "secret"), ("https://127.0.0.1:8790", "secret"), ("http://localhost:8790", "secret"),
+                ] {
+                    assert envoyer(d, origine, jeton).status == 403
+                    assert mtg.sauvegarde.exporter()? == avant
+                    assert sauvegardes()? == n
+                }
+                let r = envoyer(d, ici, "secret")
+                assert r.body_text()? == "{\"enregistre\":true}"
+                assert mtg.sauvegarde.exporter()? != avant
+                assert sauvegardes()? == n + 1
+            }
+            let f = demander("/api/deck?nom=%C3%89t%C3%A9").json<Fiche>()?
+            assert f.options == ["favoriser-type instant"].to_vec() && f.buts == ["style landfall"].to_vec()
+            assert f.presentation == "Mon plan" && f.connu
+        }
+    }
+}
+
+test "demande refusée ou mal écrite : raison donnée, rien de changé" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        provide { Service(ouverture()) } {
+            let avant = mtg.sauvegarde.exporter()?
+            for (corps, statut, raison) in [
+                (r#"{"RetirerCommentaire":{"deck":"Été","carte":"Bojuka Bog","texte":"déjà retiré"}}"#, 409u16, "recharger"),
+                (r#"{"Commenter":{"deck":"Autre","carte":"Ours","texte":"x"}}"#, 409, "Deck inconnu"),
+                (r#"{"AjouterCarte":{"texte":"Nom: Seul"}}"#, 409, "obligatoires"),
+                (r#"{"Restaurer":{"texte":"","remplacer":true}}"#, 400, "mal écrite"),
+                ("", 400, "mal écrite"), ("[", 400, "mal écrite"),
+            ] {
+                let r = envoyer(corps, "http://127.0.0.1:8790", "secret")
+                assert r.status == statut
+                assert r.body_text()?.contains(raison)
+                assert mtg.sauvegarde.exporter()? == avant
+                // la sauvegarde d'une action refusée reste : elle a été écrite avant de savoir
+            }
+            // aucune lecture n'écrit
+            let n = sauvegardes()?
+            for chemin in ["/api/decks", "/api/commun", "/api/saisie", "/api/deck?nom=SansListe"] { let _ = demander(chemin) }
+            assert mtg.sauvegarde.exporter()? == avant && sauvegardes()? == n
+            assert demander("/api/saisie").status == 405
         }
     }
 }
