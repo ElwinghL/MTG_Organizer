@@ -525,3 +525,27 @@ test "impression du commandant reprise : pas une liste, et gardée quand la list
         assert mtg.tirage.image("Reine", "", "")? == "" && mtg.maison.image("reine")? is .Some(_)
     }
 }
+
+fn exemplaires(nom: str, qte: u64) -> mtg.deck.Ligne { mtg.deck.Ligne { qte, nom: nom.clone(), edition: "mbc", numero: "1" } }
+
+test "commandant changé : l'ancien sort de la liste, et l'utilisateur l'apprend" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        mtg.base.remplacer(.Scryfall, [carte("Forest", []), chef("Reine", "Partner with Roi"), chef("Roi", "Partner with Reine"), chef("Seul", "")])?
+        ok(regle(false, .Commandants { noms: ["Roi", "Reine"] }))?
+        mtg.liste.ecrire("D", [exemplaires("Roi", 1), exemplaires("Reine", 1), exemplaires("Seul", 1), exemplaires("Forest", 9)])?
+        // Roi reste, sous une autre écriture ; Reine sort
+        let un = regle(false, .Commandants { noms: ["roi"] })
+        assert effets(un)? == ["Reine n'est plus commandant : sa carte est retirée de la liste."].to_vec()
+        ok(un)?
+        assert mtg.liste.texte("D")? == "1 Roi (MBC) 1\n1 Seul (MBC) 1\n9 Forest (MBC) 1\n"
+        // déjà dans la liste, le nouveau garde sa ligne ; l'ancien, disparu de la base, sort quand même
+        mtg.base.remplacer(.Scryfall, [carte("Forest", []), chef("Seul", "")])?
+        ok(regle(false, .Commandants { noms: ["Seul"] }))?
+        assert mtg.liste.texte("D")? == "1 Seul (MBC) 1\n9 Forest (MBC) 1\n"
+        // rien à dire : même commandant, autre réglage, ou commandant absent de la liste
+        assert effets(regle(false, .Commandants { noms: ["Seul"] }))?.is_empty() && effets(regle(false, opt("gate", "")))?.is_empty()
+        mtg.liste.ecrire("D", [exemplaires("Forest", 9)])?
+        assert effets(regle(false, .Commandants { noms: [] }))?.is_empty()
+    }
+}

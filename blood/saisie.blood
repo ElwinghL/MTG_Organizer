@@ -444,6 +444,28 @@ priv fn nommable(deck: str) fails { Refus } {
     if deck.trim().is_empty() || deck.contains("/") || deck.ends_with(".txt") { fail Refus { raison: "Nom de deck impossible : « $deck »." } }
 }
 
+/// Commandants que ce réglage remplace et que la liste contient. Leur ligne en sort : elle n'y était que pour eux, et
+/// compterait sinon comme une carte de plus.
+pub fn sortants(deck: str, nouveaux: Vec<str>) -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let c = mtg.base.charger(nouveaux)?
+    let presentes: Vec<str> = []
+    for x in mtg.liste.lire(deck)? { presentes.push(x.nom.clone()) }
+    let out: Vec<str> = []
+    for n in mtg.reglages.lire(deck)?.commandant { if c.cherche(n) is .None && contient_carte(presentes, n) { out.push(n.clone()) } }
+    out
+}
+
+/// Ce qu'une action fait en plus de ce qui est demandé, à dire à l'utilisateur ; à lire avant de l'appliquer.
+pub fn effets(a: Action) -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<str> = []
+    if a is .Regler { deck, reglages, .. } {
+        for x in reglages {
+            if x is .Commandants { noms } { for n in sortants(deck, noms)? { out.push("$n n'est plus commandant : sa carte est retirée de la liste.") } }
+        }
+    }
+    out
+}
+
 priv fn regler(deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage>) needs { sql.Db } fails { Refus, sql.Error } {
     if nouveau {
         nommable(deck)?
@@ -460,6 +482,13 @@ priv fn regler(deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage>) 
                 if !cartes.is_empty() {
                     mtg.generation.verifier(cartes, []) catch { mtg.generation.Refus { raison } => fail Refus { raison } }
                 }
+                let lignes = mtg.liste.lire(deck)?
+                let sortis = sortants(deck, noms)?
+                // sans chercher la carte dans la base : une carte maison retirée depuis doit pouvoir sortir
+                for n in sortis { lignes[de_la_carte(lignes, n, .None)[0]].qte -= 1 }
+                let reste: Vec<mtg.deck.Ligne> = []
+                for x in lignes { if x.qte > 0 { reste.push(x.clone()) } }
+                if !sortis.is_empty() { mtg.liste.ecrire(deck, reste)? }
                 r.commandant = []
                 for c in cartes { r.commandant.push(c.nom.clone()) }
             },

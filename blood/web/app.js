@@ -45,7 +45,7 @@ async function modifier(action, valeurs) {
   const { notes } = await envoyer("/api/saisie", { [action]: valeurs });
   donnees = null;
   await afficher({ garder: true });
-  etat.textContent = notes.length ? `Enregistré. Non repris : ${notes.join(" ; ")}.` : "Enregistré.";
+  etat.textContent = ["Enregistré.", ...notes].join(" ");
 }
 
 /** Lance `envoi` au clic ou à la validation ; un refus s'affiche, et la saisie reste dans le formulaire. */

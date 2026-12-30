@@ -519,6 +519,7 @@ fn saisir(base: str, c: Commande) -> u8
     let a = action(c)?
     // avant la modification, qui change ce que la base cite
     let suite = apres(c)?
+    for n in mtg.saisie.effets(a)? { suite.push("$n\n") }
     mtg.saisie.modifier(base, a)?
     std.sys.Stdio.write_out("Enregistré\n$suite")?
     0

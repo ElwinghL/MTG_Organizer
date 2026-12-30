@@ -345,6 +345,9 @@ async function essayer(adresse, p) {
   await voir("commandant absent de la liste : impression à prendre", present("#fenetre .prendre-ici"));
   await clic("#fenetre .prendre-ici");
   await voir("commandant entré dans la liste, compté une fois", `!fenetre.open && ${present(".resume", "2 cartes")} && document.querySelector(".rayon:first-child .impression").textContent === "ESS 1"`);
+  await ecrire(".commandants [name=noms]", "");
+  await clic(".commandants button");
+  await voir("plus de commandant : sa carte sort de la liste, et la page le dit", `etat.textContent.includes("Ourse d'essai n'est plus commandant") && ${absent(".rayon .titre", "Ourse d'essai")}`);
   await aller("#/nouveau");
   await voir("retour à la page d'un nouveau deck", present(".coller button", "Enregistrer ce deck"));
   await ecrire(".coller [name=deck]", "Colle");

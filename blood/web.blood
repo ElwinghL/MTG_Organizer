@@ -284,7 +284,7 @@ priv fn entree(deck: str, texte: str) -> mtg.liste.Entree needs { sql.Db } fails
     mtg.liste.comprendre(deck, texte) catch { mtg.saisie.Refus { raison } => fail mtg.saisie.Refus { raison: "$deck : $raison" }, _ => ? }
 }
 
-/// `notes` : ce qu'une liste collée contenait et qui n'est pas repris.
+/// `notes` : ce que l'utilisateur doit savoir en plus, une phrase chacune.
 @derive(std.Json)
 struct Fait { enregistre: bool, notes: Vec<str> }
 
@@ -292,7 +292,8 @@ priv fn modifier(base: str, corps: [u8]) -> http.Response
     needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
     try {
         let a = action(std.json.decode_bytes<Saisie>(corps)?)?
-        let notes: Vec<str> = if a is .ImporterListes { listes, .. } { listes[0].ignorees.clone() } else { [] }
+        let notes = mtg.saisie.effets(a)?
+        if a is .ImporterListes { listes, .. } { if !listes[0].ignorees.is_empty() { notes.push("Non repris : ${std.text.join(listes[0].ignorees, " ; ")}.") } }
         mtg.saisie.modifier(base, a)?
         http.Response.json(200, Fait { enregistre: true, notes })
     } catch {
