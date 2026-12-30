@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""
-lanceur.py — seule entrée du programme : l'atelier en terminal, ou une entrée lancée sans écran.
+"""lanceur.py — seule entrée du programme : l'atelier en terminal, ou une entrée lancée sans écran.
 
     python3 lanceur.py                                   atelier
     python3 lanceur.py <entrée> [options]                sans écran (entrées : controleurs/entrees.py)
@@ -145,6 +144,7 @@ SCRIPTS = [
 
 
 def split_args(text: str) -> list[str]:
+    """Arguments d'une ligne d'options tapée : découpage shell, mot par mot si les guillemets sont mal fermés ; guillemets extérieurs retirés."""
     try:
         parts = shlex.split(text, posix=(os.name != "nt"))
     except ValueError:
@@ -174,6 +174,7 @@ def build_command(script: dict[str, str], args_text: str) -> list[str]:
 
 
 def preview(cmd: Sequence[str]) -> str:
+    """Ligne de commande affichée pour cmd (lanceur.py puis les arguments, entre guillemets s'il le faut)."""
     parts = cmd
     return "lanceur.py " + " ".join(shlex.quote(p) if re.search(r"[\s\"']", p) else p for p in parts)
 
@@ -186,6 +187,7 @@ VENV = ROOT / ".venv"
 
 
 def venv_python() -> Path:
+    """Interpréteur Python du venv du projet (Windows ou autre système)."""
     return VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
@@ -198,6 +200,7 @@ def _reexec(python: Path) -> None:
 
 
 def in_venv() -> bool:
+    """Vrai si ce processus tourne dans le venv du projet."""
     try:
         return Path(sys.prefix).resolve() == VENV.resolve()
     except OSError:
@@ -593,6 +596,7 @@ def run_entry(cmd: list[str]) -> int:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Vérifie l'installation, puis lance l'entrée nommée dans argv, ou l'atelier sans argument."""
     argv = sys.argv[1:] if argv is None else argv
     if not verifier_installation():  # menu ou entrée seule : toujours dans le venv du projet
         sys.exit(1)

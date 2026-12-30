@@ -65,6 +65,7 @@ def _row_line(p: Carte, cols: int, name_max: int, roles_max: int = 40, *, checke
 
 
 def total_after(total: int, cuts_sel: Collection[str], adds_sel: Collection[str]) -> int:
+    """Nombre de cartes du deck après les retraits et les ajouts cochés."""
     return total - len(cuts_sel) + len(adds_sel)
 
 
