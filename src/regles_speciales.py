@@ -4,33 +4,39 @@ Scryfall de la carte (c["text"]) ; les tables disent seulement ce que le code en
 Les decks servent entre amis : une carte hors règles n'est jamais refusée, seulement signalée (avertissements)."""
 
 import re
+from collections.abc import Callable, Iterable, Sequence
+from typing import Any
+
+# carte de l'index partagé (scryfall_bulk.build_shared) ; règle d'un deck : rule_of
+type Carte = dict[str, Any]
+type Regle = dict[str, Any]
 
 NUMBERS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 INF = float("inf")
 
 
-def _types(c):
+def _types(c: Carte) -> str:
     """Supertypes et types de la face avant (avant « — »)."""
     return c["type"].split("//")[0].split("—")[0]
 
 
-def _sub(c, word):
+def _sub(c: Carte, word: str) -> bool:
     """Sous-type de la face avant (après « — »)."""
     parts = c["type"].split("//")[0].split("—")
     return len(parts) > 1 and bool(re.search(rf"\b{word}\b", parts[1]))
 
 
-def _is(c, word):
+def _is(c: Carte, word: str) -> bool:
     return bool(re.search(rf"\b{word}\b", _types(c)))
 
 
-def _power(c):
+def _power(c: Carte) -> int:
     """Force imprimée (face avant) en nombre, 0 si absente ou variable (« * »)."""
     m = re.match(r"-?\d+", c.get("power") or "")
     return int(m.group()) if m else 0
 
 
-def _universes_beyond(c):
+def _universes_beyond(c: Carte) -> bool:
     """Carte Universes Beyond : une de ses impressions porte la marque Scryfall « universesbeyond »."""
     return any("universesbeyond" in p.get("promo_types", ()) for p in c.get("prints", ()))
 
@@ -38,7 +44,7 @@ def _universes_beyond(c):
 # Commandants qui autorisent des cartes hors de leur identité : {nom Scryfall: prédicat sur la carte}.
 # None : la règle ne se lit pas dans les données Scryfall (personnage, couleur au choix) :
 # rien n'est proposé hors identité, les cartes déjà au deck sont acceptées sans avertissement.
-RULEBREAKERS = {
+RULEBREAKERS: dict[str, Callable[[Carte], bool] | None] = {
     # [[Cartes/The Unluckiest Planeswalker]] : Rulebreaker, Auras de toute identité et tous basiques
     "The Unluckiest Planeswalker": lambda c: _sub(c, "Aura"),
     # [[Cartes/Seluma, Light of Aysen]] : Rulebreaker, Angels de toute identité et tous basiques
@@ -134,7 +140,7 @@ BASICS_RE = re.compile(r"any basic land cards|your deck can have any basic land"
 ANY_LAND_RE = re.compile(r"can have any land cards", re.IGNORECASE)
 
 
-def rule_of(cmd):
+def rule_of(cmd: Carte | None) -> Regle | None:
     """Ce qu'autorise le commandant hors de son identité : {"autorise": prédicat, None si illisible, ou absent,
     "basiques": tous basiques, "terrains": tous terrains}. Commandant ordinaire : None."""
     if cmd is None:
@@ -152,12 +158,12 @@ def rule_of(cmd):
     }
 
 
-def deck_rule(cmds):
+def deck_rule(cmds: Iterable[Carte]) -> Regle | None:
     """Règle du deck (rule_of) d'après ses commandants : celle du premier qui en a une ; None sinon."""
     return next((r for r in map(rule_of, cmds) if r), None)
 
 
-def identity(cmds):
+def identity(cmds: Iterable[Carte]) -> set[str]:
     """Identité couleur des commandants : union (partenaires)."""
     return set().union(*(c["identity"] for c in cmds)) & set("WUBRG")
 
@@ -166,12 +172,12 @@ PARTNER_RE = re.compile(r"^Partner(?:—(?P<groupe>[^(\n]+?))?(?: \(|$)", re.MUL
 PARTNER_WITH_RE = re.compile(r"^Partner with (?P<nom>[^(\n]+?)(?: \(|$)", re.MULTILINE)
 
 
-def pair_problem(a, b):
+def pair_problem(a: Carte, b: Carte) -> str | None:
     """Pourquoi a et b ne peuvent pas commander ensemble (texte), ou None : Partner (ou Partner—groupe identique),
     Partner with l'autre, Friends forever, Choose a Background avec un Background, Doctor's companion avec un
     Doctor."""
 
-    def has(c, s):
+    def has(c: Carte, s: str) -> re.Match[str] | None:
         return re.search(rf"^{s}\b", c["text"], re.MULTILINE)
 
     pa, pb = PARTNER_RE.search(a["text"]), PARTNER_RE.search(b["text"])
@@ -190,7 +196,7 @@ def pair_problem(a, b):
     return f"{a['name']} et {b['name']} ne peuvent pas commander ensemble (ni Partner, ni Background, ni Doctor)"
 
 
-def allows_second(c):
+def allows_second(c: Carte) -> bool:
     """Le commandant c peut-il en avoir un second (mêmes mots-clés que pair_problem) ? Sert à l'autocomplétion
     du lanceur, qui ne propose « ; » qu'après un tel commandant (décision de l'utilisateur)."""
     return bool(
@@ -201,16 +207,16 @@ def allows_second(c):
     )
 
 
-def allowed_off_identity(rule, c):
+def allowed_off_identity(rule: Regle | None, c: Carte) -> bool:
     """Carte hors identité qu'on peut PROPOSER (équilibrage, utilitaires de mana) : le prédicat la reconnaît."""
     return bool(rule and rule["autorise"] and rule["autorise"](c))
 
 
-def is_land(c):
+def is_land(c: Carte) -> bool:
     return _is(c, "Land")
 
 
-def mana_colors(cmds, cards):
+def mana_colors(cmds: Iterable[Carte], cards: Iterable[Carte]) -> set[str]:
     """Couleurs que la manabase sert : commandants + cartes non-terrains du deck. Une carte hors identité
     présente est supposée voulue (Rulebreaker, ou zozoterie entre amis, signalée par warnings)."""
     cols = identity(cmds)
@@ -220,14 +226,14 @@ def mana_colors(cmds, cards):
     return cols & set("WUBRG")
 
 
-def land_identity(cmds):
+def land_identity(cmds: Sequence[Carte]) -> set[str]:
     """Identité des terrains non basiques et des cailloux proposés : celle des commandants, toutes les couleurs
     si un Rulebreaker autorise tous les terrains (Grizzlegom)."""
     rule = deck_rule(cmds)
     return set("WUBRG") if rule and rule["terrains"] else identity(cmds)
 
 
-def max_copies(c, cmds=()):
+def max_copies(c: Carte, cmds: Iterable[Carte] = ()) -> float:
     """Exemplaires permis dans un deck Commander : 1, sauf basiques et cartes qui le disent."""
     if "Basic" in _types(c):
         return INF
@@ -243,9 +249,9 @@ def max_copies(c, cmds=()):
     return 1
 
 
-def rules_broken(c):
+def rules_broken(c: Carte) -> list[str]:
     """Règles que la carte brise, d'après le texte officiel et GAME_RULES (vault) : [libellé]."""
-    out = []
+    out: list[str] = []
     if c["name"] in RULEBREAKERS:
         out.append(
             "Construction : taille du deck"
@@ -265,15 +271,16 @@ def rules_broken(c):
     return out
 
 
-def warnings(cmds, entries):
+def warnings(cmds: Sequence[Carte], entries: Sequence[tuple[int, Carte]]) -> list[tuple[str, str]]:
     """[(carte, raison)] pour un deck [(quantité, carte)] et ses commandants (liste, vide si inconnus) : non légale
     en Commander, hors identité sans règle qui l'autorise, trop d'exemplaires. Avertissement seulement."""
     rule = deck_rule(cmds)
     ident = identity(cmds) if cmds else None
-    qty = {}
+    qty: dict[str, int] = {}
     for q, c in entries:
         qty[c["name"]] = qty.get(c["name"], 0) + q
-    out, seen = [], set()
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
     for _q, c in entries:
         if c["name"] in seen or c.get("custom"):
             continue

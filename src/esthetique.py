@@ -15,6 +15,12 @@ valeur par valeur. Clés d'une famille, en plus des critères :
   favoris_acceptent_tout : les sets favoris globaux prennent toutes les impressions sauf « dernier » et « jamais ».
 """
 
+from collections.abc import Callable, Iterable
+from typing import Any
+
+# impression (scryfall_bulk.build_shared), bloc « esthetique » validé ou un de ses réglages
+type Dico = dict[str, Any]
+
 NIVEAUX = ("favoriser", "accepter", "second", "ecarter", "dernier", "jamais")
 # rang dans le classement : 2 est la place des sets bannis (entre second choix et dernier recours)
 RANG = {"favoriser": 0, "accepter": 0, "second": 1, "ecarter": 3, "dernier": 4, "jamais": 5}
@@ -28,17 +34,17 @@ FAMILLES = {
 }
 
 
-def _oui(v):
+def _oui(v: object) -> list[str]:
     return ["oui" if v else "non"]
 
 
-def _foil_seul(p):
+def _foil_seul(p: Dico) -> bool:
     finishes = p.get("finishes") or []
     return bool(finishes) and "nonfoil" not in finishes
 
 
 # critère -> valeurs d'une impression (champs de scryfall_bulk.build_shared)
-CRITERES = {
+CRITERES: dict[str, Callable[[Dico], list[Any]]] = {
     "bordure": lambda p: [p.get("border_color")],
     "cadre": lambda p: [p.get("frame")],
     "effets": lambda p: list(p.get("frame_effects") or ()),
@@ -54,17 +60,18 @@ CRITERES = {
 DEFAUTS = {"cartes": {"cadre": {"jamais": ["future"]}, "numerique": {"jamais": ["oui"]}}}
 
 
-def _texte(v, quoi):
+def _texte(v: object, quoi: str) -> str:
     if not isinstance(v, str) or not v:
         raise ValueError(f"{quoi} : texte attendu, trouvé {v!r}")
     return v.lower()
 
 
-def _niveaux(data, quoi):
+def _niveaux(data: object, quoi: str) -> dict[str, list[str]]:
     """{niveau: [valeurs]} validé ; une valeur citée à deux niveaux est une erreur (lequel garder ?)."""
     if not isinstance(data, dict):
         raise ValueError(f"{quoi} : objet {{niveau: [valeurs]}} attendu")
-    out, vu = {}, {}
+    out: dict[str, list[str]] = {}
+    vu: dict[str, str] = {}
     for niv, vals in data.items():
         if niv not in NIVEAUX:
             raise ValueError(f"{quoi} : niveau inconnu « {niv} » (niveaux : {', '.join(NIVEAUX)})")
@@ -80,10 +87,10 @@ def _niveaux(data, quoi):
     return out
 
 
-def _criteres(data, quoi, autres=()):
+def _criteres(data: object, quoi: str, autres: Iterable[str] = ()) -> Dico:
     if not isinstance(data, dict):
         raise ValueError(f"{quoi} : objet attendu")
-    out = {}
+    out: Dico = {}
     for k, v in data.items():
         if k in CRITERES:
             out[k] = _niveaux(v, f"{quoi}.{k}")
@@ -92,7 +99,7 @@ def _criteres(data, quoi, autres=()):
     return out
 
 
-def _favori(e, quoi):
+def _favori(e: object, quoi: str) -> str | Dico:
     if isinstance(e, str):
         return _texte(e, quoi)
     if not isinstance(e, dict) or set(e) != {"sets", "si"} or not isinstance(e["sets"], list) or not e["sets"]:
@@ -103,12 +110,12 @@ def _favori(e, quoi):
     return {"sets": [_texte(s, f"{quoi}.sets") for s in e["sets"]], "si": {k: _texte(v, quoi) for k, v in si.items()}}
 
 
-def normalise(data):
+def normalise(data: object) -> Dico:
     """Bloc « esthetique » validé (valeurs en minuscules). Famille, critère ou niveau inconnu : ValueError,
     comme le reste de la config (un réglage ignoré en silence serait perdu à la sauvegarde suivante)."""
     if not isinstance(data, dict):
         raise ValueError("« esthetique » doit être un objet {famille: réglages}")
-    out = {}
+    out: Dico = {}
     for fam, regl in data.items():
         if fam not in FAMILLES:
             raise ValueError(f"esthetique : famille inconnue « {fam} » (familles : {', '.join(FAMILLES)})")
@@ -130,7 +137,7 @@ def normalise(data):
     return out
 
 
-def famille(type_line, *, produit_du_mana=False):
+def famille(type_line: str, *, produit_du_mana: bool = False) -> str:
     """Famille d'une carte d'après sa ligne de type (face avant)."""
     if "Land" in type_line:
         return "basiques" if "Basic" in type_line else "terrains"
@@ -142,22 +149,22 @@ def famille(type_line, *, produit_du_mana=False):
 class Regles:
     """Réglages esthétiques appliqués : niveau d'une impression, favoris d'une famille."""
 
-    def __init__(self, esth) -> None:
+    def __init__(self, esth: Dico) -> None:
         self.esth = esth
-        self._tables = {}
+        self._tables: dict[tuple[str, str | None], dict[str, dict[Any, tuple[int, int]]]] = {}
 
-    def _chaine(self, fam):
-        out = []
+    def _chaine(self, fam: str | None) -> list[str]:
+        out: list[str] = []
         while fam:
             out.insert(0, fam)
             fam = FAMILLES[fam]
         return out
 
-    def table(self, fam, set_code):
+    def table(self, fam: str, set_code: str | None) -> dict[str, dict[Any, tuple[int, int]]]:
         """{critère: {valeur: (rang, faveur)}} pour une impression de ce set dans cette famille."""
         cle = (fam, set_code)
         if cle not in self._tables:
-            t = {c: {} for c in CRITERES}
+            t: dict[str, dict[Any, tuple[int, int]]] = {c: {} for c in CRITERES}
             chaine = [self.esth.get(f, {}) for f in self._chaine(fam)]
             for regl in chaine + [f.get("sets", {}).get(set_code, {}) for f in chaine]:
                 for crit in CRITERES:
@@ -167,11 +174,12 @@ class Regles:
             self._tables[cle] = t
         return self._tables[cle]
 
-    def niveau(self, p, fam):
+    def niveau(self, p: Dico, fam: str) -> tuple[int, int, str | None]:
         """(rang, faveur, raison) : rang du pire critère (0 favorisé ou accepté ... 5 jamais), somme des faveurs
         (plus haut = mieux, pour départager), et « critère valeur » qui donne le rang (None si accepté)."""
         t = self.table(fam, p.get("set"))
-        rang, faveur, raison = 0, 0, None
+        rang, faveur = 0, 0
+        raison: str | None = None
         for crit, valeurs in CRITERES.items():
             for v in valeurs(p):
                 r, f = t[crit].get(v) or t[crit].get("*") or (0, 0)
@@ -180,17 +188,17 @@ class Regles:
                     rang, raison = r, f"{crit} {v}"
         return rang, faveur, raison
 
-    def favoris(self, fam):
+    def favoris(self, fam: str) -> list[str | Dico]:
         """Favoris de la famille (sans héritage : la famille donne sa liste entière), « * » par défaut."""
         return self.esth.get(fam, {}).get("favoris", ["*"])
 
-    def favoris_acceptent_tout(self, fam):
+    def favoris_acceptent_tout(self, fam: str) -> bool:
         for f in reversed(self._chaine(fam)):
             if "favoris_acceptent_tout" in self.esth.get(f, {}):
                 return self.esth[f]["favoris_acceptent_tout"]
         return True
 
-    def style(self, p, fam):
+    def style(self, p: Dico, fam: str) -> bool:
         """L'impression répond à une entrée conditionnelle des favoris de la famille (style imposé)."""
         return any(
             isinstance(e, dict) and p.get("set") in e["sets"] and all(v in CRITERES[c](p) for c, v in e["si"].items())
@@ -198,7 +206,7 @@ class Regles:
         )
 
 
-def regler(esth, fam, crit, valeur, niveau):
+def regler(esth: Dico, fam: str, crit: str, valeur: str, niveau: str | None) -> Dico:
     """Copie de esth où la valeur du critère a ce niveau dans cette famille (niveau None : plus citée, elle hérite
     de la famille parente). Une liste ou un critère vidé disparaît. Résultat validé par normalise."""
     if fam not in FAMILLES or crit not in CRITERES or (niveau is not None and niveau not in NIVEAUX):
@@ -219,9 +227,9 @@ def regler(esth, fam, crit, valeur, niveau):
     return normalise(out)
 
 
-def valeurs_connues(oracle):
+def valeurs_connues(oracle: dict[str, Dico]) -> dict[str, list[Any]]:
     """{critère: valeurs triées} rencontrées dans les impressions de l'index (pour l'écran de réglage)."""
-    out = {c: set() for c in CRITERES}
+    out: dict[str, set[Any]] = {c: set() for c in CRITERES}
     for info in oracle.values():
         for p in info.get("prints", ()):
             for c, f in CRITERES.items():

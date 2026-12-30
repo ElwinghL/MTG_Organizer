@@ -5,35 +5,42 @@ choisies par synergie, complété jusqu'aux places des sorts par les ajouts de l
 joueur.
 """
 
+import argparse
 import re
 import unicodedata
+from collections.abc import Callable, Iterable, Sequence
+from typing import Any
 
 import atelier as at
 import equilibrage as eq
 import manabase as mb
 import styles
 
+# but d'une fiche ({"sorte", "nom"} : fiche.py) ; carte de l'index partagé (scryfall_bulk.build_shared)
+type But = dict[str, str]
+type Carte = dict[str, Any]
+
 # cœur proposé par synergie : mesuré sur Ayula, Karador et Goby (2026-12-28), 20 cartes donnent déjà plus de
 # cartes du thème que les listes de l'utilisateur, et c'est la taille qui en partage le plus avec elles
 TAILLE_COEUR = 20
 
 
-def _tribal(t):
+def _tribal(t: str) -> But:
     return {"sorte": "tribal", "nom": t}
 
 
-def _style(s):
+def _style(s: str) -> But:
     return {"sorte": "style", "nom": s}
 
 
-def _mot_cle(k):
+def _mot_cle(k: str) -> But:
     return {"sorte": "mot-cle", "nom": k}
 
 
 # mots français (et anglais hors des noms de l'index) -> but, ou None : pas un but ; clés lues sans casse, sans
 # accents ni pluriel.
 # Les noms anglais de l'index (types de créature, mots-clés, styles) sont reconnus sans figurer ici.
-MOTS = {
+MOTS: dict[str, But | None] = {
     # types de créature (les plus joués en tribal)
     "ours": _tribal("Bear"),
     "elfe": _tribal("Elf"),
@@ -198,17 +205,19 @@ MOTS = {
 _MOT_RE = re.compile(r"[a-z0-9+/-]+")
 
 
-def _cle(texte):
+def _cle(texte: str) -> tuple[str, ...]:
     """Mots sans casse ni accents, pluriel en -s ou -x retiré (à partir de 5 lettres : « ours » reste « ours »)."""
     t = unicodedata.normalize("NFKD", texte.lower())
     t = "".join(ch for ch in t if not unicodedata.combining(ch))
     return tuple(w[:-1] if len(w) >= 5 and w[-1] in "sx" else w for w in _MOT_RE.findall(t))
 
 
-def _table(ctypes, keywords, types_fr=None):
+def _table(
+    ctypes: Iterable[str], keywords: Iterable[str], types_fr: dict[str, str] | None = None
+) -> dict[tuple[str, ...], But]:
     """{mots : but} : les types français de l'index d'abord, puis ses noms anglais, MOTS ensuite (il l'emporte sur
     un même mot)."""
-    t = {_cle(fr): _tribal(en) for fr, en in (types_fr or {}).items()}
+    t: dict[tuple[str, ...], But | None] = {_cle(fr): _tribal(en) for fr, en in (types_fr or {}).items()}
     for k in keywords:
         t[_cle(k)] = _mot_cle(k)
     for c in ctypes:
@@ -221,14 +230,17 @@ def _table(ctypes, keywords, types_fr=None):
     return {k: b for k, b in t.items() if k and b is not None}
 
 
-def mots_du_texte(texte, ctypes, keywords, types_fr=None):
+def mots_du_texte(
+    texte: str, ctypes: Iterable[str], keywords: Iterable[str], types_fr: dict[str, str] | None = None
+) -> list[But]:
     """Buts proposés pour la mécanique décrite (dans l'ordre du texte, sans doublon) : expressions les plus longues
     d'abord ; un mot inconnu est ignoré, le joueur ajoute ce qui manque. ctypes : types de créature de l'index ;
     keywords : mots-clés officiels (champ « kw » de l'oracle) ; types_fr : {type français : anglais}
     (mtgjson.types_fr)."""
     table = _table(ctypes, keywords, types_fr)
     long_max = max(map(len, table))
-    mots, i, out = _cle(texte), 0, []
+    mots, i = _cle(texte), 0
+    out: list[But] = []
     while i < len(mots):
         for n in range(min(long_max, len(mots) - i), 0, -1):
             but = table.get(mots[i : i + n])
@@ -242,10 +254,10 @@ def mots_du_texte(texte, ctypes, keywords, types_fr=None):
     return out
 
 
-def cartes_essentielles(noms, find, identity):
+def cartes_essentielles(noms: Iterable[str], find: Callable[[str], Carte | None], identity: set[str]) -> list[Carte]:
     """Cartes de l'index pour les noms donnés, sans doublon ; ValueError (raison) pour un nom introuvable, une carte
     non légale en Commander ou hors de l'identité du commandant."""
-    out = []
+    out: list[Carte] = []
     for nom in noms:
         c = find(nom)
         if c is None:
@@ -259,11 +271,18 @@ def cartes_essentielles(noms, find, identity):
     return out
 
 
-def coeur(ctx, essentielles, n, find, synergie=at.synergie):
+def coeur(
+    ctx: object,
+    essentielles: Iterable[Carte],
+    n: int,
+    find: Callable[[str], Carte | None],
+    synergie: Callable[[Any, list[tuple[int, Carte | None]]], list[Carte]] = at.synergie,
+) -> list[Carte | None]:
     """Les n cartes proposées en plus des essentielles : la meilleure suggestion par synergie (atelier.synergie,
     sans terrain) rejoint la liste, puis la synergie est recalculée, comme l'ajout de cartes de l'atelier. Moins de
     n cartes si la synergie n'en propose plus."""
-    cartes, out = [(1, c) for c in essentielles], []
+    cartes: list[tuple[int, Carte | None]] = [(1, c) for c in essentielles]
+    out: list[Carte | None] = []
     while len(out) < n:
         sugg = synergie(ctx, cartes)
         if not sugg:
@@ -274,7 +293,16 @@ def coeur(ctx, essentielles, n, find, synergie=at.synergie):
     return out
 
 
-def complement(cartes, cmds, oracle, alias, opts, prefs, stem, taille=99):
+def complement(
+    cartes: Sequence[Carte],
+    cmds: Sequence[Carte],
+    oracle: dict[str, Carte],
+    alias: dict[str, str],
+    opts: argparse.Namespace,
+    prefs: dict[str, Any],
+    stem: str,
+    taille: int = 99,
+) -> list[Carte | None]:
     """Sorts qui complètent cartes (essentielles et cœur) jusqu'à taille moins les terrains conseillés : les ajouts
     de l'équilibrage (synergie, puis catégories à combler), sans dépasser le maximum d'une catégorie (bilan de
     l'équilibrage) ; moins de places remplies si les ajouts ne suffisent pas. Sans complément, la manabase
@@ -286,7 +314,7 @@ def complement(cartes, cmds, oracle, alias, opts, prefs, stem, taille=99):
     # un ajout qui ferait passer une catégorie au-dessus de son maximum est sauté : pris dans l'ordre (synergie
     # d'abord), les ajouts donnaient 15 à 18 cartes de ramp et de pioche pour 10 à 12
     reste = {k: v["max"] - v["n"] for k, v in b.items() if v["max"] is not None}
-    out = []
+    out: list[Carte | None] = []
     for a in ajouts:
         if len(out) >= places:
             break
@@ -299,9 +327,9 @@ def complement(cartes, cmds, oracle, alias, opts, prefs, stem, taille=99):
     return out
 
 
-def lignes(cartes):
+def lignes(cartes: Iterable[Carte]) -> list[str]:
     """Lignes de la liste du deck (une carte par ligne, au format de l'ajout de cartes de l'atelier)."""
-    out = []
+    out: list[str] = []
     for c in cartes:
         out = at.changer_quantite(out, c["name"], 1)
     return out
