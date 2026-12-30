@@ -1,0 +1,31 @@
+namespace mtg.graphe
+
+fn lu() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } { std.sys.Fs.read_text("/v/.obsidian/graph.json")? }
+
+test "vault neuf : les couleurs sont posées une fois" {
+    provide { std.sys.MemFs } {
+        assert colorer("/v")?.is_empty()
+        let texte = lu()?
+        assert texte.starts_with(r#"{"colorGroups":[{"query":"tag:#deck","color":{"a":1,"rgb":3378413}}"#) && texte.contains("tag:#land")
+        assert colorer("/v")?.is_empty() && lu()? == texte
+    }
+}
+
+test "réglages et groupes de l'utilisateur gardés, dans leur ordre et devant les nôtres" {
+    let texte = fusionner(r#"{"showTags":false,"colorGroups":[{"query":"path:Perso","color":{"a":1,"rgb":7}}],"scale":0.12345678901234567,"close":true}"#) ?? ""
+    assert texte.starts_with(r#"{"showTags":false,"colorGroups":[{"query":"path:Perso","color":{"a":1,"rgb":7}},{"query":"tag:#deck""#)
+    assert texte.ends_with(r#"],"scale":0.12345678901234567,"close":true}"#)
+    // déjà fait, puis une couleur changée et un groupe retiré : rien ne revient
+    assert fusionner(texte) == .Some("")
+    assert fusionner(r#"{"colorGroups":[{"query":"tag:#deck","color":{"a":1,"rgb":1}}]}"#) == .Some("")
+}
+
+test "fichier illisible ou d'une autre forme : laissé tel quel, et dit" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/v/.obsidian")?
+        for texte in ["", "{\"scale\":", "[]", r#"{"colorGroups":3}"#] {
+            std.sys.Fs.write_atomic("/v/.obsidian/graph.json", texte)?
+            assert colorer("/v")?.contains("illisible") && lu()? == texte
+        }
+    }
+}

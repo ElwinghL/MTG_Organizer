@@ -1,0 +1,57 @@
+/// Couleurs du graphe d'Obsidian, dans `.obsidian/graph.json`. Ce fichier est à l'utilisateur : ses réglages et ses groupes y
+/// restent, et il n'entre jamais au registre des fichiers écrits.
+namespace mtg.graphe
+
+/// Recherche d'Obsidian et sa couleur. Une note prend la couleur du premier groupe qui lui va : Land avant Creature, dont
+/// une créature-terrain porte aussi le tag.
+priv const GROUPES: [(str, u64); 8] = [
+    ("tag:#deck", 0x338ced), ("tag:#land", 0x00a888), ("tag:#creature", 0xe76624), ("tag:#instant OR tag:#sorcery", 0xd28e05),
+    ("tag:#artifact", 0xe24d8b), ("tag:#enchantment", 0x0aac23), ("tag:#planeswalker", 0x9887ef),
+    ("tag:#type OR tag:#creature-type OR tag:#keyword", 0x8a8a8a),
+]
+
+@derive(std.Json, Copy)
+struct Couleur { a: u64, rgb: u64 }
+@derive(std.Json)
+struct Groupe { query: str, color: Couleur }
+
+/// Ajoute les couleurs au graphe du vault `dossier`, après les groupes de l'utilisateur. Dès qu'un des nôtres y est, plus
+/// rien ne change : l'utilisateur a pu retoucher ou retirer les autres. Rend un avertissement, vide si tout va bien.
+pub fn colorer(dossier: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let sous = std.path.join(dossier, ".obsidian")
+    let chemin = std.path.join(sous, "graph.json")
+    let avant = "{}"
+    if std.sys.Fs.exists(chemin)? {
+        avant = std.sys.Fs.read_text(chemin) catch { std.Malformed { .. } => return illisible(chemin), _ => ? }
+    }
+    let .Some(apres) = fusionner(avant) else { return illisible(chemin) }
+    if apres.is_empty() { return "" }
+    std.sys.Fs.make_dir_all(sous)?
+    std.sys.Fs.write_atomic(chemin, apres)?
+    ""
+}
+
+priv fn illisible(chemin: str) -> str { "$chemin illisible, laissé tel quel : le graphe garde ses couleurs actuelles." }
+
+/// Le réglage complété ; vide s'il n'y a rien à changer, `.None` si ce n'est pas un réglage d'Obsidian.
+fn fusionner(texte: str) -> Option<str> {
+    let v = std.json.Value.parse(texte) catch { std.json.Bad { .. } => return .None }
+    let .Object { keys, values } = v else { return .None }
+    let place: Option<u64> = .None
+    for i in 0..keys.len() { if keys[i] == "colorGroups" { place = .Some(i) } }
+    let items: buf<std.json.Value> = std.buf.new()
+    if place is .Some(i) {
+        let .List { items: deja } = values[i].clone() else { return .None }
+        items = deja
+    }
+    for i in 0..items.len() {
+        let .Some(q) = items[i].get_view("query") else { continue }
+        for (query, _) in GROUPES { if q.as_str_view() == .Some(query) { return .Some("") } }
+    }
+    for (query, rgb) in GROUPES {
+        let g = std.json.encode(Groupe { query: query.clone(), color: Couleur { a: 1, rgb } })
+        items.push(std.json.Value.parse(g) catch { std.json.Bad { .. } => return .None })
+    }
+    if place is .Some(i) { values[i] = .List { items } } else { keys.push("colorGroups"); values.push(.List { items }) }
+    .Some(std.json.Value.Object { keys, values }.encode())
+}

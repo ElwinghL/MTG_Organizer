@@ -119,6 +119,8 @@ pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
     let x = annexes(fiches, mut out.avertissements)?
     for n in mtg.vault.notes(fiches, x) { fichiers.push(mtg.ecriture.Note { chemin: "Vault/${n.chemin}", texte: n.texte.clone() }) }
     let b = mtg.ecriture.ecrire(sortie, mtg.ecriture.CHAINE, fichiers)?
+    let graphe = mtg.graphe.colorer(std.path.join(sortie, "Vault"))?
+    if !graphe.is_empty() { out.avertissements.push(graphe) }
     out.ecrites = b.ecrites
     out.inchangees = b.inchangees
     out.retirees = b.retirees
