@@ -234,7 +234,7 @@ def card_keywords(c, all_kw):
             for tok in re.split(r"[,;]", re.sub(r"\(.*?\)", "", ln)):
                 w = tok.strip()
                 for k in all_kw:
-                    if (w == k or w.startswith(k + " ") or w.startswith(k + "\u2014")) and k not in kws:
+                    if (w == k or w.startswith((k + " ", k + "\u2014"))) and k not in kws:
                         kws.append(k)
     return sorted(set(kws))
 
