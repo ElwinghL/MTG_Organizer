@@ -621,7 +621,8 @@ fn equilibre(liste: str, commandant: Option<str>) -> u8
     fails { std.sys.IoError, sql.Error } {
     let .Some(p) = preparer_choix(liste, commandant)? else { return 1 }
     let k = mtg.choix.preferences(p.nom, p.r)?
-    std.sys.Stdio.write_out(mtg.equilibre.equilibrer(p.c, p.d, mtg.base.sorts()?, k).texte())?
+    let t = mtg.terrains.optimiser(p.c, p.d, mtg.base.terrains()?, mtg.choix.contraintes(p.nom, p.r)?, mtg.chaine.ECHANGES)
+    std.sys.Stdio.write_out(mtg.equilibre.ajuster(p.c, p.d, mtg.base.sorts()?, k, t.solde()).texte())?
     0
 }
 

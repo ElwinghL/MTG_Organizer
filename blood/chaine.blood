@@ -81,7 +81,7 @@ pub fn passer(sortie: str, max: u64) -> Passage
         let h = mtg.conseil.habiller(c, d, l, p.r.options)?
         let taille: u64 = 0
         for x in d.cartes { taille += x.qte }
-        let e = mtg.equilibre.equilibrer(c, d, sorts, mtg.choix.preferences(nom, p.r)?)
+        let e = mtg.equilibre.ajuster(c, d, sorts, mtg.choix.preferences(nom, p.r)?, t.solde() - plus.to_i64() + moins.to_i64())
         fichiers.push(mtg.ecriture.Note { chemin: "Listes/$nom.txt", texte: h.liste() })
         let total = taille + d.commandants.len()
         let compte = if total == 100 { "100 cartes" } else { "$total cartes (attention : 100 attendues, commandant compris)" }

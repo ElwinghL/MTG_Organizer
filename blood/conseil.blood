@@ -41,7 +41,10 @@ pub struct Conseils {
     /// Celle de la liste qui a servi au calcul.
     pub empreinte: str,
     pub terrains: Terrains,
-    pub fonctions: Vec<Fonction>, pub retraits: Vec<Proposition>, pub plan: u64, pub themes: Vec<Compte>,
+    pub fonctions: Vec<Fonction>, pub retraits: Vec<Proposition>,
+    /// À retirer d'abord ; puis de quoi arriver à la taille du deck.
+    pub mortes: Vec<Proposition>, pub complements: Vec<Proposition>, pub surplus: Vec<Proposition>,
+    pub plan: u64, pub themes: Vec<Compte>,
     pub editions: Vec<Compte>, pub motif: str, pub changements: Vec<Habit>, pub gardees: u64,
 }
 
@@ -110,10 +113,11 @@ pub fn chercher(nom: str, texte: str) -> Recherche needs { sql.Db } fails { Refu
 pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
     let Pret { l, r, c, d } = preparer(nom, false)?
     let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, mtg.choix.contraintes(nom, r)?, 10)
-    let e = mtg.equilibre.equilibrer(c, d, mtg.base.sorts()?, mtg.choix.preferences(nom, r)?)
+    let e = mtg.equilibre.ajuster(c, d, mtg.base.sorts()?, mtg.choix.preferences(nom, r)?, t.solde())
     let k = Conseils {
         empreinte: mtg.liste.empreinte(l.lignes),
-        terrains: terrains(c, l, t)?, fonctions: [], retraits: propositions(e.retraits)?, plan: e.plan, themes: [],
+        terrains: terrains(c, l, t)?, fonctions: [], retraits: propositions(e.retraits)?, mortes: propositions(e.mortes)?,
+        complements: propositions(e.complements)?, surplus: propositions(e.surplus)?, plan: e.plan, themes: [],
         editions: [], motif: "", changements: [], gardees: 0,
     }
     for i in 0..mtg.fonction.NOMBRE {

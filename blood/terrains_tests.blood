@@ -27,6 +27,9 @@ fn avec(liste: str, k: Contraintes, max: u64) -> Resultat {
         carte("Dual", "", 0.0, "Land — Forest Island", "GU", "({T}: Add {G} or {U}.)", 5),
         carte("Lent", "", 0.0, "Land", "GU", "This land enters tapped.\n{T}: Add {G} or {U}.", 6),
         carte("Cherche", "", 0.0, "Land", "", "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield, then shuffle.", 0),
+        carte("Snow-Covered Forest", "", 0.0, "Basic Snow Land — Forest", "G", "({T}: Add {G}.)", 8),
+        carte("Wastes", "", 0.0, "Basic Land", "", "{T}: Add {C}.", 9),
+        carte("Moisson", "{G}", 1.0, "Sorcery", "G", "Search your library for up to two basic land cards, then shuffle.", 10),
         carte("Volcan", "", 0.0, "Land — Island Mountain", "RU", "({T}: Add {U} or {R}.)", 7),
     ]
     let c = mtg.catalogue.Catalogue.new(cartes.clone())
@@ -152,4 +155,26 @@ test "un terrain échangé n'est pas repris par les ajouts" {
         for e in r.echanges { assert e.retire != "Lent" }
         assert !r.ajouts.contains("Lent")
     }
+}
+
+/// Terrains de base ajoutés, par type : Forest puis Island.
+fn bases_ajoutees(r: Resultat) -> (u64, u64) {
+    let f: u64 = 0
+    let i: u64 = 0
+    for a in r.ajouts { if a.ends_with("Forest") { f += 1 }; if a == "Island" { i += 1 } }
+    (f, i)
+}
+
+test "plancher des terrains de base : par type, enneigés compris, plus haut avec des cartes qui en cherchent" {
+    // 24 sorts bleus : sans plancher, aucun ajout ne serait vert
+    let r = avec("20 Island\n60 Sort\n", libre(), 0)
+    assert bases_ajoutees(r).0 == 3 && !r.ajouts.contains("Wastes")
+    // déjà trois Forest, dont deux enneigées
+    assert bases_ajoutees(avec("17 Island\n2 Snow-Covered Forest\n1 Forest\n60 Sort\n", libre(), 0)).0 == 0
+    // 8 cartes qui cherchent, deux couleurs : 6 de chaque
+    assert bases_ajoutees(avec("20 Island\n52 Sort\n8 Moisson\n", libre(), 0)).0 == 6
+    // le plancher de l'utilisateur passe devant
+    let k = libre()
+    k.planchers.insert("forest", 1)
+    assert bases_ajoutees(avec("20 Island\n60 Sort\n", k, 0)).0 == 1
 }

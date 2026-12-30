@@ -51,3 +51,22 @@ test "types de terrain dont une carte se sert" {
     assert demande("Awaken the Woods", "Create X 1/1 green Forest Dryad land creature tokens.") == 0
     assert demande("Crescent Island Temple", "When Crescent Island Temple enters, draw a card.") == 0
 }
+
+fn sort(texte: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: "X", alias: [], cout: "", mv: 0.0, types: "Sorcery", texte: texte.clone(), identite: "", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+    }
+}
+
+test "terrain de base cherché : nommé, ou n'importe lequel" {
+    let plaine = sort("Search your library for a basic Plains card, reveal it, put it into your hand, then shuffle.")
+    assert cherche_base(plaine) && bases_cherchees(plaine) == [true, false, false, false, false]
+    let trois = sort("Search your library for a basic Forest, Plains, or Island card, put it onto the battlefield tapped, then shuffle.")
+    assert bases_cherchees(trois) == [true, true, false, false, true]
+    // n'importe quel terrain de base convient, et les types cités ensuite ne comptent pas
+    let libre = sort("Search your library for up to two basic land cards, reveal those cards. Then target Swamp card.")
+    assert cherche_base(libre) && bases_cherchees(libre) == [false; 5]
+    // Domain : parle de types de base, sans chercher
+    assert !cherche_base(sort("Draw a card for each basic land type among lands you control."))
+}

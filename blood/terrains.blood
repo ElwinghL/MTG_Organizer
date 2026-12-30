@@ -51,13 +51,15 @@ priv const COUT_BANNI: f64 = 1.0
 priv const BONUS_COULEUR: f64 = 0.000001
 /// Terrains de base gardés par couleur sans réglage contraire (Evolving Wilds, Blood Moon). Estimation à mesurer.
 priv const PLANCHER: u64 = 3
+/// Terrains de base pour deux cartes qui en cherchent, toutes couleurs réunies. Estimation à mesurer.
+priv const BASES_POUR_DEUX: u64 = 3
 /// Un terrain qui cherche un terrain de base pour autant de terrains de base : au-delà il risque de ne rien trouver.
 /// Estimation à mesurer.
 priv const BASES_PAR_CHERCHEUR: u64 = 2
 /// Un commandant est toujours disponible : il compte autant que plusieurs sorts. Estimation à mesurer.
 priv const POIDS_COMMANDANT: f64 = 5.0
 
-struct Terrain { cle: str, nom: str, qte: u64, donne: [bool; 5], lent: f64, banni: bool, fixe: bool, mini: u64, de_base: bool, types: [bool; 5] }
+struct Terrain { cle: str, nom: str, qte: u64, donne: [bool; 5], lent: f64, banni: bool, fixe: bool, mini: u64, de_base: bool, basique: bool, types: [bool; 5] }
 
 /// Cartes qui se servent d'un de ces types.
 @derive(Copy)
@@ -130,17 +132,30 @@ priv fn limiter(mut d: [bool; 5], cherche: mtg.terrain.Cherche, t: [[bool; 5]; 2
 
 priv fn est_basique(c: mtg.carte.Carte) -> bool { c.types.starts_with("Basic") }
 
+/// Terrains de base voulus par couleur : plus quand beaucoup de cartes en cherchent (Cultivate, Kodama's Reach).
+priv fn plancher(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> u64 {
+    let n: u64 = 0
+    for p in d.cartes { if mtg.terrain.cherche_base(c.cartes[p.carte]) { n += p.qte } }
+    let identite = ""
+    for i in d.commandants { identite.push(c.cartes[i].identite) }
+    let couleurs: u64 = 0
+    for w in mtg.analyse.COULEURS { if identite.contains(w) { couleurs += 1 } }
+    if couleurs == 0 { return PLANCHER }
+    std.num.max(PLANCHER, (n * BASES_POUR_DEUX + 2 * couleurs - 1) / (2 * couleurs))
+}
+
 /// Terrains du deck, avec ce qui les retient.
 priv fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<Terrain> {
     let out: Vec<Terrain> = []
     let rang: Map<str, u64> = Map.new()
+    let base = plancher(c, d)
     for p in d.cartes {
         let x: view mtg.carte.Carte = c.cartes[p.carte]
         if !x.est_terrain() { continue }
         let cle = mtg.catalogue.cle(x.nom)
         if rang.lookup(cle) is .Some(i) { out[i].qte += p.qte; continue }
         let f = mtg.terrain.lire(x)
-        let mini = if est_basique(x) { k.planchers.lookup(cle) ?? PLANCHER } else { 0 }
+        let mini = if est_basique(x) { k.planchers.lookup(cle) ?? base } else { 0 }
         let famille = !k.famille.is_empty() && x.types.contains(k.famille)
         // un terrain au mana réservé garde les couleurs annoncées : il reste dans le deck
         let couleurs = donne(if f.couleurs.is_empty() { x.couleurs() } else { f.couleurs.clone() })
@@ -151,7 +166,7 @@ priv fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, k: Contraintes,
             donne: couleurs,
             lent: lenteur(f.entree), banni: k.bannis.contains(cle),
             fixe: k.gardes.contains(cle) || famille || (!f.simple && !k.liberes.contains(cle)), mini,
-            de_base: f.cherche == .DeBase, types: mtg.terrain.types(x),
+            de_base: f.cherche == .DeBase, basique: est_basique(x), types: mtg.terrain.types(x),
         })
     }
     out
@@ -185,7 +200,7 @@ priv fn proposables(tous: Vec<mtg.carte.Carte>, identite: str, k: Contraintes, t
         // jamais classé : après tous les autres
         retenus.push((x.rang ?? std.i64.MAX, Terrain {
             cle, nom: x.nom.clone(), qte: if base { 999 } else { 1 }, donne: d, lent: lenteur(f.entree),
-            banni: false, fixe: false, mini: 0, de_base: f.cherche == .DeBase,
+            banni: false, fixe: false, mini: 0, de_base: f.cherche == .DeBase, basique: base,
             types: mtg.terrain.types(x),
         }))
     }
@@ -314,16 +329,21 @@ priv fn nombre(
     let sorts: Vec<Sort> = []
     for i in d.commandants { sorts.push(sort(c.cartes[i], POIDS_COMMANDANT, taille, max)) }
     for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, max)) } }
-    let rien = Terrain { cle: "", nom: "", qte: 0, donne: [false; 5], lent: 0.0, banni: false, fixe: true, mini: 0, de_base: false, types: [false; 5] }
+    let rien = Terrain { cle: "", nom: "", qte: 0, donne: [false; 5], lent: 0.0, banni: false, fixe: true, mini: 0, de_base: false, basique: false, types: [false; 5] }
     let sources = r.sources_apres
     let chercheurs: u64 = 0
     for t in deck { if t.de_base { chercheurs += t.qte } }
+    let base = plancher(c, d)
     for _ in r.terrains..r.conseilles {
+        // les terrains de base d'abord, tant qu'une couleur est sous son plancher
+        let bas = false
+        for b in offre { if b.qte > 0 && sous_plancher(deck, b, k, base) { bas = true } }
         let choix: Option<u64> = .None
         let meilleur = 0.0
         for j in 0..offre.len() {
             let b: view Terrain = offre[j]
             if b.qte == 0 || present(deck, b) || (b.de_base && (chercheurs + 1) * BASES_PAR_CHERCHEUR > bases) { continue }
+            if bas && !sous_plancher(deck, b, k, base) { continue }
             let note = chance(sorts, echanger(sources, rien, b)) - b.lent * COUT_ENGAGE + service(demandes, b)
             for w in 0..5u64 { if b.donne[w] { note += BONUS_COULEUR } }
             if choix is .None || note > meilleur { choix = .Some(j); meilleur = note }
@@ -354,6 +374,9 @@ priv fn nombre(
     }
 }
 
+/// Terrains que les propositions ajoutent, moins ceux qu'elles retirent.
+pub fn Resultat.solde(r: Resultat) -> i64 { r.ajouts.len().to_i64() - r.retraits.len().to_i64() }
+
 /// Valeur des types d'un terrain pour les cartes qui s'en servent.
 priv fn service(demandes: Vec<Demande>, t: Terrain) -> f64 {
     let total: f64 = 0.0
@@ -375,7 +398,7 @@ priv fn ajouter(mut deck: Vec<Terrain>, b: Terrain) {
     for t in mut deck { if t.cle == b.cle { t.qte += 1; return } }
     deck.push(Terrain {
         cle: b.cle.clone(), nom: b.nom.clone(), qte: 1, donne: b.donne, lent: b.lent, banni: false, fixe: true, mini: 0,
-        de_base: b.de_base, types: b.types,
+        de_base: b.de_base, basique: b.basique, types: b.types,
     })
 }
 
@@ -393,6 +416,18 @@ priv fn points(x: f64) -> str {
     let n = (x.abs() * 1000.0).round().to_u64()
     let signe = if x < 0.0 && n > 0 { "-" } else { "" }
     "$signe${n / 10},${n % 10}"
+}
+
+/// Terrain de base dont le deck joue moins d'exemplaires que voulu, enneigés ou non. Wastes, sans type, n'a pas de plancher.
+priv fn sous_plancher(deck: Vec<Terrain>, b: Terrain, k: Contraintes, base: u64) -> bool {
+    if !b.basique { return false }
+    for w in 0..5u64 {
+        if !b.types[w] { continue }
+        let n: u64 = 0
+        for t in deck { if t.basique && t.types[w] { n += t.qte } }
+        return n < (k.planchers.lookup(mtg.catalogue.cle(mtg.terrain.TYPES[w])) ?? base)
+    }
+    false
 }
 
 /// Exemplaires réunis : `Command Tower ; 3 Forest`.

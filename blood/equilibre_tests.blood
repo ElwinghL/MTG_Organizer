@@ -128,3 +128,40 @@ test "limites d'un deck : fonction ignorée, coût des ajouts, bracket" {
         assert classer(c, d, offre, .None, Preferences { limites: l, bannies: [], coeur: [], types: [], themes: [] }).len() == n
     }
 }
+
+/// Deck de `liste`, avec dix ours différents et une carte qui cherche une plaine, jusqu'à sa taille.
+fn taille(liste: str, terrains: i64, coeur: Vec<str>) -> Resultat {
+    let offre = cartes()
+    for i in 0..10u64 { offre.push(carte("Ours $i", "Creature", "G", "", .Some(1000 + i.to_i64()))) }
+    offre.push(carte("Tithe", "Instant", "G", "Search your library for a basic Plains card, then shuffle.", .Some(5)))
+    let c = mtg.catalogue.Catalogue.new(offre.clone())
+    let l = mtg.deck.lire(liste)
+    let d = mtg.analyse.relier(c, l, ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    // toutes les fonctions ignorées : seule la taille joue
+    let limites = sans_limite()
+    limites.ignorees = [true; 4]
+    ajuster(c, d, offre, Preferences { limites, bannies: [], coeur: coeur.clone(), types: [], themes: [] }, terrains)
+}
+
+test "deck trop court : de quoi le compléter, sans compter les terrains proposés à part" {
+    let r = taille("38 Forest\n55 Ours\n", 2, [])
+    // 99 - 93 - 2
+    assert r.complements.len() == 4 && r.surplus.is_empty()
+    for a in r.complements { assert a.nom != "Ours" }
+    assert r.texte().contains("Pour compléter le deck (4)")
+}
+
+test "deck trop long : les moins jouées d'abord, jamais le coeur" {
+    let r = taille("38 Forest\n59 Ours\n1 Ours 3\n1 Ours 7\n1 Ours 9\n", 1, ["ours 9"])
+    assert r.complements.is_empty() && r.surplus.len() == 2
+    for a in r.surplus { assert a.nom != "Ours 9" }
+    assert r.surplus[0].nom == "Ours" && r.surplus[1].nom == "Ours 7"
+}
+
+test "carte qui cherche un terrain de base absent : à retirer d'abord, sauf le coeur" {
+    let r = taille("38 Forest\n60 Ours\n1 Tithe\n", 0, [])
+    assert r.mortes.len() == 1 && r.mortes[0].nom == "Tithe"
+    // sa place est rendue
+    assert r.complements.len() == 1 && r.complements[0].nom != "Tithe"
+    assert taille("38 Forest\n60 Ours\n1 Tithe\n", 0, ["tithe"]).mortes.is_empty()
+}

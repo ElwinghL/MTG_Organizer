@@ -64,3 +64,13 @@ sans carte essentielle. Elle remplace ici la liste réelle ; avant la tranche 12
 
 - Les listes réelles jouent souvent plus de terrains (3 decks sur 7 en ont au moins 5 de plus que le deck généré).
 - Sans but, le deck ne contient que les cartes les plus jouées : 8 sorts communs seulement pour Codie.
+
+## Nombre de terrains conseillé : deux écarts avec l'ancien projet
+
+| Deck | Blood | Ancien projet | Pourquoi |
+|---|---|---|---|
+| Karador | 35 | 38 | L'ancien projet part de la valeur de mana moyenne (2,76). Blood lit la courbe : 28 sorts à 0, 1 ou 2 manas. |
+| Chat Plot de Paille | 40 | 38 | L'ancien projet retire 0,28 terrain par sort de rampe ou de pioche à 3 manas ou moins (16 ici). Blood ne le fait pas. |
+
+Formule de l'ancien projet, pour 99 cartes : 31,42 + 3,13 x valeur de mana moyenne - 0,28 x sorts de rampe ou de pioche
+bon marché, entre 30 et 40. Aucun changement dans Blood ici.

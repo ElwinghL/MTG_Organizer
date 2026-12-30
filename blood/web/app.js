@@ -526,6 +526,9 @@ function vuePropositions(k) {
   a.querySelector(".ajouts").append(
     ...k.fonctions.flatMap((f) => propositions(`Ajouts possibles : ${f.nom}`, f.ajouts, "ajouts")),
     ...propositions("Retraits possibles : fonctions en excès", k.retraits, "retraits"),
+    ...propositions("Retraits possibles : cherchent un terrain de base que le deck n'a presque pas", k.mortes, "retraits"),
+    ...propositions("Pour compléter le deck, une fois les autres propositions suivies", k.complements, "ajouts"),
+    ...propositions("Pour faire de la place, une fois les autres propositions suivies", k.surplus, "retraits"),
   );
 
   const changees = k.changements.filter((h) => !pareille(h)).length;

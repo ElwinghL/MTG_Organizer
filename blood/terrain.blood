@@ -54,6 +54,24 @@ pub fn types(c: mtg.carte.Carte) -> [bool; 5] {
 /// destruction, traversée (Swampwalk vise les terrains adverses), ou terrain de base exigé (les triomes n'y servent pas).
 priv const SANS_DEMANDE: [str; 6] = ["walk", "Each land is", "reate ", "estroy ", "basic ", "in addition to"]
 
+/// Terrains de base que la carte cherche par leur type (« a basic Plains card »), un seul suffit ; aucun pour « basic
+/// land », que tout terrain de base satisfait.
+pub fn bases_cherchees(c: mtg.carte.Carte) -> [bool; 5] {
+    let out: [bool; 5] = [false; 5]
+    if !cherche_base(c) { return out }
+    let parts = c.texte.split("basic ")
+    for i in 1..parts.len() {
+        // jusqu'au nom « card » : « Swamp, Mountain, or Forest card »
+        let bouts = parts[i].split(" card")
+        if bouts.len() < 2 || bouts[0].starts_with("land") { continue }
+        for w in 0..5u64 { if bouts[0].contains(TYPES[w]) { out[w] = true } }
+    }
+    out
+}
+
+/// Sort ou permanent, terrains à part, qui cherche un terrain de base.
+pub fn cherche_base(c: mtg.carte.Carte) -> bool { !c.est_terrain() && c.texte.contains("earch your library") && c.texte.contains("basic ") }
+
 /// Types de terrain dont la carte se sert, un seul suffit : Farseek, fetchs, check lands, domaine.
 pub fn demandes(c: mtg.carte.Carte) -> [bool; 5] {
     let out: [bool; 5] = [false; 5]

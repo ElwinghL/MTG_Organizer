@@ -234,6 +234,7 @@ async function essayer(adresse, p) {
 
   await clic("#fenetre form[method=dialog] button");
   await voir("nombre de terrains conseillé, avec de quoi l'atteindre", `/^\\d+ terrains, \\d+ conseillés/.test(document.querySelector(".nombre").textContent) && document.querySelectorAll(".manque .prendre").length > 0`);
+  await voir("deck trop court : de quoi le compléter", `[...document.querySelectorAll("h4")].some((x) => x.textContent.startsWith("Pour compléter le deck") && x.parentElement.querySelector(".prendre input"))`);
   await voir("rien de coché : bouton inactif", `document.querySelector(".appliquer button").disabled && ${present(".compte", "Rien de coché")}`);
   await clic(".ajouts .prendre input");
   await voir("effet annoncé", `!document.querySelector(".appliquer button").disabled && ${present(".compte", "1 coché ; le deck aura 14 cartes, au lieu de 100")}`);
