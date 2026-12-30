@@ -43,7 +43,7 @@ pub fn relier(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, commandants: Vec<st
     d
 }
 
-priv fn combinaisons(n: u64, k: u64) -> f64 {
+pub fn combinaisons(n: u64, k: u64) -> f64 {
     if k > n { return 0.0 }
     let r: f64 = 1.0
     for i in 0..k { r = r * (n - i).to_f64() / (i + 1).to_f64() }

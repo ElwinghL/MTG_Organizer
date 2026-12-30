@@ -16,9 +16,11 @@ pub struct Choix { pub sorts: Vec<Pris>, pub imposes: Vec<str>, pub bases: Vec<(
 
 /// Sorts au plus par valeur de mana, 7 et plus ensemble : à peu près le plus haut de 7 decks réels.
 priv const COURBE: [u64; 8] = [2, 11, 18, 19, 16, 11, 5, 4]
-/// Chance moyenne voulue d'avoir ses terrains au tour du sort. Mesuré le 2026-12-30 : 7 decks réels vont de 0,73 à 0,87
-/// (37 à 42 terrains) ; 0,78 leur donnerait de 35 à 40 terrains.
-priv const TERRAINS_A_TEMPS: f64 = 0.78
+/// Chance moyenne voulue d'avoir de quoi lancer un sort à son tour, ramp compris. Ajustée le 2026-12-30 sur le conseil de
+/// l'ancien projet pour 7 decks réels (écart le plus petit, 9 terrains en tout) ; Whtz, laissé hors de l'ajustement, y tombe juste.
+priv const TERRAINS_A_TEMPS: f64 = 0.87
+/// Ramp compté pour lancer un sort plus cher : au-delà, il arrive trop tard pour avancer d'un tour.
+priv const ACCELERATION: u64 = 3
 /// Au-delà, on n'attend plus un terrain par tour.
 priv const TERRAINS_MAX: u64 = 5
 /// Part d'un deck tribal pour les cartes « type de créature au choix », comparée à celle d'un but.
@@ -36,7 +38,7 @@ struct Candidate { nom: str, cle: str, rang: f64, tranche: u64, fonctions: [bool
     /// Buts servis, et un de plus si le commandant demande ce genre de carte.
     liens: u64 }
 
-struct Etat { compte: [u64; 4], courbe: [u64; 8], servis: Map<str, u64>, changelins: u64, dans: Map<str, bool>, valeurs: Vec<u64> }
+struct Etat { compte: [u64; 4], courbe: [u64; 8], servis: Map<str, u64>, changelins: u64, dans: Map<str, bool>, valeurs: Vec<u64>, ramp: Vec<u64> }
 
 /// Ligne qui permet un second commandant : « Partner », « Partner with X », « Friends forever »... ; vide sinon.
 priv fn alliance(c: mtg.carte.Carte) -> str {
@@ -90,7 +92,7 @@ pub fn choisir(
     taille: u64, couleurs: str, nombre: Option<u64>,
 ) -> Choix fails { Refus } {
     let out = Choix { sorts: [], imposes: [], bases: [] }
-    let e = Etat { compte: [0; 4], courbe: [0; 8], servis: Map.new(), changelins: 0, dans: Map.new(), valeurs: [] }
+    let e = Etat { compte: [0; 4], courbe: [0; 8], servis: Map.new(), changelins: 0, dans: Map.new(), valeurs: [], ramp: [] }
     let droits = mtg.regle.droits(commandants, imposees)
     let reste = couleurs.clone()
     for w in mtg.analyse.COULEURS {
@@ -126,8 +128,7 @@ pub fn choisir(
     }
     // le nom départage : l'ordre des cartes dans la base ne change rien
     libres.sort_by { a, b => if a.rang < b.rang { .Less } else if a.rang > b.rang { .Greater } else { a.nom.cmp(b.nom) } }
-    let chances = tables(taille)
-    while out.sorts.len() + std.num.max(nombre ?? terrains(chances, e.valeurs), out.imposes.len()) < taille {
+    while out.sorts.len() + std.num.max(nombre ?? terrains(taille, e.valeurs, e.ramp), out.imposes.len()) < taille {
         let .Some((i, motif)) = suivante(e, libres, p) else {
             fail Refus { raison: "Pas assez de cartes possibles : ${out.sorts.len()} sorts trouvés." }
         }
@@ -195,6 +196,7 @@ priv fn prendre(mut e: Etat, mut out: Choix, x: Candidate, motif: str) {
     e.courbe[x.tranche] += 1
     if x.changelin { e.changelins += 1 }
     e.valeurs.push(x.tranche)
+    if x.fonctions[0] { e.ramp.push(x.tranche) }
     for t in x.themes { e.servis.insert(t.clone(), (e.servis.lookup(t) ?? 0) + 1) }
     out.sorts.push(Pris { nom: x.nom.clone(), motif: motif.clone() })
 }
@@ -271,35 +273,52 @@ priv fn du_theme(e: Etat, possibles: Vec<u64>, libres: Vec<Candidate>, p: mtg.eq
     .None
 }
 
-/// `[v][n]` : chance d'avoir les terrains d'un sort de valeur `v` à son tour, avec `n` terrains.
-priv fn tables(taille: u64) -> Vec<Vec<f64>> {
-    let out: Vec<Vec<f64>> = []
-    for v in 0..8u64 {
-        let t: Vec<f64> = []
-        let tour = std.num.max(v, 1)
-        for n in 0..=taille { t.push(mtg.analyse.au_moins(taille, n, 7 + tour, std.num.clamp(v, 1, TERRAINS_MAX))) }
-        out.push(t)
+/// Chance d'avoir à son tour de quoi lancer un sort de valeur `v` avec `n` terrains dans `taille` cartes : ses terrains, ou
+/// au moins deux terrains et, pour le reste, deux de ses `r` accélérateurs au plus.
+priv fn a_temps(taille: u64, n: u64, r: u64, v: u64) -> f64 requires n <= taille {
+    let voulus = std.num.clamp(v, 1, TERRAINS_MAX)
+    let vues = std.num.min(7 + std.num.max(v, 1), taille)
+    let bas = std.num.max(if voulus > 2 { voulus - 2 } else { 0 }, std.num.min(voulus, 2))
+    let aides = std.num.min(r, taille - n)
+    let autres = taille - n - aides
+    let total: f64 = 0.0
+    for l in bas..=vues {
+        let reste = vues - l
+        let terres = mtg.analyse.combinaisons(n, l)
+        if l >= voulus { total += terres * mtg.analyse.combinaisons(taille - n, reste); continue }
+        for k in voulus - l..=reste { total += terres * mtg.analyse.combinaisons(aides, k) * mtg.analyse.combinaisons(autres, reste - k) }
     }
-    out
+    total / mtg.analyse.combinaisons(taille, vues)
 }
 
-/// Plus petit nombre de terrains qui donne assez souvent les terrains à temps.
-priv fn terrains(chances: Vec<Vec<f64>>, valeurs: Vec<u64>) -> u64 {
+/// Plus petit nombre de terrains qui donne assez souvent de quoi lancer les sorts à temps ; `ramp` : valeurs des sorts de ramp.
+priv fn terrains(taille: u64, valeurs: Vec<u64>, ramp: Vec<u64>) -> u64 {
     if valeurs.is_empty() { return 0 }
-    for n in 0..chances[0].len() {
+    let parts: [u64; 8] = [0; 8]
+    for v in valeurs { parts[v] += 1 }
+    // un accélérateur ne sert qu'aux sorts plus chers que lui
+    let aides: [u64; 8] = [0; 8]
+    for v in 0..8u64 { for a in ramp { if a <= ACCELERATION && a < v { aides[v] += 1 } } }
+    for n in 0..=taille {
         let total = 0.0
-        for v in valeurs { total += chances[v][n] }
+        for v in 0..8u64 { if parts[v] > 0 { total += parts[v].to_f64() * a_temps(taille, n, aides[v], v) } }
         if total >= TERRAINS_A_TEMPS * valeurs.len().to_f64() { return n }
     }
-    chances[0].len() - 1
+    taille
 }
 
-/// Nombre de terrains conseillé pour ces sorts dans un deck de `taille` cartes sans les commandants.
-pub fn conseilles(valeurs: Vec<f64>, taille: u64) -> u64 {
+/// Nombre de terrains conseillé pour ces sorts dans un deck de `taille` cartes sans les commandants ; `ramp` : valeurs de
+/// mana de ses sorts de ramp.
+pub fn conseilles_ramp(valeurs: Vec<f64>, ramp: Vec<f64>, taille: u64) -> u64 {
     let tranches: Vec<u64> = []
     for v in valeurs { tranches.push(std.num.min(v.to_u64(), 7)) }
-    terrains(tables(taille), tranches)
+    let aides: Vec<u64> = []
+    for v in ramp { aides.push(std.num.min(v.to_u64(), 7)) }
+    terrains(taille, tranches, aides)
 }
+
+/// En attendant que terrains.blood donne son ramp.
+pub fn conseilles(valeurs: Vec<f64>, taille: u64) -> u64 { conseilles_ramp(valeurs, [], taille) }
 
 /// Terrains de base selon les symboles des coûts ; les restes vont aux plus grandes fractions, puis dans l'ordre WUBRG.
 priv fn repartir(symboles: [u64; 5], identite: str, n: u64) -> Vec<(str, u64)> {

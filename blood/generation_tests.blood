@@ -243,3 +243,29 @@ test "couleurs ouvertes : cartes permises proposées, type du commandant d'abord
     assert y.sorts.len() == 64
     assert y.bases.len() == 1 && y.bases[0].0 == "Island"
 }
+
+fn proche(a: f64, b: f64) -> bool { (a - b).abs() < 1e-9 }
+
+fn ramp(v: f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for _ in 0..10u64 { out.push(v) }
+    out
+}
+
+test "chance à temps : sans ramp, celle des terrains seuls ; avec, celle du modèle mesuré (tmp calib2.py)" {
+    assert proche(a_temps(99, 35, 0, 4), mtg.analyse.au_moins(99, 35, 11, 4)) && proche(a_temps(99, 35, 0, 4), 0.5922186126821161)
+    assert proche(a_temps(99, 35, 10, 4), 0.8238012081144819) && proche(a_temps(99, 38, 8, 5), 0.7364159385611396)
+    assert proche(a_temps(99, 35, 10, 1), 0.974146360615552)
+}
+
+test "terrains conseillés : seul le ramp à 3 manas ou moins et moins cher que le sort en enlève" {
+    let sorts: Vec<f64> = []
+    for v in [2.0f64, 3.0, 4.0] { for _ in 0..20u64 { sorts.push(v) } }
+    assert conseilles_ramp(sorts, [], 99) == 43 && conseilles(sorts, 99) == 43
+    assert conseilles_ramp(sorts, ramp(2.0), 99) == 36 && conseilles_ramp(sorts, ramp(1.0), 99) == 36
+    assert conseilles_ramp(sorts, ramp(4.0), 99) == 43
+    let deux: Vec<f64> = []
+    for _ in 0..60u64 { deux.push(2.0) }
+    assert conseilles_ramp(deux, ramp(2.0), 99) == 34 && conseilles_ramp(deux, [], 99) == 34
+    assert conseilles_ramp([], ramp(1.0), 99) == 0
+}
