@@ -195,8 +195,6 @@ def make_server(port, oracle, alias, find, aides):
     # config/decks.json est relu puis réécrit en entier à chaque changement : deux requêtes à la fois perdraient
     # l'une des deux fiches
     verrou = threading.Lock()
-    # shortcut: une seule session d'ajout gardée (le dernier deck ouvert) : contexte_synergie règle des globales de
-    # synergie (syn.TRIBAL) ; deux decks à la fois demanderaient de les rendre propres à chaque session
     ajout = {"cle": None, "session": None}
     verrou_ajout = threading.Lock()
     actions = Actions()

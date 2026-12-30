@@ -306,7 +306,12 @@ HIST_WEIGHT = 3.0
 HIST_FACTOR = 2.0
 
 
-def suggest_synergy(spells, cmds, oracle, f, themes, impulse_draw=False, plan=(), traits=None, hist=None):
+def tribal_types(opts):
+    """Types tribaux déclarés (--tribal), en minuscules : ceux du profil de synergie."""
+    return [t.strip().lower() for t in opts.tribal if t.strip()]
+
+
+def suggest_synergy(spells, cmds, oracle, f, themes, impulse_draw=False, plan=(), traits=None, hist=None, tribal=()):
     """« Cartes qui synergisent » : les SYNERGY_SHOWN cartes hors deck les plus liées au deck (synergie.relevance, dans
     les deux sens), classées par synergie puis rang EDHREC ; une carte maison (custom/), sans rang, y a sa place.
     spells : [(quantité, carte)] du deck, terrains compris (ignorés). f : FiltreAjouts. themes : motifs des catégories ; plan : thèmes
@@ -317,7 +322,7 @@ def suggest_synergy(spells, cmds, oracle, f, themes, impulse_draw=False, plan=()
     # l'appelant (l'atelier, étape d) le vide quand l'un des deux change. Le nom Oracle comme clé garderait des traits
     # périmés après une mise à jour du bulk.
     traits = {} if traits is None else traits
-    prof = syn.profile([(c, q) for q, c in spells if not is_land_card(c)], cmds)
+    prof = syn.profile([(c, q) for q, c in spells if not is_land_card(c)], cmds, tribal)
     pool, seen = [], set()
     for c in oracle.values():
         if id(c) in seen or not _addable(c, f):
@@ -584,10 +589,11 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None, hist=N
     )
     adds = suggest_adds(b, oracle, f, themes, opts.favoriser_type, free, impulse, hist)
     syn.load_creature_types(oracle)
-    syn.TRIBAL[:] = [t.strip().lower() for t in opts.tribal if t.strip()]
     # thèmes sans le tribal : la synergie a déjà son signal de type (sinon compté deux fois)
     plan = theme_patterns(argparse.Namespace(**{**vars(opts), "tribal": []}))
-    synergy = suggest_synergy(deck + homemade, cmds, oracle, f, themes, impulse, plan, hist=hist)
+    synergy = suggest_synergy(
+        deck + homemade, cmds, oracle, f, themes, impulse, plan, hist=hist, tribal=tribal_types(opts)
+    )
     # une carte n'est que dans une des deux listes : la synergie d'abord
     adds = synergy + [a for a in adds if a["name"] not in {x["name"] for x in synergy}]
     cuts = [

@@ -407,7 +407,6 @@ def contexte_synergie(opts, cmds, oracle, prefs, stem):
     """Ce que l'ajout de cartes garde d'une carte ajoutée à l'autre pour la synergie (equilibrage.suggest_synergy) :
     opts : options de l'équilibrage (equilibrage.parser) tirées de la fiche ; prefs : choix de cartes (bannis)."""
     syn.load_creature_types(oracle)
-    syn.TRIBAL[:] = [t.strip().lower() for t in opts.tribal if t.strip()]
     banned = prefs["suggestions_bannies"].get(stem, []) + prefs["suggestions_bannies_partout"]
     return {
         "cmds": cmds,
@@ -420,6 +419,7 @@ def contexte_synergie(opts, cmds, oracle, prefs, stem):
         # thèmes sans le tribal : la synergie a déjà son signal de type (comme l'équilibrage)
         "plan": eq.theme_patterns(argparse.Namespace(**{**vars(opts), "tribal": []})),
         "traits": {},
+        "tribal": eq.tribal_types(opts),
         "impulse": any(eq.EXILE_DECK_RE.search(m["text"]) for m in cmds),
     }
 
@@ -430,7 +430,15 @@ def synergie(ctx, cartes):
     colors = rs.mana_colors(ctx["cmds"], [c for _, c in cartes])
     f = eq.FiltreAjouts(keys, ctx["identity"], ctx["banned"], ctx["cmc"], ctx["rule"], colors)
     return eq.suggest_synergy(
-        cartes, ctx["cmds"], ctx["oracle"], f, ctx["themes"], ctx["impulse"], ctx["plan"], ctx["traits"]
+        cartes,
+        ctx["cmds"],
+        ctx["oracle"],
+        f,
+        ctx["themes"],
+        ctx["impulse"],
+        ctx["plan"],
+        ctx["traits"],
+        tribal=ctx["tribal"],
     )
 
 

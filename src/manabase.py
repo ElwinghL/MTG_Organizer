@@ -92,7 +92,7 @@ from erreurs import EntreeInvalideError
 from ordre import Ordre
 from scryfall_bulk import LINE_RE
 from styles import LANDFALL_RE, LIFEGAIN_RE, LIFELOSS_RE
-from synergie import CREATURE_TYPES, TRIBAL, cited_creature_types, creature_words, profile, relevance
+from synergie import CREATURE_TYPES, cited_creature_types, creature_words, profile, relevance
 from synergie import strip_reminder as _strip_reminder
 
 # ---------------------------------------------------------------------------
@@ -664,6 +664,8 @@ def family_of(c):
 
 
 KEYWORDS = []  # types / mots-clés non tribaux du deck (option --mot-cle)
+# types tribaux du deck en minuscules (--tribal), plus ceux que le deck soutient (run) : passés au profil de synergie
+TRIBAL = []
 
 
 def keyword_hit(c):
@@ -1470,7 +1472,7 @@ def utility_lands(cards, skip, legal, ctx, basic_counts=None):
     ne répond dans le deck. Renvoie [(nom, raison · ce qui répond dans le deck)],
     du plus pertinent pour ce deck au moins pertinent (synergie.relevance), puis par rang EDHREC."""
     out, seen = [], set()
-    prof = profile(ctx["spells"], ctx["cmds"])
+    prof = profile(ctx["spells"], ctx["cmds"], TRIBAL)
     for c in cards.values():
         if id(c) in seen:
             continue

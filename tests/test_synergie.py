@@ -22,57 +22,68 @@ def ours(i):
 
 class AvecTypes(unittest.TestCase):
     def setUp(self):
-        self._types, self._tribal = set(syn.CREATURE_TYPES), list(syn.TRIBAL)
+        self._types = set(syn.CREATURE_TYPES)
         syn.CREATURE_TYPES.clear()
         syn.CREATURE_TYPES.update({"Bear", "Cat"})
-        syn.TRIBAL[:] = ["bear"]
+        self.tribal = ["bear"]
 
     def tearDown(self):
         syn.CREATURE_TYPES.clear()
         syn.CREATURE_TYPES.update(self._types)
-        syn.TRIBAL[:] = self._tribal
+
+    def profile(self, spells, cmds=()):
+        return syn.profile(spells, cmds, self.tribal)
 
 
 class Pertinence(AvecTypes):
     def test_deux_sens_pour_les_sorts(self):
         # une Bear sans texte : rien ne la demande dans son texte, mais le deck (tribal, marqueurs) la veut
-        prof = syn.profile([(ours(i), 1) for i in range(10)])
+        prof = self.profile([(ours(i), 1) for i in range(10)])
         nue = carte("Ourson", "Creature — Bear", "", "G")
         self.assertEqual(syn.relevance(nue, prof)[1], [])
         score, why = syn.relevance(nue, prof, two_way=True)
         self.assertIn("bear", why)
         self.assertIn("créatures", why)
 
+    def test_tribal_propre_a_chaque_profil(self):
+        # deux sessions d'ajout ouvertes (atelier web) : le tribal de l'une ne doit rien changer pour l'autre
+        nue = carte("Ourson", "Creature — Bear", "", "G")
+        deck = [(ours(i), 1) for i in range(10)]
+        ayula, autre = syn.profile(deck, (), ["bear"]), syn.profile(deck, (), [])
+        self.assertIn("bear", syn.relevance(nue, ayula, two_way=True)[1])
+        self.assertNotIn("bear", syn.relevance(nue, autre, two_way=True)[1])
+        self.assertIn("bear", syn.relevance(nue, ayula, two_way=True)[1])
+
     def test_commandant_changelin_ne_fait_pas_de_chaque_type_un_theme(self):
         # Chat Plot de Paille, changelin : une carte qui nomme les Walls ne lui répond pas
         syn.CREATURE_TYPES.add("Wall")
         chef = carte("Chef Changelin", "Legendary Creature — Shapeshifter Bear Cat Wall", "Changeling", "G")
-        prof = syn.profile([(ours(i), 1) for i in range(10)], [chef])
+        prof = self.profile([(ours(i), 1) for i in range(10)], [chef])
         mur = carte("Mur", "Enchantment", "Walls you control get +1/+1.", "G")
         self.assertNotIn("Wall", syn.relevance(mur, prof)[1])
 
     def test_type_cite_par_une_seule_carte_pas_un_theme(self):
-        syn.TRIBAL[:] = []
+        self.tribal = []
         syn.CREATURE_TYPES.add("Human")
         cite = carte("Cite", "Creature — Bear", "Other Humans you control get +1/+1.", "G")
         humain = carte("Humain", "Creature — Human", "", "G")
         humains = [(dict(humain, name=f"Humain {i}"), 1) for i in range(2)]  # au-dessus de TYPE_SHARE
-        un = syn.profile([(cite, 1)] + humains + [(ours(i), 1) for i in range(7)])
-        deux = syn.profile([(cite, 1), (dict(cite, name="Cite Bis"), 1)] + humains + [(ours(i), 1) for i in range(6)])
+        un = self.profile([(cite, 1)] + humains + [(ours(i), 1) for i in range(7)])
+        deux = self.profile([(cite, 1), (dict(cite, name="Cite Bis"), 1)] + humains + [(ours(i), 1) for i in range(6)])
         self.assertNotIn("human", syn.relevance(humain, un, two_way=True)[1])
         self.assertIn("human", syn.relevance(humain, deux, two_way=True)[1])
 
     def test_type_non_declare_compte_selon_sa_part_hors_commandant(self):
         # Kraum + Tymna : Tymna, Human comptée CMD_WEIGHT fois, faisait des Humains un type du deck
-        syn.TRIBAL[:] = []
+        self.tribal = []
         syn.CREATURE_TYPES.add("Human")
         chef = carte("Chef Humain", "Legendary Creature — Human", "", "W")
         renfort = carte("Renfort", "Sorcery", "Create two 1/1 white Human creature tokens.", "W")
         humain = carte("Humain", "Creature — Human", "", "W")
-        seul = syn.profile([(ours(i), 1) for i in range(10)], [chef])
+        seul = self.profile([(ours(i), 1) for i in range(10)], [chef])
         self.assertNotIn("Human", syn.relevance(renfort, seul, two_way=True)[1])
         humains = [(dict(humain, name=f"Humain {i}"), 1) for i in range(2)]  # 2 / 15 (chef compris) : au-dessus
-        avec = syn.profile(humains + [(ours(i), 1) for i in range(8)], [chef])
+        avec = self.profile(humains + [(ours(i), 1) for i in range(8)], [chef])
         self.assertIn("Human", syn.relevance(renfort, avec, two_way=True)[1])
         self.assertIn("Human", syn.relevance(renfort, seul)[1])  # terrains de la manabase : inchangé
 
@@ -90,16 +101,16 @@ class Pertinence(AvecTypes):
             "G",
         )
         cout = carte("Chef Coût", "Legendary Creature — Bear", "Remove a +1/+1 counter from it: Draw a card.", "G")
-        why_mention = syn.relevance(marqueur, syn.profile(deck, [mention]), two_way=True)[1]
+        why_mention = syn.relevance(marqueur, self.profile(deck, [mention]), two_way=True)[1]
         self.assertIn("marqueurs +1/+1", why_mention)
         for chef in (declencheur, cout):
             self.assertIn(
-                "marqueurs +1/+1 (commandant)", syn.relevance(marqueur, syn.profile(deck, [chef]), two_way=True)[1]
+                "marqueurs +1/+1 (commandant)", syn.relevance(marqueur, self.profile(deck, [chef]), two_way=True)[1]
             )
 
     def test_type_tribal_declare_devant_les_signaux_cumules(self):
         # Ayula (--tribal Bear) : un Ours sans texte passait derrière une carte qui cumule thème et signaux
-        prof = syn.profile([(ours(i), 1) for i in range(10)])
+        prof = self.profile([(ours(i), 1) for i in range(10)])
         nue = carte("Ourson", "Creature — Bear", "", "G")
         cumul = carte("Cumul", "Creature — Cat", MARQUEUR + " Creatures you control can't be blocked.", "G")
         plan = [re.compile(r"\bcounter\b", re.IGNORECASE)]
@@ -110,7 +121,7 @@ class Pertinence(AvecTypes):
 
     def test_signaux_generiques_seul_le_meilleur_compte(self):
         # Dust Elemental chez Kraum + Tymna : créatures, artefacts, éphémères, évasion additionnés
-        prof = syn.profile([(ours(i), 1) for i in range(10)])
+        prof = self.profile([(ours(i), 1) for i in range(10)])
         nue = carte("Nue", "Creature — Elemental", "", "G")
         evasive = carte("Évasive", "Creature — Elemental", "Creatures you control can't be blocked.", "G")
         score, why = syn.relevance(evasive, prof, two_way=True)
@@ -118,7 +129,7 @@ class Pertinence(AvecTypes):
         self.assertEqual(score, syn.relevance(nue, prof, two_way=True)[0])
 
     def test_theme_declare_un_seul_bonus(self):
-        prof = syn.profile([(ours(i), 1) for i in range(10)])
+        prof = self.profile([(ours(i), 1) for i in range(10)])
         devot = carte("Dévot", "Sorcery", "Draw cards equal to your devotion to green.", "G")
         plan = [re.compile(r"\bdevotion\b", re.IGNORECASE), re.compile(r"\bgreen\b", re.IGNORECASE)]
         self.assertEqual(syn.relevance(devot, prof, themes=plan)[1].count("thème du deck"), 1)
@@ -132,7 +143,12 @@ class CartesQuiSynergisent(AvecTypes):
         terrain = carte("Forest", "Basic Land — Forest", "({T}: Add {G}.)", "G", edhrec=1)
         deck = [(1, ours(i)) for i in range(10)]
         out = eq.suggest_synergy(
-            deck, [], oracle_de(maison, populaire, terrain), eq.FiltreAjouts(set(), set("G"), set()), []
+            deck,
+            [],
+            oracle_de(maison, populaire, terrain),
+            eq.FiltreAjouts(set(), set("G"), set()),
+            [],
+            tribal=self.tribal,
         )
         self.assertEqual([p["name"] for p in out], ["Chat Ours"])
         self.assertIn("bear", out[0]["syn"])
@@ -144,8 +160,13 @@ class CartesQuiSynergisent(AvecTypes):
         oracle = oracle_de(maison, populaire)
         deck = [(1, ours(i)) for i in range(10)]
         traits = {}
-        premier = eq.suggest_synergy(deck, [], oracle, eq.FiltreAjouts(set(), set("G"), set()), [], traits=traits)
-        self.assertEqual(premier, eq.suggest_synergy(deck, [], oracle, eq.FiltreAjouts(set(), set("G"), set()), []))
+        premier = eq.suggest_synergy(
+            deck, [], oracle, eq.FiltreAjouts(set(), set("G"), set()), [], traits=traits, tribal=self.tribal
+        )
+        self.assertEqual(
+            premier,
+            eq.suggest_synergy(deck, [], oracle, eq.FiltreAjouts(set(), set("G"), set()), [], tribal=self.tribal),
+        )
         self.assertEqual(set(traits), {id(maison), id(populaire)})
         # traits déjà là : relus tels quels, la carte n'est pas relue (sinon Pioche n'aurait pas de thème)
         traits[id(populaire)] = dict(traits[id(populaire)], theme=True)

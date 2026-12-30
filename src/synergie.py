@@ -14,7 +14,6 @@ import styles
 from scryfall_bulk import creature_subtypes
 
 CREATURE_TYPES = set()  # types de créature de l'index (load_creature_types), sans les types de terrain
-TRIBAL = []  # types tribaux du deck en minuscules (option --tribal)
 
 
 def strip_reminder(text):
@@ -149,9 +148,9 @@ def plan_text(text):
     return "\n".join(parts)
 
 
-def profile(spells, cmds=()):
+def profile(spells, cmds=(), tribal=()):
     """Ce que le deck est et demande, pondéré par les quantités. spells : [(carte, quantité)], hors commandants
-    (cmds : liste, partenaires compris)."""
+    (cmds : liste, partenaires compris) ; tribal : types tribaux du deck en minuscules (--tribal)."""
     sp = list(spells) + [(m, CMD_WEIGHT) for m in cmds]
     n = max(1, sum(q for _, q in sp))
     citers = Counter(t for s, _ in sp for t in cited_creature_types([s]))
@@ -174,6 +173,7 @@ def profile(spells, cmds=()):
         "types": [(_types(s), q) for s, q in sp],
         "type_share": {t: k / n for t, k in shares.items()},  # part de chaque type (minuscules), commandants exclus
         "cited": {t for t, k in citers.items() if k >= MIN_CITERS},
+        "tribal": set(tribal),
     }
 
 
@@ -205,16 +205,17 @@ def relevance(c, prof, basic_counts=None, *, two_way=False, themes=()):
 def score(tr, prof, basic_counts=None, *, two_way=False):
     """relevance sur les traits d'une carte (traits) : sans regex sur la carte, rapide sur tout l'index."""
     t = tr["t"]
+    tribal = prof["tribal"]
     score, why = 0.0, []
     types = tr["words"]
     if two_way:
-        types = {x for x in types if x.lower() in TRIBAL or prof["type_share"].get(x.lower(), 0) >= TYPE_SHARE}
+        types = {x for x in types if x.lower() in tribal or prof["type_share"].get(x.lower(), 0) >= TYPE_SHARE}
     if types:
         k = sum(q for ts, q in prof["types"] if ts & types)
         if k:
             score += TYPE_WEIGHT * min(1.0, 3 * k / prof["n"])
             why.append(", ".join(sorted(types)))
-    if TRIBAL and tr["chosen"]:
+    if tribal and tr["chosen"]:
         score += TYPE_WEIGHT  # Cavern of Souls, Path of Ancestry : le type du deck tribal
         why.append("type choisi (tribal)")
     if tr["theme"]:
@@ -222,9 +223,9 @@ def score(tr, prof, basic_counts=None, *, two_way=False):
         why.append("thème du deck")
     if two_way:
         own = tr["own"]
-        if own & set(TRIBAL):
+        if own & tribal:
             score += TRIBAL_WEIGHT  # une Bear dans le deck d'Ayula (--tribal Bear)
-            why.append(", ".join(sorted(own & set(TRIBAL))))
+            why.append(", ".join(sorted(own & tribal)))
         elif cited := {x for x in own & prof["cited"] if prof["type_share"].get(x, 0) >= TYPE_SHARE}:
             # type que le deck cite sans être son tribal (Humans de Sigarda) : pèse selon les cartes de ce type
             k = sum(q for ts, q in prof["types"] if {x.lower() for x in ts} & cited)
