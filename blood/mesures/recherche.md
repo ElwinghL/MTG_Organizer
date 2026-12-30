@@ -39,3 +39,19 @@ Cartes de Scryfall du 2026-12-21, listes du 2026-12-30 ; un peu plus de 2 minute
   que beaucoup de cartes servent l'est mal (Grandmother Goby : 8 sur 42), car trop de cartes ont le même avantage.
 - Sans but enregistré (Codie, Whtz), la recherche ne montre que les cartes les plus jouées.
 - Limite : les listes ont servi à régler le poids des thèmes (tranche 8). Un deck nouveau peut donner un moins bon résultat.
+
+## Buts trop larges : essayé, rien de changé
+
+Grandmother Goby vise les Merfolks, les éphémères et les rituels. Ces deux derniers buts pèsent peu (2,0 et 1,5, contre 4,8
+pour Merfolk) : 16 % et 12 % des cartes possibles les servent, contre 4 % pour Merfolk. Deux variantes essayées hors du
+code, sur ses 35 sorts qui servent l'un de ces trois buts. Le calcul d'essai est simplifié : il laisse de côté « type de créature au choix » (Herald's
+Horn), d'où l'écart avec les 8 sur 42 du tableau plus haut. Il ne sert qu'à comparer les variantes entre elles.
+
+| Variante | Place médiane | Dans les 30 montrés |
+|---|---|---|
+| Actuelle : le mot compte dans le type ou dans le texte | 492 | 0 |
+| « instant » et « sorcery » dans le texte seulement (« whenever you cast an instant... ») | 552 | 1 |
+| Type et texte pesés à part | 509 | 0 |
+
+Aucune n'aide. Les sorts mal placés sont surtout des éphémères et des rituels peu joués (Eject, Out Cold, Last Word) :
+rien dans les buts ne les distingue des milliers d'autres. Un but plus précis dans les réglages du deck aiderait davantage.
