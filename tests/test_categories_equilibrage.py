@@ -21,6 +21,18 @@ from controleurs import config as cf
 from controleurs import deck as ctrl
 
 
+class RetraitsDuTheme(unittest.TestCase):
+    def test_carte_du_seul_theme_rangee_avec_le_coeur(self):
+        # Panharmonicon chez Ayula (--style etb) : entrée dans le thème, elle partait avant Bosco, du cœur
+        th = eq.theme_patterns(opts(style=["landfall"]))
+        texte = "Landfall — Whenever a land you control enters, gain 1 life."
+        theme = [carte(f"L{i}", "Creature — Elemental", texte, edhrec=100 + i) for i in range(13)]  # 13, plancher 12
+        coeur = [carte(f"Ours{i}", "Creature — Bear", "", edhrec=9000 + i) for i in range(31)]  # 31, plancher 30
+        deck = [(1, c) for c in theme + coeur]
+        cuts = eq.suggest_cuts(eq.bilan(deck, [], th), deck, [], th, 1)
+        self.assertEqual([c["name"] for c in cuts], ["Ours30"])  # le moins bon rang des deux, pas la carte du thème
+
+
 class Bilan(unittest.TestCase):
     def test_desactivee_sans_bornes_ni_plancher_fourchette_gardee(self):
         b = eq.bilan([], [], [], sans=["pioche", "coeur"])

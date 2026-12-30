@@ -429,11 +429,13 @@ def cut_candidates(deck, cmds, themes, keep, impulse_draw, hist):
     # une seule fonction sans fourchette (jetons...) : retirée comme une carte du cœur ; balayage asymétrique
     # après les symétriques
     # choix passés : une carte refusée pour ce deck ou des decks semblables part d'abord, une carte gardée en dernier
+    # carte du seul thème (utilitaire) : rangée avec le cœur. Un style qui fait entrer une carte dans le thème
+    # (--style etb) la rendait plus retirable que si elle n'y était pas (Panharmonicon proposé chez Ayula)
     cand.sort(
         key=lambda x: (
             (hist or {}).get(x[1]["name"].lower(), (0,))[0],
             max(1, len(x[0] - {"coeur"})),
-            "coeur" in x[0],
+            "coeur" in x[0] or x[0] == {"utilitaire"},
             _asym(x[1], x[0]),
             _worst_first(x[1]),
         )
