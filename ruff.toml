@@ -38,7 +38,6 @@ ignore = [
     "FBT002", "FBT003",                                                     # 20
     "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 144
     "SLF001",                                                               # 12
-    "TRY004", "TRY301",                                                     # 5
 ]
 
 [lint.pyflakes]
@@ -92,6 +91,12 @@ extend-ignore-names = ["L", "N", "K"]
 ]
 "src/commentaires.py" = [
     "TRY004",  # contenu invalide de config/commentaires.json : ValueError est le contrat, rattrapé par controleurs/config.py
+]
+"src/sets_config.py" = [
+    "TRY004",  # contenu invalide de config/sets_config.json : ValueError est le contrat, rattrapé par controleurs/config.py
+]
+"src/esthetique.py" = [
+    "TRY004",  # bloc « esthetique » invalide de config/sets_config.json : ValueError est le contrat (via sets_config.normalise), rattrapé par controleurs/config.py
 ]
 "src/controleurs/vault.py" = [
     "S310",    # urlopen sur l'API https de Scryfall (rulings d'une carte)
