@@ -124,7 +124,7 @@ fn envoyer(corps: str, origine: str, jeton: str) -> http.TestRes needs { http.Ap
 }
 
 /// Une demande par action, dans un ordre où chacune change quelque chose.
-const DEMANDES: [str; 18] = [
+const DEMANDES: [str; 19] = [
     r#"{"Commenter":{"deck":"Été","carte":"Ours","texte":"à tester"}}"#,
     r#"{"RetirerCommentaire":{"deck":"Été","carte":"Barrow-Downs","texte":"garder"}}"#,
     r#"{"Choisir":{"sorte":"coeur","carte":"Ours","deck":"Été","retirer":false}}"#,
@@ -143,6 +143,7 @@ const DEMANDES: [str; 18] = [
     r#"{"Styliser":{"style":{"famille":"terrains","edition":"LTC","critere":"cadre","valeur":"*","niveau":"second"}}}"#,
     r#"{"Styliser":{"style":{"famille":"terrains","edition":"","critere":"favoris_acceptent_tout","valeur":"","niveau":"non"}}}"#,
     r#"{"Styliser":{"style":{"famille":"terrains","edition":"","critere":"numerique","valeur":"oui","niveau":""}}}"#,
+    r#"{"SupprimerDeck":{"deck":"Neuf"}}"#,
 ]
 
 fn sauvegardes() -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {

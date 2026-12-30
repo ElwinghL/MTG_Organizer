@@ -24,6 +24,8 @@ pub enum Action {
     /// `deck` vide : tous les decks
     Choisir { sorte: str, carte: str, deck: str, retirer: bool },
     Regler { deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage> },
+    /// Retire de la base tout ce qui concerne ce deck ; son fichier de liste n'est pas touché
+    SupprimerDeck { deck: str },
     /// Texte vide : retire la présentation
     Presenter { deck: str, texte: str },
     AjouterCarte { carte: mtg.carte.Carte },
@@ -57,6 +59,9 @@ pub const SORTES: [(str, str); 5] = [
 pub const NIVEAUX: [str; 5] = ["favori", "deconseille", "banni", "terrains", "lairs"]
 const BUTS: [str; 3] = ["tribal", "mot-cle", "style"]
 const TYPES: [str; 7] = ["artifact", "battle", "creature", "enchantment", "instant", "planeswalker", "sorcery"]
+
+/// Tables qui citent un deck dans une colonne `deck` ; un test refuse d'en oublier une.
+pub const PAR_DECK: [str; 7] = ["deck_commandants", "deck_buts", "deck_options", "choix", "planchers", "commentaires", "presentations"]
 
 /// Dossier des sauvegardes automatiques d'une base.
 pub fn dossier(base: str) -> str { "$base.sauvegardes" }
@@ -104,6 +109,11 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
         },
         .Choisir { sorte, carte, deck, retirer } => choisir(sorte, carte, deck, retirer)?,
         .Regler { deck, nouveau, retirer, reglages } => regler(deck, nouveau, retirer, reglages)?,
+        .SupprimerDeck { deck } => {
+            deck_connu(deck)?
+            for t in PAR_DECK { let _ = sql"DELETE FROM ${sql.frag(t)} WHERE deck = $deck".exec()? }
+            let _ = sql"DELETE FROM decks WHERE nom = $deck".exec()?
+        },
         .Presenter { deck, texte } => {
             deck_connu(deck)?
             let n = sql"DELETE FROM presentations WHERE deck = $deck".exec()?

@@ -173,6 +173,7 @@ enum Saisie {
     RetirerCommentaire { deck: str, carte: str, texte: str },
     Choisir { sorte: str, carte: str, deck: str, retirer: bool },
     Regler { deck: str, nouveau: bool, retirer: bool, reglages: Vec<mtg.saisie.Reglage> },
+    SupprimerDeck { deck: str },
     Presenter { deck: str, texte: str },
     /// `texte` : une carte au format de `custom/_modele.txt`
     AjouterCarte { texte: str },
@@ -195,6 +196,7 @@ priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.sais
         },
         .Choisir { sorte, carte, deck, retirer } => .Choisir { sorte: sorte.clone(), carte: carte.clone(), deck: deck.clone(), retirer },
         .Regler { deck, nouveau, retirer, reglages } => .Regler { deck: deck.clone(), nouveau, retirer, reglages: reglages.clone() },
+        .SupprimerDeck { deck } => .SupprimerDeck { deck: deck.clone() },
         .Presenter { deck, texte } => .Presenter { deck: deck.clone(), texte: texte.clone() },
         .AjouterCarte { texte } => .AjouterCarte {
             carte: mtg.maison.lire(texte) catch { mtg.maison.Refus { raison } => fail mtg.saisie.Refus { raison: "Carte refusée, $raison." } },

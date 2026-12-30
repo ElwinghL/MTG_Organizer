@@ -184,6 +184,12 @@ function reglages(d, zone) {
   brancher(zone.querySelector(".commandants"), "submit", (v) => regler({ Commandants: { noms: v.noms.split(";").map((n) => n.trim()).filter(Boolean) } }));
   brancher(zone.querySelector(".but"), "submit", (v) => regler({ But: { sorte: v.sorte, nom: v.nom.trim() } }));
   brancher(zone.querySelector(".option"), "submit", (v) => regler(option(v.option)));
+  brancher(zone.querySelector(".supprimer"), "click", async () => {
+    const suite = d.liste ? "Sa liste .txt reste dans son dossier : le deck s'affichera encore, sans réglages." : "Il n'a pas de liste : il disparaîtra de la page.";
+    if (!confirm(`Supprimer les données du deck ${lisible(d.nom)} ? Commandant, buts, options, choix, minimums, commentaires et présentation seront retirés. Une sauvegarde est faite avant. ${suite}`)) return;
+    await modifier("SupprimerDeck", { deck: d.nom });
+    if (!d.liste) location.hash = "";
+  });
   brancher(zone.querySelector(".plancher"), "submit", (v) => regler({ Plancher: { terrain: v.terrain, minimum: Number(v.minimum) } }));
 }
 

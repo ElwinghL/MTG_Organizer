@@ -98,6 +98,8 @@ enum Commande {
         /// Retire le but, l'option ou le minimum donné au lieu de l'ajouter
         @cli.Command(long: "retirer") retirer: bool,
     },
+    /// Retire de la base les réglages, choix, commentaires et présentation d'un deck ; son fichier de liste n'est pas touché
+    SupprimerDeck { @cli.Command(positional: true) base: str, @cli.Command(positional: true) deck: str },
     /// Remplace la présentation d'un deck par le texte d'un fichier
     Presenter {
         @cli.Command(positional: true) base: str,
@@ -287,6 +289,7 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
             if rs.is_empty() && !nouveau { fail refus("Aucun réglage donné. Pour les afficher : mtg voir.") }
             .Regler { deck: deck.clone(), nouveau, retirer, reglages: rs }
         },
+        .SupprimerDeck { deck, .. } => .SupprimerDeck { deck: deck.clone() },
         .Presenter { deck, fichier, retirer, .. } => {
             if retirer == (fichier is .Some(_)) { fail refus("Donner un fichier, ou --retirer.") }
             let texte = if fichier is .Some(f) { std.sys.Fs.read_text(f)? } else { "" }
@@ -550,7 +553,7 @@ fn lancer(c: Commande) -> u8
                 0
             }
         },
-        .Choisir { base, .. } | .Regler { base, .. } | .Presenter { base, .. } | .CarteMaison { base, .. } | .Edition { base, .. } | .Imposer { base, .. } => {
+        .Choisir { base, .. } | .Regler { base, .. } | .SupprimerDeck { base, .. } | .Presenter { base, .. } | .CarteMaison { base, .. } | .Edition { base, .. } | .Imposer { base, .. } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
