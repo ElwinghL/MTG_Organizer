@@ -180,9 +180,8 @@ class Dossiers(unittest.TestCase):
             self.addCleanup(p.stop)
         cartes = {k: {**c, "prints": [], "kw": []} for k, c in CARTES.items()}  # champs lus par aides_cartes
         aides = ca.aides(at.aides_cartes(cartes))
-        server = web.make_server(0, CARTES, {}, lambda n: CARTES.get(n.lower()), aides)
-        self.addCleanup(server.actions.arreter)
-        self.actions = server.actions
+        server, self.actions = web.make_server(0, CARTES, {}, lambda n: CARTES.get(n.lower()), aides)
+        self.addCleanup(self.actions.arreter)
         self.port = lancer(self, server)
         self.token = jeton(self.port)
 

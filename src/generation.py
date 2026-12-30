@@ -277,17 +277,19 @@ def coeur(
     n: int,
     find: Callable[[str], Carte | None],
     synergie: Callable[[Any, list[tuple[int, Carte | None]]], list[Carte]] = at.synergie,
-) -> list[Carte | None]:
+) -> list[Carte]:
     """Les n cartes proposées en plus des essentielles : la meilleure suggestion par synergie (atelier.synergie,
     sans terrain) rejoint la liste, puis la synergie est recalculée, comme l'ajout de cartes de l'atelier. Moins de
     n cartes si la synergie n'en propose plus."""
     cartes: list[tuple[int, Carte | None]] = [(1, c) for c in essentielles]
-    out: list[Carte | None] = []
+    out: list[Carte] = []
     while len(out) < n:
         sugg = synergie(ctx, cartes)
         if not sugg:
             break
         c = find(sugg[0]["name"])
+        if c is None:  # suggestion tirée de l'index : absente, c'est une erreur du code, pas du deck
+            raise RuntimeError(f"suggestion absente de l'index : {sugg[0]['name']}")
         cartes.append((1, c))
         out.append(c)
     return out
@@ -302,7 +304,7 @@ def complement(
     prefs: dict[str, Any],
     stem: str,
     taille: int = 99,
-) -> list[Carte | None]:
+) -> list[Carte]:
     """Sorts qui complètent cartes (essentielles et cœur) jusqu'à taille moins les terrains conseillés : les ajouts
     de l'équilibrage (synergie, puis catégories à combler), sans dépasser le maximum d'une catégorie (bilan de
     l'équilibrage) ; moins de places remplies si les ajouts ne suffisent pas. Sans complément, la manabase
@@ -314,7 +316,7 @@ def complement(
     # un ajout qui ferait passer une catégorie au-dessus de son maximum est sauté : pris dans l'ordre (synergie
     # d'abord), les ajouts donnaient 15 à 18 cartes de ramp et de pioche pour 10 à 12
     reste = {k: v["max"] - v["n"] for k, v in b.items() if v["max"] is not None}
-    out: list[Carte | None] = []
+    out: list[Carte] = []
     for a in ajouts:
         if len(out) >= places:
             break
@@ -323,7 +325,10 @@ def complement(
         for k in a["cats"]:
             if k in reste:
                 reste[k] -= 1
-        out.append(mb.find_card(oracle, alias, a["name"]))
+        c = mb.find_card(oracle, alias, a["name"])
+        if c is None:  # ajout tiré de l'index : absent, c'est une erreur du code, pas du deck
+            raise RuntimeError(f"ajout absent de l'index : {a['name']}")
+        out.append(c)
     return out
 
 

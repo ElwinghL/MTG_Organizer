@@ -1,16 +1,18 @@
 """Contrôleurs des écrans à cocher en terminal : modèle (LandSession, EquilibrageSession) <-> vue (vues/terminal.py).
 Les vues sont appelées par le module (vterm.choose) : les tests les remplacent là."""
 
+import equilibrage as eq
+import manabase as mb
 import vues.messages as vm
 import vues.terminal as vterm
 
 
-def _deck_title(stem):
+def _deck_title(stem: str) -> str:
     """Nom du deck en tête des écrans : la relance de tous les decks les enchaîne, il faut savoir lequel est affiché."""
     return stem.replace("_", " ")
 
 
-def terrains(s, pt_input=None, pt_output=None):
+def terrains(s: mb.LandSession, pt_input: vterm.Entree | None = None, pt_output: vterm.Sortie | None = None) -> None:
     """Écran des terrains (--interactif) jusqu'à s.done ; résultat dans s.res (proposal = liste choisie).
     s est créée par l'appelant (controleurs/deck.py)."""
     while not s.done:
@@ -44,7 +46,7 @@ def terrains(s, pt_input=None, pt_output=None):
         )
 
 
-def categories(s):
+def categories(s: eq.EquilibrageSession) -> None:
     """Écran des catégories (--interactif), avant le rapport et les suggestions : le choix refait le bilan et va
     dans la fiche du deck (s.set_categories)."""
     sans = vterm.choose_categories(s.categories(), deck=_deck_title(s.stem))
@@ -54,7 +56,7 @@ def categories(s):
             vm.ecrire(msg)
 
 
-def equilibrage(s):
+def equilibrage(s: eq.EquilibrageSession) -> None:
     """Les deux écrans d'équilibrage (--interactif) jusqu'à s.done ; liste choisie : s.result().
     s est créée par l'appelant (controleurs/deck.py, equilibrer)."""
     while not s.done:

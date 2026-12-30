@@ -28,7 +28,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
+from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import atelier as at
 import equilibrage as eq
@@ -61,13 +64,17 @@ LANCER = [sys.executable, str(relance.LANCEUR)]  # une action : ce préfixe, pui
 # champ envoyé par la page -> méthode de atelier.FicheSession
 CHAMPS = {"commandant": "commandant", "but": "ajouter_but", "retirer": "retirer_but", "options": "options"}
 
+type Carte = dict[str, Any]
+type Find = Callable[[str], Carte | None]
+type Fiche = dict[str, Any]
 
-def decks():
+
+def decks() -> list[dict[str, Any]]:
     """[{"nom", "en_cours", "passage": [date, étape] ou None}] de la page d'accueil."""
     return [{**d, "passage": ca.dernier_passage(d["nom"])} for d in ca.liste_decks()]
 
 
-def deck_connu(nom):
+def deck_connu(nom: str) -> str:
     """nom, s'il est un deck de decklist/ ou de originaux/ ; il sert à construire des chemins de fichiers, un nom
     venu de la requête (../config/x) n'y passe donc jamais tel quel."""
     if nom not in {d["nom"] for d in ca.liste_decks()}:
@@ -75,7 +82,7 @@ def deck_connu(nom):
     return nom
 
 
-def page_fiche(nom, f, find, message=""):
+def page_fiche(nom: str, f: Fiche, find: Find, message: str = "") -> dict[str, Any]:
     """Fiche affichée : buts en texte (atelier.but_texte), résumé de la liste et dernier passage."""
     r = ca.resume(nom, find)
     return {
@@ -89,7 +96,7 @@ def page_fiche(nom, f, find, message=""):
     }
 
 
-def completer(aides, champ, texte):
+def completer(aides: dict[str, Any], champ: str, texte: str) -> list[dict[str, str]]:
     """[{"valeur": texte complet du champ une fois la proposition prise, "vu": libellé}] pour un champ de la fiche
     (ou du nouveau deck) ; aides : controleurs.atelier.aides. Mêmes propositions que l'atelier du terminal."""
     if champ == "commandant":
@@ -107,7 +114,7 @@ def completer(aides, champ, texte):
     return [{"valeur": texte[: len(texte) - n] + i, "vu": v + (f"  {d}" if d else "")} for i, v, d in hits]
 
 
-def page_ajout(s):
+def page_ajout(s: at.AjoutSession) -> dict[str, Any]:
     """Écran d'ajout de cartes (atelier.AjoutSession) : compte, cartes jouables filtrées, synergie, courbe des MV
     (0 à 6, puis 7 et plus) et dernier message."""
     mvs = s.mvs()
@@ -136,13 +143,13 @@ class Actions:
 
     def __init__(self) -> None:
         self.dossier = tempfile.TemporaryDirectory(prefix="atelier-web-")
-        self.en_cours = {}  # deck -> (ligne lancée, processus)
+        self.en_cours: dict[str, tuple[list[str], subprocess.Popen[bytes]]] = {}  # deck -> (ligne lancée, processus)
         self.verrou = threading.Lock()
 
-    def _journal(self, nom):
+    def _journal(self, nom: str) -> Path:
         return Path(self.dossier.name) / f"{nom}.log"  # nom : deck de la liste (deck_connu), sans /
 
-    def lancer(self, nom, cmd):
+    def lancer(self, nom: str, cmd: list[str]) -> None:
         with self.verrou:
             if nom in self.en_cours and self.en_cours[nom][1].poll() is None:
                 raise ValueError(f"une action tourne déjà pour {nom} : attends sa fin")
@@ -154,7 +161,7 @@ class Actions:
                 )
             self.en_cours[nom] = (cmd, proc)
 
-    def etat(self, nom):
+    def etat(self, nom: str) -> dict[str, Any]:
         """{"cmd", "texte", "fini", "code"} de la dernière action du deck ; {} s'il n'y en a pas eu."""
         if nom not in self.en_cours:
             return {}
@@ -163,7 +170,7 @@ class Actions:
         texte = self._journal(nom).read_text(encoding="utf-8", errors="replace")
         return {"cmd": "lanceur.py " + shlex.join(cmd), "texte": texte, "fini": code is not None, "code": code}
 
-    def arreter(self):
+    def arreter(self) -> None:
         """Arrête les actions encore en cours (arrêt du serveur) et efface les journaux."""
         procs = [p for _c, p in self.en_cours.values() if p.poll() is None]
         for p in procs:
@@ -173,7 +180,7 @@ class Actions:
         self.dossier.cleanup()
 
 
-def commande_action(action, nom, f, presse_papier):
+def commande_action(action: str, nom: str, f: Fiche, presse_papier: object) -> list[str]:
     """Ligne de l'action de la fiche (atelier.commande), sans écrans à cocher ; sans presse-papier : --no-clipboard
     pour les entrées qui copient."""
     if action not in at.ACTIONS:
@@ -188,21 +195,23 @@ def commande_action(action, nom, f, presse_papier):
     return cmd
 
 
-def make_server(port, oracle, alias, find, aides):
+def make_server(
+    port: int, oracle: dict[str, Carte], alias: dict[str, str], find: Find, aides: dict[str, Any]
+) -> tuple[ThreadingHTTPServer, Actions]:
     """Serveur de la page, pas encore lancé (port libre à partir de port) ; oracle, alias, find : index partagé ;
-    aides : controleurs.atelier.aides (autocomplétion des champs). server.actions : les actions lancées (Actions),
-    à arrêter avec le serveur."""
+    aides : controleurs.atelier.aides (autocomplétion des champs). Rend (serveur, actions) : les actions lancées
+    (Actions), à arrêter avec le serveur."""
     # config/decks.json est relu puis réécrit en entier à chaque changement : deux requêtes à la fois perdraient
     # l'une des deux fiches
     verrou = threading.Lock()
-    ajout = {"cle": None, "session": None}
+    ajout: dict[str, Any] = {"cle": None, "session": None}
     verrou_ajout = threading.Lock()
     actions = Actions()
     # dernière proposition de deck généré : créée telle quelle sur son jeton, jamais d'après une liste envoyée par
     # la page ; une seule gardée, consommée à la création
-    proposition = {"jeton": None}
+    proposition: dict[str, Any] = {"jeton": None}
 
-    def session_ajout(nom, filtre):
+    def session_ajout(nom: str, filtre: str) -> at.AjoutSession:
         """Session d'ajout du deck, refaite si le deck ou sa fiche ont changé, relue si sa liste a changé hors de la
         page (atelier du terminal, chaîne) ; sous verrou_ajout."""
         f = ca.fiche(nom, oracle, find)
@@ -216,7 +225,7 @@ def make_server(port, oracle, alias, find, aides):
         s.taper(filtre)
         return s
 
-    def get(chemin, q):
+    def get(chemin: str, q: dict[str, str]) -> object:
         if chemin == "/api/decks":
             return decks()
         if chemin == "/api/completer":
@@ -236,14 +245,14 @@ def make_server(port, oracle, alias, find, aides):
                 return page_ajout(s)
         return None
 
-    def post(chemin, data):
+    def post(chemin: str, data: dict[str, Any]) -> object:
         if chemin == "/api/fiche":
             nom, methode = deck_connu(str(data["deck"])), CHAMPS[data["champ"]]
             valeur = int(data["valeur"]) if methode == "retirer_but" else str(data["valeur"])
             with verrou:
-                s = at.FicheSession(nom, ca.fiche(nom, oracle, find), find, lambda f: ca.enregistrer(nom, f))
-                ok = getattr(s, methode)(valeur)
-            return {**page_fiche(nom, s.fiche, find, s.message), "ok": ok}
+                fs = at.FicheSession(nom, ca.fiche(nom, oracle, find), find, lambda f: ca.enregistrer(nom, f))
+                ok = getattr(fs, methode)(valeur)
+            return {**page_fiche(nom, fs.fiche, find, fs.message), "ok": ok}
         if chemin == "/api/ajout":
             nom, delta = deck_connu(str(data["deck"])), data["delta"]
             if isinstance(delta, bool) or delta not in (1, -1):  # True vaudrait 1
@@ -299,11 +308,10 @@ def make_server(port, oracle, alias, find, aides):
     server = serveur.creer(
         port, STATIC, get, post, session=lambda: {"actions": [[t, lab] for t, (_e, lab) in at.ACTIONS.items()]}
     )
-    server.actions = actions
-    return server
+    return server, actions
 
 
-def parser():
+def parser() -> argparse.ArgumentParser:
     """Options de l'entrée « web » (leur aide est aussi celle du menu du lanceur)."""
     ap = argparse.ArgumentParser(
         prog="lanceur.py web", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -312,13 +320,13 @@ def parser():
     return ap
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     args = parser().parse_args(argv)
     ca.migrer_si_absent()
     vm.ecrire("Chargement de l'index (noms de cartes)...")
     oracle, alias, find = ca.index()
-    server = make_server(args.port, oracle, alias, find, ca.aides(at.aides_cartes(oracle)))
+    server, actions = make_server(args.port, oracle, alias, find, ca.aides(at.aides_cartes(oracle)))
     try:
         serveur.servir(server, "Atelier")
     finally:
-        server.actions.arreter()
+        actions.arreter()

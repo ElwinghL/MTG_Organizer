@@ -6,6 +6,7 @@ import argparse
 import re
 import shlex
 import unicodedata
+from typing import TYPE_CHECKING
 
 import equilibrage as eq
 import fiche as fi
@@ -13,6 +14,9 @@ import manabase as mb
 import regles_speciales as rs
 import styles
 import synergie as syn
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # touche de la fiche -> (entrée lancée, libellé) ; c et m partent de la liste d'origine, les autres de decklist/
 ACTIONS = {
@@ -335,7 +339,7 @@ class FicheSession:
         """find(nom) -> carte ou None ; enregistrer(fiche) écrit la fiche validée."""
         self.nom, self.fiche, self.find, self.enregistrer = nom, fiche, find, enregistrer
         self.message = ""
-        self.a_valider = None  # liste que validera la touche v (affichée dans la fiche)
+        self.a_valider: Path | None = None  # liste que validera la touche v (affichée dans la fiche)
 
     def _changer(self, **k):
         nouvelle = {**self.fiche, **k}
