@@ -222,11 +222,11 @@ pub struct Genere { pub liste: str, pub bilan: str, pub c: mtg.catalogue.Catalog
 priv const ECHANGES: u64 = 30
 
 /// Deck complet : sorts, puis terrains améliorés, puis impressions. Les cartes ont passé `mtg.generation.verifier`.
-pub fn generer(chefs: Vec<mtg.carte.Carte>, voulues: Vec<mtg.carte.Carte>, r: mtg.reglages.Reglages) -> Genere
+pub fn generer(chefs: Vec<mtg.carte.Carte>, voulues: Vec<mtg.carte.Carte>, couleurs: str, nombre: Option<u64>, r: mtg.reglages.Reglages) -> Genere
     needs { sql.Db } fails { mtg.generation.Refus, sql.Error } {
     let taille = 100 - chefs.len()
     let p = mtg.choix.preferences("", r)?
-    let x = mtg.generation.choisir(chefs, voulues, mtg.base.sorts()?, p, taille)?
+    let x = mtg.generation.choisir(chefs, voulues, mtg.base.sorts()?, p, taille, couleurs, nombre)?
     let (c, d) = charger(x.liste(chefs), r.commandant)?
     let k = mtg.choix.contraintes("", r)?
     // imposés pour ce deck : aucun échange ne les retire, même bannis d'habitude
@@ -234,6 +234,8 @@ pub fn generer(chefs: Vec<mtg.carte.Carte>, voulues: Vec<mtg.carte.Carte>, r: mt
     let bannis: Vec<str> = []
     for t in k.bannis { if !k.gardes.contains(t) { bannis.push(t.clone()) } }
     k.bannis = bannis
+    // l'optimiseur ne compte que les couleurs : il échangerait les Wastes prévus pour « {C} »
+    for (nom, n) in x.bases { if nom == "Wastes" { k.planchers.insert("wastes", n) } }
     let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, k, ECHANGES)
     let l = mtg.chaine.echanger(c, x.liste(chefs), t.echanges)
     let (cf, df) = charger(l, r.commandant)?
@@ -246,9 +248,12 @@ pub fn generer(chefs: Vec<mtg.carte.Carte>, voulues: Vec<mtg.carte.Carte>, r: mt
     Genere { liste: h.liste(), bilan, c: cf, d: df }
 }
 
-/// Ce que l'utilisateur demande, tel qu'il l'a écrit ; commandants, buts et cartes séparés par « ; ».
+/// Ce que l'utilisateur demande, tel qu'il l'a écrit ; commandants, buts, cartes et options séparés par « ; ».
+/// `couleurs` : lettres WUBRG à ouvrir quand la règle du commandant le permet.
 @derive(std.Json)
-pub struct Voeu { pub commandant: str, pub buts: str, pub description: str, pub cartes: str }
+pub struct Voeu { pub commandant: str, pub buts: str, pub description: str, pub cartes: str, pub couleurs: str, pub options: str,
+    /// Nombre de terrains voulu ; vide : calculé.
+    pub terrains: str }
 
 /// `genere` absent : la description n'a donné aucun but.
 pub struct Propose { pub r: mtg.reglages.Reglages, pub genere: Option<Genere> }
@@ -271,14 +276,21 @@ pub fn proposer(x: Voeu, lu: mtg.description.Lu) -> Propose needs { sql.Db } fai
     let chefs: Vec<mtg.carte.Carte> = []
     for n in separer(x.commandant) { let c = mtg.saisie.carte_connue(n)?; r.commandant.push(c.nom.clone()); chefs.push(c) }
     for b in separer(x.buts) { let (sorte, nom) = mtg.saisie.couper(b); r.buts.push(mtg.saisie.but(sorte, nom)?) }
+    for o in separer(x.options) { let (nom, valeur) = mtg.saisie.couper(o); r.options = mtg.saisie.option(r.options, nom, valeur, false)? }
     for y in lu.reconnus { if !r.buts.contains(y.but) { r.buts.push(y.but.clone()) } }
     // sans but, le deck serait fait des cartes les plus jouées : pas ce que la description demandait
     if !x.description.trim().is_empty() && r.buts.is_empty() { return Propose { r, genere: .None } }
     let voulues: Vec<mtg.carte.Carte> = []
     for n in separer(x.cartes) { voulues.push(mtg.saisie.carte_connue(n)?) }
     mtg.generation.verifier(chefs, voulues)?
+    let nombre: Option<u64> = .None
+    if !x.terrains.trim().is_empty() {
+        let n = std.num.parse_u64(x.terrains.trim()) catch { std.Malformed | std.Overflow => 100 }
+        if n > 99 { fail mtg.generation.Refus { raison: "Nombre de terrains refusé : ${x.terrains}. Un nombre de 0 à 99." } }
+        nombre = .Some(n)
+    }
     // aucun deck de ce nom : seuls les choix communs à tous les decks comptent
-    let g = generer(chefs, voulues, r)?
+    let g = generer(chefs, voulues, std.text.upper(x.couleurs).replace(" ", ""), nombre, r)?
     Propose { r, genere: .Some(g) }
 }
 

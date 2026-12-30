@@ -76,8 +76,8 @@ test "contraintes : prix des bi-lands par défaut, famille, styles et tribal" {
         assert k.landfall && k.sans_plafond
         // un but tribal n'est pas un style, même s'il en porte le nom
         assert !k.gain_vie && !k.perte_vie
-        let t = contraintes("D", reglages(["--no-tribal", "--sans-basiques", "--libre", "--sans-degats"], [mtg.reglages.But { sorte: "tribal", nom: "Bear" }]))?
-        assert t.sans_tribal && t.sans_basiques && t.libre && t.sans_degats && !t.avec_basiques
+        let t = contraintes("D", reglages(["--no-tribal", "--sans-basiques", "--libre", "--sans-degats", "--basiques-seuls"], [mtg.reglages.But { sorte: "tribal", nom: "Bear" }]))?
+        assert t.sans_tribal && t.sans_basiques && t.libre && t.sans_degats && t.basiques_seuls && !t.avec_basiques
         for th in t.themes { assert !th.tribu }
     }
 }

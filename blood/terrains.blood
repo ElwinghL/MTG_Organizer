@@ -18,6 +18,8 @@ pub struct Contraintes {
     pub sans_basiques: bool,
     /// Empêche `sans_basiques` de se mettre seul.
     pub avec_basiques: bool,
+    /// Seuls les terrains de base donnent du mana de couleur.
+    pub basiques_seuls: bool,
     /// Tous les terrains à effet du deck peuvent être échangés, sauf `JAMAIS_LIBRES`, pas seulement ceux de `liberes`.
     pub libre: bool,
     /// Aucun terrain qui fait payer son mana en points de vie.
@@ -37,7 +39,7 @@ pub struct Contraintes {
 /// Aucune contrainte : le mana du deck tel qu'il est.
 pub fn sans_contrainte() -> Contraintes {
     Contraintes {
-        bannis: [], jamais: [], gardes: [], liberes: [], imposes: [], bracket: 0, planchers: Map.new(), famille: "", sans_basiques: false, avec_basiques: false, libre: false, sans_degats: false,
+        bannis: [], jamais: [], gardes: [], liberes: [], imposes: [], bracket: 0, planchers: Map.new(), famille: "", sans_basiques: false, avec_basiques: false, basiques_seuls: false, libre: false, sans_degats: false,
         prix_max: .None, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
     }
 }
@@ -495,6 +497,7 @@ priv fn juger(x: mtg.carte.Carte, droits: mtg.regle.Droits, k: Contraintes, tr: 
         else if k.jamais.contains(cle) { "à ne pas proposer dans ce deck, par tes choix" }
         else if x.game_changer { "Game Changers" }
         else if base && k.sans_basiques { "terrains de base, dont ce deck se passe" }
+        else if k.basiques_seuls && !base && utiles > 0 { "donnent des couleurs sans être des terrains de base (option basiques-seuls)" }
         else if k.sans_degats && mtg.terrain.fait_mal(x) { "font payer leur mana en points de vie (option sans-degats)" }
         else if !k.famille.is_empty() && !base && !x.types.contains(k.famille) { "hors de la famille ${k.famille}" }
         else if !f.fiable { "mana réservé ou incertain, ou terrain perdu après usage" }

@@ -273,7 +273,7 @@ enum Saisie {
     Regler { deck: str, nouveau: bool, retirer: bool, reglages: Vec<mtg.saisie.Reglage> },
     SupprimerDeck { deck: str },
     /// `liste` : au format Moxfield
-    Creer { deck: str, commandants: Vec<str>, buts: Vec<mtg.reglages.But>, liste: str },
+    Creer { deck: str, commandants: Vec<str>, buts: Vec<mtg.reglages.But>, options: Vec<str>, liste: str },
     ImporterListe { deck: str, texte: str, remplacer: bool },
     Ajouter { deck: str, carte: str, nombre: u64, impression: Option<mtg.liste.Impression> },
     Changer { deck: str, carte: str, de: mtg.liste.Impression, nombre: u64, vers: Option<mtg.liste.Impression> },
@@ -305,9 +305,10 @@ priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.sais
         .Choisir { sorte, carte, deck, retirer } => .Choisir { sorte: sorte.clone(), carte: carte.clone(), deck: deck.clone(), retirer },
         .Regler { deck, nouveau, retirer, reglages } => .Regler { deck: deck.clone(), nouveau, retirer, reglages: reglages.clone() },
         .SupprimerDeck { deck } => .SupprimerDeck { deck: deck.clone() },
-        .Creer { deck, commandants, buts, liste } => {
+        .Creer { deck, commandants, buts, options, liste } => {
             let reglages: Vec<mtg.saisie.Reglage> = [.Commandants { noms: commandants.clone() }]
             for b in buts { reglages.push(.But { sorte: b.sorte.clone(), nom: b.nom.clone() }) }
+            for o in options { let (nom, valeur) = mtg.saisie.couper(o); reglages.push(.Option { nom, valeur }) }
             .Creer { reglages, liste: entree(deck, liste)? }
         },
         .ImporterListe { deck, texte, remplacer } => .ImporterListes { listes: [entree(deck, texte)?], remplacer },
@@ -371,19 +372,20 @@ priv fn chaine(sortie: str, corps: [u8]) -> http.Response
 /// Deck proposé pour une demande ; rien n'est enregistré. Sans but compris, ou si la demande est refusée (`refus`),
 /// `liste` est vide ; `lu` est toujours là.
 @derive(std.Json)
-struct Apercu { commandants: Vec<str>, buts: Vec<mtg.reglages.But>, lu: mtg.description.Lu, refus: str, liste: str, bilan: str, cartes: Vec<Carte> }
+struct Apercu { commandants: Vec<str>, buts: Vec<mtg.reglages.But>, options: Vec<str>, lu: mtg.description.Lu, refus: str, liste: str, bilan: str, cartes: Vec<Carte> }
 
 priv fn apercu(x: mtg.conseil.Voeu) -> Apercu
     needs { sql.Db } fails { mtg.conseil.Refus, sql.Error } {
     if !mtg.conseil.rangs_presents()? || !mtg.conseil.impressions_presentes()? { fail mtg.conseil.Refus { raison: "Base incomplète : lancer « mtg telecharger »." } }
     let lu = mtg.conseil.comprendre(x.description)?
-    let out = Apercu { commandants: [], buts: [], lu, refus: "", liste: "", bilan: "", cartes: [] }
+    let out = Apercu { commandants: [], buts: [], options: [], lu, refus: "", liste: "", bilan: "", cartes: [] }
     let p = mtg.conseil.proposer(x, out.lu) catch {
         mtg.saisie.Refus { raison } | mtg.generation.Refus { raison } => { out.refus = raison.clone(); return out },
         _ => ?
     }
     out.commandants = p.r.commandant.clone()
     out.buts = p.r.buts.clone()
+    for o in x.options.split(";") { if !o.trim().is_empty() { out.options.push(o.trim()) } }
     if p.genere is .Some(g) {
         out.liste = g.liste.clone()
         out.bilan = g.bilan.clone()

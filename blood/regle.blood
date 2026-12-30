@@ -89,21 +89,47 @@ priv fn permission(t: str) -> Permis {
     Permis { types: [], mv_min: 0.0, sur: false }
 }
 
+/// Mots de types de la face avant : elle seule compte dans un deck.
+priv fn mots_avant(x: mtg.carte.Carte) -> Vec<str> { std.text.lower(x.types).split(" // ")[0].split(" ") }
+
+fn Permis.prend(p: Permis, mots: Vec<str>, mv: f64) -> bool {
+    let bon = p.types.is_empty()
+    for groupe in p.types {
+        let tous = true
+        for m in groupe.split(" ") { if !mots.contains(m.clone()) { tous = false } }
+        if tous { bon = true }
+    }
+    bon && mv >= p.mv_min
+}
+
+/// Le commandant nomme ce genre de carte dans sa permission : c'est le deck qu'il demande, quelle que soit la couleur.
+pub fn Droits.vise(r: Droits, x: mtg.carte.Carte) -> bool {
+    for p in r.permis { if p.sur && !p.types.is_empty() && p.prend(mots_avant(x), x.mv) { return true } }
+    false
+}
+
+/// Sert aussi ces couleurs, que la permission du commandant rend utiles.
+pub fn Droits.ouvrir(mut r: Droits, couleurs: str) {
+    for w in mtg.analyse.COULEURS { if couleurs.contains(w) && !r.servies.contains(w) { r.servies.push(w) } }
+}
+
+/// Au moins une carte d'une autre couleur est permise à coup sûr.
+pub fn Droits.ouvrable(r: Droits) -> bool {
+    for p in r.permis { if p.sur { return true } }
+    false
+}
+
+/// Ne donne aucun mana : le commandant n'a pas de couleur.
+// [[Cartes/Arcane Signet]] ; [[Cartes/Commander's Sphere]] : inutiles avec un commandant incolore
+priv fn Droits.sans_mana(r: Droits, x: mtg.carte.Carte) -> bool {
+    r.identite.is_empty() && x.texte.contains("mana of any color in your commander's color identity") && !x.texte.contains("Add {C}")
+}
+
 pub fn Droits.avis(r: Droits, x: mtg.carte.Carte) -> Avis {
     if mtg.analyse.permise(x.identite, r.identite) || (r.basiques && x.types.starts_with("Basic")) { return .Oui }
-    // seule la face avant compte dans un deck
-    let face = std.text.lower(x.types).split(" // ")[0].clone()
-    let mots: Vec<str> = []
-    for m in face.split(" ") { mots.push(m.clone()) }
     let out: Avis = .Non
     for p in r.permis {
-        let bon = p.types.is_empty()
-        for groupe in p.types {
-            let tous = true
-            for m in groupe.split(" ") { if !mots.contains(m.clone()) { tous = false } }
-            if tous { bon = true }
-        }
-        if !bon || x.mv < p.mv_min { continue }
+        if !p.prend(mots_avant(x), x.mv) { continue }
         if p.sur { return .Oui }
         out = .AVerifier
     }
@@ -111,7 +137,7 @@ pub fn Droits.avis(r: Droits, x: mtg.carte.Carte) -> Avis {
 }
 
 /// Sort à proposer de soi-même : permis, et sans demander une couleur que le deck ne sert pas encore.
-pub fn Droits.propose(r: Droits, x: mtg.carte.Carte) -> bool { mtg.analyse.permise(x.identite, r.servies) && r.avis(x) == .Oui }
+pub fn Droits.propose(r: Droits, x: mtg.carte.Carte) -> bool { mtg.analyse.permise(x.identite, r.servies) && r.avis(x) == .Oui && !r.sans_mana(x) }
 
 /// Couleurs dont le deck peut jouer les terrains de base.
 pub fn Droits.de_base(r: Droits) -> str { if r.basiques { r.servies.clone() } else { r.identite.clone() } }

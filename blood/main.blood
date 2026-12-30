@@ -64,6 +64,12 @@ enum Commande {
         @cli.Command(long: "description") description: Option<str>,
         /// Cartes à mettre à coup sûr, séparées par « ; »
         @cli.Command(long: "carte") cartes: Option<str>,
+        /// Couleurs à ouvrir, si la règle du commandant en permet d'autres que les siennes : UR
+        @cli.Command(long: "couleurs") couleurs: Option<str>,
+        /// Options du deck, séparées par « ; » : "basiques-seuls ; bracket 3"
+        @cli.Command(long: "option") options: Option<str>,
+        /// Nombre de terrains ; sans lui, calculé sur les coûts, sans compter l'accélération de mana
+        @cli.Command(long: "terrains") terrains: Option<u64>,
     },
     /// Enregistre dans la base une liste .txt, ou toutes celles d'un dossier ; les fichiers ne sont pas modifiés
     ImporterListe {
@@ -728,7 +734,7 @@ fn mesurer() -> u8
         if taille > 100 { std.sys.Stdio.eprintln("Passée, $taille cartes : $n"); continue }
         let chefs: Vec<mtg.carte.Carte> = []
         for i in p.d.commandants { chefs.push(p.c.cartes[i].clone()) }
-        let g = mtg.conseil.generer(chefs, [], p.r)?
+        let g = mtg.conseil.generer(chefs, [], "", .None, p.r)?
         // le nom du commandant : celui du fichier appartient à l'utilisateur
         out.push(mtg.mesure.lignes(std.text.join(p.r.commandant, " ; "), mtg.mesure.compter(p.c, p.d, p.r), mtg.mesure.compter(g.c, g.d, p.r)))
     }
@@ -958,11 +964,11 @@ fn lancer(c: Commande) -> u8
                 equilibre(liste, commandant)?
             }
         },
-        .Generer { base, commandant, buts, description, cartes } => {
+        .Generer { base, commandant, buts, description, cartes, couleurs, options, terrains } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
-                generer(mtg.conseil.Voeu { commandant: commandant.clone(), buts: buts.clone() ?? "", description: description.clone() ?? "", cartes: cartes.clone() ?? "" })?
+                generer(mtg.conseil.Voeu { commandant: commandant.clone(), buts: buts.clone() ?? "", description: description.clone() ?? "", cartes: cartes.clone() ?? "", couleurs: couleurs.clone() ?? "", options: options.clone() ?? "", terrains: if terrains is .Some(n) { "$n" } else { "" } })?
             }
         },
         .Chercher { base, deck, texte } => {

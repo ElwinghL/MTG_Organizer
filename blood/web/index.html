@@ -76,6 +76,7 @@
   <option value="illustration cat">Motif anglais à montrer sur les cartes, cherché par « mtg telecharger »</option>
   <option value="sans-basiques">Aucun terrain de base proposé</option>
   <option value="avec-basiques">Terrains de base proposés même si le deck n'en a pas</option>
+  <option value="basiques-seuls">Seuls les terrains de base donnent du mana de couleur</option>
   <option value="sans-degats">Aucun terrain qui fait payer son mana en points de vie</option>
   <option value="libre">Les terrains à effet peuvent être échangés, sauf Reliquary Tower et Temple of the False God</option>
   <option value="no-tribal">Aucun terrain lié à un type de créature</option>
@@ -307,6 +308,9 @@
       <label>Description libre <textarea name="description" rows="2" maxlength="1000" placeholder="des ours qui font des jetons"></textarea></label>
       <label>Buts, séparés par « ; » <input name="buts" size="40" maxlength="500" placeholder="tribal Bear ; style landfall"></label>
       <label>Cartes imposées, séparées par « ; » <input name="cartes" size="40" maxlength="2000" placeholder="Sol Ring ; Beast Within"></label>
+      <label>Couleurs à ouvrir, si la règle du commandant en permet d'autres <input name="couleurs" size="6" maxlength="10" placeholder="UR"></label>
+      <label>Nombre de terrains, calculé si vide <input name="terrains" type="number" min="0" max="99"></label>
+      <label>Options, séparées par « ; » <input name="options" size="40" maxlength="500" placeholder="basiques-seuls ; bracket 3"></label>
       <button>Proposer un deck</button>
     </form>
     <div class="apercu"></div>

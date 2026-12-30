@@ -55,7 +55,7 @@ fn generer(imposees: Vec<str>) -> mtg.conseil.Genere needs { sql.Db } fails { Re
     let tous = offre()
     let voulues: Vec<mtg.carte.Carte> = []
     for n in imposees { voulues.push(prendre_dans(tous, n)) }
-    mtg.conseil.generer([prendre_dans(tous, "Chef")], voulues, ours())?
+    mtg.conseil.generer([prendre_dans(tous, "Chef")], voulues, "", .None, ours())?
 }
 
 test "cent cartes légales, dans les couleurs, avec les cartes imposées" {
@@ -147,7 +147,7 @@ test "peu de changelins tant que le type a ses propres cartes" {
         changelins.push(c.clone())
         xs.push(c)
     }
-    let x = choisir([chef.clone()], [], xs, p, 99)?
+    let x = choisir([chef.clone()], [], xs, p, 99, "", .None)?
     let n: u64 = 0
     let vrais: u64 = 0
     for s in x.sorts { if s.nom.starts_with("Forme") { n += 1 }; if s.nom.starts_with("Ours") { vrais += 1 } }
@@ -156,7 +156,7 @@ test "peu de changelins tant que le type a ses propres cartes" {
     let sans: Vec<mtg.carte.Carte> = changelins
     for c in offre() { if !c.nom.starts_with("Ours") { sans.push(c.clone()) } }
     n = 0
-    for s in choisir([chef], [], sans, p, 99)?.sorts { if s.nom.starts_with("Forme") { n += 1 } }
+    for s in choisir([chef], [], sans, p, 99, "", .None)?.sorts { if s.nom.starts_with("Forme") { n += 1 } }
     assert n >= 25
 }
 
@@ -187,7 +187,7 @@ test "terrains de base répartis selon les coûts" {
 test "trop peu de cartes : le programme le dit" {
     let p = mtg.equilibre.Preferences { limites: mtg.equilibre.sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] }
     let xs = offre()
-    let r = try { let _ = choisir([prendre_dans(xs, "Chef")], [], [prendre_dans(xs, "Ours 1")], p, 99)?; "" } catch { Refus { raison } => raison.clone() }
+    let r = try { let _ = choisir([prendre_dans(xs, "Chef")], [], [prendre_dans(xs, "Ours 1")], p, 99, "", .None)?; "" } catch { Refus { raison } => raison.clone() }
     assert r.contains("Pas assez de cartes possibles : 1 sorts")
 }
 
@@ -204,10 +204,42 @@ test "commandant qui permet d'autres couleurs : cartes imposées acceptées, ter
     bleue.mv = 7.0
     verifier([chef.clone()], [bleue.clone()])?
     let p = mtg.equilibre.Preferences { limites: mtg.equilibre.sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] }
-    let x = choisir([chef], [bleue], xs, p, 99)?
+    let x = choisir([chef], [bleue], xs, p, 99, "", .None)?
     let iles: u64 = 0
     for (nom, n) in x.bases { if nom == "Island" { iles = n } }
     let bleues: u64 = 0
     for s in x.sorts { if s.nom.starts_with("Bleue") { bleues += 1 } }
     assert iles > 0 && bleues == 1
+}
+
+test "couleurs ouvertes : cartes permises proposées, type du commandant d'abord, mana inutile écarté" {
+    let xs = offre()
+    let chef = prendre_dans(xs, "Chef")
+    chef.identite = ""
+    chef.cout = "{3}"
+    let p = mtg.equilibre.Preferences { limites: mtg.equilibre.sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] }
+    let ferme = try { let _ = choisir([chef.clone()], [], xs, p, 99, "U", .None)?; "" } catch { Refus { raison } => raison.clone() }
+    assert ferme.contains("ne permet pas la couleur U")
+    chef.texte = "Rulebreaker — A deck with this commander can have artifact creature and Equipment cards of any color identity and any basic land cards."
+    let inconnue = try { let _ = choisir([chef.clone()], [], xs, p, 99, "X", .None)?; "" } catch { Refus { raison } => raison.clone() }
+    assert inconnue.contains("Couleur inconnue : X")
+    xs.push(carte("Sceau", "Artifact", "", "{T}: Add one mana of any color in your commander's color identity.", 2, 1))
+    for i in 0..60u64 {
+        xs.push(carte("Robot $i", "Artifact Creature — Robot", "U", "", 1 + i % 6, 40000))
+        xs.push(carte("Lame $i", "Artifact — Equipment", "R", "", 1 + i % 6, 40000))
+    }
+    let x = choisir([chef.clone()], [], xs, p, 99, "U", .None)?
+    let robots: u64 = 0
+    for s in x.sorts {
+        assert s.nom != "Sceau" && !s.nom.starts_with("Bleue") && !s.nom.starts_with("Lame")
+        if s.nom.starts_with("Robot") { robots += 1 }
+    }
+    assert robots > 0
+    assert x.bases.len() == 1 && x.bases[0].0 == "Island"
+    // le rouge ouvert sans aucune carte rouge : pas de montagne
+    let sans: Vec<mtg.carte.Carte> = []
+    for c in xs { if !c.nom.starts_with("Lame") { sans.push(c.clone()) } }
+    let y = choisir([chef], [], sans, p, 99, "UR", .Some(35))?
+    assert y.sorts.len() == 64
+    assert y.bases.len() == 1 && y.bases[0].0 == "Island"
 }

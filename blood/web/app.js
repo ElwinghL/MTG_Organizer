@@ -864,7 +864,7 @@ function apercu(v) {
   brancher(a.querySelector(".creer"), "submit", async ({ nom }) => {
     v.nom = nom.trim();
     try {
-      await modifier("Creer", { deck: v.nom, commandants: r.commandants, buts: r.buts, liste: r.liste });
+      await modifier("Creer", { deck: v.nom, commandants: r.commandants, buts: r.buts, options: r.options, liste: r.liste });
     } catch (e) {
       v.nom = "";
       throw e;

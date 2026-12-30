@@ -217,7 +217,7 @@ const DEMANDES: [str; 30] = [
     r#"{"Choisir":{"sorte":"suggestion-bannie","carte":"ours","deck":"Été","retirer":true}}"#,
     r#"{"Regler":{"deck":"Neuf","nouveau":true,"retirer":false,"reglages":[]}}"#,
     // « Créer ce deck », avec ce que l'aperçu a rendu
-    r#"{"Creer":{"deck":"Propose","commandants":["Chef"],"buts":[{"sorte":"tribal","nom":"Bear"}],"liste":"1 Chef\n1 Ours\n"}}"#,
+    r#"{"Creer":{"deck":"Propose","commandants":["Chef"],"buts":[{"sorte":"tribal","nom":"Bear"}],"options":["basiques-seuls","bracket 3"],"liste":"1 Chef\n1 Ours\n"}}"#,
     r#"{"ImporterListe":{"deck":"Colle","texte":"3 Ours","remplacer":false}}"#,
     r#"{"ImporterListe":{"deck":"Colle","texte":"2 Ours","remplacer":true}}"#,
     r#"{"Ajouter":{"deck":"Colle","carte":"Bojuka Bog","nombre":1,"impression":{"edition":"LTC","numero":"358"}}}"#,
@@ -245,7 +245,7 @@ const DEMANDES: [str; 30] = [
 ]
 
 fn voeu(commandant: str, buts: str, description: str, cartes: str) -> str {
-    std.json.encode(mtg.conseil.Voeu { commandant: commandant.clone(), buts: buts.clone(), description: description.clone(), cartes: cartes.clone() })
+    std.json.encode(mtg.conseil.Voeu { commandant: commandant.clone(), buts: buts.clone(), description: description.clone(), cartes: cartes.clone(), couleurs: "", options: "", terrains: "" })
 }
 
 fn sauvegardes() -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -315,6 +315,8 @@ test "aperçu d'un nouveau deck : cent cartes, mots expliqués, et rien d'écrit
                 // refusée, mais ce qui a été compris est rendu
                 assert x.refus.contains(raison) && x.lu.reconnus.len() == 1 && x.liste.is_empty()
             }
+            let couleurs = voeu("Chef", "", "bears", "").replace("\"couleurs\":\"\"", "\"couleurs\":\"XQ\"")
+            assert poster("/api/apercu", couleurs, ici, "secret").json<Apercu>()?.refus.contains("Couleur inconnue : XQ")
             for corps in ["{}", ""] { assert poster("/api/apercu", corps, ici, "secret").status == 400 }
             // un autre site ne peut pas faire calculer ce PC
             for (origine, jeton) in [(ici.clone(), ""), (ici.clone(), "autre"), ("", "secret"), ("http://exemple.org", "secret")] {
@@ -338,8 +340,8 @@ test "demande refusée ou mal écrite : raison donnée, rien de changé" {
                 (r#"{"Commenter":{"deck":"Autre","carte":"Ours","texte":"x"}}"#, 409, "Deck inconnu"),
                 (r#"{"AjouterCarte":{"texte":"Nom: Seul"}}"#, 409, "obligatoires"),
                 // un deck refusé n'est créé ni avec, ni sans sa liste
-                (r#"{"Creer":{"deck":"Neuf","commandants":["Chef"],"buts":[],"liste":"1 Absente"}}"#, 409, "Neuf : cartes inconnues"),
-                (r#"{"Creer":{"deck":"Neuf","commandants":["Absente"],"buts":[],"liste":"1 Ours"}}"#, 409, "Carte inconnue"),
+                (r#"{"Creer":{"deck":"Neuf","commandants":["Chef"],"buts":[],"options":[],"liste":"1 Absente"}}"#, 409, "Neuf : cartes inconnues"),
+                (r#"{"Creer":{"deck":"Neuf","commandants":["Absente"],"buts":[],"options":[],"liste":"1 Ours"}}"#, 409, "Carte inconnue"),
                 (r#"{"ImporterListe":{"deck":"Été","texte":"1 Ours","remplacer":false}}"#, 409, "déjà une liste"),
                 (r#"{"Changer":{"deck":"Été","carte":"Ours","de":{"edition":"new","numero":"1"},"nombre":1,"vers":null}}"#, 409, "n'est pas dans la liste"),
                 (r#"{"Appliquer":{"deck":"Été","empreinte":"vieille","retenues":{"echanges":[],"ajouts":[],"retraits":["Ours"],"impressions":[],"terrains_ajoutes":[],"terrains_retires":[]},"ecartees":{"echanges":[],"ajouts":[],"retraits":[],"impressions":[],"terrains_ajoutes":[],"terrains_retires":[]}}}"#, 409, "a changé depuis"),

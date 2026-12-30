@@ -579,7 +579,7 @@ pub fn traduire(anciennes: Vec<str>) -> (Vec<str>, Vec<str>) {
 }
 
 /// Options après l'ajout ou le retrait de l'une d'elles. Une valeur suit son option dans la liste.
-priv fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str> fails { Refus } {
+pub fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str> fails { Refus } {
     let o = "--$nom"
     let out: Vec<str> = []
     let trouvee = false
@@ -596,7 +596,7 @@ priv fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str
         return out
     }
     let famille = false
-    let noms = "favoriser-type <type>, sans-fonction <${std.text.join(mtg.fonction.CLES.to_vec(), "|")}>, cout-min <n>, cout-max <n>, bracket <1 à 5>, illustration <mot anglais>, sans-basiques, avec-basiques, sans-degats, libre, no-tribal, bilands-engages [prix]"
+    let noms = "favoriser-type <type>, sans-fonction <${std.text.join(mtg.fonction.CLES.to_vec(), "|")}>, cout-min <n>, cout-max <n>, bracket <1 à 5>, illustration <mot anglais>, sans-basiques, avec-basiques, basiques-seuls, sans-degats, libre, no-tribal, bilands-engages [prix]"
     for (f, _) in mtg.choix.FAMILLES { if f == o { famille = true }; noms.push(", ${f[2..f.len()]}") }
     let prix = std.num.parse_f64(valeur) catch { Malformed { .. } => -1.0 }
     let bonne = match nom {
@@ -606,10 +606,13 @@ priv fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str
         "cout-min" | "cout-max" => prix >= 0.0,
         "bracket" => ["1", "2", "3", "4", "5"].to_vec().contains(valeur),
         "illustration" => !mtg.motif.mot(valeur).is_empty(),
-        "sans-basiques" | "avec-basiques" | "sans-degats" | "libre" | "no-tribal" => valeur.is_empty(),
+        "sans-basiques" | "avec-basiques" | "basiques-seuls" | "sans-degats" | "libre" | "no-tribal" => valeur.is_empty(),
         _ => famille && valeur.is_empty(),
     }
     if !bonne { fail Refus { raison: "Option refusée : ${"$nom $valeur".trim()}. Possibles : $noms." } }
+    for (a, b) in [("sans-basiques", "basiques-seuls"), ("basiques-seuls", "sans-basiques")] {
+        if nom == a && out.contains("--$b") { fail Refus { raison: "Option refusée : $a. Elle contredit $b, à retirer d'abord." } }
+    }
     out.push(o)
     if nom == "illustration" { out.push(mtg.motif.mot(valeur)) } else if !valeur.is_empty() { out.push(valeur.clone()) }
     let l = mtg.choix.limites(out)

@@ -228,6 +228,11 @@ test "régler un deck, puis tout retirer" {
         assert mtg.sauvegarde.exporter()? == milieu
         ok(regle(false, .Commandants { noms: [] }))?
         ok(regle(true, .But { sorte: "style", nom: "landfall" }))?
+        for (a, b) in [("sans-basiques", "basiques-seuls"), ("basiques-seuls", "sans-basiques")] {
+            ok(regle(false, opt(a, "")))?
+            assert refus(regle(false, opt(b, "")))?.contains("contredit $a")
+            ok(regle(true, opt(a, "")))?
+        }
         ok(regle(true, opt("favoriser-type", "instant")))?
         ok(regle(true, opt("favoriser-type", "artifact")))?
         ok(regle(true, opt("bilands-engages", "")))?

@@ -321,6 +321,14 @@ fn mode(liste: str, k: Contraintes, max: u64) -> Resultat {
     optimiser(c, d, cartes, k, max)
 }
 
+test "basiques seuls : aucun autre terrain de couleur n'est proposé" {
+    let liste = "20 Forest\n19 Island\n60 Sort\n"
+    assert !mode(liste, libre(), 10).echanges.is_empty()
+    let k = libre()
+    k.basiques_seuls = true
+    for e in mode(liste, k, 10).echanges { assert e.ajoute == "Forest" || e.ajoute == "Island" }
+}
+
 test "sans dégâts : ces terrains partent et ne sont plus proposés, sauf le coeur" {
     let k = libre()
     k.sans_degats = true

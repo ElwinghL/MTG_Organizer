@@ -32,7 +32,9 @@ priv const FAVEUR: f64 = 2.0
 priv const MOTS: [str; 5] = ["white", "blue", "black", "red", "green"]
 priv const BASES: [str; 5] = ["Plains", "Island", "Swamp", "Mountain", "Forest"]
 
-struct Candidate { nom: str, cle: str, rang: f64, tranche: u64, fonctions: [bool; 4], themes: Vec<str>, changelin: bool, epargne: bool }
+struct Candidate { nom: str, cle: str, rang: f64, tranche: u64, fonctions: [bool; 4], themes: Vec<str>, changelin: bool, epargne: bool,
+    /// Buts servis, et un de plus si le commandant demande ce genre de carte.
+    liens: u64 }
 
 struct Etat { compte: [u64; 4], courbe: [u64; 8], servis: Map<str, u64>, changelins: u64, dans: Map<str, bool>, valeurs: Vec<u64> }
 
@@ -81,14 +83,22 @@ pub fn verifier(commandants: Vec<mtg.carte.Carte>, imposees: Vec<mtg.carte.Carte
     }
 }
 
-/// Choisit les sorts et compte les terrains. `taille` : cartes sans les commandants. Les entrées ont passé `verifier`.
+/// Choisit les sorts et compte les terrains. `taille` : cartes sans les commandants. `couleurs` : à servir en plus, en lettres WUBRG. Les entrées ont passé `verifier`.
+/// `nombre` : terrains voulus ; sinon, calculé sur les coûts, sans compter l'accélération de mana.
 pub fn choisir(
     commandants: Vec<mtg.carte.Carte>, imposees: Vec<mtg.carte.Carte>, offre: Vec<mtg.carte.Carte>, p: mtg.equilibre.Preferences,
-    taille: u64,
+    taille: u64, couleurs: str, nombre: Option<u64>,
 ) -> Choix fails { Refus } {
     let out = Choix { sorts: [], imposes: [], bases: [] }
     let e = Etat { compte: [0; 4], courbe: [0; 8], servis: Map.new(), changelins: 0, dans: Map.new(), valeurs: [] }
     let droits = mtg.regle.droits(commandants, imposees)
+    let reste = couleurs.clone()
+    for w in mtg.analyse.COULEURS {
+        reste = reste.replace(w, "")
+        if couleurs.contains(w) && !droits.identite.contains(w) && !droits.ouvrable() { fail Refus { raison: "Le commandant ne permet pas la couleur $w." } }
+    }
+    if !reste.is_empty() { fail Refus { raison: "Couleur inconnue : $reste. Possibles : W, U, B, R, G." } }
+    droits.ouvrir(couleurs)
     let symboles: [u64; 5] = [0; 5]
     for c in commandants {
         e.dans.insert(mtg.catalogue.cle(c.nom), true)
@@ -102,7 +112,7 @@ pub fn choisir(
         if e.dans.contains(cle) { continue }
         if c.est_terrain() { e.dans.insert(cle, true); out.imposes.push(c.nom.clone()); continue }
         couts.insert(c.nom.clone(), c.cout.clone())
-        prendre(mut e, mut out, candidate(c, p.themes), IMPOSEE)
+        prendre(mut e, mut out, candidate(c, p.themes, droits), IMPOSEE)
     }
     let libres: Vec<Candidate> = []
     let tribal = false
@@ -112,12 +122,12 @@ pub fn choisir(
         let cle = mtg.catalogue.cle(c.nom)
         if e.dans.contains(cle) || p.bannies.contains(cle) || inutile(c, droits.servies, tribal) { continue }
         couts.insert(c.nom.clone(), c.cout.clone())
-        libres.push(candidate(c, p.themes))
+        libres.push(candidate(c, p.themes, droits))
     }
     // le nom départage : l'ordre des cartes dans la base ne change rien
     libres.sort_by { a, b => if a.rang < b.rang { .Less } else if a.rang > b.rang { .Greater } else { a.nom.cmp(b.nom) } }
     let chances = tables(taille)
-    while out.sorts.len() + std.num.max(terrains(chances, e.valeurs), out.imposes.len()) < taille {
+    while out.sorts.len() + std.num.max(nombre ?? terrains(chances, e.valeurs), out.imposes.len()) < taille {
         let .Some((i, motif)) = suivante(e, libres, p) else {
             fail Refus { raison: "Pas assez de cartes possibles : ${out.sorts.len()} sorts trouvés." }
         }
@@ -127,7 +137,23 @@ pub fn choisir(
     for s in out.sorts {
         for w in 0..5u64 { symboles[w] += mtg.carte.symboles(couts.lookup(s.nom) ?? "", mtg.analyse.COULEURS[w]) }
     }
-    out.bases = repartir(symboles, droits.de_base(), taille - out.sorts.len() - out.imposes.len())
+    // une couleur ouverte dont aucun sort n'a besoin ne prend pas de terrain
+    let bases = ""
+    for w in 0..5u64 {
+        let c = mtg.analyse.COULEURS[w]
+        if droits.de_base().contains(c) && (symboles[w] > 0 || droits.identite.contains(c)) { bases.push(c) }
+    }
+    let n = taille - out.sorts.len() - out.imposes.len()
+    // commandant incolore, couleurs ouvertes : « {C} » se paie avec des Wastes, qu'aucune autre base ne remplace
+    let incolores: u64 = 0
+    if droits.identite.is_empty() && !bases.is_empty() {
+        let total: u64 = 0
+        for s in symboles { total += s }
+        for s in out.sorts { incolores += mtg.carte.symboles(couts.lookup(s.nom) ?? "", "C") }
+        if incolores > 0 { incolores = std.num.max(n * incolores / (total + incolores), 1) }
+    }
+    out.bases = repartir(symboles, bases, n - incolores)
+    if incolores > 0 { out.bases.push(("Wastes", incolores)) }
     out
 }
 
@@ -153,10 +179,12 @@ pub fn inutile(c: mtg.carte.Carte, identite: str, tribal: bool) -> bool {
     ailleurs && !ici
 }
 
-priv fn candidate(c: mtg.carte.Carte, themes: Vec<mtg.theme.Theme>) -> Candidate {
+priv fn candidate(c: mtg.carte.Carte, themes: Vec<mtg.theme.Theme>, droits: mtg.regle.Droits) -> Candidate {
+    let servis = mtg.theme.servis(c, themes)
     Candidate {
+        liens: servis.len() + (if droits.vise(c) { 1 } else { 0 }),
         nom: c.nom.clone(), cle: mtg.catalogue.cle(c.nom), rang: (c.rang ?? std.i64.MAX).to_f64(), tranche: std.num.min(c.mv.to_u64(), 7),
-        fonctions: mtg.fonction.lire(c), themes: mtg.theme.servis(c, themes), changelin: c.mots_cles.contains("Changeling"),
+        fonctions: mtg.fonction.lire(c), themes: servis, changelin: c.mots_cles.contains("Changeling"),
         epargne: mtg.fonction.epargne(c),
     }
 }
@@ -209,7 +237,7 @@ priv fn utile(possibles: Vec<u64>, libres: Vec<Candidate>, manque: [bool; 4]) ->
         for k in 0..mtg.fonction.NOMBRE { if x.fonctions[k] && manque[k] { n += 1 } }
         if n == 0 { continue }
         let ici = x.rang
-        for _ in 1..n + (if x.changelin { 0 } else { x.themes.len() }) { ici = ici / FAVEUR }
+        for _ in 1..n + (if x.changelin { 0 } else { x.liens }) { ici = ici / FAVEUR }
         if manque[3] && x.fonctions[3] && x.epargne { ici = ici / FAVEUR }
         if mieux is .None || ici < note { mieux = .Some(i); note = ici }
     }
@@ -234,7 +262,7 @@ priv fn du_theme(e: Etat, possibles: Vec<u64>, libres: Vec<Candidate>, p: mtg.eq
                 if !x.themes.contains(nom) || (x.changelin && !changelins) { continue }
                 // un changelin sert tous les types du deck : ce n'est pas un avantage de plus
                 let ici = x.rang
-                if !x.changelin { for _ in 1..x.themes.len() { ici = ici / FAVEUR } }
+                if !x.changelin { for _ in 1..x.liens { ici = ici / FAVEUR } }
                 if mieux is .None || ici < note { mieux = .Some(i); note = ici }
             }
             if mieux is .Some(i) { return .Some((i, nom.clone())) }
