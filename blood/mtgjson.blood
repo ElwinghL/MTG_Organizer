@@ -1,0 +1,240 @@
+/// Compléments de MTGJSON (licence MIT) : noms français, types de créature français et saltiness d'EDHREC, reliés aux
+/// cartes par l'identifiant Oracle.
+namespace mtg.mtgjson
+
+pub const SOURCE: str = "atomic-cards"
+const FICHIER: str = "https://mtgjson.com/api/v5/AtomicCards.json.gz"
+
+/// Un type français compte si au moins 90 % des cartes le traduisent ainsi : « elfe » est Elf 400 fois, Barbarian une.
+priv const PART: u64 = 90
+
+/// Lettre écrite par MTGJSON, et ce qu'on compare : « eclair » trouve « Éclair ».
+priv const PLIS: [(str, str); 32] = [
+    ("é", "e"), ("è", "e"), ("ê", "e"), ("ë", "e"), ("É", "e"), ("È", "e"), ("Ê", "e"), ("à", "a"), ("â", "a"), ("ä", "a"), ("á", "a"),
+    ("À", "a"), ("Â", "a"), ("î", "i"), ("ï", "i"), ("í", "i"), ("Î", "i"), ("ô", "o"), ("ö", "o"), ("ó", "o"), ("Ô", "o"), ("û", "u"),
+    ("ù", "u"), ("ú", "u"), ("ü", "u"), ("ç", "c"), ("Ç", "c"), ("œ", "oe"), ("Œ", "oe"), ("æ", "ae"), ("’", "'"), ("\u{a0}", " "),
+]
+
+@derive(std.Json)
+struct Etrangere {
+    language: str, name: Option<str>,
+    @std.Json(rename: "faceName") face: Option<str>,
+    @std.Json(rename: "type") types: Option<str>,
+}
+
+@derive(std.Json)
+struct Identifiants { @std.Json(rename: "scryfallOracleId") oracle: Option<str> }
+
+/// Une face d'une carte ; les autres champs sont ignorés.
+@derive(std.Json)
+struct Face {
+    identifiers: Identifiants,
+    @std.Json(rename: "type") types: str,
+    @std.Json(rename: "foreignData") langues: Option<Vec<Etrangere>>,
+    @std.Json(rename: "edhrecSaltiness") sel: Option<f64>,
+}
+
+/// Une carte. `faces` : noms français de chaque face.
+struct Lue { oracle: str, nom: str, faces: Vec<str>, sel: Option<f64> }
+
+/// Nom français vide s'il est inconnu.
+@derive(sql.Row, Eq, Show)
+pub struct Complement { pub nom_fr: str, pub sel: Option<f64> }
+
+struct Lecteur { cartes: Vec<Lue>, rang: Map<str, u64>, types: Map<str, Map<str, u64>>, ecrits: Map<str, str> }
+
+/// Minuscules sans accent ni ligature : la forme sous laquelle deux noms français sont comparés.
+pub fn plier(nom: str) -> str {
+    let out = mtg.catalogue.cle(nom)
+    for (a, b) in PLIS { out = out.replace(a, b) }
+    out
+}
+
+/// Remplace les compléments s'ils ont changé et rend le nombre de cartes ; `.None` : déjà à jour.
+pub fn telecharger(base: str) -> Option<u64>
+    needs { std.sys.Fs, std.sys.Process, sql.Db }
+    fails { mtg.scryfall.Refus, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    // l'empreinte sert de version : elle ne change qu'avec le fichier
+    let empreinte = mtg.scryfall.curl("$FICHIER.sha256", [])?.trim().clone()
+    if empreinte.len() != 64 { fail mtg.scryfall.Refus { raison: "Réponse de MTGJSON illisible." } }
+    if mtg.scryfall.date(SOURCE)? == empreinte { return .None }
+    let octets = mtg.scryfall.fichier(base, FICHIER)?
+    if hexa(std.crypto.sha256(octets)) != empreinte { fail mtg.scryfall.Refus { raison: "Fichier de MTGJSON incomplet ou abîmé." } }
+    .Some(remplir(octets, empreinte)?)
+}
+
+priv fn hexa(octets: [u8]) -> str {
+    let chiffres = "0123456789abcdef"
+    let out = ""
+    for o in octets {
+        for c in [(o >> 4).to_u64(), (o & 15).to_u64()] { out.push(chiffres[c..c + 1]) }
+    }
+    out
+}
+
+/// Remplace les compléments par ceux du fichier (json.gz), en une transaction.
+pub fn remplir(octets: [u8], version: str) -> u64
+    needs { sql.Db } fails { mtg.scryfall.Refus, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    let l = lire(octets)?
+    if l.cartes.is_empty() { fail mtg.scryfall.Refus { raison: "Aucune carte dans le fichier de MTGJSON." } }
+    let noms = index(l.cartes)
+    sql.tx_write(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } {
+        for t in ["complements", "noms_fr", "types_fr"] { let _ = sql.frag("DELETE FROM $t").exec()? }
+        for c in l.cartes { let _ = sql"INSERT INTO complements VALUES(${c.oracle}, ${c.nom}, ${c.sel})".exec()? }
+        for k in noms.keys_view() {
+            let oracle = noms.lookup(k) ?? ""
+            if !oracle.is_empty() { let _ = sql"INSERT INTO noms_fr VALUES($k, $oracle)".exec()? }
+        }
+        for k in l.types.keys_view() {
+            let .Some(vus) = l.types.get_view(k) else { continue }
+            let total: u64 = 0
+            let mieux: u64 = 0
+            let en = ""
+            for t in vus.keys_view() {
+                let n = vus.lookup(t) ?? 0
+                total += n
+                if n > mieux { mieux = n; en = t.clone() }
+            }
+            if mieux * 100 >= total * PART { let _ = sql"INSERT INTO types_fr VALUES($k, ${l.ecrits.lookup(k) ?? k.clone()}, $en, ${mieux.to_i64()})".exec()? }
+        }
+        // « iseau », coquille d'une seule carte, à côté de 500 « élémental »
+        let _ = sql"DELETE FROM types_fr WHERE n * 20 < (SELECT max(t.n) FROM types_fr t WHERE t.en = types_fr.en)".exec()?
+        mtg.scryfall.dater(SOURCE, version)?
+    } })?
+    l.cartes.len()
+}
+
+/// Identifiant Oracle par nom français ; vide si deux cartes portent ce nom. Un nom de carte passe avant un nom de face.
+priv fn index(cartes: Vec<Lue>) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    for c in cartes { if !c.nom.is_empty() { noter(mut out, c.nom, c.oracle) } }
+    let faces: Map<str, str> = Map.new()
+    for c in cartes { for f in c.faces { noter(mut faces, f, c.oracle) } }
+    for k in faces.keys_view() { if !out.contains(k) { out.insert(k.clone(), faces.lookup(k) ?? "") } }
+    out
+}
+
+priv fn noter(mut m: Map<str, str>, nom: str, oracle: str) {
+    let k = plier(nom)
+    let deja = m.lookup(k) ?? oracle.clone()
+    m.insert(k, if deja == oracle { deja } else { "" })
+}
+
+/// Lit les faces une à une : le fichier est une seule ligne de 165 Mo, jamais gardée entière en mémoire.
+/// Forme : {"meta": {...}, "data": {"Nom": [{face}, ...], ...}} ; une face s'ouvre donc au quatrième niveau.
+priv fn lire(brut: [u8]) -> Lecteur fails { mtg.scryfall.Refus, std.json.Bad, std.Malformed, std.compress.gzip.Error } {
+    // la limite arrête une archive piégée
+    let d = std.compress.gzip.Decoder.with_options(.{ max_out: 1073741824 })
+    let l = Lecteur { cartes: [], rang: Map.new(), types: Map.new(), ecrits: Map.new() }
+    let tampon: Vec<u8> = []
+    let vu: u64 = 0
+    let niveau: u64 = 0
+    let texte = false
+    let echappe = false
+    let pos: u64 = 0
+    while pos < brut.len() {
+        let fin = std.num.min(pos + 65536, brut.len())
+        let _ = d.push_bounded(brut[pos..fin], 0, mut tampon)?
+        pos = fin
+        if pos == brut.len() { let _ = d.finish(mut tampon)? }
+        // hors d'une face, rien n'est à garder
+        let debut = if niveau >= 4 { 0 } else { tampon.len() }
+        for i in vu..tampon.len() {
+            let o = tampon[i]
+            if texte {
+                if echappe { echappe = false } else if o == '\\' { echappe = true } else if o == '"' { texte = false }
+                continue
+            }
+            if o == '"' { texte = true; continue }
+            if o == '{' || o == '[' { niveau += 1; if niveau == 4 { debut = i } }
+            if o == '}' || o == ']' {
+                if niveau == 0 { fail mtg.scryfall.Refus { raison: "Fichier de MTGJSON mal formé." } }
+                niveau -= 1
+                if niveau == 3 {
+                    l.face(std.json.decode<Face>(std.bytes.to_str(tampon.view_of()[debut..i + 1])?)?)
+                    debut = tampon.len()
+                }
+            }
+        }
+        tampon = tampon.slice(debut, tampon.len())
+        vu = tampon.len()
+    }
+    if niveau != 0 || texte { fail mtg.scryfall.Refus { raison: "Fichier de MTGJSON coupé." } }
+    l
+}
+
+priv fn Lecteur.face(mut l: Lecteur, f: Face) {
+    let .Some(oracle) = f.identifiers.oracle.clone() else { return }
+    let i = l.rang.lookup(oracle) ?? l.cartes.len()
+    if i == l.cartes.len() {
+        l.rang.insert(oracle.clone(), i)
+        l.cartes.push(Lue { oracle, nom: "", faces: [], sel: f.sel })
+    }
+    if f.langues is .Some(langues) {
+        for x in langues {
+            if x.language != "French" { continue }
+            if x.name is .Some(n) { if l.cartes[i].nom.is_empty() { l.cartes[i].nom = n.replace("\u{a0}", " ").trim().clone() } }
+            if x.face is .Some(n) { l.cartes[i].faces.push(n.clone()) }
+            if x.types is .Some(t) { for (fr, en) in apparier(t, f.types) { l.compter(fr, en) } }
+        }
+    }
+}
+
+priv fn Lecteur.compter(mut l: Lecteur, fr: str, en: str) {
+    let k = plier(fr)
+    if !l.ecrits.contains(k) { l.ecrits.insert(k.clone(), std.text.lower(fr)) }
+    let vus = l.types.lookup(k) ?? Map.new()
+    vus.insert(en.clone(), (vus.lookup(en) ?? 0) + 1)
+    l.types.insert(k, vus)
+}
+
+/// Types de créature français et anglais, dans l'ordre ; vide si les deux lignes n'en ont pas le même nombre.
+/// Trois écritures : « Créature : humain et sorcier », « Créature — géant », et parfois « : - humain et insecte ».
+fn apparier(fr: str, en: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if !en.contains("Creature") || !en.contains("—") { return out }
+    let anglais: Vec<str> = []
+    for m in en.split("—")[1].split(" ") { if !m.is_empty() { anglais.push(m.clone()) } }
+    let parts = fr.replace("\u{a0}", " ").replace("—", ":").split(":")
+    if parts.len() != 2 { return out }
+    let francais: Vec<str> = []
+    for m in parts[1].replace(" - ", " ").replace(" et ", ",").split(",") { if !m.trim().is_empty() { francais.push(m.trim().clone()) } }
+    if francais.len() != anglais.len() { return out }
+    for i in 0..francais.len() { out.push((francais[i].clone(), anglais[i].clone())) }
+    out
+}
+
+@derive(sql.Row)
+struct Nom { nom: str }
+
+/// Nom anglais de la carte qui a ce nom français ; vide si aucune.
+pub fn anglais(nom: str) -> str needs { sql.Db } fails { sql.Error } {
+    let k = plier(nom)
+    for n in sql"SELECT c.nom FROM noms_fr f JOIN oracles o ON o.id = f.oracle JOIN cartes c ON c.id = o.carte WHERE f.cle = $k".query_as<Nom>()? { return n.nom.clone() }
+    ""
+}
+
+/// Type de créature anglais ; le mot lui-même s'il n'est pas un type français connu.
+pub fn type_anglais(mot: str) -> str needs { sql.Db } fails { sql.Error } {
+    let k = plier(mot)
+    for n in sql"SELECT en AS nom FROM types_fr WHERE cle = $k".query_as<Nom>()? { return n.nom.clone() }
+    mot.clone()
+}
+
+/// Traductions d'un type de créature, la plus fréquente d'abord : « elfe », « elfes ».
+pub fn types_francais(en: str) -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<str> = []
+    for n in sql"SELECT fr AS nom FROM types_fr WHERE en = $en ORDER BY n DESC, fr".query_as<Nom>()? { out.push(n.nom.clone()) }
+    out
+}
+
+pub fn presents() -> bool needs { sql.Db } fails { sql.Error } {
+    sql"SELECT EXISTS(SELECT 1 FROM complements)".scalar<i64>()? > 0
+}
+
+/// `.None` pour une carte maison, même si elle prend le nom d'une vraie carte.
+pub fn de(nom: str) -> Option<Complement> needs { sql.Db } fails { sql.Error } {
+    let k = mtg.catalogue.cle(nom)
+    for x in sql"SELECT x.nom_fr, x.sel FROM noms n JOIN oracles o ON o.carte = n.carte JOIN complements x ON x.oracle = o.id WHERE n.cle = $k".query_as<Complement>()? { return .Some(x.clone()) }
+    .None
+}

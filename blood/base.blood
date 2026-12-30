@@ -80,6 +80,12 @@ CREATE TABLE adresses(deck TEXT NOT NULL, identite TEXT NOT NULL, sorte TEXT NOT
     PRIMARY KEY(deck, identite, sorte)) WITHOUT ROWID;
 DELETE FROM versions WHERE source = 'default-cards';
 """ },
+        sql.Migration { version: 11, name: "francais", up: """
+CREATE TABLE complements(oracle TEXT NOT NULL PRIMARY KEY, nom_fr TEXT NOT NULL, sel REAL);
+CREATE TABLE noms_fr(cle TEXT NOT NULL PRIMARY KEY, oracle TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE types_fr(cle TEXT NOT NULL PRIMARY KEY, fr TEXT NOT NULL, en TEXT NOT NULL, n INTEGER NOT NULL) WITHOUT ROWID;
+CREATE INDEX oracles_id ON oracles(id);
+""" },
     ])?
 }
 
@@ -193,13 +199,18 @@ pub fn sorts() -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error } {
     out
 }
 
-/// Catalogue réduit aux cartes demandées ; un nom inconnu en est absent.
+priv fn trouver(cle: str) -> Vec<Ligne> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT c.* FROM noms n JOIN cartes c ON c.id = n.carte WHERE n.cle = $cle".query_as<Ligne>()?
+}
+
+/// Catalogue réduit aux cartes demandées, sous leur nom anglais ou à défaut français ; un nom inconnu en est absent.
 pub fn charger(noms: Vec<str>) -> mtg.catalogue.Catalogue needs { sql.Db } fails { sql.Error } {
     let cartes: Vec<mtg.carte.Carte> = []
     let rang: Map<i64, u64> = Map.new()
     for n in noms {
-        let k = mtg.catalogue.cle(n)
-        for l in sql"SELECT c.* FROM noms n JOIN cartes c ON c.id = n.carte WHERE n.cle = $k".query_as<Ligne>()? {
+        let lignes = trouver(mtg.catalogue.cle(n))?
+        if lignes.is_empty() { lignes = trouver(mtg.catalogue.cle(mtg.mtgjson.anglais(n)?))? }
+        for l in lignes {
             if rang.lookup(l.id) is .Some(i) { cartes[i].alias.push(n.clone()); continue }
             rang.insert(l.id, cartes.len())
             let x = l.carte()

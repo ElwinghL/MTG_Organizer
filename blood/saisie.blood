@@ -239,7 +239,8 @@ priv fn regler(deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage>) 
                 for n in noms { r.commandant.push(carte_connue(n)?.nom.clone()) }
             },
             .But { sorte, nom } => {
-                let b = mtg.reglages.But { sorte: sorte.clone(), nom: nom.clone() }
+                // les cartes sont comparées en anglais : « ours » devient « Bear »
+                let b = mtg.reglages.But { sorte: sorte.clone(), nom: if sorte == "tribal" { mtg.mtgjson.type_anglais(nom)? } else { nom.clone() } }
                 let reste: Vec<mtg.reglages.But> = []
                 for y in r.buts { if y != b { reste.push(y.clone()) } }
                 if retirer && reste.len() == r.buts.len() { fail Refus { raison: "$deck n'a pas le but $sorte $nom." } }

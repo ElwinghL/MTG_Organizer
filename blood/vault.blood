@@ -49,7 +49,7 @@ priv fn genre(c: mtg.carte.Carte) -> u64 {
 pub fn rayon(c: mtg.carte.Carte) -> str { TYPES[genre(c)].1.clone() }
 
 /// Types de créature de la face avant.
-priv fn creatures(c: mtg.carte.Carte) -> Vec<str> {
+pub fn creatures(c: mtg.carte.Carte) -> Vec<str> {
     let out: Vec<str> = []
     let faces = c.types.split(" // ")
     let parts = faces[0].split(" — ")
@@ -84,8 +84,14 @@ fn edhrec(nom: str) -> str {
     "https://edhrec.com/cards/$out"
 }
 
-/// `rulings` : par nom de carte.
-pub fn notes(decks: Vec<Fiche>, rulings: Map<str, Vec<mtg.ruling.Ruling>>) -> Vec<mtg.ecriture.Note> {
+/// Ce que la base ajoute aux cartes, par nom ; `types` : traductions de chaque type de créature.
+pub struct Annexes {
+    pub rulings: Map<str, Vec<mtg.ruling.Ruling>>,
+    pub complements: Map<str, mtg.mtgjson.Complement>,
+    pub types: Map<str, Vec<str>>,
+}
+
+pub fn notes(decks: Vec<Fiche>, annexes: Annexes) -> Vec<mtg.ecriture.Note> {
     let out: Vec<mtg.ecriture.Note> = []
     let vues: Vec<Vue> = []
     let rang: Map<str, u64> = Map.new()
@@ -110,7 +116,7 @@ pub fn notes(decks: Vec<Fiche>, rulings: Map<str, Vec<mtg.ruling.Ruling>>) -> Ve
     let index: Map<str, u64> = Map.new()
     for v in vues {
         let c: view mtg.carte.Carte = decks[v.fiche].c.cartes[v.carte]
-        out.push(mtg.ecriture.Note { chemin: "Cartes/${fichier(c.nom)}.md", texte: note_carte(c, v, rulings.lookup(c.nom) ?? []) })
+        out.push(mtg.ecriture.Note { chemin: "Cartes/${fichier(c.nom)}.md", texte: note_carte(c, v, annexes.rulings.lookup(c.nom) ?? [], annexes.complements.lookup(c.nom)) })
         ranger(mut groupes, mut index, groupe("Types", TYPES[genre(c)].1), c.nom, v.usages)
         for t in creatures(c) { ranger(mut groupes, mut index, groupe("Types-creatures", t), c.nom, v.usages) }
         for i in 0..c.mots_cles.len() { ranger(mut groupes, mut index, groupe("Mots-cles", c.mots_cles[i]), c.nom, v.usages) }
@@ -118,7 +124,7 @@ pub fn notes(decks: Vec<Fiche>, rulings: Map<str, Vec<mtg.ruling.Ruling>>) -> Ve
     for g in mut groupes {
         g.cartes.sort()
         trier(mut g.decks)
-        out.push(mtg.ecriture.Note { chemin: "${g.dossier}/${fichier(g.nom)}.md", texte: note_groupe(g) })
+        out.push(mtg.ecriture.Note { chemin: "${g.dossier}/${fichier(g.nom)}.md", texte: note_groupe(g, if g.dossier == "Types-creatures" { annexes.types.lookup(g.nom) ?? [] } else { [] }) })
     }
     out
 }
@@ -164,19 +170,32 @@ priv fn mots_cles(f: Fiche) -> Vec<(str, u64)> {
     out
 }
 
-priv fn note_groupe(g: Groupe) -> str {
-    let out = "---\nnom: ${yaml(g.nom)}\ntags: [${g.tag}]\n---\n\n# ${g.nom}\n\n## Cartes de tes decks (${g.cartes.len()})\n\n"
+/// Ligne d'en-tête : Obsidian trouve aussi la note sous ces noms.
+priv fn aliases(noms: Vec<str>) -> str {
+    if noms.is_empty() { return "" }
+    let out: Vec<str> = []
+    for n in noms { out.push(yaml(n)) }
+    "aliases: [${std.text.join(out, ", ")}]\n"
+}
+
+priv fn note_groupe(g: Groupe, traductions: Vec<str>) -> str {
+    let out = "---\nnom: ${yaml(g.nom)}\n${aliases(traductions)}tags: [${g.tag}]\n---\n\n# ${g.nom}\n\n"
+    if !traductions.is_empty() { out.push("**En français** : ${std.text.join(traductions, ", ")}\n\n") }
+    out.push("## Cartes de tes decks (${g.cartes.len()})\n\n")
     for c in g.cartes { out.push("- ${lien("Cartes", c)}\n") }
     out.push("\n## Decks\n\n")
     for (d, n) in g.decks { out.push("- ${lien("Decks", d)} ($n)\n") }
     out
 }
 
-priv fn note_carte(c: mtg.carte.Carte, v: Vue, rulings: Vec<mtg.ruling.Ruling>) -> str {
+priv fn note_carte(c: mtg.carte.Carte, v: Vue, rulings: Vec<mtg.ruling.Ruling>, plus: Option<mtg.mtgjson.Complement>) -> str {
     let (_, type_fr, tag) = TYPES[genre(c)]
-    let out = "---\ncarte: ${yaml(c.nom)}\ntype: ${yaml(c.types)}\nmv: ${c.mv}\ntags: [card, $tag]\n---\n\n# ${c.nom}\n\n*${c.types}*"
+    let nom_fr = if plus is .Some(p) { p.nom_fr.clone() } else { "" }
+    let connu = nom_fr.is_empty() || nom_fr == c.nom
+    let out = "---\ncarte: ${yaml(c.nom)}\n${if connu { "" } else { aliases([nom_fr.clone()]) }}type: ${yaml(c.types)}\nmv: ${c.mv}\ntags: [card, $tag]\n---\n\n# ${c.nom}\n\n*${c.types}*"
     if !c.cout.is_empty() { out.push(" · ${c.cout}") }
     out.push(" · ${lien("Types", type_fr)}\n\n")
+    if !connu { out.push("**En français** : $nom_fr\n\n") }
     for l in c.texte.lines() { if !l.is_empty() { out.push("$l\n\n") } }
     let f = mtg.fonction.lire(c)
     let noms: Vec<str> = []
@@ -189,6 +208,7 @@ priv fn note_carte(c: mtg.carte.Carte, v: Vue, rulings: Vec<mtg.ruling.Ruling>) 
     for m in c.mots_cles { liens.push(lien("Mots-cles", m)) }
     if !liens.is_empty() { out.push("**Mots-clés** : ${std.text.join(liens, " · ")}\n\n") }
     if c.game_changer { out.push("**Game Changer**\n\n") }
+    if plus is .Some(p) { if p.sel is .Some(s) { out.push("**Saltiness** (EDHREC, de 0 à 3 environ) : ${mtg.analyse.deux_decimales(s)}\n\n") } }
     // une seule image, celle du premier deck qui donne une impression
     for u in v.usages {
         if !u.edition.is_empty() {

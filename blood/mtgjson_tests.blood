@@ -1,0 +1,105 @@
+namespace mtg.mtgjson
+
+/// Des accolades et un guillemet échappé dans un texte : le découpage ne doit pas les compter.
+const DONNEES: str = r#"{"meta":{"date":"d","version":"v"},"data":{"Bear Cub":[{"type":"Creature — Bear","text":"{T}: \"}]","identifiers":{"scryfallOracleId":"ours"},"edhrecSaltiness":0.5,"foreignData":[{"language":"German","name":"Bär","type":"Kreatur"},{"language":"French","name":"Écœurant ourson","type":"Créature : ours"}]}],"Fire // Ice":[{"type":"Instant","identifiers":{"scryfallOracleId":"feu"},"foreignData":[{"language":"French","name":"Feu // Glace","faceName":"Feu","type":"Éphémère"}]},{"type":"Instant","identifiers":{"scryfallOracleId":"feu"},"foreignData":[{"language":"French","name":"Feu // Glace","faceName":"Glace","type":"Éphémère"}]}],"Un":[{"type":"Sorcery","identifiers":{"scryfallOracleId":"un"},"foreignData":[{"language":"French","name":"Double","type":"Rituel"}]}],"Deux":[{"type":"Sorcery","identifiers":{"scryfallOracleId":"deux"},"foreignData":[{"language":"French","name":"Double","type":"Rituel"}]}],"Seule":[{"type":"Sorcery","identifiers":{"scryfallOracleId":"seule"}}]}}"#
+
+const CARTES: [(str, str); 4] = [("Bear Cub", "ours"), ("Fire // Ice", "feu"), ("Un", "un"), ("Deux", "deux")]
+
+fn cartes() needs { sql.Db } fails { sql.Error } {
+    mtg.base.migrer()?
+    for i in 0..CARTES.len() {
+        let (nom, oracle) = CARTES[i]
+        let _ = sql"INSERT INTO cartes(id, nom, cout, mv, types, texte, identite, produit, legale, game_changer) VALUES(${i.to_i64()}, $nom, '', 1, '', '', '', '', 1, 0)".exec()?
+        let _ = sql"INSERT INTO noms VALUES(${mtg.catalogue.cle(nom)}, ${i.to_i64()})".exec()?
+        let _ = sql"INSERT INTO oracles VALUES(${i.to_i64()}, $oracle)".exec()?
+    }
+}
+
+fn trouvee(nom: str) -> str needs { sql.Db } fails { sql.Error } {
+    let c = mtg.base.charger([nom.clone()])?
+    if c.cherche(nom) is .Some(i) { c.cartes[i].nom.clone() } else { "" }
+}
+
+test "noms français, faces, types et saltiness" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        cartes()?
+        assert !presents()?
+        assert remplir(std.compress.gzip.compress(DONNEES), "v")? == 5
+        for n in ["Écœurant ourson", "ecoeurant ourson", "ÉCŒURANT OURSON"] { assert trouvee(n)? == "Bear Cub" }
+        for n in ["Feu / Glace", "Feu", "glace"] { assert trouvee(n)? == "Fire // Ice" }
+        // deux cartes ont ce nom : aucune n'est devinée
+        assert trouvee("Double")?.is_empty() && trouvee("Bär")?.is_empty()
+        assert de("Bear Cub")? == .Some(Complement { nom_fr: "Écœurant ourson", sel: .Some(0.5) })
+        assert de("Fire // Ice")? == .Some(Complement { nom_fr: "Feu // Glace", sel: .None })
+        assert type_anglais("Ours")? == "Bear" && type_anglais("Bear")? == "Bear" && types_francais("Bear")? == ["ours"]
+        // un nom anglais passe avant le même nom français d'une autre carte
+        let _ = sql.exec("INSERT INTO noms VALUES('feu', 2)", [])?
+        assert trouvee("Feu")? == "Un"
+        // une carte maison du même nom est prise, sans les données de la vraie carte
+        let _ = sql.exec("UPDATE noms SET carte = -1 WHERE cle = 'bear cub'", [])?
+        assert de("Bear Cub")? is .None
+        // un fichier coupé ou vide ne retire rien
+        for d in [DONNEES[0..DONNEES.len() - 1].clone(), "{\"meta\":{},\"data\":{}}"] {
+            assert try { let _ = remplir(std.compress.gzip.compress(d), "w")?; false } catch { mtg.scryfall.Refus { .. } => true, _ => ? }
+        }
+        assert presents()? && mtg.scryfall.date(SOURCE)? == "v"
+    }
+}
+
+test "une coquille isolée n'est pas une traduction" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let cartes: Vec<str> = []
+        for i in 0..22u64 {
+            let fr = if i == 0 { "iseau" } else { "ours" }
+            cartes.push("\"C$i\":[{\"type\":\"Creature — Bear\",\"identifiers\":{\"scryfallOracleId\":\"$i\"},\"foreignData\":[{\"language\":\"French\",\"type\":\"Créature : $fr\"}]}]")
+        }
+        let _ = remplir(std.compress.gzip.compress("{\"meta\":{},\"data\":{${std.text.join(cartes, ",")}}}"), "v")?
+        assert types_francais("Bear")? == ["ours"] && type_anglais("iseau")? == "iseau"
+    }
+}
+
+test "types appariés seulement si les deux lignes en ont autant" {
+    assert apparier("Créature : humain et sorcier", "Creature — Human Wizard") == [("humain", "Human"), ("sorcier", "Wizard")]
+    assert apparier("Créature — géant", "Creature — Giant") == [("géant", "Giant")]
+    assert apparier("Créature : - humain et insecte", "Creature — Human Insect").len() == 2
+    assert apparier("Créature : elfe druide", "Creature — Elf Druid").is_empty()
+    assert apparier("Artefact : véhicule", "Artifact — Vehicle").is_empty()
+}
+
+/// Faux curl, sans réseau : l'empreinte vient de /empreinte, le fichier de /vrac.
+layer FauxCurl: std.sys.Process needs { std.sys.Fs } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        let n = cmd.args.len()
+        assert cmd.program == "curl" && cmd.args.contains("=https") && cmd.args.contains("mtg-blood/0.1")
+        let ok = std.sys.Exit.Code { code: 0 }
+        if cmd.args[n - 1] == "$FICHIER.sha256" {
+            let texte = try { std.sys.Fs.read_text("/empreinte")? } catch { std.Malformed { .. } => fail std.sys.io(std.sys.IoKind.Invalid, "/empreinte"), _ => ? }
+            return std.sys.Output { status: ok, stdout: texte, stderr: "" }
+        }
+        assert cmd.args[n - 1] == FICHIER && cmd.args[n - 3] == "-o"
+        std.sys.Fs.write_atomic(cmd.args[n - 2], std.sys.Fs.read("/vrac")?)?
+        std.sys.Output { status: ok, stdout: "", stderr: "" }
+    }
+    fn self_path() -> str fails { std.sys.IoError } { fail std.sys.io(std.sys.IoKind.NotFound, "") }
+    fn pid() -> u32 { 1 }
+    fn kill(_pid: u64, _sig: i32) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ESRCH } }
+    fn ignore_sigpipe() {}
+    fn exit(_code: u8) {}
+}
+
+test "téléchargé une fois, refusé s'il est abîmé" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } { provide { FauxCurl } {
+        cartes()?
+        let gz = std.compress.gzip.compress(DONNEES)
+        std.sys.Fs.write_atomic("/vrac", gz)?
+        std.sys.Fs.write_atomic("/empreinte", "${hexa(std.crypto.sha256(gz))}\n")?
+        assert telecharger("/b.db")? == .Some(5) && telecharger("/b.db")? is .None
+        assert !std.sys.Fs.exists("/b.db.telechargement")?
+        for e in ["<html>", "0000000000000000000000000000000000000000000000000000000000000000"] {
+            std.sys.Fs.write_atomic("/empreinte", e)?
+            assert try { let _ = telecharger("/b.db")?; false } catch { mtg.scryfall.Refus { .. } => true, _ => ? }
+        }
+        assert trouvee("Feu")? == "Fire // Ice"
+    } }
+}

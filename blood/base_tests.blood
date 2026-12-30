@@ -30,8 +30,15 @@ test "une carte légale prend son nom avant une carte interdite" {
         migrer()?
         let essai = carte("Poison", ["Fiole"])
         essai.legale = false
-        remplacer(.Scryfall, [essai, carte("Poison", ["Fiole"])])?
-        for n in ["Poison", "Fiole"] { assert charger([n.clone()])?.cartes[0].legale }
+        essai.types = "Rituel d'essai"
+        essai.texte = "Texte d'essai"
+        essai.identite = "U"
+        remplacer(.Scryfall, [essai.clone(), carte("Poison", ["Fiole"])])?
+        for n in ["Poison", "Fiole"] {
+            let c = charger([n.clone()])?
+            // pas seulement la légalité : tout vient de la vraie carte
+            assert c.cartes[0].legale && c.cartes[0].types != essai.types && c.cartes[0].texte != essai.texte && c.cartes[0].identite != essai.identite
+        }
         // rendu par une carte maison retirée, le nom revient à la même
         ajouter_maison(carte("Poison", []))?
         assert retirer_maison("Poison")? && charger(["Poison"])?.cartes[0].legale

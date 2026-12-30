@@ -302,6 +302,20 @@ fn adresser(deck: str, identite: str, sorte: str, url: str) -> Action {
     .Adresser { adresse: mtg.adresse.Adresse { deck: deck.clone(), identite: identite.clone(), sorte: sorte.clone(), url: url.clone() } }
 }
 
+test "un type de créature français est enregistré en anglais" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        let _ = sql.exec("INSERT INTO types_fr VALUES('elephant', 'éléphant', 'Elephant', 5)", [])?
+        for (retirer, n) in [(false, 1u64), (true, 0u64)] {
+            ok(.Regler { deck: "D", nouveau: false, retirer, reglages: [.But { sorte: "tribal", nom: "Éléphant" }] })?
+            let vus: u64 = 0
+            for b in mtg.reglages.lire("D")?.buts { if b.nom == "Elephant" { vus += 1 } }
+            assert vus == n
+        }
+        ok(.Regler { deck: "D", nouveau: false, retirer: false, reglages: [.But { sorte: "tribal", nom: "Bear" }] })?
+    }
+}
+
 test "adresses : le deck l'emporte sur l'identité, une mauvaise est refusée" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         preparer()?

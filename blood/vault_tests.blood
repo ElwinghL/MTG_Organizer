@@ -45,9 +45,12 @@ fn note(ns: Vec<mtg.ecriture.Note>, chemin: str) -> str {
 }
 
 test "notes reliées entre decks, cartes, types et mots-clés" {
-    let rulings: Map<str, Vec<mtg.ruling.Ruling>> = Map.new()
-    rulings.insert("Roche", [mtg.ruling.Ruling { date: "2020-01-02", texte: "Un.\nDeux." }].to_vec())
-    let ns = notes([fiche("Un", "3 Forest\n1 Roche (CMM) 703\n1 Growing Rites / Itlimoc\n"), fiche("Deux", "1 Roche\n")], rulings)
+    let annexes = Annexes { rulings: Map.new(), complements: Map.new(), types: Map.new() }
+    annexes.rulings.insert("Roche", [mtg.ruling.Ruling { date: "2020-01-02", texte: "Un.\nDeux." }].to_vec())
+    annexes.complements.insert("Roche", mtg.mtgjson.Complement { nom_fr: "Rocher \"gris\"", sel: .Some(1.5) })
+    annexes.complements.insert("Forest", mtg.mtgjson.Complement { nom_fr: "Forest", sel: .None })
+    annexes.types.insert("Bear", ["ours"].to_vec())
+    let ns = notes([fiche("Un", "3 Forest\n1 Roche (CMM) 703\n1 Growing Rites / Itlimoc\n"), fiche("Deux", "1 Roche\n")], annexes)
     let deck = note(ns, "Decks/Un.md")
     assert deck.contains("**Commandant** : [[Cartes/Chef|Chef]]")
     assert deck.contains("Mon plan.")
@@ -66,12 +69,15 @@ test "notes reliées entre decks, cartes, types et mots-clés" {
     assert roche.contains("- [[Decks/Deux|Deux]]\n")
     assert roche.contains("## Commentaires")
     assert roche.contains("## Rulings\n\n- 2020-01-02 : Un. Deux.\n")
-    assert !note(ns, "Cartes/Forest.md").contains("Rulings")
+    assert roche.contains("\naliases: [\"Rocher \\\"gris\\\"\"]\n") && roche.contains("**En français** : Rocher \"gris\"\n") && roche.contains(": 1,50\n")
+    let foret = note(ns, "Cartes/Forest.md")
+    assert !foret.contains("Rulings") && !foret.contains("aliases") && !foret.contains("Saltiness")
     assert note(ns, "Cartes/Growing Rites -- Itlimoc.md").contains("[[Mots-cles/Transform|Transform]]")
     assert note(ns, "Types/Enchantements.md").contains("[[Cartes/Growing Rites -- Itlimoc|Growing Rites // Itlimoc]]")
-    let double = notes([fiche("Un", "2 Roche\n")], rulings)
+    let double = notes([fiche("Un", "2 Roche\n")], annexes)
     assert note(double, "Decks/Un.md").contains("> [!warning] Hors des règles (simple avertissement)\n> - 3 cartes, commandant compris : un deck Commander en a 100\n> - [[Cartes/Roche|Roche]] : 2 exemplaires, 1 au plus\n")
-    assert note(ns, "Types-creatures/Bear.md").contains("[[Cartes/Chef|Chef]]")
+    let ours = note(ns, "Types-creatures/Bear.md")
+    assert ours.contains("[[Cartes/Chef|Chef]]") && ours.contains("\naliases: [\"ours\"]\n") && !note(ns, "Types/Artefacts.md").contains("aliases")
 }
 
 test "adresse EDHREC et nom de fichier" {
