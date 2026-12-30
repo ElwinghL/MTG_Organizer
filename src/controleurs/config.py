@@ -141,7 +141,7 @@ def load_commentaires():
     return data
 
 
-def commenter(deck, carte, texte, retirer=False):
+def commenter(deck, carte, texte, *, retirer=False):
     """Ajoute (ou retire) un commentaire, relu juste avant pour ne pas écraser une modification faite à la main ;
     rend la nouvelle structure. ValueError (commentaire vide, trop long, introuvable) : rien n'est écrit."""
     data = (cm.retirer if retirer else cm.ajouter)(load_commentaires(), deck, carte, texte)

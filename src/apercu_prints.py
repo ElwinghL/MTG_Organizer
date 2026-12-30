@@ -14,7 +14,7 @@ import vault_obsidian as vo
 def classify(p, card, rg):
     """(classe CSS, libellé) d'une impression, selon les réglages de l'homogénéisation (rg : hs.reglages de la
     config, hs.classement)."""
-    fam = es.famille(card["type"], bool(card.get("produced")))
+    fam = es.famille(card["type"], produit_du_mana=bool(card.get("produced")))
     if rg.regles.style(p, fam):
         return "ok", "style favori"
     rang, _faveur, raison = hs.classement(p, fam, rg)

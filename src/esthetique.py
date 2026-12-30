@@ -130,7 +130,7 @@ def normalise(data):
     return out
 
 
-def famille(type_line, produit_du_mana=False):
+def famille(type_line, *, produit_du_mana=False):
     """Famille d'une carte d'après sa ligne de type (face avant)."""
     if "Land" in type_line:
         return "basiques" if "Basic" in type_line else "terrains"

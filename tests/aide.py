@@ -41,7 +41,7 @@ PT = importlib.util.find_spec("prompt_toolkit") is not None
 AVEC_PT = unittest.skipUnless(PT, "prompt_toolkit absent (venv du lanceur)")
 
 
-def carte(name, type_line, text, produced="", identity=None, legal=True, gc=False, edhrec=None):
+def carte(name, type_line, text, produced="", identity=None, *, legal=True, gc=False, edhrec=None):
     return {
         "name": name,
         "type": type_line,

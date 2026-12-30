@@ -208,7 +208,7 @@ def build_index(oracle, alias, rg, motif=None, *, dire):
         if is_land:
             vue.land_names.add(key)
         front = name.split(" // ")[0].strip() if " // " in name else None
-        fam = es.famille(front_type, bool(info.get("produced")))
+        fam = es.famille(front_type, produit_du_mana=bool(info.get("produced")))
         names = [name.lower()] + ([front.lower()] if front else [])
         for n_ in names:
             vue.famille[n_] = fam
@@ -306,7 +306,7 @@ def current_print_ok(key, set_code, num, rg, oracle):
     p = next((p for p in info.get("prints", ()) if p["set"] == s and p["num"] == str(num)), None)
     if p is None:
         return False
-    fam = es.famille(info["type"], bool(info.get("produced")))
+    fam = es.famille(info["type"], produit_du_mana=bool(info.get("produced")))
     return rg.regles.style(p, fam) or classement(p, fam, rg)[0] == 0
 
 

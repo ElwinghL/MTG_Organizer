@@ -427,7 +427,7 @@ class Actions(Dossiers):
             p.start()
             self.addCleanup(p.stop)
 
-    def lancer_action(self, action, presse_papier=False):
+    def lancer_action(self, action, *, presse_papier=False):
         st, j = self.api("/api/action", {"deck": "Final", "action": action, "presse_papier": presse_papier})
         self.assertEqual(st, 200, j)
         fin = time.monotonic() + 10
