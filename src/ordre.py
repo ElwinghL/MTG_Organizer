@@ -3,6 +3,8 @@ préférée. Les deux formes se cumulent dans l'ordre donné : une fiche (un but
 avant la forme « a>b>c » restent valides."""
 
 import argparse
+from collections.abc import Sequence
+from typing import Any, cast
 
 
 class Ordre(argparse.Action):
@@ -10,17 +12,25 @@ class Ordre(argparse.Action):
     permises (None : libres) ; une valeur inconnue arrête avec la liste des valeurs permises. argparse vérifierait
     choices sur la chaîne entière (« instant>sorcery »), d'où la vérification ici."""
 
-    def __init__(self, option_strings, dest, valeurs=None, **k) -> None:
+    def __init__(
+        self, option_strings: Sequence[str], dest: str, valeurs: Sequence[str] | None = None, **k: Any
+    ) -> None:
         k.setdefault("default", [])
         super().__init__(option_strings, dest, **k)
         self.valeurs = valeurs
 
-    def __call__(self, parser, namespace, texte, option_string=None) -> None:
-        morceaux = [m.strip().lower() for m in texte.split(">") if m.strip()]
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        texte: str | Sequence[Any] | None,
+        option_string: str | None = None,
+    ) -> None:
+        morceaux = [m.strip().lower() for m in cast("str", texte).split(">") if m.strip()]
         if not morceaux:
             parser.error(f"{option_string} : valeur vide")
         inconnus = [m for m in morceaux if self.valeurs is not None and m not in self.valeurs]
         if inconnus:
-            parser.error(f"{option_string} : {', '.join(inconnus)} inconnu (valeurs : {', '.join(self.valeurs)})")
+            parser.error(f"{option_string} : {', '.join(inconnus)} inconnu (valeurs : {', '.join(self.valeurs or ())})")
         deja = list(getattr(namespace, self.dest) or [])
         setattr(namespace, self.dest, deja + [m for m in dict.fromkeys(morceaux) if m not in deja])

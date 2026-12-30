@@ -59,6 +59,8 @@ jobs:
                color: (if $n == 0 then "brightgreen" else "orange" end)}' > badges/ruff.json
       - name: ruff format (bloquant, un fichier non formaté fait échouer la CI)
         run: ruff format --check src lanceur.py tests
+      - name: mypy (bloquant, modules annotés listés dans mypy.ini)
+        run: mypy
       - uses: actions/upload-artifact@v7
         with:
           name: badge-ruff

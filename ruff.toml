@@ -28,14 +28,13 @@ ignore = [
     "S603", "S607",  # commandes fixes sans shell (git, xdg-open, xdotool, pbcopy...), cherchées dans le PATH exprès
 
     # --- À corriger (transition) : une famille quitte cette liste dans le commit qui la corrige, la CI reste verte.
-    # Comptes au 2026-12-30 (main a0c96b5). D : avec « Documentation du code ».
-    # ANN et PLR0911-PLR0917/C901 attendent une décision de l'utilisateur (qui a demandé toutes les règles) : ANN relève
-    # d'un choix typage + mypy, la complexité de la tâche « Duplication et longueur du code ». Pas d'ignore pour de bon.
-    "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",                       # 3963
+    # Comptes au 2026-12-30 (main caa29ce). D : avec « Documentation du code ».
+    # PLR0911-PLR0917/C901 attendent la tâche « Duplication et longueur du code ». Pas d'ignore pour de bon.
+    # ANN : par fichier, dans per-file-ignores (motif inversé).
     "ARG001", "ARG002",                                                     # 2
-    "C901",                                                                 # 45
+    "C901",                                                                 # 44
     "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D415",  # 132
-    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 139
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 140
     "SLF001",                                                               # 12
 ]
 
@@ -54,6 +53,11 @@ banned-module-level-imports = ["prompt_toolkit", "tkinter"]
 extend-ignore-names = ["L", "N", "K"]
 
 [lint.per-file-ignores]
+# Typage (transition) : ANN vaut pour les modules annotés, vérifiés par mypy (mypy.ini) ; tous les autres l'ignorent.
+# Un groupe annoté entre dans ce motif et dans files de mypy.ini.
+"!src/{erreurs,ordre,roles,cartes_custom,controleurs/memoire,controleurs/presse_papier}.py" = [
+    "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",
+]
 "tests/*" = [
     "RUF012",  # attributs de classe de test (données de test partagées, jamais modifiés)
     "RUF059",  # tuples déballés pour la lisibilité des assertions
@@ -74,6 +78,9 @@ extend-ignore-names = ["L", "N", "K"]
 ]
 "src/equilibrage.py" = [
     "FBT002",  # transition, à retirer à l'étape 5 d'Agent principal
+]
+"src/ordre.py" = [
+    "ANN401",  # **k transmis tel quel à argparse.Action.__init__, dont chaque argument a son propre type
 ]
 "src/controleurs/relance.py" = [
     "BLE001",  # relance de plusieurs decks : un bug sur un deck est affiché (trace) et le deck suivant est traité

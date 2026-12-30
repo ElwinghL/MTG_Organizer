@@ -8,16 +8,20 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
-def copier(text):
+def copier(text: str) -> str | None:
     """Copie `text` dans le presse-papier. Renvoie le nom de la méthode
     utilisée, ou None si aucune n'a fonctionné."""
     data = text.encode("utf-8")
-    attempts = []
+    attempts: list[tuple[str, Callable[[], bool]]] = []
     if sys.platform.startswith("win"):
 
-        def win_powershell():
+        def win_powershell() -> bool:
             # Fichier temporaire UTF-8 relu par PowerShell : gère les accents.
             with tempfile.NamedTemporaryFile("wb", suffix=".txt", delete=False) as f:
                 f.write(data)
@@ -36,7 +40,7 @@ def copier(text):
         attempts.append(("PowerShell Set-Clipboard", win_powershell))
     elif sys.platform == "darwin":
 
-        def mac():
+        def mac() -> bool:
             env = dict(os.environ, LC_ALL="en_US.UTF-8")
             return subprocess.run(["pbcopy"], input=data, env=env, timeout=10, check=False).returncode == 0
 
@@ -49,11 +53,13 @@ def copier(text):
             ("xsel", ["xsel", "--clipboard", "--input"]),
         ):
             if shutil.which(cmd[0]):
-                attempts.append(
-                    (tool, lambda c=cmd: subprocess.run(c, input=data, timeout=10, check=False).returncode == 0)
-                )
 
-    def par_tkinter():
+                def outil(c: list[str] = cmd) -> bool:
+                    return subprocess.run(c, input=data, timeout=10, check=False).returncode == 0
+
+                attempts.append((tool, outil))
+
+    def par_tkinter() -> bool:
         import tkinter as tk
 
         root = tk.Tk()

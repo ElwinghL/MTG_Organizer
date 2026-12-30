@@ -25,6 +25,7 @@ Utilisation en ligne de commande :
 """
 
 import re
+from typing import Any
 
 COLORS = "WUBRG"
 _FIELDS = {
@@ -48,7 +49,7 @@ _FIELDS = {
 }
 
 
-def _cmc(cost):
+def _cmc(cost: str) -> int:
     total = 0
     for sym in re.findall(r"\{([^}]+)\}", cost or ""):
         if sym.isdigit():
@@ -60,14 +61,14 @@ def _cmc(cost):
     return total
 
 
-def _symbol_colors(text):
+def _symbol_colors(text: str) -> set[str]:
     cols = set()
     for sym in re.findall(r"\{([^}]+)\}", text or ""):
         cols |= {ch for ch in sym.upper() if ch in COLORS}
     return cols
 
 
-def parse_card(raw):
+def parse_card(raw: str) -> tuple[str, dict[str, Any]]:
     """Carte maison d'après le texte de son fichier (lu par controleurs/donnees.py). Renvoie (clé, info) ou lève
     ValueError."""
     fields, text_lines, in_text = {}, [], False
@@ -101,7 +102,7 @@ def parse_card(raw):
             produced |= set(re.findall(r"\{([WUBRGC])\}", m.group(1).upper()))  # symboles seuls : pas le R de « or »
             if re.search(r"any (?:one )?color", m.group(1)):
                 produced |= set(COLORS)
-    info = {
+    info: dict[str, Any] = {
         "name": name,
         "type": ctype,
         "cost": cost,

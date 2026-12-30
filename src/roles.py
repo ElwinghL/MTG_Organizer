@@ -18,6 +18,7 @@ Classements tranchés carte par carte (docstring : reprise dans la note Code/rol
 """
 
 import re
+from typing import Any
 
 ROLE_PATTERNS = {
     # [[Cartes/Nature's Lore]] ; [[Cartes/Farseek]] : terrain cherché par son type (« Forest card »), du ramp
@@ -135,13 +136,13 @@ GIFTED_MANA_RE = (
 OTHERS_DRAW_RE = re.compile(r"(?:each player|that player|they|target player|a player) $", re.IGNORECASE)
 
 
-def draw_by_others(c):
+def draw_by_others(c: dict[str, Any]) -> bool:
     """Vrai si toutes les pioches de la carte sont faites par « each / that / target / a player » ou « they »."""
     ms = list(re.finditer(ROLE_PATTERNS["Pioche"], c["text"], re.IGNORECASE))
     return bool(ms) and all(OTHERS_DRAW_RE.search(c["text"][max(0, m.start() - 20) : m.start()]) for m in ms)
 
 
-def card_roles(c):
+def card_roles(c: dict[str, Any]) -> set[str]:
     """Clés de ROLE_PATTERNS dont le motif trouve le texte de la carte (Ramp, jetons : hors ce qui est donné à
     un autre joueur)."""
     gifted = re.sub(GIFTED_MANA_RE, "", c["text"], flags=re.IGNORECASE)
