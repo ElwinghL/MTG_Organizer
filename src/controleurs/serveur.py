@@ -10,8 +10,11 @@ import json
 import secrets
 import sys
 import webbrowser
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from pathlib import Path
+from typing import Any, cast
+from urllib.parse import ParseResult, parse_qs, urlparse
 
 import vues.messages as vm
 
@@ -22,7 +25,13 @@ TYPES = {
 }
 
 
-def creer(port, statique, get, post=None, session=dict):
+def creer(
+    port: int,
+    statique: dict[str, Path],
+    get: Callable[[str, dict[str, str]], object],
+    post: Callable[[str, Any], object] | None = None,
+    session: Callable[[], dict[str, Any]] = dict,
+) -> ThreadingHTTPServer:
     """Serveur pas encore lancé, sur port, port+1... (20 essais).
     statique : {chemin d'URL: fichier (Path)} ; get(chemin, {clé: valeur}) et post(chemin, données JSON) rendent
     l'objet à envoyer en JSON, None (404), ou un tuple (code, corps[, type]) envoyé tel quel (refus avec son message,
@@ -36,10 +45,10 @@ def creer(port, statique, get, post=None, session=dict):
     token = secrets.token_hex(16)
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *a):
+        def log_message(self, *a: object) -> None:
             pass
 
-        def _send(self, code, data, ctype="text/plain; charset=utf-8"):
+        def _send(self, code: int, data: str | bytes, ctype: str = "text/plain; charset=utf-8") -> None:
             data = data if isinstance(data, bytes) else data.encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
@@ -47,10 +56,10 @@ def creer(port, statique, get, post=None, session=dict):
             self.end_headers()
             self.wfile.write(data)
 
-        def _repondre(self, faire):
+        def _repondre(self, faire: Callable[[ParseResult], object]) -> None:
             # DNS rebinding : un site dont le nom pointe soudain vers 127.0.0.1 passe pour la même origine et
             # lirait le jeton ; son nom reste dans Host. Comparaison exacte, Host absent refusé.
-            p = self.server.server_address[1]
+            p = cast("ThreadingHTTPServer", self.server).server_address[1]  # serveur TCP de creer
             if self.headers.get("Host") not in (f"127.0.0.1:{p}", f"localhost:{p}"):
                 return self._send(403, "hôte refusé")
             try:
@@ -65,10 +74,10 @@ def creer(port, statique, get, post=None, session=dict):
                 return self._send(*rep)
             return self._send(200, json.dumps(rep), "application/json")
 
-        def _jeton_ok(self):
+        def _jeton_ok(self) -> bool:
             return self.headers.get("X-Token") == token
 
-        def _get(self, u):
+        def _get(self, u: ParseResult) -> object:
             if u.path in statique:
                 f = statique[u.path]
                 return 200, f.read_bytes(), TYPES[f.suffix]
@@ -79,7 +88,7 @@ def creer(port, statique, get, post=None, session=dict):
                 return 403, "refusé"
             return get(u.path, {k: v[0] for k, v in parse_qs(u.query).items()})
 
-        def _post(self, u):
+        def _post(self, u: ParseResult) -> object:
             if not self._jeton_ok():
                 return 403, "refusé"
             n = int(self.headers.get("Content-Length", 0))
@@ -88,10 +97,10 @@ def creer(port, statique, get, post=None, session=dict):
             data = json.loads(self.rfile.read(n).decode("utf-8"))
             return post(u.path, data) if post else None
 
-        def do_GET(self):
+        def do_GET(self) -> None:
             self._repondre(self._get)
 
-        def do_POST(self):
+        def do_POST(self) -> None:
             self._repondre(self._post)
 
     for p in range(port, port + 20):
@@ -102,7 +111,7 @@ def creer(port, statique, get, post=None, session=dict):
     sys.exit("Aucun port libre trouvé (essaie --port).")
 
 
-def servir(server, titre, chemin="/", details=""):
+def servir(server: ThreadingHTTPServer, titre: str, chemin: str = "/", details: str = "") -> None:
     """Ouvre la page du serveur (chemin : avec sa requête) dans le navigateur et le fait tourner jusqu'à Ctrl+C ;
     details : lignes affichées avant « Ctrl+C pour arrêter. »."""
     url = f"http://127.0.0.1:{server.server_address[1]}{chemin}"

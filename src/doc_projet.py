@@ -2,10 +2,12 @@
 vault. Écrites par la CI dans la branche doc (entrée « doc »), recopiées en entier dans vault/Projet/ par l'entrée
 vault : une note modifiée à la main y est perdue à la recopie suivante, d'où l'avertissement en tête de chacune."""
 
+from collections.abc import Collection, Iterable
+
 DOSSIER = "Projet"
 
 
-def avertissement(commit, date):
+def avertissement(commit: str, date: str) -> str:
     """Ligne mise en tête de chaque note générée : relevé daté, à ne pas modifier."""
     return (
         f"> [!warning] Note générée par la CI (commit {commit[:7]}, {date}) : réécrite en entier à chaque "
@@ -13,7 +15,7 @@ def avertissement(commit, date):
     )
 
 
-def lien_module(m, modules, *, table=False):
+def lien_module(m: str, modules: Collection[str], *, table: bool = False) -> str:
     """Lien vers la note de code du module ; un fichier sans note (tests) reste en texte."""
     if m not in modules:
         return f"`{m}`"
@@ -21,7 +23,7 @@ def lien_module(m, modules, *, table=False):
     return f"[[{DOSSIER}/Code/{m}{sep}{m}]]"
 
 
-def _tete(tags, commit, date, titre):
+def _tete(tags: Iterable[str], commit: str, date: str, titre: str) -> list[str]:
     return [
         "---",
         f"tags: [{', '.join(tags)}]",
@@ -36,11 +38,11 @@ def _tete(tags, commit, date, titre):
     ]
 
 
-def note_readme(texte, commit, date):
+def note_readme(texte: str, commit: str, date: str) -> str:
     return "\n".join(_tete(["code", "readme"], commit, date, "README du projet")) + "\n" + texte
 
 
-def note_couverture(total, modules, commit, date):
+def note_couverture(total: float, modules: Iterable[tuple[str, float, int]], commit: str, date: str) -> str:
     """total : taux global (%) ; modules : [(module, taux %, lignes non couvertes)], le moins couvert d'abord."""
     L = _tete(["code", "couverture"], commit, date, "Couverture des tests")
     L += [
@@ -56,7 +58,9 @@ def note_couverture(total, modules, commit, date):
     return "\n".join(L + [""])
 
 
-def note_qualite(avertissements, modules, commit, date):
+def note_qualite(
+    avertissements: list[tuple[str, int, str, str]], modules: Collection[str], commit: str, date: str
+) -> str:
     """avertissements : [(module ou fichier, ligne, règle, message)] de ruff check ; modules : ceux qui ont une
     note de code."""
     L = _tete(["code", "qualite"], commit, date, "Qualité du code (ruff)")

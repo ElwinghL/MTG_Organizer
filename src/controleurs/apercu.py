@@ -27,7 +27,10 @@ import argparse
 import mimetypes
 import sys
 import threading
+from collections.abc import Callable
+from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 import apercu_prints as ap
@@ -39,6 +42,12 @@ from controleurs import vault as cv
 from scryfall_bulk import LINE_RE
 from vault_obsidian import lookup
 
+# carte de l'index partagé ; find(nom) : la carte, ou None si le nom est inconnu
+type Carte = dict[str, Any]
+type Find = Callable[[str], Carte | None]
+# (set, numéro) -> (nom du set, date, petite image, illustrations) : scryfall_bulk.build_prints
+type IndexImpressions = dict[tuple[str, str], tuple[Any, ...]]
+
 WEB = Path(__file__).resolve().parent.parent / "vues" / "web" / "apercu"
 # liste fermée : le serveur ne sert aucun autre fichier (pas de chemin construit à partir de l'URL)
 STATIC = {"/": WEB / "index.html", "/apercu.css": WEB / "apercu.css", "/apercu.js": WEB / "apercu.js"}
@@ -46,9 +55,10 @@ ORIGINS = {"choisi": "choisi", "force": "forcé", "prefere": "préféré", "algo
 STATE_LABELS = (("favori", "★ Favori"), ("neutre", "Neutre"), ("deconseille", "⚠ Déconseillé"), ("banni", "⛔ Banni"))
 
 
-def deck_cards(path, find):
+def deck_cards(path: Path | str, find: Find) -> list[tuple[int, str, str | None, str | None, Carte | None]]:
     """[(qté, nom, set, num, carte)] du deck puis du sideboard, sans doublon de nom."""
-    seen, out = set(), []
+    seen: set[str] = set()
+    out: list[tuple[int, str, str | None, str | None, Carte | None]] = []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         m = LINE_RE.match(line)
         if m and m["name"].strip().lower() not in seen:
@@ -57,7 +67,7 @@ def deck_cards(path, find):
     return out
 
 
-def rewrite_line(path, key, set_code, num, find):
+def rewrite_line(path: Path | str, key: str, set_code: str, num: str, find: Find) -> int:
     """Réécrit dans la decklist chaque ligne de la carte (même nom Scryfall) avec (SET) num, en gardant les
     marques de fin de ligne (*F*, *E*). Renvoie le nombre de lignes changées."""
     p = Path(path)
@@ -66,7 +76,7 @@ def rewrite_line(path, key, set_code, num, find):
     for i, line in enumerate(lines):
         m = LINE_RE.match(line)
         c = find(m["name"]) if m else None
-        if c and c["name"].lower() == key:
+        if m and c and c["name"].lower() == key:  # m : c n'existe que pour une ligne lue
             # sans cela une ligne foil devenait non foil sans le dire ; +1 : la parenthèse fermante du set
             fin = m.end("num") if m["num"] else m.end("set") + 1 if m["set"] else m.end("name")
             lines[i] = f"{m['qty']} {m['name'].strip()} ({set_code.upper()}) {num}{line[fin:].rstrip()}"
@@ -76,10 +86,16 @@ def rewrite_line(path, key, set_code, num, find):
     return n
 
 
-def all_tokens(oracle, find, links, prints, regles):
+def all_tokens(
+    oracle: dict[str, Carte],
+    find: Find,
+    links: dict[tuple[str, str], Any],
+    prints: dict[str, dict[str, Any]],
+    regles: es.Regles,
+) -> dict[str, dict[str, Any]]:
     """{jeton: {"name", "decks": {deck: (set, num) choisi par l'algo}}} sur toutes les decklists
     (deck, sideboard et commandant), sans tenir compte des jetons forcés ; regles : réglages esthétiques."""
-    out = {}
+    out: dict[str, dict[str, Any]] = {}
     for f in donnees.deck_files():
         names, _ = cv.deck_commander(f.stem, None, cv.last_manabase_cmd(f), oracle, find)
         entries = cv.parse_deck(f) + cv.parse_deck(f, side=True) + [(1, n, None, None) for n in names]
@@ -88,7 +104,7 @@ def all_tokens(oracle, find, links, prints, regles):
     return out
 
 
-def parser():
+def parser() -> argparse.ArgumentParser:
     """Options de l'entrée « apercu » (leur aide est aussi celle du menu du lanceur)."""
     ap = argparse.ArgumentParser(
         prog="lanceur.py apercu", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -99,7 +115,7 @@ def parser():
     return ap
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     args = parser().parse_args(argv)
 
     donnees.download_bulk_file(force_refresh=args.refresh)
@@ -116,26 +132,34 @@ def main(argv=None):
     serve(first, lambda n: lookup(oracle, alias, n), pindex, args.port, (oracle, links, tprints))
 
 
-def make_server(first, find, pindex, port, tok):
+def make_server(
+    first: Path,
+    find: Find,
+    pindex: IndexImpressions,
+    port: int,
+    tok: tuple[dict[str, Carte], dict[tuple[str, str], Any], dict[str, dict[str, Any]]],
+) -> ThreadingHTTPServer:
     """Serveur local (controleurs/serveur.py) : page du deck, impressions d'une carte, et enregistrement des choix.
     Essaie port, port+1... ; renvoie le serveur, pas encore lancé."""
     lock = threading.Lock()
 
     oracle, links, tprints = tok
-    valeurs = []  # valeurs connues des critères esthétiques : calculées au premier affichage de l'écran
+    valeurs: list[
+        dict[str, list[Any]]
+    ] = []  # valeurs connues des critères esthétiques : calculées au premier affichage de l'écran
 
-    def valeurs_connues():
+    def valeurs_connues() -> dict[str, list[Any]]:
         if not valeurs:
             valeurs.append(es.valeurs_connues(oracle))
         return valeurs[0]
 
-    def deck_commanders(deck):
+    def deck_commanders(deck: Path) -> list[str]:
         return cv.deck_commander(deck.stem, None, cv.last_manabase_cmd(deck), oracle, find)[0]
 
-    def deck_named(stem):
+    def deck_named(stem: str) -> Path | None:
         return next((d for d in donnees.deck_files() if d.stem == stem), None)
 
-    def session():
+    def session() -> dict[str, Any]:
         return {
             "premier": first.stem,
             "decks": [d.stem for d in donnees.deck_files()],
@@ -143,7 +167,7 @@ def make_server(first, find, pindex, port, tok):
             "origines": ORIGINS,
         }
 
-    def get(chemin, q):
+    def get(chemin: str, q: dict[str, str]) -> object:
         if chemin == "/api/esthetique":
             return ap.page_esthetique(config.load_config(), valeurs_connues())
         if chemin == "/api/jetons":
@@ -196,7 +220,7 @@ def make_server(first, find, pindex, port, tok):
             return ap.card_prints(card, pindex, config.load_config())  # même raison que /api/deck
         return None
 
-    def post(chemin, data):
+    def post(chemin: str, data: dict[str, Any]) -> object:
         if chemin == "/api/set":
             code, state = str(data["set"]).strip().lower(), data["state"]
             if not code.isalnum() or state not in sc.STATES:
@@ -219,14 +243,15 @@ def make_server(first, find, pindex, port, tok):
             key = str(data["key"])
             if key not in tprints:
                 raise ValueError("jeton inconnu")
-            code, num = (str(data["set"]).lower(), str(data["num"])) if "set" in data else (None, None)
-            if code and (code, num) not in tprints[key]["prints"]:
-                raise ValueError(f"{code.upper()} {num} n'est pas une impression de {tprints[key]['name']}")
+            # sans "set" : forçage retiré (None) ; noms à part de code et num, des textes dans les autres requêtes
+            jeton_set, jeton_num = (str(data["set"]).lower(), str(data["num"])) if "set" in data else (None, None)
+            if jeton_set and (jeton_set, jeton_num) not in tprints[key]["prints"]:
+                raise ValueError(f"{jeton_set.upper()} {jeton_num} n'est pas une impression de {tprints[key]['name']}")
             with lock:
                 cfg = config.load_config()
-                sc.set_token(cfg, key, code, num, tprints[key]["name"])
+                sc.set_token(cfg, key, jeton_set, jeton_num, tprints[key]["name"])
                 config.save_config(cfg)
-            return {"img": tprints[key]["img"].get((code, num), "") if code else ""}
+            return {"img": tprints[key]["img"].get((jeton_set, jeton_num), "") if jeton_set else ""}
         if chemin == "/api/print":
             deck, card = deck_named(str(data["deck"])), find(str(data["card"]))
             code, num = str(data["set"]).lower(), str(data["num"])
@@ -259,7 +284,13 @@ def make_server(first, find, pindex, port, tok):
     return serveur.creer(port, STATIC, get, post, session)
 
 
-def serve(first, find, pindex, port, tok):
+def serve(
+    first: Path,
+    find: Find,
+    pindex: IndexImpressions,
+    port: int,
+    tok: tuple[dict[str, Carte], dict[tuple[str, str], Any], dict[str, dict[str, Any]]],
+) -> None:
     """Lance le serveur de make_server, ouvre la page et tourne jusqu'à Ctrl+C."""
     serveur.servir(
         make_server(first, find, pindex, port, tok),
