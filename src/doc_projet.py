@@ -43,9 +43,12 @@ def note_readme(texte: str, commit: str, date: str) -> str:
     return "\n".join(_tete(["code", "readme"], commit, date, "README du projet")) + "\n" + texte
 
 
-def note_couverture(total: float, modules: Iterable[tuple[str, float, int]], commit: str, date: str) -> str:
+def note_couverture(
+    total: float, modules: Iterable[tuple[str, float, int]], notes: Collection[str], commit: str, date: str
+) -> str:
     """Note Couverture : taux global et tableau par module, le moins couvert d'abord. total : taux global (%) ;
-    modules : [(module, taux %, lignes non couvertes)] ; commit et date : avertissement en tête."""
+    modules : [(module ou fichier, taux %, lignes non couvertes)] ; notes : modules qui ont une note de code (les
+    autres, __init__.py compris, restent en texte) ; commit et date : avertissement en tête."""
     L = _tete(["code", "couverture"], commit, date, "Couverture des tests")
     L += [
         f"Total : **{total:.0f} %** (lignes et branches).",
@@ -53,9 +56,8 @@ def note_couverture(total: float, modules: Iterable[tuple[str, float, int]], com
         "| Module | Couverture | Lignes non couvertes |",
         "|---|---|---|",
     ]
-    noms = {m for m, _, _ in modules}
     L += [
-        f"| {lien_module(m, noms, table=True)} | {p:.0f} % | {n} |" for m, p, n in sorted(modules, key=lambda x: x[1])
+        f"| {lien_module(m, notes, table=True)} | {p:.0f} % | {n} |" for m, p, n in sorted(modules, key=lambda x: x[1])
     ]
     return "\n".join(L + [""])
 

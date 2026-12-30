@@ -358,7 +358,7 @@ DOC_DEPOT = ROOT
 
 def recopie_doc(vault: Path) -> None:
     """Remplace <vault>/Projet/ par la branche doc que la CI publie après chaque push dans main (README, notes du
-    code, couverture, qualité). Sans réseau, ou avant la première publication, la recopie est sautée avec un
+    code, couverture, qualité), sans son dossier html/. Sans réseau, ou avant la première publication, la recopie est sautée avec un
     message et la doc déjà présente reste."""
     git = ["git", "-C", str(DOC_DEPOT)]
     try:
@@ -375,7 +375,9 @@ def recopie_doc(vault: Path) -> None:
         if p.exists():
             shutil.rmtree(p)
     with tarfile.open(fileobj=io.BytesIO(archive)) as t:
-        t.extractall(neuf, filter="data")
+        # html/ : la même doc en pages HTML (doc --html), pour un navigateur : Obsidian n'en a pas besoin
+        garde = [m for m in t.getmembers() if m.name.split("/", 1)[0] != "html"]
+        t.extractall(neuf, members=garde, filter="data")
     # l'ancien est mis de côté avant l'échange : si un renommage échoue, la doc précédente reste sur le disque
     if d.exists():
         d.rename(ancien)

@@ -332,7 +332,7 @@ Outils de développement (`coverage`, `ruff`) : installés dans `.venv/` par le 
 - Couverture : `.venv/bin/coverage run -m unittest discover -s tests -t tests`, puis `.venv/bin/coverage report` (ou `coverage html`, rapport dans htmlcov/).
 - Propreté : `.venv/bin/ruff check --ignore-noqa src lanceur.py tests` (les `# noqa` sont interdits et sans effet) ; formatage : `.venv/bin/ruff format src lanceur.py tests`.
 
-La CI GitHub (Actions) lance ces trois vérifications à chaque push ; les badges ci-dessus en donnent l'état sur main. Sur main, elle publie aussi la documentation du projet dans la branche `doc` (voir `Projet/` dans [Vault Obsidian](#vault-obsidian)).
+La CI GitHub (Actions) lance ces trois vérifications à chaque push ; les badges ci-dessus en donnent l'état sur main. Sur main, elle publie aussi la documentation du projet dans la branche `doc` (voir `Projet/` dans [Vault Obsidian](#vault-obsidian)), avec sous `html/` les mêmes pages en HTML, à ouvrir dans un navigateur sans Obsidian (`html/index.html` : ce README ; les liens entre notes sont des liens entre pages, ceux des cartes mènent à Scryfall). Pour les écrire en local : `lanceur.py doc --sortie <dossier> --html <dossier> --coverage <coverage.json> --ruff <ruff.json> --commit <sha>`, avec deux dossiers absents ou vides hors du dépôt (`coverage json` et `ruff check --output-format json` donnent les deux rapports).
 
 Les tests : bibliothèque standard uniquement, sans réseau ; ta configuration n'est jamais modifiée. Les cas limites de lecture des decklists sont dans `tests/fixtures/`. `tests/test_couleurs.py` vérifie aussi, sur l'index Scryfall local s'il existe (sinon ce test est sauté), que les cartes proposées sont légales et dans l'identité couleur, pour les 32 identités possibles.
 

@@ -96,8 +96,9 @@ jobs:
           git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" badges
 
   doc:
-    # Documentation du projet (README, notes du code, couverture, qualité) publiée dans la branche « doc », comme
-    # les badges : aucun commit de la CI dans main. L'entrée vault la recopie dans vault/Projet/.
+    # Documentation du projet (README, notes du code, couverture, qualité ; sous html/, les mêmes pages en HTML)
+    # publiée dans la branche « doc », comme les badges : aucun commit de la CI dans main. L'entrée vault la recopie
+    # dans vault/Projet/, sans html/.
     needs: [tests, proprete]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -120,7 +121,8 @@ jobs:
       - name: Génération
         run: |
           .venv/bin/python lanceur.py doc --sortie "$RUNNER_TEMP/doc" --coverage rapports-ci/coverage.json \
-            --ruff rapports-ci/ruff.json --commit "$GITHUB_SHA" --depot "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            --ruff rapports-ci/ruff.json --commit "$GITHUB_SHA" --depot "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --html "$RUNNER_TEMP/doc/html"
       - name: Publication dans la branche doc
         # Branche sans historique, écrasée à chaque fois : elle ne contient que la doc.
         working-directory: ${{ runner.temp }}/doc
