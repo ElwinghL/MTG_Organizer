@@ -2,7 +2,7 @@
 /// écartées, impressions imposées, et la clé `esthetique` (bordure, cadre... par famille de cartes).
 namespace mtg.gout
 
-/// Une clé que ni cet outil ni `src/sets_config.py` ne connaît est refusée : une importation ne perd rien en silence.
+/// Une clé inconnue est refusée : une importation ne perd rien en silence.
 @derive(std.Json)
 @std.Json(deny_unknown_fields: true)
 pub struct Fichier {
@@ -66,8 +66,8 @@ pub fn Gouts.new() -> Gouts {
     }
 }
 
-/// Texte du fichier vers les goûts. Sans `esthetique`, les réglages historiques valent pour toute clé absente
-/// (`src/sets_config.py` fait de même) ; un fichier vide n'impose rien.
+/// Texte du fichier vers les goûts. Sans `esthetique`, les réglages historiques valent pour toute clé absente ;
+/// un fichier vide n'impose rien.
 pub fn lire(texte: str) -> (Gouts, Map<str, Vec<str>>) fails { std.json.Bad, Invalide } {
     let f = std.json.decode<Fichier>(texte)?
     let vide = f.favoris is .None && f.interdits is .None && f.bannis is .None && f.terrains is .None

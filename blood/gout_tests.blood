@@ -95,29 +95,3 @@ test "goûts relus de la base" {
         assert c[0].editions.len() == 4 && c[0].conditions.len() == 2
     }
 }
-
-/// Dictionnaire Python `nom = {...}` réécrit en JSON : sans commentaires ni virgule finale, `True` en `true`.
-fn json_de(source: str, nom: str) -> str {
-    let parts = source.split("\n$nom = ")
-    let out = ""
-    if parts.len() != 2 { return out }
-    for ligne in parts[1].lines() {
-        let morceaux = ligne.split("  #")
-        let l = morceaux[0].trim()
-        if l.starts_with("#") { continue }
-        if (l == "}" || l == "]" || l == "}," || l == "],") && out.ends_with(",") { out = out[0..out.len() - 1].clone() }
-        out.push(l.replace("True", "true").replace("False", "false").replace("}, }", "} }"))
-        // seule la dernière accolade est en début de ligne
-        if ligne.starts_with("}") { return out }
-    }
-    out
-}
-
-test "copie des réglages historiques identique à celle de src/sets_config.py" {
-    provide { std.sys.Host } {
-        let source = std.sys.Fs.read_text("../src/sets_config.py")?
-        let python = std.json.decode<std.json.Value>(json_de(source, "HISTORIQUE"))?
-        let copie = std.json.decode<std.json.Value>(mtg.historique.REGLAGES)?
-        assert python == copie
-    }
-}

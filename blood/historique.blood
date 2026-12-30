@@ -1,6 +1,5 @@
-/// Réglages d'éditions d'avant la clé `esthetique`, copie de `HISTORIQUE` (`src/sets_config.py`) : des choix de
-/// l'utilisateur, qui valent pour toute clé absente d'une configuration sans `esthetique`. Sans eux, ses decks
-/// changeraient d'impressions sans qu'il l'ait demandé.
+/// Réglages d'éditions d'avant la clé `esthetique` : des choix de l'utilisateur, qui valent pour toute clé absente
+/// d'une configuration sans `esthetique`. Sans eux, ses decks changeraient d'impressions sans qu'il l'ait demandé.
 namespace mtg.historique
 
 /// [[Cartes/Sol Ring]] ; [[Cartes/Arcane Signet]] ; [[Cartes/Fellwar Stone]] : cailloux de même style, sans bordure et inversés
