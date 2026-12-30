@@ -6,7 +6,7 @@ namespace mtg.theme
 pub struct Theme { pub nom: str, mot: str, phrases: Vec<str>, tribu: bool }
 
 /// Phrases qui trahissent un style ; `*` : n'importe quoi dans la même phrase ; un style absent d'ici est cherché comme un mot.
-priv const STYLES: [(str, str); 8] = [
+pub const STYLES: [(str, str); 10] = [
     ("landfall", "landfall|land you control enters|land enters the battlefield under your control|land enters under your control|additional land|play lands from|land card from your graveyard|land cards from your graveyard|put a land card * onto the battlefield|search your library for * land card * onto the battlefield|search your library for * mountain * onto the battlefield|search your library for * forest * onto the battlefield"),
     ("lifegain", "you gain * life|gain life|lifelink"),
     ("lifeloss", "loses * life|lose * life|lost life"),
@@ -16,10 +16,12 @@ priv const STYLES: [(str, str); 8] = [
     ("graveyard", "from your graveyard|from a graveyard|cards in your graveyard|into your graveyard|you mill|mill * cards"),
     ("counters", "+1/+1 counter|proliferate|counters on * creatures you control"),
     ("blink", "exile * then return|to the battlefield under * owner's control|triggers an additional time"),
+    ("counterspells", "counter target * spell|counter target spell|counter that spell"),
+    ("theft", "gain control of target|gain control of * creature|gain control of all|you don't own"),
 ]
 
 /// Sous-types qui ne sont pas des types de créature : un changelin ne les a pas.
-priv const AUTRES_TYPES: [str; 8] = ["aura", "curse", "equipment", "food", "saga", "shrine", "treasure", "vehicle"]
+pub const AUTRES_TYPES: [str; 8] = ["aura", "curse", "equipment", "food", "saga", "shrine", "treasure", "vehicle"]
 
 /// Vanquisher's Banner, Kindred Discovery : à part, car elles ne servent qu'un deck qui mise vraiment sur un type. Leur
 /// poids vient de celles que le deck joue déjà, pas de deux ou trois plantes.

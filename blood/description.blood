@@ -1,0 +1,226 @@
+/// Description d'un deck en texte libre, traduite en buts. Rien n'est choisi en silence : chaque mot est rendu avec le but
+/// qu'il donne, ou avec la raison qui l'écarte.
+namespace mtg.description
+
+/// `mots` : tels qu'ils sont écrits dans le texte.
+@derive(std.Json, Eq, Show)
+pub struct Reconnu { pub mots: str, pub but: mtg.reglages.But }
+
+/// Plusieurs buts possibles : aucun n'est pris.
+@derive(std.Json, Eq, Show)
+pub struct Ambigu { pub mots: str, pub buts: Vec<mtg.reglages.But> }
+
+/// `refuses` : derrière « sans », « pas de »... ; `ignores` : mots qui ne donnent aucun but.
+@derive(std.Json, Eq, Show)
+pub struct Lu { pub reconnus: Vec<Reconnu>, pub ambigus: Vec<Ambigu>, pub refuses: Vec<str>, pub ignores: Vec<str> }
+
+/// Expressions, séparées par « | », pour chaque but. Une expression donnée deux fois est ambiguë.
+priv const EXPRESSIONS: [(str, str, str); 46] = [
+    ("style", "landfall", "landfall|atterrissage|terrain"),
+    ("style", "lifegain", "lifegain|gain life|gain de vie|gagner de la vie|gagne de la vie|gagnent de la vie|vie|point de vie|life"),
+    ("style", "lifeloss", "lifeloss|lose life|perte de vie|perdre de la vie|perd de la vie|perdent de la vie|vie|point de vie|life|drain|drainer"),
+    ("style", "tokens", "token|jeton"),
+    ("style", "sacrifice", "sacrifice|sacrifier|sacrifie|sacrifient|aristocrate|aristocrat"),
+    ("style", "graveyard", "graveyard|cimetiere|reanimation|reanimer|reanimator|meule|meuler"),
+    ("style", "counters", "counter|marqueur|marqueur +1/+1|+1/+1|compteur"),
+    ("style", "counterspells", "counterspell|counter|contresort|contrecarrer"),
+    ("style", "blink", "blink|effet d'entree|clignotement|exil puis retour|flicker"),
+    ("style", "theft", "theft|vol|voler|volent|vol de creature|prendre le controle"),
+    ("mot-cle", "Flying", "vol|voler|volent|volant|volante"),
+    ("mot-cle", "Trample", "pietinement|pietiner"),
+    ("mot-cle", "Haste", "celerite"),
+    ("mot-cle", "First strike", "initiative"),
+    ("mot-cle", "Double strike", "double initiative"),
+    ("mot-cle", "Deathtouch", "contact mortel"),
+    ("mot-cle", "Lifelink", "lien de vie"),
+    ("mot-cle", "Reach", "portee"),
+    ("mot-cle", "Hexproof", "defense talismanique"),
+    ("mot-cle", "Ward", "parade"),
+    ("mot-cle", "Defender", "defenseur"),
+    ("mot-cle", "Scry", "regard"),
+    ("mot-cle", "Explore", "exploration|explorer"),
+    ("mot-cle", "Proliferate", "proliferation|proliferer"),
+    ("mot-cle", "Mutate", "mutation|muter"),
+    ("mot-cle", "Goad", "provocation"),
+    ("mot-cle", "Investigate", "enquete|enqueter"),
+    ("mot-cle", "artifact", "artifact|artefact"),
+    ("mot-cle", "enchantment", "enchantment|enchantement"),
+    ("mot-cle", "equipment", "equipment|equipement"),
+    ("mot-cle", "aura", "aura"),
+    ("mot-cle", "instant", "instant|ephemere"),
+    ("mot-cle", "sorcery", "sorcery|sorceries|rituel"),
+    ("mot-cle", "planeswalker", "planeswalker|arpenteur"),
+    ("mot-cle", "vehicle", "vehicle|vehicule"),
+    ("mot-cle", "saga", "saga"),
+    ("mot-cle", "treasure", "treasure|tresor"),
+    ("mot-cle", "food", "food|nourriture"),
+    ("mot-cle", "clue", "clue|indice"),
+    ("mot-cle", "energy", "energy|energie"),
+    ("mot-cle", "devotion", "devotion"),
+    ("mot-cle", "legendary", "legendary|legendaire"),
+    ("mot-cle", "poison", "poison"),
+    ("mot-cle", "Convoke", "convocation|convoquer"),
+    ("mot-cle", "shrine", "shrine|sanctuaire"),
+    ("mot-cle", "-1/-1 counter", "-1/-1|marqueur -1/-1|counter -1/-1"),
+]
+
+/// Mots de liaison : ni compris ni signalés. « passé » et « our » seraient pris pour un type (Background, l'ours).
+priv const LIAISON: str = "a afin ai aime aimerais ainsi alors an and as au aussi autour aux avec beaucoup bien c carte cartes ce ces cette champ champs bataille commandant comme creature creatures d dans de deck decks des deux donc du elle elles en entre est et etre faire fait favoriser for grande grand gros grosse i il ils j je jeu jouer joue l la le les leur leurs lots ma maximum me mes mettre mon much my n ne nos notre nous of on or ou our par passe peu peut peux plein plus plusieurs plutot pour puis qu quand que qui s sa se ses si son sont sort sorts sous sur t te tes that the theme to ton tous tout toute toutes tres tribal trop type un une utiliser vers veut veux voudrais want we with y"
+
+/// « sans jetons » : le mot qui suit de près n'est pas voulu.
+priv const NEGATIONS: [str; 12] = ["sans", "ni", "aucun", "aucune", "pas", "jamais", "eviter", "evite", "non", "no", "without", "not"]
+priv const PORTEE: u64 = 3
+/// Mot-clé d'une poignée de cartes (« Bad Wolf ») : un nom propre à ces cartes, pas un but.
+priv const CARTES_MIN: u64 = 20
+/// Mots d'une expression, au plus.
+priv const LONGUEUR: u64 = 4
+
+/// Un mot du texte, et sa forme comparée ; la forme est vide pour une ponctuation, qui coupe les expressions.
+struct Mot { ecrit: str, forme: str }
+
+/// Sans accent, au singulier. La même règle s'applique au vocabulaire et au texte : « ours » devient « our » des deux côtés.
+priv fn singulier(m: str) -> str {
+    let n = m.len()
+    if m.ends_with("ves") && n > 4 { return "${m[0..n - 3]}f" }
+    if m.ends_with("aux") && !m.ends_with("eaux") && n > 4 { return "${m[0..n - 3]}al" }
+    if n >= 4 && (m.ends_with("s") || m.ends_with("x")) { return m[0..n - 1].clone() }
+    m.clone()
+}
+
+priv fn mots(texte: str) -> Vec<Mot> {
+    let out: Vec<Mot> = []
+    // « d'ours », « loup-garou » : deux mots
+    let propre = texte.replace("’", " ").replace("'", " ").replace("\u{a0}", " ").replace("\n", " . ").replace("\r", "").replace("\t", " ")
+    for p in [",", ".", ";", ":", "!", "?", "(", ")", "«", "»", "\"", "…"] { propre = propre.replace(p, " . ") }
+    for brut in propre.split(" ") {
+        if brut.is_empty() { continue }
+        if brut == "." { out.push(Mot { ecrit: "", forme: "" }); continue }
+        // « -1/-1 » garde ses signes
+        let morceaux: Vec<str> = if brut.contains("/") { [brut.clone()].to_vec() } else { brut.split("-") }
+        for m in morceaux { if !m.is_empty() { out.push(Mot { ecrit: m.clone(), forme: singulier(mtg.mtgjson.plier(m)) }) } }
+    }
+    out
+}
+
+priv fn cle(expression: str) -> str {
+    let formes: Vec<str> = []
+    for m in mots(expression) { if !m.forme.is_empty() { formes.push(m.forme.clone()) } }
+    std.text.join(formes, " ")
+}
+
+/// Buts par expression.
+pub struct Vocabulaire { priv buts: Map<str, Vec<mtg.reglages.But>> }
+
+priv fn Vocabulaire.apprendre(mut v: Vocabulaire, expression: str, sorte: str, nom: str) {
+    let k = cle(expression)
+    if k.is_empty() { return }
+    let deja = v.buts.lookup(k) ?? []
+    // le même mot comme type et comme mot-clé (Phyrexian) : le premier appris suffit
+    for b in deja { if std.text.lower(b.nom) == std.text.lower(nom) { return } }
+    deja.push(mtg.reglages.But { sorte: sorte.clone(), nom: nom.clone() })
+    v.buts.insert(k, deja)
+}
+
+@derive(sql.Row)
+struct Traduit { fr: str, en: str }
+@derive(sql.Row)
+struct Texte { t: str }
+
+/// Types de créature et mots-clés de la base, en français et en anglais, puis `EXPRESSIONS`.
+pub fn vocabulaire() -> Vocabulaire needs { sql.Db } fails { sql.Error } {
+    let v = Vocabulaire { buts: Map.new() }
+    let types: Map<str, bool> = Map.new()
+    let anglais: Vec<str> = []
+    let autres: Vec<str> = mtg.theme.AUTRES_TYPES.to_vec()
+    for l in sql"SELECT DISTINCT types AS t FROM cartes WHERE legale AND types LIKE '%Creature%' ORDER BY types".query_as<Texte>()? {
+        for face in l.t.split(" // ") {
+            let parts = face.split(" — ")
+            if parts.len() < 2 || !parts[0].contains("Creature") { continue }
+            for t in parts[1].split(" ") { if !t.is_empty() && !types.contains(t) && !autres.contains(std.text.lower(t)) { types.insert(t.clone(), true); anglais.push(t.clone()) } }
+        }
+    }
+    for t in anglais { v.apprendre(t, "tribal", t) }
+    for l in sql"SELECT fr, en FROM types_fr ORDER BY fr, en".query_as<Traduit>()? { if types.contains(l.en) { v.apprendre(l.fr, "tribal", l.en) } }
+    for (sorte, nom, expressions) in EXPRESSIONS { for e in expressions.split("|") { v.apprendre(e, sorte, nom) } }
+    let n: Map<str, u64> = Map.new()
+    let cles: Vec<str> = []
+    for l in sql"SELECT mots_cles AS t FROM cartes WHERE legale AND mots_cles != '' ORDER BY nom, id".query_as<Texte>()? {
+        for m in l.t.split(";") {
+            if m.is_empty() { continue }
+            let k = (n.lookup(m) ?? 0) + 1
+            n.insert(m.clone(), k)
+            if k == CARTES_MIN { cles.push(m.clone()) }
+        }
+    }
+    // appris en dernier : « Landfall » et « Mill » ont déjà leur style, qui trouve plus de cartes que le mot seul
+    for m in cles { if !v.buts.contains(cle(m)) { v.apprendre(m, "mot-cle", m) } }
+    v
+}
+
+priv fn nie(ms: Vec<Mot>, i: u64) -> bool {
+    for k in 1..=PORTEE {
+        if k > i || ms[i - k].forme.is_empty() { return false }
+        for n in NEGATIONS { if mtg.mtgjson.plier(ms[i - k].ecrit) == n { return true } }
+    }
+    false
+}
+
+/// Les expressions les plus longues d'abord : « double initiative » n'est pas « initiative ».
+pub fn lire(v: Vocabulaire, texte: str) -> Lu {
+    let out = Lu { reconnus: [], ambigus: [], refuses: [], ignores: [] }
+    let ms = mots(texte)
+    let liaison = LIAISON.split(" ")
+    let i: u64 = 0
+    while i < ms.len() {
+        if ms[i].forme.is_empty() { i += 1; continue }
+        let pris: u64 = 0
+        for moins in 0..LONGUEUR {
+            let n = LONGUEUR - moins
+            if i + n > ms.len() { continue }
+            let formes: Vec<str> = []
+            let ecrits: Vec<str> = []
+            let coupe = false
+            for k in i..i + n { if ms[k].forme.is_empty() { coupe = true }; formes.push(ms[k].forme.clone()); ecrits.push(ms[k].ecrit.clone()) }
+            if coupe || (n == 1 && liaison.contains(mtg.mtgjson.plier(ms[i].ecrit))) { continue }
+            let .Some(buts) = v.buts.get_view(std.text.join(formes, " ")) else { continue }
+            let ecrit = std.text.join(ecrits, " ")
+            if nie(ms, i) { ajouter(mut out.refuses, ecrit) } else if buts.len() == 1 {
+                let r = Reconnu { mots: ecrit, but: buts[0].clone() }
+                let deja = false
+                for x in out.reconnus { if x.but == r.but { deja = true } }
+                if !deja { out.reconnus.push(r) }
+            } else {
+                let a = Ambigu { mots: ecrit, buts: buts.to_owned() }
+                let deja = false
+                for x in out.ambigus { if x.buts == a.buts { deja = true } }
+                if !deja { out.ambigus.push(a) }
+            }
+            pris = n
+            break
+        }
+        if pris == 0 {
+            let nu = mtg.mtgjson.plier(ms[i].ecrit)
+            let negation = false
+            for n in NEGATIONS { if nu == n { negation = true } }
+            if !negation && !liaison.contains(nu) { ajouter(mut out.ignores, ms[i].ecrit) }
+            pris = 1
+        }
+        i += pris
+    }
+    out
+}
+
+priv fn ajouter(mut xs: Vec<str>, x: str) { if !xs.contains(x) { xs.push(x.clone()) } }
+
+pub fn Lu.texte(l: Lu) -> str {
+    let out = ""
+    for r in l.reconnus { out.push("  « ${r.mots} » : but ${r.but.sorte} ${r.but.nom}\n") }
+    for a in l.ambigus {
+        let noms: Vec<str> = []
+        for b in a.buts { noms.push("${b.sorte} ${b.nom}") }
+        out.push("  « ${a.mots} » : pas retenu, plusieurs sens possibles (${std.text.join(noms, " ou ")}) ; préciser avec --but\n")
+    }
+    if !l.refuses.is_empty() { out.push("  Pas retenu, car écarté dans le texte : ${std.text.join(l.refuses, ", ")}\n") }
+    if !l.ignores.is_empty() { out.push("  Mots sans but connu : ${std.text.join(l.ignores, ", ")}\n") }
+    out
+}

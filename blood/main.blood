@@ -48,6 +48,8 @@ enum Commande {
         @cli.Command(long: "commandant") commandant: str,
         /// Buts, séparés par « ; » : "tribal ours ; style landfall" ; sans but, les cartes les plus jouées
         @cli.Command(long: "but") buts: Option<str>,
+        /// Le deck en quelques mots, français ou anglais : "des ours qui font des jetons" ; les buts compris sont affichés
+        @cli.Command(long: "description") description: Option<str>,
         /// Cartes à mettre à coup sûr, séparées par « ; »
         @cli.Command(long: "carte") cartes: Option<str>,
     },
@@ -490,15 +492,25 @@ priv fn separer(s: str) -> Vec<str> {
     out
 }
 
-fn generer(commandant: str, buts: str, imposees: str) -> u8
+/// Ce que l'utilisateur demande, tel qu'il l'a écrit.
+struct Voeu { commandant: str, buts: str, description: str, cartes: str }
+
+fn generer(x: Voeu) -> u8
     needs { std.sys.Stdio, sql.Db } fails { mtg.saisie.Refus, mtg.generation.Refus, std.sys.IoError, sql.Error } {
     if !rangs_presents()? || !impressions_presentes()? { return 1 }
     let r = mtg.reglages.Reglages { commandant: [], buts: [], options: [] }
     let chefs: Vec<mtg.carte.Carte> = []
-    for n in separer(commandant) { let c = mtg.saisie.carte_connue(n)?; r.commandant.push(c.nom.clone()); chefs.push(c) }
-    for b in separer(buts) { let (sorte, nom) = couper(b); r.buts.push(mtg.saisie.but(sorte, nom)?) }
+    for n in separer(x.commandant) { let c = mtg.saisie.carte_connue(n)?; r.commandant.push(c.nom.clone()); chefs.push(c) }
+    for b in separer(x.buts) { let (sorte, nom) = couper(b); r.buts.push(mtg.saisie.but(sorte, nom)?) }
+    if !x.description.trim().is_empty() {
+        let lu = mtg.description.lire(mtg.description.vocabulaire()?, x.description)
+        std.sys.Stdio.eprintln("Description\n${lu.texte()}")
+        for y in lu.reconnus { if !r.buts.contains(y.but) { r.buts.push(y.but.clone()) } }
+        // sans but, le deck serait fait des cartes les plus jouées : pas ce que la description demandait
+        if r.buts.is_empty() { std.sys.Stdio.eprintln("Aucun but compris : préciser la description, ou donner --but."); return 1 }
+    }
     let voulues: Vec<mtg.carte.Carte> = []
-    for n in separer(imposees) { voulues.push(mtg.saisie.carte_connue(n)?) }
+    for n in separer(x.cartes) { voulues.push(mtg.saisie.carte_connue(n)?) }
     mtg.generation.verifier(chefs, voulues)?
     // aucun deck de ce nom : seuls les choix communs à tous les decks comptent
     let g = mtg.conseil.generer(chefs, voulues, r)?
@@ -761,11 +773,11 @@ fn lancer(c: Commande) -> u8
                 equilibre(liste, commandant)?
             }
         },
-        .Generer { base, commandant, buts, cartes } => {
+        .Generer { base, commandant, buts, description, cartes } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
-                generer(commandant, buts ?? "", cartes ?? "")?
+                generer(Voeu { commandant: commandant.clone(), buts: buts.clone() ?? "", description: description.clone() ?? "", cartes: cartes.clone() ?? "" })?
             }
         },
         .Mesurer { base, listes } => {

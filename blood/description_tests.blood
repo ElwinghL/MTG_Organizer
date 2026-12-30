@@ -1,0 +1,71 @@
+namespace mtg.description
+
+/// Un vocabulaire réel, avec quelques types et un mot-clé rare.
+fn essai(texte: str) -> Lu needs { sql.Db } fails { sql.Error } { lire(vocabulaire()?, texte) }
+
+fn remplir() needs { sql.Db } fails { sql.Error } {
+    mtg.base.migrer()?
+    for i in 0..CARTES_MIN {
+        let _ = sql"INSERT INTO cartes(id, nom, cout, mv, types, texte, identite, produit, legale, game_changer, mots_cles) VALUES(${i.to_i64()}, ${"C$i"}, '', 1, 'Artifact Creature — Bear Werewolf Phyrexian Equipment', '', '', '', 1, 0, ${if i == 0 { "Vigilance;Bad Wolf" } else { "Vigilance;Phyrexian" }})".exec()?
+    }
+    let _ = sql.exec("INSERT INTO types_fr VALUES('ours', 'ours', 'Bear', 9), ('loup-garou', 'loup-garou', 'Werewolf', 9), ('passe', 'passé', 'Background', 1)", [])?
+}
+
+fn buts(l: Lu) -> str {
+    let out: Vec<str> = []
+    for r in l.reconnus { out.push("${r.mots}=${r.but.sorte} ${r.but.nom}") }
+    std.text.join(out, "; ")
+}
+
+test "chaque mot reconnu donne son but" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        remplir()?
+        for (texte, attendu) in [
+            ("Je veux des ours et des jetons ours", "ours=tribal Bear; jetons=style tokens"),
+            ("BEARS, werewolves", "BEARS=tribal Bear; werewolves=tribal Werewolf"),
+            ("des loups-garous", "loups garous=tribal Werewolf"),
+            ("double initiative", "double initiative=mot-cle Double strike"),
+            // une virgule sépare deux idées
+            ("double, initiative", "initiative=mot-cle First strike"),
+            ("l’effet d’entrée", "effet d entrée=style blink"),
+            ("marqueurs -1/-1", "marqueurs -1/-1=mot-cle -1/-1 counter"),
+            ("marqueurs +1/+1 et vigilance", "marqueurs +1/+1=style counters; vigilance=mot-cle Vigilance"),
+            // des créatures ont ce sous-type, mais ce n'est pas un type de créature
+            ("équipements", "équipements=mot-cle equipment"),
+            // type et mot-clé à la fois : le type
+            ("phyrexians", "phyrexians=tribal Phyrexian"),
+        ] {
+            let l = essai(texte)?
+            assert buts(l) == attendu
+            assert l.ambigus.is_empty() && l.refuses.is_empty()
+        }
+    }
+}
+
+test "un mot ambigu, nié ou inconnu est signalé, jamais choisi" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        remplir()?
+        for m in ["vol", "voler", "counter", "vie"] {
+            let l = essai("un deck de $m")?
+            assert l.reconnus.is_empty() && l.ambigus.len() == 1 && l.ambigus[0].mots == m && l.ambigus[0].buts.len() == 2
+            assert l.texte().contains("« $m » : pas retenu, plusieurs sens possibles")
+        }
+        let l = essai("des ours sans jetons ni sacrifice. Des marqueurs, pas trop de cimetière")?
+        assert buts(l) == "ours=tribal Bear; marqueurs=style counters" && l.refuses == ["jetons", "sacrifice", "cimetière"]
+        // la négation s'arrête à la ponctuation
+        assert buts(essai("sans pitié, des ours")?) == "ours=tribal Bear"
+        l = essai("un truc rigolo du passé, bad wolf")?
+        assert buts(l).is_empty() && l.ignores == ["truc", "rigolo", "bad", "wolf"]
+        assert essai("")? == Lu { reconnus: [], ambigus: [], refuses: [], ignores: [] }
+    }
+}
+
+test "chaque style reconnu est décrit par des phrases" {
+    for (sorte, nom, _) in EXPRESSIONS {
+        if sorte != "style" { continue }
+        // un style sans phrases serait cherché comme un simple mot, et trouverait autre chose
+        let decrit = false
+        for (s, _) in mtg.theme.STYLES { if s == nom { decrit = true } }
+        assert decrit
+    }
+}
