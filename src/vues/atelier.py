@@ -122,16 +122,17 @@ def _champ(texte="", completer=None):
     )
 
 
-def _tab_completion(b):
-    """Tab dans un champ : complétion suivante, ou ouvre la liste sur la première."""
+def tab_completion(b):
+    """Tab dans un champ : complétion suivante, ou ouvre la liste sur la première. Partagé avec le lanceur."""
     if b.complete_state:
         b.complete_next()
     else:
         b.start_completion(select_first=True)
 
 
-def _completion_validee(b):
-    """Entrée sur une complétion choisie : la valide (sans enregistrer le champ) et dit True."""
+def completion_validee(b):
+    """Entrée sur une complétion choisie : la valide (sans enregistrer le champ) et dit True. Partagé avec le
+    lanceur."""
     if b.complete_state and b.complete_state.current_completion:
         b.complete_state = None  # valide la complétion choisie
         return True
@@ -317,7 +318,7 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
 
     @kb.add("tab", filter=dans_un_champ)
     def _(e):
-        _tab_completion(e.app.current_buffer)
+        tab_completion(e.app.current_buffer)
 
     @kb.add("tab", filter=~dans_un_champ)
     def _(e):
@@ -338,18 +339,18 @@ def fiche(session, mvs, aides, pt_input=None, pt_output=None):
 
     @kb.add("enter", filter=has_focus(cmd_box))
     def _(_e):
-        if not _completion_validee(cmd_box.buffer):
+        if not completion_validee(cmd_box.buffer):
             session.commandant(cmd_box.text)
             cmd_box.text = " ; ".join(session.fiche["commandant"])
 
     @kb.add("enter", filter=has_focus(but_box))
     def _(_e):
-        if not _completion_validee(but_box.buffer) and session.ajouter_but(but_box.text):
+        if not completion_validee(but_box.buffer) and session.ajouter_but(but_box.text):
             but_box.text = ""
 
     @kb.add("enter", filter=has_focus(opt_box))
     def _(_e):
-        if not _completion_validee(opt_box.buffer):
+        if not completion_validee(opt_box.buffer):
             session.options(opt_box.text)
 
     @kb.add("space", filter=has_focus(opt_box))
@@ -422,7 +423,7 @@ def nouveau(aides, message="", pt_input=None, pt_output=None):
 
     @kb.add("tab", filter=has_focus(cmd_box))
     def _(_e):
-        _tab_completion(cmd_box.buffer)
+        tab_completion(cmd_box.buffer)
 
     @kb.add("s-tab")
     def _(e):
@@ -430,7 +431,7 @@ def nouveau(aides, message="", pt_input=None, pt_output=None):
 
     @kb.add("enter", filter=has_focus(cmd_box))
     def _(e):
-        if not _completion_validee(cmd_box.buffer):
+        if not completion_validee(cmd_box.buffer):
             e.app.layout.focus(meca_box)
 
     @kb.add("enter", filter=has_focus(ess_box))

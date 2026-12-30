@@ -213,168 +213,125 @@ def verifier_installation():
     return False
 
 
-def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, keywords=()):
-    """Menu Outils de l'atelier : un outil (↑ ↓), ses options, son aide. Renvoie la commande à lancer (liste) ou
-    None (Échap : retour à l'accueil). Garde dans `state` l'outil et les options saisies, pour le retour."""
-    from prompt_toolkit import Application
-    from prompt_toolkit.completion import Completer, Completion
-    from prompt_toolkit.data_structures import Point
-    from prompt_toolkit.filters import has_focus
+# outil sets : premier mot (commande) et listes de sets à compléter, avec leur clé dans sets_config.json
+SETS_COMMANDES = [
+    ("liste", "affiche la configuration"),
+    ("favori", "sets privilégiés"),
+    ("interdit", "sets déconseillés (dernier recours)"),
+    ("banni", "sets en dernier recours absolu"),
+    ("terrains", "set des terrains de base"),
+    ("reinitialiser", "valeurs par défaut"),
+]
+SETS_LISTES = {"favori": "favoris", "interdit": "interdits", "banni": "bannis"}
+
+
+def completions_sets(before, set_codes):
+    """(mot en cours, [(texte, aide)]) de l'outil sets : commande, puis ajouter / retirer, puis codes de set
+    (ceux de la liste pour retirer, lus dans config/sets_config.json)."""
+    toks = before.split()
+    trailing = before.endswith(" ") or not toks
+    done = toks if trailing else toks[:-1]
+    word = "" if trailing else toks[-1]
+    if not done:
+        cands = SETS_COMMANDES
+    elif done[0] in SETS_LISTES and len(done) == 1:
+        cands = [("ajouter", ""), ("retirer", "")]
+    elif done[0] in SETS_LISTES and done[1] == "retirer":
+        try:
+            actuels = config.load_config()[SETS_LISTES[done[0]]]
+        except SystemExit:  # sets_config.json invalide : pas de complétion
+            actuels = []
+        cands = [(c, "actuellement") for c in actuels if c not in done[2:]]
+    elif done[0] in SETS_LISTES:
+        cands = [(c, "") for c in set_codes if c not in done[2:]]
+        cands.append(("--position", "rang dans la liste (1 = premier)"))
+    elif done[0] == "terrains" and len(done) == 1:
+        cands = [(c, "") for c in set_codes]
+    else:
+        cands = []
+    return word, [(c, meta) for c, meta in cands if c.lower().startswith(word.lower())]
+
+
+def completions_outil(script, before, names, value_lists, set_codes):
+    """Complétions du champ d'options d'un outil, en arguments de Completion : outil sets, commandant après
+    --commander, valeurs de l'option en cours, sinon options de l'outil pas encore données (répétables comprises)."""
+    if script["entree"] == "sets":
+        word, cands = completions_sets(before, set_codes)
+        return [{"text": c, "start_position": -len(word), "display_meta": meta} for c, meta in cands]
+    m = re.search(r"--commander\s+(\"?)([^\"]*)$", before)
+    if m:
+        raw = m.group(0).split(None, 1)[1] if len(m.group(0).split(None, 1)) > 1 else ""
+        return [
+            {"text": text, "start_position": -len(raw), "display": shown}
+            for text, shown in commander_completions(m.group(2), names)
+        ]
+    vals = option_values(before, value_lists)
+    if vals:
+        raw, hits = vals
+        return [{"text": text, "start_position": -len(raw), "display": v} for text, v in hits]
+    word = re.search(r"(\S*)$", before).group(1)
+    if word and not word.startswith("-"):
+        return []
+    used = [t for t in split_args(before) if t.startswith("--")]
+    return [
+        {"text": opt, "start_position": -len(word), "display_meta": (arg + "  " if arg else "") + desc}
+        for opt, arg, desc, rep in options(script)
+        if opt.startswith(word) and (rep or opt not in used)
+    ]
+
+
+def aide_outil(s, args_text):
+    """Colonne de droite du menu Outils : description de l'outil, ses options (✔ celles données), la commande."""
+    used = {t for t in split_args(args_text) if t.startswith("--")}
+    frags = [
+        ("class:h1", f" {s['label']} — {s['entree']}\n"),
+        ("", f" {s['desc']}\n\n"),
+        ("class:h2", " Options\n"),
+    ]
+    for opt, arg, desc, _rep in options(s):
+        on = opt in used
+        frags.append(("class:on" if on else "", f" {'✔' if on else ' '} "))
+        frags.append(("class:opt", f"{opt}{(' ' + arg) if arg else ''}\n"))
+        frags.append(("class:desc", f"     {desc}\n"))
+    frags.append(("", "\n"))
+    frags.append(("class:h2", " Commande\n"))
+    frags.append(("class:cmd", " " + preview(build_command(s, args_text)) + "\n"))
+    return frags
+
+
+class _Defilement:
+    """Défilement de l'aide (PgUp/PgDn, Ctrl+Haut/Bas, molette) : y, ligne à garder visible (curseur virtuel du
+    contrôle) ; n, lignes de l'aide au dernier affichage."""
+
+    def __init__(self) -> None:
+        self.y, self.n = 0, 1
+
+    def compter(self, frags):
+        self.n = max(1, sum(t.count("\n") for _, t in frags))
+        self.y = min(max(self.y, 0), self.n - 1)
+        return frags
+
+    def bouger(self, delta):
+        self.y = min(max(self.y + delta, 0), self.n - 1)
+
+
+def liste_outils(i):
+    """Liste des outils du menu Outils, l'outil i choisi."""
+    return [
+        ("class:sel", f" ▶ {s['label']:<28}{s['entree']:<16}\n")
+        if k == i
+        else ("", f"   {s['label']:<28}{s['entree']:<16}\n")
+        for k, s in enumerate(SCRIPTS)
+    ]
+
+
+def _mise_en_page(script_list, args_box, help_win):
+    """Menu Outils : outil et options à gauche, aide à droite, touches en bas, menu de complétion au curseur."""
     from prompt_toolkit.formatted_text import FormattedText
-    from prompt_toolkit.key_binding import KeyBindings
-    from prompt_toolkit.layout import Dimension, Float, FloatContainer, HSplit, Layout, VSplit, Window
+    from prompt_toolkit.layout import Dimension, Float, FloatContainer, HSplit, VSplit, Window
     from prompt_toolkit.layout.controls import FormattedTextControl
     from prompt_toolkit.layout.menus import CompletionsMenu
-    from prompt_toolkit.mouse_events import MouseEventType
-    from prompt_toolkit.styles import Style
-    from prompt_toolkit.widgets import Frame, TextArea
-
-    sel = {"i": min(max(int(state.get("script", 0)), 0), len(SCRIPTS) - 1)}
-    result = {"cmd": None}
-
-    def cur():
-        return SCRIPTS[sel["i"]]
-
-    # --- Autocomplétion ---------------------------------------------------
-    set_codes = list(sets or [])
-
-    def sets_config_completions(before):
-        toks = before.split()
-        trailing = before.endswith(" ") or not toks
-        done = toks if trailing else toks[:-1]
-        word = "" if trailing else toks[-1]
-        if not done:
-            cands = [
-                ("liste", "affiche la configuration"),
-                ("favori", "sets privilégiés"),
-                ("interdit", "sets déconseillés (dernier recours)"),
-                ("banni", "sets en dernier recours absolu"),
-                ("terrains", "set des terrains de base"),
-                ("reinitialiser", "valeurs par défaut"),
-            ]
-        elif done[0] in ("favori", "interdit", "banni") and len(done) == 1:
-            cands = [("ajouter", ""), ("retirer", "")]
-        elif done[0] in ("favori", "interdit", "banni"):
-            if done[1] == "retirer":
-                key = {"favori": "favoris", "interdit": "interdits", "banni": "bannis"}[done[0]]
-                try:
-                    cur = config.load_config()[key]
-                except SystemExit:  # sets_config.json invalide : pas de complétion
-                    cur = []
-                cands = [(c, "actuellement") for c in cur if c not in done[2:]]
-            else:
-                cands = [(c, "") for c in set_codes if c not in done[2:]]
-                cands.append(("--position", "rang dans la liste (1 = premier)"))
-        elif done[0] == "terrains" and len(done) == 1:
-            cands = [(c, "") for c in set_codes]
-        else:
-            cands = []
-        for c, meta in cands:
-            if c.lower().startswith(word.lower()):
-                yield Completion(c, start_position=-len(word), display_meta=meta)
-
-    value_lists = at.valeurs_des_options(ctypes, keywords)
-
-    class ArgsCompleter(Completer):
-        def get_completions(self, document, _complete_event):
-            before = document.text_before_cursor
-            if cur()["entree"] == "sets":
-                yield from sets_config_completions(before)
-                return
-            m = re.search(r"--commander\s+(\"?)([^\"]*)$", before)
-            if m:
-                raw = m.group(0).split(None, 1)[1] if len(m.group(0).split(None, 1)) > 1 else ""
-                for text, shown in commander_completions(m.group(2), names):
-                    yield Completion(text, start_position=-len(raw), display=shown)
-                return
-            vals = option_values(before, value_lists)
-            if vals:
-                raw, hits = vals
-                for text, v in hits:
-                    yield Completion(text, start_position=-len(raw), display=v)
-                return
-            word = re.search(r"(\S*)$", before).group(1)
-            if word and not word.startswith("-"):
-                return
-            used = [t for t in split_args(before) if t.startswith("--")]
-            for opt, arg, desc, rep in options(cur()):
-                if opt.startswith(word) and (rep or opt not in used):
-                    yield Completion(opt, start_position=-len(word), display_meta=(arg + "  " if arg else "") + desc)
-
-    # --- Widgets ------------------------------------------------------------
-    # wrap_lines=False : sinon le texte qui remplit le cadre passe sur une 2e ligne invisible, le
-    # curseur n'a plus de position et le menu de complétion s'ouvre en haut à gauche du terminal.
-    args_box = TextArea(
-        text=state.get("args", ""),
-        height=1,
-        multiline=False,
-        wrap_lines=False,
-        completer=ArgsCompleter(),
-        complete_while_typing=True,
-        prompt="  ",
-        style="class:input",
-    )
-
-    def script_list_text():
-        frags = []
-        for i, s in enumerate(SCRIPTS):
-            if i == sel["i"]:
-                frags.append(("class:sel", f" ▶ {s['label']:<28}{s['entree']:<16}\n"))
-            else:
-                frags.append(("", f"   {s['label']:<28}{s['entree']:<16}\n"))
-        return FormattedText(frags)
-
-    script_list = Window(
-        FormattedTextControl(script_list_text, focusable=True, show_cursor=False),
-        height=len(SCRIPTS),
-        style="class:list",
-    )
-
-    def help_text():
-        s = cur()
-        used = {t for t in split_args(args_box.text) if t.startswith("--")}
-        frags = [
-            ("class:h1", f" {s['label']} — {s['entree']}\n"),
-            ("", f" {s['desc']}\n\n"),
-            ("class:h2", " Options\n"),
-        ]
-        for opt, arg, desc, _rep in options(s):
-            on = opt in used
-            frags.append(("class:on" if on else "", f" {'✔' if on else ' '} "))
-            frags.append(("class:opt", f"{opt}{(' ' + arg) if arg else ''}\n"))
-            frags.append(("class:desc", f"     {desc}\n"))
-        frags.append(("", "\n"))
-        frags.append(("class:h2", " Commande\n"))
-        frags.append(("class:cmd", " " + preview(build_command(s, args_box.text)) + "\n"))
-        return FormattedText(frags)
-
-    # Défilement de l'aide (colonne de droite) : PgUp/PgDn, Ctrl+Haut/Bas, molette.
-    # Le curseur virtuel du contrôle indique la ligne à garder visible.
-    scroll = {"y": 0, "n": 1}
-
-    def help_text_counted():
-        ft = help_text()
-        scroll["n"] = max(1, sum(t.count("\n") for _, t in ft))
-        scroll["y"] = min(max(scroll["y"], 0), scroll["n"] - 1)
-        return ft
-
-    def help_mouse(event):
-        if event.event_type == MouseEventType.SCROLL_DOWN:
-            scroll["y"] = min(scroll["y"] + 3, scroll["n"] - 1)
-        elif event.event_type == MouseEventType.SCROLL_UP:
-            scroll["y"] = max(scroll["y"] - 3, 0)
-        else:
-            return NotImplemented
-        return None
-
-    class HelpControl(FormattedTextControl):
-        def mouse_handler(self, mouse_event):
-            return help_mouse(mouse_event)
-
-    help_win = Window(
-        HelpControl(help_text_counted, show_cursor=False, get_cursor_position=lambda: Point(0, scroll["y"])),
-        wrap_lines=True,
-    )
+    from prompt_toolkit.widgets import Frame
 
     def label(text):
         return Window(FormattedTextControl(FormattedText([("class:label", text)])), height=1)
@@ -407,117 +364,161 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
         height=1,
     )
     body = VSplit([left, right])
-    root = FloatContainer(
+    return FloatContainer(
         content=HSplit([body, footer]),
         floats=[Float(xcursor=True, ycursor=True, content=CompletionsMenu(max_height=10, scroll_offset=1))],
     )
 
-    def focus_next(app, step):
-        order = [script_list, args_box.window]
-        cur_ctrl = app.layout.current_window
-        i = order.index(cur_ctrl) if cur_ctrl in order else 0
-        app.layout.focus(order[(i + step) % len(order)])
+
+MENU_STYLE = {
+    "label": "bold ansicyan",
+    "sel": "reverse bold",
+    "h1": "bold ansimagenta",
+    "h2": "bold ansicyan",
+    "opt": "ansigreen",
+    "desc": "ansibrightblack",
+    "on": "bold ansigreen",
+    "cmd": "ansiyellow",
+    "warn": "ansired",
+    "foot": "reverse",
+    "input": "",
+    "frame.border": "ansibrightblack",
+}
+
+
+class _Menu:
+    """État du menu Outils : outil choisi (i), champ d'options, commande rendue (result) ; state garde l'outil et
+    les options saisies pour le retour au menu."""
+
+    def __init__(self, state) -> None:
+        self.state, self.result, self.args_box = state, None, None
+        self.i = min(max(int(state.get("script", 0)), 0), len(SCRIPTS) - 1)
+
+    def cur(self):
+        return SCRIPTS[self.i]
+
+    def keep(self):
+        self.state.update({"script": self.i, "args": self.args_box.text})
+
+    def launch(self, event):
+        self.keep()
+        self.result = build_command(self.cur(), self.args_box.text)
+        event.app.exit()
+
+    def quitter(self, event):
+        self.keep()
+        event.app.exit()
+
+    def changer(self, pas):
+        self.i = (self.i + pas) % len(SCRIPTS)
+        self.args_box.text = ""
+
+
+def _focus_suivant(app, ordre, pas):
+    """Entrée, Tab, Maj+Tab : zone suivante ou précédente (liste des outils, champ d'options)."""
+    i = ordre.index(app.layout.current_window) if app.layout.current_window in ordre else 0
+    app.layout.focus(ordre[(i + pas) % len(ordre)])
+
+
+def _touches_menu(m, script_list, defil):
+    """Touches du menu Outils : ↑ ↓ outil, Entrée zone suivante puis lancer, F5 lancer, PgUp/PgDn aide,
+    Tab complétion dans le champ, Échap accueil."""
+    from prompt_toolkit.filters import has_focus
+    from prompt_toolkit.key_binding import KeyBindings
 
     kb = KeyBindings()
+    ordre = [script_list, m.args_box.window]
+    dans_liste, dans_champ = has_focus(script_list), has_focus(m.args_box)
+    kb.add("f5")(m.launch)
+    for t in ("c-q", "c-c"):
+        kb.add(t)(m.quitter)
+    kb.add("escape", eager=True)(m.quitter)
+    kb.add("up", filter=dans_liste)(lambda _e: m.changer(-1))
+    kb.add("down", filter=dans_liste)(lambda _e: m.changer(1))
+    for t in ("tab", "enter"):
+        kb.add(t, filter=dans_liste)(lambda e: _focus_suivant(e.app, ordre, 1))
 
-    def keep():
-        state.update({"script": sel["i"], "args": args_box.text})
-
-    def launch(event):
-        keep()
-        result["cmd"] = build_command(cur(), args_box.text)
-        event.app.exit()
-
-    @kb.add("f5")
+    @kb.add("enter", filter=dans_champ)
     def _(event):
-        launch(event)
+        if not va.completion_validee(m.args_box.buffer):
+            m.launch(event)
 
-    @kb.add("escape", eager=True)
-    @kb.add("c-c")
-    @kb.add("c-q")
-    def _(event):
-        keep()
-        event.app.exit()
+    for touches, delta in ((("c-down", "pagedown"), 8), (("c-up", "pageup"), -8)):
+        for t in touches:
+            kb.add(t)(lambda _e, d=delta: defil.bouger(d))
+    kb.add("s-tab")(lambda e: _focus_suivant(e.app, ordre, -1))
+    kb.add("space", filter=dans_champ)(lambda _e: espace(m.args_box.buffer))
+    kb.add("tab", filter=dans_champ)(lambda _e: va.tab_completion(m.args_box.buffer))
+    return kb
 
-    @kb.add("up", filter=has_focus(script_list))
-    def _(_event):
-        sel["i"] = (sel["i"] - 1) % len(SCRIPTS)
-        args_box.text = ""
 
-    @kb.add("down", filter=has_focus(script_list))
-    def _(_event):
-        sel["i"] = (sel["i"] + 1) % len(SCRIPTS)
-        args_box.text = ""
+def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, keywords=()):
+    """Menu Outils de l'atelier : un outil (↑ ↓), ses options, son aide. Renvoie la commande à lancer (liste) ou
+    None (Échap : retour à l'accueil). Garde dans `state` l'outil et les options saisies, pour le retour."""
+    from prompt_toolkit import Application
+    from prompt_toolkit.completion import Completer, Completion
+    from prompt_toolkit.data_structures import Point
+    from prompt_toolkit.formatted_text import FormattedText
+    from prompt_toolkit.layout import Layout, Window
+    from prompt_toolkit.layout.controls import FormattedTextControl
+    from prompt_toolkit.mouse_events import MouseEventType
+    from prompt_toolkit.styles import Style
+    from prompt_toolkit.widgets import TextArea
 
-    @kb.add("enter", filter=has_focus(script_list))
-    @kb.add("tab", filter=has_focus(script_list))
-    def _(event):
-        focus_next(event.app, 1)
+    m = _Menu(state)
+    set_codes = list(sets or [])
+    value_lists = at.valeurs_des_options(ctypes, keywords)
 
-    @kb.add("enter", filter=has_focus(args_box))
-    def _(event):
-        buf = args_box.buffer
-        if buf.complete_state and buf.complete_state.current_completion:
-            buf.complete_state = None  # valide la complétion choisie
-            return
-        launch(event)
+    class ArgsCompleter(Completer):
+        def get_completions(self, document, _complete_event):
+            for c in completions_outil(m.cur(), document.text_before_cursor, names, value_lists, set_codes):
+                yield Completion(**c)
 
-    def scroll_help(delta):
-        scroll["y"] = min(max(scroll["y"] + delta, 0), scroll["n"] - 1)
-
-    @kb.add("pagedown")
-    @kb.add("c-down")
-    def _(_event):
-        scroll_help(8)
-
-    @kb.add("pageup")
-    @kb.add("c-up")
-    def _(_event):
-        scroll_help(-8)
-
-    @kb.add("s-tab")
-    def _(event):
-        focus_next(event.app, -1)
-
-    @kb.add("space", filter=has_focus(args_box))
-    def _(_event):
-        espace(args_box.buffer)
-
-    @kb.add("tab", filter=has_focus(args_box))
-    def _(_event):
-        buf = args_box.buffer
-        if buf.complete_state:
-            buf.complete_next()
-        else:
-            buf.start_completion(select_first=True)
-
-    style = Style.from_dict(
-        {
-            "label": "bold ansicyan",
-            "sel": "reverse bold",
-            "h1": "bold ansimagenta",
-            "h2": "bold ansicyan",
-            "opt": "ansigreen",
-            "desc": "ansibrightblack",
-            "on": "bold ansigreen",
-            "cmd": "ansiyellow",
-            "warn": "ansired",
-            "foot": "reverse",
-            "input": "",
-            "frame.border": "ansibrightblack",
-        }
+    # wrap_lines=False : sinon le texte qui remplit le cadre passe sur une 2e ligne invisible, le
+    # curseur n'a plus de position et le menu de complétion s'ouvre en haut à gauche du terminal.
+    m.args_box = TextArea(
+        text=state.get("args", ""),
+        height=1,
+        multiline=False,
+        wrap_lines=False,
+        completer=ArgsCompleter(),
+        complete_while_typing=True,
+        prompt="  ",
+        style="class:input",
     )
-    app = Application(
-        layout=Layout(root, focused_element=script_list),
-        key_bindings=kb,
-        style=style,
+    script_list = Window(
+        FormattedTextControl(lambda: FormattedText(liste_outils(m.i)), focusable=True, show_cursor=False),
+        height=len(SCRIPTS),
+        style="class:list",
+    )
+    defil = _Defilement()
+    molette = {MouseEventType.SCROLL_DOWN: 3, MouseEventType.SCROLL_UP: -3}
+
+    class HelpControl(FormattedTextControl):
+        def mouse_handler(self, mouse_event):
+            if mouse_event.event_type not in molette:
+                return NotImplemented
+            defil.bouger(molette[mouse_event.event_type])
+            return None
+
+    help_win = Window(
+        HelpControl(
+            lambda: FormattedText(defil.compter(aide_outil(m.cur(), m.args_box.text))),
+            show_cursor=False,
+            get_cursor_position=lambda: Point(0, defil.y),
+        ),
+        wrap_lines=True,
+    )
+    Application(
+        layout=Layout(_mise_en_page(script_list, m.args_box, help_win), focused_element=script_list),
+        key_bindings=_touches_menu(m, script_list, defil),
+        style=Style.from_dict(MENU_STYLE),
         full_screen=True,
         mouse_support=True,
         input=pt_input,
         output=pt_output,
-    )
-    app.run()
-    return result["cmd"]
+    ).run()
+    return m.result
 
 
 def run_entry(cmd):
