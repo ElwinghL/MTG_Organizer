@@ -13,16 +13,17 @@ Source : https://mtgjson.com/api/v5/ (licence MIT).
 """
 
 import re
+from typing import Any
 
 FORMAT = 2  # 2 : noms et sous-types français ; un complément d'un format plus ancien est reconstruit
 PART_MIN = 0.9  # part des cartes où un sous-type français traduit le même type anglais pour qu'il compte
 
 
-def _francais(face):
+def _francais(face: dict[str, Any]) -> dict[str, Any] | None:
     return next((x for x in face.get("foreignData", ()) if x.get("language") == "French"), None)
 
 
-def _sous_types_fr(face, fr):
+def _sous_types_fr(face: dict[str, Any], fr: dict[str, Any]) -> list[list[str]]:
     """[[type français, type anglais]] de la ligne de type d'une créature, appariés dans l'ordre ; [] si les deux
     lignes n'ont pas autant de sous-types (« Créature : elfe druide » ancien, texte rangé dans le type...)."""
     if "Creature" not in face.get("type", "") or "—" not in face["type"] or ":" not in fr.get("type", ""):
@@ -33,13 +34,15 @@ def _sous_types_fr(face, fr):
     return [list(p) for p in zip(frs, en, strict=True)] if len(frs) == len(en) else []
 
 
-def build_complement(atomic, decks):
+def build_complement(
+    atomic: dict[str, list[dict[str, Any]]], decks: list[tuple[dict[str, Any], dict[str, Any]]]
+) -> dict[str, dict[str, Any]]:
     """atomic : data d'AtomicCards {nom: [faces]} ; decks : [(entrée de DeckList, data du deck)].
     Renvoie {nom en minuscules: {"salt": float, "decks": [[nom, code, date]], "fr": nom français, "types_fr":
     [[fr, en]]}} (clés absentes si inconnues)."""
-    out = {}
+    out: dict[str, dict[str, Any]] = {}
     for name, faces in atomic.items():
-        e = {}
+        e: dict[str, Any] = {}
         if faces[0].get("edhrecSaltiness") is not None:
             e["salt"] = faces[0]["edhrecSaltiness"]
         fr = _francais(faces[0])
@@ -56,13 +59,13 @@ def build_complement(atomic, decks):
     return out
 
 
-def merge(oracle, data, alias=None):
+def merge(oracle: dict[str, dict[str, Any]], data: dict[str, Any], alias: dict[str, str] | None = None) -> None:
     """Ajoute c["salt"], c["decks_officiels"], c["nom_fr"] et c["types_fr"] aux cartes de l'oracle ; data : le
     complément {"version", "cartes"} (lu par controleurs/donnees.py). alias : les noms français y sont ajoutés (nom
     entier et face avant), sauf un nom déjà carte ou alias (« Dragon » français d'une carte, nom anglais d'une
     autre) et un nom porté par deux cartes : find ne doit jamais rendre une autre carte que celle qu'il rendait."""
     front = {k.split(" // ")[0]: c for k, c in oracle.items()}
-    noms_fr = {}
+    noms_fr: dict[str, set[str]] = {}
     for key, extra in data["cartes"].items():
         # meld (« Bruna, the Fading Light // Brisela... »), Omen, noms doublés : MTGJSON joint des faces que
         # Scryfall n'a pas dans le nom ; la face avant désigne la carte
@@ -85,16 +88,16 @@ def merge(oracle, data, alias=None):
                 alias[n] = next(iter(cles))
 
 
-def types_fr(oracle):
+def types_fr(oracle: dict[str, dict[str, Any]]) -> dict[str, str]:
     """{type de créature français : type anglais} tiré des c["types_fr"] de l'oracle ; gardé seulement si au moins
     PART_MIN des cartes le traduisent ainsi (« elfe » : Elf 411 fois, Barbarian une fois ; « légende » : dix types,
     écarté)."""
-    vus = {}
+    vus: dict[str, dict[str, int]] = {}
     for c in oracle.values():
         for fr, en in c.get("types_fr", ()):
             vus.setdefault(fr, {}).setdefault(en, 0)
             vus[fr][en] += 1
-    out = {}
+    out: dict[str, str] = {}
     for fr, compte in vus.items():
         en, n = max(compte.items(), key=lambda x: x[1])
         if n >= PART_MIN * sum(compte.values()):

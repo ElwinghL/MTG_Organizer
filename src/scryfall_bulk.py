@@ -10,6 +10,13 @@ Index partagé, dont chaque outil tire sa propre vue en mémoire :
 import hashlib
 import inspect
 import re
+from collections.abc import Iterable
+from typing import Any
+
+# carte Scryfall (impression du bulk) ou carte de l'index ; oracle et alias : l'index partagé (docstring)
+type Carte = dict[str, Any]
+type Oracle = dict[str, Carte]
+type Alias = dict[str, str]
 
 # Ligne de decklist Moxfield (« 1x Sol Ring (CMM) 400 *F* *E* ») : set, numéro et marqueurs
 # facultatifs. Seul lecteur de ligne du projet (manabase, homogeneise_sets, vault_obsidian).
@@ -20,16 +27,16 @@ LINE_RE = re.compile(
 )
 
 
-def creature_subtypes(type_line):
+def creature_subtypes(type_line: str) -> list[str]:
     """Types de créature d'une ligne de type (Merfolk, Time Lord), face avant ; vide hors créature / Kindred.
     Règle 205.3m : Time Lord est le seul type de créature en deux mots (la ligne de type sépare par des espaces)."""
-    head, _, sub = type_line.split("//")[0].partition("—")
+    head, _, sub = type_line.split("//", 1)[0].partition("—")
     if not re.search(r"Creature|Kindred|Tribal", head):
         return []
     return [w.replace("_", " ") for w in sub.replace("Time Lord", "Time_Lord").split()]
 
 
-def make_signature(*parts):
+def make_signature(*parts: object) -> str:
     """Empreinte du code et des réglages qui déterminent le contenu d'un index.
     Passe des fonctions (leur code source est hashé) et des constantes
     (leur repr est hashé) : si l'un change, l'index est reconstruit."""
@@ -47,7 +54,7 @@ def make_signature(*parts):
     return h.hexdigest()
 
 
-def _price(c):
+def _price(c: Carte) -> float | None:
     """Prix USD (non-foil, sinon foil) d'une impression, ou None."""
     p = c.get("prices") or {}
     for k in ("usd", "usd_foil", "usd_etched"):
@@ -62,14 +69,15 @@ def _price(c):
 SKIP_LAYOUTS = {"art_series", "token", "double_faced_token", "emblem", "vanguard", "scheme", "planar"}
 
 
-def front_type(c):
+def front_type(c: Carte) -> str:
     return (c.get("type_line") or "").split(" // ")[0]
 
 
-def build_shared(cards):
+def build_shared(cards: Iterable[Carte]) -> tuple[Oracle, Alias]:
     """(oracle, alias) à partir des impressions du bulk (dict Scryfall) : cartes anglaises seulement, sans
     jetons ni cartes hors jeu (SKIP_LAYOUTS)."""
-    oracle, alias = {}, {}
+    oracle: Oracle = {}
+    alias: Alias = {}
     for c in cards:
         if c.get("layout") in SKIP_LAYOUTS or c.get("lang", "en") != "en":
             continue  # jamais de carte non anglaise
@@ -139,7 +147,7 @@ def build_shared(cards):
     return oracle, alias
 
 
-def add_custom_cards(data, cards):
+def add_custom_cards(data: tuple[Oracle, Alias], cards: dict[str, Carte]) -> tuple[Oracle, Alias]:
     """Ajoute les cartes personnalisées (lues par controleurs/donnees.py) à l'index (oracle, alias)."""
     oracle, alias = data
     changelings = [i for i in cards.values() if re.search(r"^\s*Changeling\b", i["text"], re.IGNORECASE | re.MULTILINE)]
@@ -178,14 +186,18 @@ LOOK = (
 )
 
 
-def build_tokens(cards):
+def build_tokens(
+    cards: Iterable[Carte],
+) -> tuple[dict[tuple[str, str], list[tuple[str, str, str]]], dict[str, dict[str, Any]]]:
     """Jetons et emblèmes, à part de l'index partagé (qui les exclut) :
     links[(set, num) d'une carte] = [(jeton, set, num) de l'impression liée par Scryfall (all_parts)]
     (un lien all_parts compte s'il mène à une carte de TOKEN_LAYOUTS, quel que soit son « component »)
     prints[jeton] = {"name": nom, "prints": [(set, num)], "img": {(set, num): petite image},
                      "look": {(set, num): {champs d'apparence (LOOK)}}},
     jeton = oracle_id (ou nom, à défaut)."""
-    raw_links, by_id, prints = {}, {}, {}
+    raw_links: dict[tuple[str, str], list[str]] = {}
+    by_id: dict[str | None, tuple[str, str, str]] = {}
+    prints: dict[str, dict[str, Any]] = {}
     for c in cards:
         if c.get("lang", "en") != "en" or c.get("digital"):
             continue
@@ -212,7 +224,7 @@ def build_tokens(cards):
     return links, prints
 
 
-def build_prints(cards):
+def build_prints(cards: Iterable[Carte]) -> dict[tuple[str, str], tuple[Any, ...]]:
     """{(set, numéro): (nom du set, date de sortie, URL de la petite image, [[illustration_id, URL art_crop]])}.
     La grande image a la même URL avec /normal/ au lieu de /small/. Les illustrations sont données face par
     face (carte à deux faces : deux illustrations) ; le vault n'affiche qu'une fois une même illustration."""
@@ -259,7 +271,7 @@ REQUIRED_FIELDS = (
 )
 
 
-def missing_fields(card):
+def missing_fields(card: Carte) -> list[str]:
     """Champs de REQUIRED_FIELDS absents de la carte (format Scryfall modifié ?)."""
     return [f for f in REQUIRED_FIELDS if f not in card] + (
         [] if "commander" in (card.get("legalities") or {}) else ["legalities.commander"]
