@@ -1,0 +1,8 @@
+1 Ourse d'essai (ESS) 1
+1 Ourson d'essai (ESS) 2
+1 Élan d'essai (ESS) 3
+1 Pousse d'essai (ESS) 5
+1 Caillou d'essai (ESS) 6
+4 Bois d'essai (ESS) 7
+3 Plaine d'essai (ESS) 8
+1 Lisière d'essai (ESS) 9

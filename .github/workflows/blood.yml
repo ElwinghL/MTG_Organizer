@@ -50,3 +50,11 @@ jobs:
       - name: Compilation
         working-directory: blood
         run: blood build mtg.main -o "$RUNNER_TEMP/mtg"
+      - name: Page dans Chrome
+        working-directory: blood
+        # Node 22 et Chrome sont déjà dans l'image ; le journal affiche leur version.
+        timeout-minutes: 3
+        run: |
+          node --version
+          node --check web/app.js
+          node web_essai/essai.mjs "$RUNNER_TEMP/mtg"
