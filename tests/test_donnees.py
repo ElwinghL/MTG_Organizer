@@ -246,7 +246,7 @@ class IndexEnMemoire(unittest.TestCase):
 
     def test_lu_une_fois_et_copie_pour_chaque_appelant(self):
         oracle, alias = self.charger()
-        oracle["ajout"] = {"name": "Ajout"}  # comme deck._cards : clés ajoutées par l'appelant
+        oracle["ajout"] = {"name": "Ajout"}  # comme deck.avec_faces_avant : clés ajoutées par l'appelant
         del alias["anneau"]
         oracle2, alias2 = self.charger()
         self.assertEqual(self.lectures, 1)

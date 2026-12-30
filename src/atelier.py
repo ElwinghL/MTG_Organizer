@@ -257,7 +257,7 @@ def pour_parseur(argv, ap):
     """Les options de argv que le parseur ap connaît, avec leurs valeurs : la fiche porte celles de la chaîne,
     l'équilibrage ou TTS seuls refuseraient celles de la manabase (--gate...)."""
     connues = {o for a in ap._actions for o in a.option_strings}
-    return [w for g in fi._groupes(argv) if g[0] in connues for w in g]
+    return [w for g in fi.groupes(argv) if g[0] in connues for w in g]
 
 
 def liste_a_valider(base, propositions):
@@ -387,7 +387,7 @@ def changer_quantite(lignes, nom, delta, commandants=()):
         if _meme_nom(m["name"].strip(), nom):
             q = int(m["qty"]) + delta
             if q > 0:
-                out[i] = mb._set_qty(raw, q)
+                out[i] = mb.set_qty(raw, q)
             else:
                 del out[i]
             return out

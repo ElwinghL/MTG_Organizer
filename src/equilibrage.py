@@ -347,7 +347,7 @@ def add_pool(oracle, f, themes, favored, impulse_draw, hist):
     favorisé (favored, le premier compte le plus) ; les choix passés (hist) le multiplient ou le divisent."""
     pool, deja = [], set()
     for c in oracle.values():
-        # carte double face : deck._cards ajoute la clé de sa face avant vers la même fiche, sinon proposée deux fois
+        # carte double face : deck.avec_faces_avant ajoute la clé de sa face avant vers la même fiche, sinon proposée deux fois
         if id(c) in deja:
             continue
         deja.add(id(c))

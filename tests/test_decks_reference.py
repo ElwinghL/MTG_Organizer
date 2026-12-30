@@ -68,7 +68,7 @@ def index():
         oracle = data["oracle"]
         for c in oracle.values():  # JSON : listes ; l'index partagé a des ensembles
             c["produced"], c["identity"] = set(c["produced"]), set(c["identity"])
-        cards = ctrl._cards(oracle)
+        cards = ctrl.avec_faces_avant(oracle)
         # types de créature de l'index figé, pas ceux qu'un test précédent a chargés d'un petit index (test_atelier
         # laissait Bear et Goblin : load_creature_types ne recharge pas, et la manabase de Sauron changeait)
         syn.CREATURE_TYPES.clear()

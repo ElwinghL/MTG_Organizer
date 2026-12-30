@@ -471,9 +471,9 @@ class Suggestions(unittest.TestCase):
         self.assertEqual([a["name"] for a in adds], ["Bonne Pioche"])
 
     def test_carte_double_face_proposee_une_fois(self):
-        # index de la chaîne (deck._cards) : la face avant pointe sur la même fiche que le nom complet
+        # index de la chaîne (deck.avec_faces_avant) : la face avant pointe sur la même fiche que le nom complet
         dfc = carte("Pioche Recto // Verso", "Sorcery", PIOCHE, "U", edhrec=1)
-        cards = ctrl._cards(oracle_de(dfc))
+        cards = ctrl.avec_faces_avant(oracle_de(dfc))
         self.assertEqual(len(cards), 2)
         adds = eq.suggest_adds(
             eq.bilan(self.deck_sans_pioche(), [], []), cards, eq.FiltreAjouts(set(), {"U", "G"}, set()), []

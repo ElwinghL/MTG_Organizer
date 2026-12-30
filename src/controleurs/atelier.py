@@ -156,7 +156,7 @@ def generer(nom, f, texte, essentielles, oracle, alias, find, aides):
     ctx = at.contexte_synergie(opts, cmds, oracle, prefs, nom)
     cartes += gen.coeur(ctx, cartes, gen.TAILLE_COEUR, find)
     taille = opts.taille or 100 - len(cmds)
-    return f, cartes + gen.complement(cartes, cmds, deck._cards(oracle), alias, opts, prefs, nom, taille)
+    return f, cartes + gen.complement(cartes, cmds, deck.avec_faces_avant(oracle), alias, opts, prefs, nom, taille)
 
 
 def lignes_ajout(nom):

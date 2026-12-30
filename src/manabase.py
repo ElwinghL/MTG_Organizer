@@ -322,7 +322,7 @@ def commander_in_list(entries, cards, alias):
     return " ; ".join(c["name"] for c in cs)
 
 
-def _set_qty(raw, qty):
+def set_qty(raw, qty):
     """Remplace la quantité en tête de ligne, en gardant le format « 2x » s'il y est."""
     return re.sub(r"^\s*\d+(x?)", lambda m: f"{qty}{m.group(1)}", raw, count=1)
 
@@ -354,13 +354,13 @@ def build_proposed_lines(entries, resolve, to_cut, add_total):
                 continue
         if k and k not in kept:
             kept[k] = [len(lines), qty]
-        lines.append(e["raw"] if qty == e["qty"] else _set_qty(e["raw"], qty))
+        lines.append(e["raw"] if qty == e["qty"] else set_qty(e["raw"], qty))
     added = []
     for nm, n in add_total.items():
         k = nm.lower()
         if k in kept:
             kept[k][1] += n
-            lines[kept[k][0]] = _set_qty(lines[kept[k][0]], kept[k][1])
+            lines[kept[k][0]] = set_qty(lines[kept[k][0]], kept[k][1])
         else:
             added.append(f"{n} {nm.replace(' // ', ' / ')}")
     side_at = len(lines) if side_at is None else side_at

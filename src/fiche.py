@@ -40,7 +40,7 @@ def a_jour(fiche: dict[str, Any]) -> dict[str, Any]:
     return {**fiche, "buts": buts}
 
 
-def _groupes(argv: list[str]) -> list[list[str]]:
+def groupes(argv: list[str]) -> list[list[str]]:
     """[[option, valeurs...]] : une option suivie des mots sans -- qui la suivent (« --taille 100 »)."""
     out: list[list[str]] = []
     for w in argv:
@@ -62,7 +62,7 @@ def options(fiche: dict[str, Any]) -> list[str]:
 def avec_sans_categories(fiche: dict[str, Any], sans: list[str]) -> dict[str, Any]:
     """Fiche dont les options ne gardent, des --sans-categorie, que celles de sans (écran des catégories de
     l'équilibrage)."""
-    garde = [w for g in _groupes(fiche["options"]) if g[0] != "--sans-categorie" for w in g]
+    garde = [w for g in groupes(fiche["options"]) if g[0] != "--sans-categorie" for w in g]
     return {**fiche, "options": garde + [w for c in sans for w in ("--sans-categorie", c)]}
 
 
@@ -73,7 +73,7 @@ def depuis_argv(argv: list[str]) -> dict[str, Any]:
     fiche: dict[str, Any] = {"commandant": [], "buts": [], "options": []}
     # « --tribal=Elf » (forme argparse) : coupé en deux mots, sinon la valeur serait perdue
     mots = [m for w in argv for m in (w.split("=", 1) if w.startswith("--") else [w])]
-    for cle, *vals in _groupes(mots):
+    for cle, *vals in groupes(mots):
         if cle in EXECUTION:
             continue
         if cle == "--commander":

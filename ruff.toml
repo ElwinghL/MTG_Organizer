@@ -28,13 +28,12 @@ ignore = [
     "S603", "S607",  # commandes fixes sans shell (git, xdg-open, xdotool, pbcopy...), cherchées dans le PATH exprès
 
     # --- À corriger (transition) : une famille quitte cette liste dans le commit qui la corrige, la CI reste verte.
-    # Comptes au 2026-12-30 (main caa29ce). D : avec « Documentation du code ».
+    # Comptes au 2026-12-30 (main 38ecdde). D : avec « Documentation du code ».
     # PLR0911-PLR0917/C901 attendent la tâche « Duplication et longueur du code ». Pas d'ignore pour de bon.
     # ANN : par fichier, dans per-file-ignores (motif inversé).
-    "C901",                                                                 # 44
-    "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D415",  # 132
-    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 140
-    "SLF001",                                                               # 12
+    "C901",                                                                 # 36
+    "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D415",  # 131
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 127
 ]
 
 [lint.pyflakes]
@@ -74,6 +73,9 @@ extend-ignore-names = ["L", "N", "K"]
 ]
 "src/ordre.py" = [
     "ANN401",  # **k transmis tel quel à argparse.Action.__init__, dont chaque argument a son propre type
+]
+"src/atelier.py" = [
+    "SLF001",  # argparse n'expose pas les actions d'un parseur : options affichées par l'atelier, options d'une fiche filtrées par parseur
 ]
 "src/controleurs/relance.py" = [
     "BLE001",  # relance de plusieurs decks : un bug sur un deck est affiché (trace) et le deck suivant est traité

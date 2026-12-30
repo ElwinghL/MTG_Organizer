@@ -175,7 +175,7 @@ def commandants_de_la_chaine(path, argv):
     """Commandants d'un deck comme la chaîne les lit (relance) : --commander des options, sinon celui de la liste."""
     a, _ = chaine_parser().parse_known_args([str(path), *argv])
     oracle, alias = donnees.get_shared_index()
-    cards = _cards(oracle)
+    cards = avec_faces_avant(oracle)
     return commanders(cards, alias, a.commander or commander_from_list(path, cards, alias))
 
 
@@ -184,7 +184,7 @@ def commander_option(cmds):
     return ["--commandant", " ; ".join(m["name"] for m in cmds)] if cmds else []
 
 
-def _cards(oracle):
+def avec_faces_avant(oracle):
     """Index de la manabase : face avant des cartes doubles en plus."""
     cards = dict(oracle)
     for ci in oracle.values():
@@ -333,7 +333,7 @@ def manabase(argv):
         sys.exit(f"Fichier introuvable : {deck_path}")
     donnees.download_bulk_file(force_refresh=args.refresh)
     oracle, alias = donnees.get_shared_index()
-    cards = _cards(oracle)
+    cards = avec_faces_avant(oracle)
     syn.load_creature_types(cards, mb.BASIC_TYPE_COLOR)
     if not args.commander:
         args.commander = commander_from_list(deck_path, cards, alias)
@@ -372,7 +372,7 @@ def equilibrage(argv):
     oracle, alias = donnees.get_shared_index()
     if not a.commander:
         a.commander = commander_from_list(deck_path, oracle, alias)
-    cmds = commanders(_cards(oracle), alias, a.commander)
+    cmds = commanders(avec_faces_avant(oracle), alias, a.commander)
     new = equilibrer(deck_path, deck_path.stem, cmds, oracle, alias, a, a.taille, a.interactif)
     vm.ecrire((donnees.reports_dir() / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
     if new:
@@ -488,12 +488,12 @@ def chaine(argv):
         sys.exit(f"Fichier introuvable : {deck}")
     if not a.commander:  # avant manabase_args : la manabase et l'homogénéisation le reçoivent
         oracle, alias = donnees.get_shared_index()
-        a.commander = commander_from_list(deck, _cards(oracle), alias)
+        a.commander = commander_from_list(deck, avec_faces_avant(oracle), alias)
     fwd = manabase_args(a, rest)
     manabase(["--chaine", str(deck), *fwd])
     prop = donnees.reports_dir() / f"{deck.stem}.manabase_proposee.txt"
     oracle, alias = donnees.get_shared_index()
-    cards = _cards(oracle)
+    cards = avec_faces_avant(oracle)
     cmds = commanders(cards, alias, a.commander)
     if not a.sans_equilibrage:
         vm.ecrire("\nÉquilibrage du deck ...\n")
