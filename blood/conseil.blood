@@ -107,7 +107,7 @@ pub fn preparer(nom: str, vide: bool) -> Pret needs { sql.Db } fails { Refus, sq
     let l = mtg.deck.Liste { lignes: mtg.liste.lire(nom)?, ignorees: [] }
     if !vide && mtg.liste.absente(nom)? { fail Refus { raison: "Aucune liste pour ce deck : rien à proposer." } }
     let r = mtg.reglages.lire(nom)?
-    if r.commandant.is_empty() { fail Refus { raison: "Commandant inconnu : l'enregistrer dans les réglages du deck, il fixe les couleurs permises." } }
+    if r.commandant.is_empty() { fail Refus { raison: "Commandant inconnu : l'enregistrer sur la page du deck, ou avec « mtg regler » et « --commandant ». Il fixe les couleurs permises." } }
     if !rangs_presents()? || !impressions_presentes()? { fail Refus { raison: "Base incomplète : lancer « mtg telecharger »." } }
     let voulues = r.commandant.clone()
     for x in l.lignes { voulues.push(x.nom.clone()) }

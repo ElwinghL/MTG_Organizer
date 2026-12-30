@@ -17,7 +17,7 @@ fn carte(nom: str, types: str) -> mtg.carte.Carte {
     }
 }
 
-test "chaine et vault lisent la base : deck sans liste nommé, carte inconnue qui arrête tout" {
+test "chaine et vault lisent la base : deck sans liste nommé ; carte inconnue, deck sauté par la chaîne, refus du vault" {
     let vu: std.sync.Shared<std.sync.Mutex<str>> = std.sync.Shared.new_mutex<str>("")
     defer { std.sync.Shared.release_mutex<str>(move vu) }
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory, Journal(vu) } {
@@ -36,7 +36,9 @@ test "chaine et vault lisent la base : deck sans liste nommé, carte inconnue qu
         assert std.sys.Fs.exists("/temoin/Listes/Bon.txt")? && !std.sys.Fs.exists("/temoin/Listes/Nu.txt")?
         let avant = std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")?
         let _ = sql.exec("INSERT INTO lignes VALUES('Nu', 0, 1, 'Retirée', '', '')", [])?
-        assert chaine("/sortie", 1, tous())? == 1 && !std.sys.Fs.exists("/sortie")?
+        assert chaine("/sortie", 1, tous())? == 1 && std.sys.Fs.exists("/sortie/Listes/Bon.txt")? && !std.sys.Fs.exists("/sortie/Listes/Nu.txt")?
+        // le seul deck demandé est refusé : rien à écrire
+        assert chaine("/nu", 1, mtg.chaine.Choix { seulement: ["Nu"], sauf: [] })? == 1 && !std.sys.Fs.exists("/nu")?
         assert vault("/vault")? == 1 && std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")? == avant
         let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
         assert dit.split("(mtg importer-liste) : Nu\n").len() == 3
@@ -148,8 +150,14 @@ test "chaine d'un seul deck : les fichiers des autres ne bougent pas, le vault g
         // le vault montre ce que disent les listes du dossier
         assert std.sys.Fs.read_text("/s/Vault/Cartes/Ours.md")?.contains("Decks/Deux") && !std.sys.Fs.read_text("/s/Vault/Cartes/Ours.md")?.contains("Decks/Un")
         assert std.sys.Fs.read_text("/s/Vault/Cartes/Loup.md")?.contains("Decks/Un")
+        // un deck sauté garde son dernier passage, dans le vault aussi ; les autres sont faits
+        let _ = sql.exec("DELETE FROM deck_commandants WHERE deck = 'Deux'", [])?
+        assert chaine("/s", 1, tous())? == 1
+        assert std.sys.Fs.read_text("/s/Listes/Deux.txt")? == liste && std.sys.Fs.read_text("/s/Rapports/Deux.txt")? == rapport
+        assert std.sys.Fs.exists("/s/Vault/Decks/Deux.md")? && std.sys.Fs.read_text("/s/Listes/Trois.txt")?.contains("Loup")
         assert chaine("/s", 1, mtg.chaine.Choix { seulement: ["Une"], sauf: [] })? == 1
         let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
+        assert dit.contains("Decks sautés, à corriger puis à relancer :\nDeux : Commandant inconnu")
         assert dit.contains("absents du vault : Deux, Trois\n") && dit.contains("Aucun deck de ce nom : Une.")
     }
 }

@@ -826,7 +826,9 @@ fn chaine(sortie: str, max: u64, choix: mtg.chaine.Choix) -> u8
     }
     for a in r.avertissements { std.sys.Stdio.eprintln(a) }
     std.sys.Stdio.write_out("${std.text.join(r.decks, "\n")}\n${r.ecrites} fichiers écrits, ${r.inchangees} inchangés, ${r.retirees} retirés\n")?
-    0
+    if r.sautes.is_empty() { return 0 }
+    std.sys.Stdio.eprintln("Decks sautés, à corriger puis à relancer :\n${std.text.join(r.sautes, "\n")}")
+    1
 }
 
 fn vault(sortie: str) -> u8

@@ -921,7 +921,7 @@ function chaine(dossier) {
       const r = await envoyer("/api/chaine", { decks: choix.value ? [choix.value] : [] });
       const decks = el("ul");
       decks.append(...r.decks.map((d) => el("li", d)));
-      zone.replaceChildren(el("p", `${r.ecrites} fichiers écrits, ${r.inchangees} inchangés, ${r.retirees} retirés.`), decks, ...r.avertissements.map((t) => el("p", t, "note")));
+      zone.replaceChildren(...r.sautes.map((t) => el("p", `Deck sauté. ${t}`, "note")), el("p", `${r.ecrites} fichiers écrits, ${r.inchangees} inchangés, ${r.retirees} retirés.`), decks, ...r.avertissements.map((t) => el("p", t, "note")));
     } catch (e) {
       zone.replaceChildren();
       throw e;

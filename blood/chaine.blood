@@ -51,21 +51,23 @@ priv fn place(c: mtg.catalogue.Catalogue, lignes: Vec<mtg.deck.Ligne>, nom: str)
 /// Échanges de terrains par deck, si rien d'autre n'est demandé.
 pub const ECHANGES: u64 = 10
 
-/// Une ligne par deck dans `decks` ; `avertissements` : ce que la base n'a pas, sans empêcher le passage.
+/// Une ligne par deck dans `decks` ; `sautes` : ceux qui n'ont pas pu être faits, et pourquoi ; `avertissements` : ce que
+/// la base n'a pas, sans empêcher le passage.
 @derive(std.Json)
-pub struct Passage { pub decks: Vec<str>, pub avertissements: Vec<str>, pub ecrites: u64, pub inchangees: u64, pub retirees: u64 }
+pub struct Passage { pub decks: Vec<str>, pub sautes: Vec<str>, pub avertissements: Vec<str>, pub ecrites: u64, pub inchangees: u64, pub retirees: u64 }
 
 /// Decks à refaire ; `seulement` vide : tous, moins `sauf`.
 pub struct Choix { pub seulement: Vec<str>, pub sauf: Vec<str> }
 
 /// Échanges de terrains, impressions, rapports et vault des decks choisis, écrits dans `sortie` seulement : la base ne
-/// change pas. Un deck refusé n'arrête pas la lecture des autres : toutes les raisons d'un coup, et rien n'est écrit.
-/// Le vault relie tous les decks : ceux qui ne sont pas choisis y gardent la liste de leur dernier passage dans `sortie`.
+/// change pas. Un deck refusé est sauté ; s'ils le sont tous, rien n'est écrit.
+/// Le vault relie tous les decks : ceux qui ne sont pas choisis ou sont sautés y gardent la liste de leur dernier passage
+/// dans `sortie`. Si elle ne se lit plus, rien n'est écrit : leurs notes disparaîtraient.
 pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
     needs { std.sys.Fs, sql.Db } fails { mtg.conseil.Refus, mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
     let noms = mtg.liste.decks()?
     if noms.is_empty() { fail mtg.conseil.Refus { raison: "Aucune liste dans la base." } }
-    let out = Passage { decks: [], avertissements: [], ecrites: 0, inchangees: 0, retirees: 0 }
+    let out = Passage { decks: [], sautes: [], avertissements: [], ecrites: 0, inchangees: 0, retirees: 0 }
     let sans = mtg.liste.decks_sans_liste()?
     for liste in [choix.seulement.clone(), choix.sauf.clone()] {
         for n in liste { if !noms.contains(n) { fail mtg.conseil.Refus { raison: if sans.contains(n) { "$n : aucune liste dans la base." } else { "Aucun deck de ce nom : $n. Decks : ${std.text.join(noms, ", ")}." } } } }
@@ -79,9 +81,12 @@ pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
     let refus: Vec<str> = []
     let jamais: Vec<str> = []
     for nom in noms {
-        if choix.sauf.contains(nom) || (!choix.seulement.is_empty() && !choix.seulement.contains(nom)) {
+        let choisi = !choix.sauf.contains(nom) && (choix.seulement.is_empty() || choix.seulement.contains(nom))
+        let pret: Option<mtg.conseil.Pret> = .None
+        if choisi { pret = try { .Some(mtg.conseil.preparer(nom, false)?) } catch { mtg.conseil.Refus { raison } => { out.sautes.push("$nom : $raison"); .None }, _ => ? } }
+        let .Some(p) = pret else {
             let liste = std.path.join(sortie, "Listes/$nom.txt")
-            if !std.sys.Fs.exists(liste)? { jamais.push(nom.clone()); continue }
+            if !std.sys.Fs.exists(liste)? { if !choisi { jamais.push(nom.clone()) }; continue }
             let texte = std.sys.Fs.read_text(liste)?
             let l = mtg.deck.lire(texte)
             let r = mtg.reglages.lire(nom)?
@@ -92,7 +97,6 @@ pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
             fiches.push(fiche(nom, l, c, d, r, reperes)?)
             continue
         }
-        let p = mtg.conseil.preparer(nom, false) catch { mtg.conseil.Refus { raison } => { refus.push("$nom : $raison"); continue }, _ => ? }
         let t = mtg.terrains.optimiser(p.c, p.d, tous, mtg.choix.contraintes(nom, p.r)?, max)
         let avant: u64 = 0
         for x in p.d.cartes { avant += x.qte }
@@ -115,6 +119,7 @@ pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
         fiches.push(fiche(nom, finale, c, d, p.r, reperes)?)
     }
     if !jamais.is_empty() { out.avertissements.push("Jamais passés dans ce dossier, donc absents du vault : ${std.text.join(jamais, ", ")}") }
+    if !refus.is_empty() || out.decks.is_empty() { for s in out.sautes { refus.push(s.clone()) } }
     if !refus.is_empty() { fail mtg.conseil.Refus { raison: std.text.join(refus, "\n") } }
     let x = annexes(fiches, mut out.avertissements)?
     for n in mtg.vault.notes(fiches, x) { fichiers.push(mtg.ecriture.Note { chemin: "Vault/${n.chemin}", texte: n.texte.clone() }) }

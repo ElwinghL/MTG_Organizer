@@ -291,10 +291,10 @@ async function essayer(adresse, p) {
   await aller("");
   await voir("réglages communs", present(".editions form button"));
   await clic(".chaine button");
-  await voir("chaîne refusée : le deck en cause est nommé", `etat.textContent.includes("Sans_Reglages : Commandant inconnu") && !document.querySelector(".chaine .resultat").textContent`);
+  await voir("chaîne : le deck sans commandant est sauté et nommé, les autres faits", `${present(".chaine .resultat p", "Sans_Reglages : Commandant inconnu")} && ${present(".chaine .resultat li", "Essai_Ours : ")}`);
   lancer("regler", base, "Sans_Reglages", "--commandant", "Ourse d'essai");
   await clic(".chaine button");
-  await voir("chaîne faite : fichiers et decks comptés", `${present(".chaine .resultat p", "fichiers écrits")} && ${present(".chaine .resultat li", "Essai_Ours : ")}`);
+  await voir("chaîne faite : fichiers et decks comptés", `${absent(".chaine .resultat p", "Deck sauté")} && ${present(".chaine .resultat p", "fichiers écrits")} && ${present(".chaine .resultat li", "Essai_Ours : ")}`);
   await js(`document.querySelector(".chaine select").value = "Essai_Ours"`);
   await clic(".chaine button");
   await voir("chaîne d'un seul deck", `document.querySelectorAll(".chaine .resultat li").length === 1 && ${present(".chaine .resultat p", "0 fichiers écrits")}`);
