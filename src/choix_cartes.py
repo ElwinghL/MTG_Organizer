@@ -16,20 +16,25 @@ Le fichier se trouve à côté de sets_config.json (même dossier config/), lu e
 ce module travaille sur le dict des choix.
 """
 
+from typing import Any
+
+# les choix lus par normalise : clés de KEYS et clés inconnues gardées
+type Choix = dict[str, Any]
+
 ALL_DECKS = ("terrains_bannis", "suggestions_bannies_partout")
 PER_DECK = ("suggestions_bannies", "coeur", "terrains_exclus", "terrains_retires", "terrains_deverrouilles")
 KEYS = ALL_DECKS + PER_DECK + ("planchers",)
 
 
-def _textes(v):
+def _textes(v: object) -> bool:
     return isinstance(v, list) and all(isinstance(x, str) for x in v)
 
 
-def _planchers(v):
+def _planchers(v: object) -> bool:
     return isinstance(v, dict) and all(type(n) is int for n in v.values())  # bool exclu (True vaut 1)
 
 
-def normalise(data):
+def normalise(data: object) -> Choix:
     """{clé : valeur} pour toutes les clés de KEYS (listes ou dicts vides si absentes), depuis le JSON lu. Une valeur
     mal typée lève ValueError (l'ignorer la ferait effacer par la sauvegarde suivante), comme l'ancien format liste de
     « suggestions_bannies » (impossible de savoir à quels decks). Les clés inconnues sont gardées telles quelles."""
@@ -67,7 +72,7 @@ def normalise(data):
     return c
 
 
-def _add(names, name):
+def _add(names: list[str], name: str) -> bool:
     """Ajoute name à la liste si absente (casse ignorée) ; True si la liste a changé."""
     if name.lower() in {n.lower() for n in names}:
         return False
@@ -75,17 +80,17 @@ def _add(names, name):
     return True
 
 
-def ajouter_partout(c, key, name):
+def ajouter_partout(c: Choix, key: str, name: str) -> bool:
     """Choix valable pour tous les decks ; True si les choix ont changé."""
     return _add(c[key], name)
 
 
-def ajouter_au_deck(c, key, deck, name):
+def ajouter_au_deck(c: Choix, key: str, deck: str, name: str) -> bool:
     """Choix de ce deck seulement ; True si les choix ont changé."""
     return _add(c[key].setdefault(deck, []), name)
 
 
-def retirer_du_coeur(c, deck, name):
+def retirer_du_coeur(c: Choix, deck: str, name: str) -> bool:
     """Sort une carte du cœur de ce deck (casse ignorée) ; True si les choix ont changé."""
     names = c["coeur"].get(deck, [])
     keep = [n for n in names if n.lower() != name.lower()]
@@ -95,7 +100,7 @@ def retirer_du_coeur(c, deck, name):
     return True
 
 
-def fixer_plancher(c, deck, name, n):
+def fixer_plancher(c: Choix, deck: str, name: str, n: int) -> bool:
     """Plancher d'un basique pour ce deck ; toujours écrit (True), comme avant."""
     c["planchers"].setdefault(deck, {})[name] = n
     return True

@@ -30,8 +30,13 @@ cache Scryfall est signalé (mais accepté).
 """
 
 import copy
+from collections.abc import Iterable
+from typing import Any
 
 import esthetique as es
+
+# config/sets_config.json lu par normalise (clés de DEFAULTS, impressions, jetons, clés ajoutées à la main)
+type Config = dict[str, Any]
 
 # défauts d'un nouvel utilisateur (pas encore de config/sets_config.json) : aucun goût imposé
 DEFAULTS = {
@@ -130,19 +135,19 @@ _STATE_KEY = {"favori": "favoris", "deconseille": "interdits", "banni": "bannis"
 _LISTES = ("favoris", "interdits", "bannis")
 
 
-def _textes(v, n=None):
+def _textes(v: object, n: int | None = None) -> bool:
     """v est une liste de textes (de n éléments si n est donné)."""
     return isinstance(v, list) and all(isinstance(x, str) for x in v) and (n is None or len(v) == n)
 
 
-def normalise(data):
+def normalise(data: object) -> Config:
     """{"favoris", "interdits", "bannis", "terrains", "esthetique"[, "impressions", "jetons"]} depuis le JSON lu, défauts pour les
     clés absentes (HISTORIQUE pour une config d'avant les réglages esthétiques). Une valeur mal typée lève ValueError : l'ignorer la ferait effacer par la sauvegarde suivante.
     Les clés inconnues (ajoutées à la main) sont gardées telles quelles, pour la même raison."""
     if not isinstance(data, dict):
         raise ValueError("le fichier doit contenir un objet JSON {...}")
     base = HISTORIQUE if data and "esthetique" not in data else DEFAULTS
-    cfg = copy.deepcopy(base)
+    cfg: Config = copy.deepcopy(base)
     cfg["esthetique"] = es.normalise(data.get("esthetique", base["esthetique"]))
     cfg.update({k: v for k, v in data.items() if k not in DEFAULTS and k not in ("impressions", "jetons")})
     for k in ("favoris", "interdits", "bannis"):
@@ -169,7 +174,7 @@ def normalise(data):
     return cfg
 
 
-def state_of(cfg, code):
+def state_of(cfg: Config, code: str) -> str:
     code = code.lower()
     for st, key in _STATE_KEY.items():
         if code in cfg.get(key, []):
@@ -177,7 +182,7 @@ def state_of(cfg, code):
     return "neutre"
 
 
-def set_state(cfg, code, state):
+def set_state(cfg: Config, code: str, state: str) -> Config:
     """Met un set dans l'état donné (favori / neutre / deconseille / banni) en le
     retirant des autres listes. Un favori est ajouté en fin de liste (priorité la plus basse)."""
     code = code.strip().lower()
@@ -191,13 +196,15 @@ def set_state(cfg, code, state):
     return cfg
 
 
-def set_print(cfg, card_key, set_code, num):
+def set_print(cfg: Config, card_key: str, set_code: str, num: str | int) -> Config:
     """Impose une impression à une carte (nom Scryfall en minuscules), pour tous les decks."""
     cfg.setdefault("impressions", {})[card_key.lower()] = [set_code.lower(), str(num)]
     return cfg
 
 
-def set_token(cfg, key, set_code=None, num=None, name=""):
+def set_token(
+    cfg: Config, key: str, set_code: str | None = None, num: str | int | None = None, name: str = ""
+) -> Config:
     """Force l'impression d'un jeton (clé = oracle_id) pour tous les decks ; sans set_code : retire le
     forçage (le vault choisit alors selon les sets du deck)."""
     tokens = cfg.setdefault("jetons", {})
@@ -208,9 +215,9 @@ def set_token(cfg, key, set_code=None, num=None, name=""):
     return cfg
 
 
-def normalise_codes(codes):
+def normalise_codes(codes: Iterable[str]) -> list[str]:
     """Codes de set en minuscules, sans vide ni doublon, dans l'ordre donné."""
-    out = []
+    out: list[str] = []
     for brut in codes:
         c = brut.strip().lower()
         if c and c not in out:
@@ -218,12 +225,14 @@ def normalise_codes(codes):
     return out
 
 
-def ajouter_sets(cfg, key, codes, position=None):
+def ajouter_sets(
+    cfg: Config, key: str, codes: Iterable[str], position: int | None = None
+) -> tuple[Config, dict[str, list[str]]]:
     """Ajoute codes à la liste key (favoris, interdits, bannis) : en fin, ou à partir du rang position (1 = premier).
     Un code déjà présent est déplacé ; un code d'une autre liste en est retiré. Rend (cfg modifiée,
     {code: [listes dont il a été retiré]})."""
     cfg = {**cfg, **{k: list(cfg[k]) for k in _LISTES}}
-    retraits = {}
+    retraits: dict[str, list[str]] = {}
     for c in codes:
         retraits[c] = [k for k in _LISTES if k != key and c in cfg[k]]
         for k in retraits[c]:
@@ -238,7 +247,7 @@ def ajouter_sets(cfg, key, codes, position=None):
     return cfg, retraits
 
 
-def retirer_sets(cfg, key, codes):
+def retirer_sets(cfg: Config, key: str, codes: Iterable[str]) -> tuple[Config, list[str]]:
     """Retire codes de la liste key ; rend (cfg modifiée, [codes qui y étaient])."""
     cfg = {**cfg, key: list(cfg[key])}
     retires = [c for c in codes if c in cfg[key]]
@@ -246,7 +255,7 @@ def retirer_sets(cfg, key, codes):
     return cfg, retires
 
 
-def reinitialiser(cfg):
+def reinitialiser(cfg: Config) -> Config:
     """Seules les listes de sets et le set des terrains reviennent aux défauts : réglages esthétiques, impressions,
     jetons et clés ajoutées à la main restent."""
     return {**cfg, **{k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items() if k != "esthetique"}}
