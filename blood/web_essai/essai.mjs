@@ -160,8 +160,8 @@ async function essayer(adresse, p) {
   await voir("commentaire affiché comme du texte", present(".rayon .commentaires li", "essai <b>gras</b>"));
   await clic("#fenetre .cases button", "cœur");
   await voir("choix pris", present("#fenetre .cases button[aria-pressed=true]", "cœur"));
-  await ecrire("#fenetre [name=edition]", "zzz");
-  await ecrire("#fenetre [name=numero]", "1");
+  await ecrire("#fenetre .imposer [name=edition]", "zzz");
+  await ecrire("#fenetre .imposer [name=numero]", "1");
   await clic("#fenetre .imposer button");
   await voir("impression inconnue : raison affichée, fenêtre ouverte", `fenetre.open && fenetre.querySelector(".erreur").textContent.includes("n'a pas d'impression")`);
   await clic("#fenetre .etiquette button");
@@ -187,6 +187,25 @@ async function essayer(adresse, p) {
   await voir("lien Moxfield en tête du deck", `!document.querySelector(".moxfield").hidden && document.querySelector(".moxfield a").href === "https://moxfield.com/decks/a-1"`);
   await clic(".reglages .etiquette button[aria-label*=Moxfield]");
   await voir("lien Moxfield retiré", `document.querySelector(".moxfield").hidden && ${absent(".reglages .etiquette", "Moxfield")}`);
+
+  // --- liste
+  await clic(".rayon:nth-child(2) .modifier");
+  await voir("ligne de la carte dans la fenêtre", `!fenetre.querySelector(".ligne").hidden && fenetre.querySelector(".ligne [name=nombre]").value === "1"`);
+  await ecrire("#fenetre .ligne [name=nombre]", "2");
+  await clic("#fenetre .ligne form button");
+  await voir("nombre changé, exemplaire en trop signalé", `!fenetre.open && ${present(".resume", "14 cartes")} && ${present(".alertes p", "2 exemplaires, 1 au plus")}`);
+  await clic(".rayon:nth-child(2) .modifier");
+  await voir("fenêtre de la même carte", "fenetre.open");
+  await clic("#fenetre .retirer");
+  await voir("carte retirée de la liste", `!fenetre.open && ${present(".resume", "12 cartes")} && ${absent(".rayon .titre", "Ourson d'essai")}`);
+  await ecrire(".recherche input", "ourson");
+  await clic(".recherche button");
+  await voir("carte trouvée par son nom", present(".trouvees .titre", "Ourson d'essai"));
+  await clic(".trouvees button[aria-label^=Ajouter]");
+  await voir("carte ajoutée, recherche refaite sans elle", `${present(".resume", "13 cartes")} && ${present(".rayons .titre", "Ourson d'essai")} && document.querySelector(".recherche input").value === "ourson" && ${present(".trouvees", "Aucune carte de ce nom")}`);
+  await ecrire(".recherche input", "");
+  await clic(".recherche button");
+  await voir("cartes qui vont au deck, sans chercher un nom", `document.querySelectorAll(".trouvees .carte").length === 30 && ${present(".trouvees p", "autres")}`);
 
   // --- propositions
   await aller("#Essai_Ours/propositions");
@@ -240,7 +259,7 @@ async function essayer(adresse, p) {
   await voir("page d'un nouveau deck", `${present(".demande button")} && ${present(".general a[aria-current]", "Nouveau deck")}`);
   await ecrire(".demande [name=commandant]", "Ourson d'essai");
   await clic(".demande button");
-  await voir("commandant impossible : raison affichée, saisie gardée", `etat.textContent.includes("ne peut pas être un commandant") && document.querySelector(".demande [name=commandant]").value === "Ourson d'essai"`);
+  await voir("commandant impossible : raison affichée, saisie gardée", `${present(".apercu .erreur", "ne peut pas être un commandant")} && document.querySelector(".demande [name=commandant]").value === "Ourson d'essai"`);
   await ecrire(".demande [name=commandant]", "Ourse d'essai");
   await ecrire(".demande [name=description]", "bidule");
   await clic(".demande button");
@@ -260,7 +279,17 @@ async function essayer(adresse, p) {
   await clic(".creer button");
   await voir("deck créé, liste toujours là", `!document.querySelector(".cree").hidden && document.querySelector(".creer").hidden && document.querySelector(".liste").value === ${s(liste)} && ${present("#decks a", "Neuf")}`);
   await clic(".cree a");
-  await voir("nouveau deck : commandant et but enregistrés", `${present(".rayon .titre", "Ourse d'essai")} && ${present(".reglages .etiquette", "tribal Bear")}`);
+  await voir("nouveau deck : liste, commandant et but enregistrés", `${present(".resume", "100 cartes")} && ${present(".rayon .titre", "Ourse d'essai")} && ${present(".reglages .etiquette", "tribal Bear")}`);
+  await ecrire(".coller textarea", "1 Ourson d'essai\nTitre");
+  await clic(".coller button");
+  await confirmer(true, ["Remplacer toute la liste", "Neuf", "sauvegarde"]);
+  await voir("liste remplacée, ligne non reprise nommée", `${present(".resume", "2 cartes")} && etat.textContent.includes("Non repris : Titre")`);
+  await aller("#/nouveau");
+  await voir("retour à la page d'un nouveau deck", present(".coller button", "Enregistrer ce deck"));
+  await ecrire(".coller [name=deck]", "Colle");
+  await ecrire(".coller textarea", "2 Élan d'essai\nTitre");
+  await clic(".coller button");
+  await voir("deck créé depuis une liste collée", `${present(".resume", "2 cartes")} && ${present(".nom", "Colle")} && etat.textContent.includes("Non repris : Titre")`);
 
   const dehors = p.requetes.filter((u) => new URL(u).origin !== adresse);
   if (dehors.length) throw new Error(`requêtes hors de ${adresse} : ${dehors.map((u) => u.slice(0, 200)).join(", ")}`);

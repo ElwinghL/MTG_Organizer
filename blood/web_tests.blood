@@ -138,14 +138,19 @@ fn poster(chemin: str, corps: str, origine: str, jeton: str) -> http.TestRes nee
 }
 
 /// Une demande par action, dans un ordre où chacune change quelque chose.
-const DEMANDES: [str; 22] = [
+const DEMANDES: [str; 27] = [
     r#"{"Commenter":{"deck":"Été","carte":"Ours","texte":"à tester"}}"#,
     r#"{"RetirerCommentaire":{"deck":"Été","carte":"Barrow-Downs","texte":"garder"}}"#,
     r#"{"Choisir":{"sorte":"coeur","carte":"Ours","deck":"Été","retirer":false}}"#,
     r#"{"Choisir":{"sorte":"suggestion-bannie","carte":"ours","deck":"Été","retirer":true}}"#,
     r#"{"Regler":{"deck":"Neuf","nouveau":true,"retirer":false,"reglages":[]}}"#,
     // « Créer ce deck », avec ce que l'aperçu a rendu
-    r#"{"Regler":{"deck":"Propose","nouveau":true,"retirer":false,"reglages":[{"Commandants":{"noms":["Chef"]}},{"But":{"sorte":"tribal","nom":"Bear"}}]}}"#,
+    r#"{"Creer":{"deck":"Propose","commandants":["Chef"],"buts":[{"sorte":"tribal","nom":"Bear"}],"liste":"1 Chef\n1 Ours\n"}}"#,
+    r#"{"ImporterListe":{"deck":"Colle","texte":"3 Ours","remplacer":false}}"#,
+    r#"{"ImporterListe":{"deck":"Colle","texte":"2 Ours","remplacer":true}}"#,
+    r#"{"Ajouter":{"deck":"Colle","carte":"Bojuka Bog","nombre":1,"impression":{"edition":"LTC","numero":"358"}}}"#,
+    r#"{"Changer":{"deck":"Colle","carte":"bojuka bog","de":{"edition":"ltc","numero":"358"},"nombre":2,"vers":{"edition":"new","numero":"1"}}}"#,
+    r#"{"Changer":{"deck":"Colle","carte":"Ours","de":{"edition":"","numero":""},"nombre":0,"vers":null}}"#,
     r#"{"Regler":{"deck":"Été","nouveau":false,"retirer":false,"reglages":[{"Option":{"nom":"favoriser-type","valeur":"instant"}},{"But":{"sorte":"style","nom":"landfall"}}]}}"#,
     r#"{"Regler":{"deck":"Été","nouveau":false,"retirer":true,"reglages":[{"But":{"sorte":"tribal","nom":"Bear"}}]}}"#,
     r#"{"Presenter":{"deck":"Été","texte":"Mon plan"}}"#,
@@ -189,13 +194,16 @@ test "chaque action : refusée sans jeton ou d'une autre origine, sans rien écr
                     assert sauvegardes()? == n
                 }
                 let r = envoyer(d, ici, "secret")
-                assert r.body_text()? == "{\"enregistre\":true}"
+                assert r.body_text()? == "{\"enregistre\":true,\"notes\":[]}"
                 assert mtg.sauvegarde.exporter()? != avant
                 assert sauvegardes()? == n + 1
             }
             let f = demander("/api/deck?nom=%C3%89t%C3%A9").json<Fiche>()?
             assert f.options == ["favoriser-type instant"].to_vec() && f.buts == ["style landfall"].to_vec()
             assert f.presentation == "Mon plan"
+            assert mtg.liste.texte("Propose")? == "1 Chef\n1 Ours\n" && mtg.liste.texte("Colle")? == "2 Bojuka Bog (NEW) 1\n"
+            let note = envoyer(r#"{"ImporterListe":{"deck":"Autre","texte":"1 Ours *F*\nSIDEBOARD\n1 Chef","remplacer":false}}"#, ici, "secret").body_text()?
+            assert note.contains("foil") && note.contains("réserve")
             let p = demander("/api/styles?famille=terrains").json<mtg.style.Page>()?
             assert p.exceptions.len() == 1 && p.exceptions[0].edition == "ltc" && p.favoris_acceptent_tout == "non"
             assert demander("/api/styles?famille=autre").status == 404
@@ -222,14 +230,15 @@ test "aperçu d'un nouveau deck : cent cartes, mots expliqués, et rien d'écrit
             // aucun but compris : les mots sont rendus, sans deck
             let rien = poster("/api/apercu", voeu("Chef", "", "bidule", ""), ici, "secret").json<Apercu>()?
             assert rien.liste.is_empty() && rien.cartes.is_empty() && rien.lu.ignores == ["bidule"].to_vec()
-            for (corps, statut, raison) in [
-                (voeu("", "", "", ""), 422u16, "Il faut un commandant"), (voeu("Absente", "", "", ""), 404, "Carte inconnue"), (voeu("Roche 1", "", "", ""), 422, "ne peut pas"),
-                (voeu("Chef", "", "", "Bleue 1"), 422, "hors des couleurs"), (voeu("Chef", "ours", "", ""), 404, "But attendu"), ("{}", 400, "mal écrite"), ("", 400, "mal écrite"),
+            for (corps, raison) in [
+                (voeu("", "", "bears", ""), "Il faut un commandant"), (voeu("Absente", "", "bears", ""), "Carte inconnue"), (voeu("Roche 1", "", "bears", ""), "ne peut pas"),
+                (voeu("Chef", "", "bears", "Bleue 1"), "hors des couleurs"), (voeu("Chef", "ours", "bears", ""), "But attendu"),
             ] {
-                let x = poster("/api/apercu", corps, ici, "secret")
-                assert x.status == statut
-                assert x.body_text()?.contains(raison)
+                let x = poster("/api/apercu", corps, ici, "secret").json<Apercu>()?
+                // refusée, mais ce qui a été compris est rendu
+                assert x.refus.contains(raison) && x.lu.reconnus.len() == 1 && x.liste.is_empty()
             }
+            for corps in ["{}", ""] { assert poster("/api/apercu", corps, ici, "secret").status == 400 }
             // un autre site ne peut pas faire calculer ce PC
             for (origine, jeton) in [(ici.clone(), ""), (ici.clone(), "autre"), ("", "secret"), ("http://exemple.org", "secret")] {
                 assert poster("/api/apercu", voeu("Chef", "", "", ""), origine, jeton).status == 403
@@ -251,6 +260,11 @@ test "demande refusée ou mal écrite : raison donnée, rien de changé" {
                 (r#"{"RetirerCommentaire":{"deck":"Été","carte":"Bojuka Bog","texte":"déjà retiré"}}"#, 409u16, "recharger"),
                 (r#"{"Commenter":{"deck":"Autre","carte":"Ours","texte":"x"}}"#, 409, "Deck inconnu"),
                 (r#"{"AjouterCarte":{"texte":"Nom: Seul"}}"#, 409, "obligatoires"),
+                // un deck refusé n'est créé ni avec, ni sans sa liste
+                (r#"{"Creer":{"deck":"Neuf","commandants":["Chef"],"buts":[],"liste":"1 Absente"}}"#, 409, "Neuf : cartes inconnues"),
+                (r#"{"Creer":{"deck":"Neuf","commandants":["Absente"],"buts":[],"liste":"1 Ours"}}"#, 409, "Carte inconnue"),
+                (r#"{"ImporterListe":{"deck":"Été","texte":"1 Ours","remplacer":false}}"#, 409, "déjà une liste"),
+                (r#"{"Changer":{"deck":"Été","carte":"Ours","de":{"edition":"new","numero":"1"},"nombre":1,"vers":null}}"#, 409, "n'est pas dans la liste"),
                 (r#"{"Restaurer":{"texte":"","remplacer":true}}"#, 400, "mal écrite"),
                 ("", 400, "mal écrite"), ("[", 400, "mal écrite"),
             ] {
@@ -265,6 +279,33 @@ test "demande refusée ou mal écrite : raison donnée, rien de changé" {
             for chemin in ["/api/decks", "/api/commun", "/api/saisie", "/api/deck?nom=SansListe", "/api/styles?famille=cartes"] { let _ = demander(chemin) }
             assert mtg.sauvegarde.exporter()? == avant && sauvegardes()? == n
             assert demander("/api/saisie").status == 405
+        }
+    }
+}
+
+test "cartes à ajouter : par nom ou par thème, sans rien changer" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        mtg.base.remplacer(.Scryfall, mtg.generation.offre())?
+        let _ = sql.exec("UPDATE impressions SET carte = 0", [])?
+        provide { Service(ouverture()) } {
+            let _ = sql.exec("DELETE FROM lignes", [])?
+            let avant = mtg.sauvegarde.exporter()?
+            // un deck encore vide reçoit des propositions
+            let r = demander("/api/cartes?deck=%C3%89t%C3%A9&nom=").json<mtg.conseil.Recherche>()?
+            assert r.cartes.len() == 30 && r.autres > 0
+            let t = demander("/api/cartes?deck=%C3%89t%C3%A9&nom=tou").json<mtg.conseil.Recherche>()?
+            assert t.cartes.len() == 1 && t.cartes[0].carte.nom == "Tour" && t.autres == 0
+            // hors des couleurs, interdite, ou déjà le commandant
+            for nom in ["Bleue", "Interdite", "Chef"] { assert demander("/api/cartes?deck=%C3%89t%C3%A9&nom=$nom").json<mtg.conseil.Recherche>()?.cartes.is_empty() }
+            assert demander("/api/cartes?deck=%C3%89t%C3%A9&nom=forte").json<mtg.conseil.Recherche>()?.cartes.len() == 1
+            assert demander("/api/cartes?deck=Absent").status == 404 && demander("/api/cartes?deck=SansListe").status == 422
+            assert mtg.sauvegarde.exporter()? == avant && sauvegardes()? == 0
+
+            let _ = sql.exec("INSERT INTO lignes VALUES('Été', 0, 2, 'Ours 1', '', ''), ('Été', 1, 1, 'Bleue 1', '', '')", [])?
+            let f = demander("/api/deck?nom=%C3%89t%C3%A9").json<Fiche>()?
+            assert f.alertes == ["Ours 1 : 2 exemplaires, 1 au plus", "Bleue 1 : hors de l'identité du commandant"].to_vec()
+            assert !f.cartes[0].en_liste && f.cartes[1].en_liste
         }
     }
 }

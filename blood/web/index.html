@@ -19,6 +19,16 @@
 
 <dialog id="fenetre" aria-labelledby="fenetre-titre">
   <h2 id="fenetre-titre"></h2>
+  <section class="ligne">
+    <h3>Dans la liste</h3>
+    <form>
+      <label>Nombre <input name="nombre" type="number" min="1" max="999" required></label>
+      <label>Édition <input name="edition" size="6" placeholder="cmm"></label>
+      <label>Numéro <input name="numero" size="6" placeholder="400"></label>
+      <button>Enregistrer</button>
+    </form>
+    <p><button class="retirer" type="button">Retirer de la liste</button></p>
+  </section>
   <section class="commenter">
     <h3>Commentaires</h3>
     <ul class="etiquettes"></ul>
@@ -56,6 +66,19 @@
 <template id="modele-cartes">
   <div>
     <div class="alertes" role="status"></div>
+    <details class="ajouter"><summary>Ajouter des cartes</summary>
+      <form class="recherche">
+        <label>Partie du nom, en anglais ou en français ; vide : les cartes qui vont le mieux au deck <input name="nom" size="40"></label>
+        <button>Chercher</button>
+      </form>
+      <div class="trouvees" role="status"></div>
+    </details>
+    <details class="coller"><summary>Remplacer la liste</summary>
+      <form>
+        <label>Liste au format Moxfield <textarea name="texte" rows="8" required placeholder="1 Sol Ring (CMM) 400"></textarea></label>
+        <button>Enregistrer cette liste</button>
+      </form>
+    </details>
     <details class="presentation"><summary>Présentation</summary><div class="texte"></div>
       <form>
         <label>Texte de la présentation <textarea name="texte" rows="12"></textarea></label>
@@ -188,6 +211,14 @@
       <button>Proposer un deck</button>
     </form>
     <div class="apercu"></div>
+    <section class="coller">
+      <h3>Ou depuis une liste que tu as déjà</h3>
+      <form>
+        <label>Nom du nouveau deck <input name="deck" size="30" required placeholder="Mes_ours"></label>
+        <label>Liste au format Moxfield <textarea name="texte" rows="8" required placeholder="1 Sol Ring (CMM) 400"></textarea></label>
+        <button>Enregistrer ce deck</button>
+      </form>
+    </section>
   </div>
 </template>
 
@@ -199,7 +230,7 @@
       <label>Nom du nouveau deck <input name="nom" size="30" required placeholder="Mes_ours"></label>
       <button>Créer ce deck</button>
     </form>
-    <p class="cree" role="status" hidden><a></a> est créé, avec son commandant et ses buts. Pour y voir les cartes, enregistre la liste ci-dessous dans un fichier <strong></strong>, puis lance « mtg importer-liste » dessus.</p>
+    <p class="cree" role="status" hidden><a></a> est créé, avec son commandant, ses buts et cette liste.</p>
     <label>Liste <textarea class="liste" rows="8" readonly></textarea></label>
     <p><button class="copier" type="button">Copier la liste</button></p>
     <details class="bilan"><summary>Bilan</summary><pre></pre></details>

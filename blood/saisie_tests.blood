@@ -351,3 +351,36 @@ test "adresses : le deck l'emporte sur l'identité, une mauvaise est refusée" {
         assert mtg.sauvegarde.exporter()? == ici
     }
 }
+
+fn ligne(de: Option<mtg.liste.Impression>, nombre: Option<u64>, vers: Option<mtg.liste.Impression>) -> Action {
+    .Changer { deck: "D", carte: "forest", de: de.clone(), nombre, vers: vers.clone() }
+}
+
+test "liste : ajouter, changer et retirer une carte, une ligne à la fois" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        let _ = sql.exec("INSERT INTO impressions VALUES((SELECT carte FROM noms WHERE cle = 'forest'), 'aaa', '1', '2025', '', '', '', '', '', 0, 0, 0, 0, '')", [])?
+        ok(.ImporterListes { listes: [mtg.liste.comprendre("D", "2 Forest (AAA) 1\n3 Forest (VIEUX) 2\n1 Bojuka Bog")?], remplacer: false })?
+        let aaa = mtg.liste.Impression { edition: "AAA", numero: "1" }
+        let vieux = mtg.liste.Impression { edition: "vieux", numero: "2" }
+        assert refus(ligne(.None, .Some(1), .None))?.contains("plusieurs lignes")
+        assert refus(ligne(.Some(vieux.clone()), .None, .Some(mtg.liste.Impression { edition: "zzz", numero: "9" })))?.contains("n'a pas d'impression ZZZ 9")
+        assert refus(.Ajouter { deck: "D", carte: "Forest", nombre: 1, impression: .None })?.contains("déjà dans la liste")
+        assert refus(.Ajouter { deck: "D", carte: "Forest", nombre: 0, impression: .None })?.contains("déjà dans la liste")
+        // l'impression gardée n'est pas revérifiée : la base peut ne plus la connaître
+        ok(ligne(.Some(vieux.clone()), .Some(4), .None))?
+        assert mtg.liste.texte("D")? == "2 Forest (AAA) 1\n4 Forest (VIEUX) 2\n1 Bojuka Bog\n"
+        ok(ligne(.Some(vieux.clone()), .None, .Some(aaa.clone())))?
+        assert mtg.liste.texte("D")? == "6 Forest (AAA) 1\n1 Bojuka Bog\n"
+        ok(ligne(.None, .Some(5), .None))?
+        assert mtg.liste.texte("D")? == "5 Forest (AAA) 1\n1 Bojuka Bog\n"
+        ok(ligne(.None, .Some(0), .None))?
+        ok(.Ajouter { deck: "D", carte: "forest", nombre: 3, impression: .Some(aaa.clone()) })?
+        assert mtg.liste.texte("D")? == "1 Bojuka Bog\n3 Forest (AAA) 1\n"
+        assert refus(ligne(.None, .Some(1000), .None))?.contains("Nombre impossible")
+        // une carte que la base n'a plus peut encore sortir de la liste
+        let _ = sql.exec("INSERT INTO lignes VALUES('D', 9, 1, 'Retirée', '', '')", [])?
+        ok(.Changer { deck: "D", carte: "retirée", de: .None, nombre: .Some(0), vers: .None })?
+        assert mtg.liste.lire("D")?.len() == 2
+    }
+}

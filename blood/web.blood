@@ -15,7 +15,9 @@ struct Resume { nom: str, commandants: Vec<str>, total: u64, liste: bool }
 @derive(std.Json)
 struct Carte { nom: str,
     /// Nom de la carte dans les choix.
-    cle: str, qte: u64, rayon: str, types: str, edition: str, numero: str, image: str, commentaires: Vec<str> }
+    cle: str, qte: u64, rayon: str, types: str, edition: str, numero: str, image: str, commentaires: Vec<str>,
+    /// Faux pour un commandant que la liste ne contient pas : aucune ligne à changer.
+    en_liste: bool }
 
 @derive(std.Json)
 struct Choix { sorte: str, cartes: Vec<str> }
@@ -31,6 +33,8 @@ struct Fiche {
     nom: str, liste: bool, total: u64, cartes: Vec<Carte>,
     /// Cartes de la liste que la base n'a plus (carte maison retirée).
     inconnues: Vec<str>,
+    /// Cartes en trop, interdites ou hors des couleurs : signalées, jamais refusées.
+    alertes: Vec<str>,
     commandants: Vec<str>, buts: Vec<str>, options: Vec<str>, planchers: Vec<Plancher>, choix: Vec<Choix>,
     presentation: str,
     /// Commentaires sur des cartes sorties de la liste.
@@ -79,7 +83,7 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
     let c = mtg.base.charger(voulues)?
     let f = Fiche {
         nom: deck.clone(), liste: presente, total: if presente { compter(r.commandant, lignes)? } else { 0 }, cartes: [],
-        inconnues: [], commandants: r.commandant.clone(), buts: [], options: [], choix: [],
+        inconnues: [], alertes: [], commandants: r.commandant.clone(), buts: [], options: [], choix: [],
         planchers: sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck ORDER BY terrain".query_as<Plancher>()?,
         presentation: propos.presentation.clone(), remarques: [], adresses: [],
     }
@@ -90,13 +94,22 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
         let x = mtg.deck.Ligne { qte: 1, nom: n.clone(), edition: "", numero: "" }
         // l'impression choisie dans la liste, si le commandant y est
         for y in lignes { if c.cherche(y.nom) is .Some(i) && c.cherche(n) == .Some(i) { x = mtg.deck.Ligne { qte: 1, nom: n.clone(), edition: y.edition.clone(), numero: y.numero.clone() } } }
-        f.cartes.push(carte(c, x, "Commandant", propos)?)
+        let y = carte(c, x, "Commandant", propos)?
+        let i = c.cherche(n)
+        y.en_liste = for z in lignes { if i is .Some(_) && c.cherche(z.nom) == i { break true } } else { false }
+        f.cartes.push(y)
     }
     for x in lignes {
         if c.cherche(x.nom) is .Some(i) && chefs.contains(i) { continue }
         f.cartes.push(carte(c, x, "", propos)?)
     }
     for x in f.cartes { if x.types.is_empty() { f.inconnues.push(x.nom.clone()) } }
+    if f.inconnues.is_empty() {
+        let d = mtg.analyse.relier(c, mtg.deck.Liste { lignes: lignes.clone(), ignorees: [] }, r.commandant) catch {
+            mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] }
+        }
+        for a in mtg.analyse.analyser(c, d, 0).alertes { if !a.carte.is_empty() { f.alertes.push("${a.carte} : ${a.raison}") } }
+    }
     for m in propos.commentaires {
         let i = c.cherche(m.carte)
         let ici = for x in f.cartes { if x.nom == m.carte || (i is .Some(_) && c.cherche(x.nom) == i) { break true } } else { false }
@@ -170,6 +183,11 @@ enum Saisie {
     Choisir { sorte: str, carte: str, deck: str, retirer: bool },
     Regler { deck: str, nouveau: bool, retirer: bool, reglages: Vec<mtg.saisie.Reglage> },
     SupprimerDeck { deck: str },
+    /// `liste` : au format Moxfield
+    Creer { deck: str, commandants: Vec<str>, buts: Vec<mtg.reglages.But>, liste: str },
+    ImporterListe { deck: str, texte: str, remplacer: bool },
+    Ajouter { deck: str, carte: str, nombre: u64, impression: Option<mtg.liste.Impression> },
+    Changer { deck: str, carte: str, de: mtg.liste.Impression, nombre: u64, vers: Option<mtg.liste.Impression> },
     Presenter { deck: str, texte: str },
     /// `texte` : une carte au format de `custom/_modele.txt`
     AjouterCarte { texte: str },
@@ -195,6 +213,14 @@ priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.sais
         .Choisir { sorte, carte, deck, retirer } => .Choisir { sorte: sorte.clone(), carte: carte.clone(), deck: deck.clone(), retirer },
         .Regler { deck, nouveau, retirer, reglages } => .Regler { deck: deck.clone(), nouveau, retirer, reglages: reglages.clone() },
         .SupprimerDeck { deck } => .SupprimerDeck { deck: deck.clone() },
+        .Creer { deck, commandants, buts, liste } => {
+            let reglages: Vec<mtg.saisie.Reglage> = [.Commandants { noms: commandants.clone() }]
+            for b in buts { reglages.push(.But { sorte: b.sorte.clone(), nom: b.nom.clone() }) }
+            .Creer { reglages, liste: entree(deck, liste)? }
+        },
+        .ImporterListe { deck, texte, remplacer } => .ImporterListes { listes: [entree(deck, texte)?], remplacer },
+        .Ajouter { deck, carte, nombre, impression } => .Ajouter { deck: deck.clone(), carte: carte.clone(), nombre, impression: impression.clone() },
+        .Changer { deck, carte, de, nombre, vers } => .Changer { deck: deck.clone(), carte: carte.clone(), de: .Some(de.clone()), nombre: .Some(nombre), vers: vers.clone() },
         .Presenter { deck, texte } => .Presenter { deck: deck.clone(), texte: texte.clone() },
         .AjouterCarte { texte } => .AjouterCarte {
             carte: mtg.maison.lire(texte) catch { mtg.maison.Refus { raison } => fail mtg.saisie.Refus { raison: "Carte refusée, $raison." } },
@@ -208,14 +234,21 @@ priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.sais
     }
 }
 
-@derive(std.Json, Copy)
-struct Fait { enregistre: bool }
+priv fn entree(deck: str, texte: str) -> mtg.liste.Entree needs { sql.Db } fails { mtg.saisie.Refus, sql.Error } {
+    mtg.liste.comprendre(deck, texte) catch { mtg.saisie.Refus { raison } => fail mtg.saisie.Refus { raison: "$deck : $raison" }, _ => ? }
+}
+
+/// `notes` : ce qu'une liste collée contenait et qui n'est pas repris.
+@derive(std.Json)
+struct Fait { enregistre: bool, notes: Vec<str> }
 
 priv fn modifier(base: str, corps: [u8]) -> http.Response
     needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
     try {
-        mtg.saisie.modifier(base, action(std.json.decode_bytes<Saisie>(corps)?)?)?
-        http.Response.json(200, Fait { enregistre: true })
+        let a = action(std.json.decode_bytes<Saisie>(corps)?)?
+        let notes: Vec<str> = if a is .ImporterListes { listes, .. } { listes[0].ignorees.clone() } else { [] }
+        mtg.saisie.modifier(base, a)?
+        http.Response.json(200, Fait { enregistre: true, notes })
     } catch {
         mtg.saisie.Refus { raison } | mtg.sauvegarde.Refus { raison } => http.Response.error_json(409, "saisie", raison),
         std.json.Bad => http.Response.error_json(400, "saisie", "Demande mal écrite."),
@@ -223,15 +256,22 @@ priv fn modifier(base: str, corps: [u8]) -> http.Response
     }
 }
 
-/// Deck proposé pour une demande ; rien n'est enregistré. Sans but compris, `liste` est vide et `lu` dit pourquoi.
+/// Deck proposé pour une demande ; rien n'est enregistré. Sans but compris, ou si la demande est refusée (`refus`),
+/// `liste` est vide ; `lu` est toujours là.
 @derive(std.Json)
-struct Apercu { commandants: Vec<str>, buts: Vec<mtg.reglages.But>, lu: mtg.description.Lu, liste: str, bilan: str, cartes: Vec<Carte> }
+struct Apercu { commandants: Vec<str>, buts: Vec<mtg.reglages.But>, lu: mtg.description.Lu, refus: str, liste: str, bilan: str, cartes: Vec<Carte> }
 
 priv fn apercu(x: mtg.conseil.Voeu) -> Apercu
-    needs { sql.Db } fails { mtg.saisie.Refus, mtg.generation.Refus, mtg.conseil.Refus, sql.Error } {
+    needs { sql.Db } fails { mtg.conseil.Refus, sql.Error } {
     if !mtg.conseil.rangs_presents()? || !mtg.conseil.impressions_presentes()? { fail mtg.conseil.Refus { raison: "Base incomplète : lancer « mtg telecharger »." } }
-    let p = mtg.conseil.proposer(x)?
-    let out = Apercu { commandants: p.r.commandant.clone(), buts: p.r.buts.clone(), lu: p.lu.clone(), liste: "", bilan: "", cartes: [] }
+    let lu = mtg.conseil.comprendre(x.description)?
+    let out = Apercu { commandants: [], buts: [], lu, refus: "", liste: "", bilan: "", cartes: [] }
+    let p = mtg.conseil.proposer(x, out.lu) catch {
+        mtg.saisie.Refus { raison } | mtg.generation.Refus { raison } => { out.refus = raison.clone(); return out },
+        _ => ?
+    }
+    out.commandants = p.r.commandant.clone()
+    out.buts = p.r.buts.clone()
     if p.genere is .Some(g) {
         out.liste = g.liste.clone()
         out.bilan = g.bilan.clone()
@@ -252,7 +292,7 @@ priv fn carte(c: mtg.catalogue.Catalogue, x: mtg.deck.Ligne, rayon: str, propos:
     needs { sql.Db } fails { sql.Error } {
     let out = Carte {
         nom: x.nom.clone(), cle: mtg.catalogue.cle(x.nom), qte: x.qte, rayon: if rayon.is_empty() { "Inconnues" } else { rayon.clone() }, types: "",
-        edition: x.edition.clone(), numero: x.numero.clone(), image: mtg.tirage.image(x.nom, x.edition, x.numero)?, commentaires: [],
+        edition: x.edition.clone(), numero: x.numero.clone(), image: mtg.tirage.image(x.nom, x.edition, x.numero)?, commentaires: [], en_liste: true,
     }
     let i = c.cherche(x.nom)
     if i is .Some(k) {
@@ -290,6 +330,7 @@ pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock
         b.add_endpoint(http.post_route("/api/saisie"), ECRITURE)?
         b.add_endpoint(http.get_route("/api/styles"), 5)?
         b.add_endpoint(http.post_route("/api/apercu"), APERCU)?
+        b.add_endpoint(http.get_route("/api/cartes"), 9)?
         b.add_endpoint(http.get_route("/"), 6)?
         b.add_endpoint(http.get_route("/{fichier}"), 7)?
     }
@@ -333,6 +374,11 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
                 let x = std.json.decode_bytes<mtg.conseil.Voeu>(req.body_bytes()) catch { std.json.Bad => return http.Response.error_json(400, "apercu", "Demande mal écrite.") }
                 http.Response.json(200, apercu(x)?)
             },
+            9u32 => {
+                let nom = parametre(req, "deck")?
+                mtg.saisie.deck_connu(nom)?
+                http.Response.json(200, mtg.conseil.chercher(nom, parametre(req, "nom")?)?)
+            },
             6u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),
             _ => http.serve_file(std.path.OsPath.from_str(o.pages), req.param(0) ?? "", req),
         }
@@ -340,7 +386,6 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
         mtg.saisie.Refus { raison } => http.Response.error_json(404, "deck", raison),
         // rien à corriger dans la demande : il manque une donnée
         mtg.conseil.Refus { raison } => http.Response.error_json(422, "conseils", raison),
-        mtg.generation.Refus { raison } => http.Response.error_json(422, "generation", raison),
         std.sys.IoError { path, kind } => http.Response.error_json(500, "fichier", "Fichier inaccessible : $path ($kind)"),
         std.Malformed { .. } => http.Response.error_json(400, "texte", "Adresse mal écrite (UTF-8 attendu)."),
         sql.Error.Busy | sql.Error.Timeout => http.Response.error_json(503, "base", "Base occupée par un autre programme : réessayer."),

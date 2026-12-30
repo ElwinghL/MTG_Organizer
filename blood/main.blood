@@ -129,6 +129,34 @@ enum Commande {
         /// Retire le but, l'option ou le minimum donné au lieu de l'ajouter
         @cli.Command(long: "retirer") retirer: bool,
     },
+    /// Met une carte dans la liste d'un deck
+    Ajouter {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) deck: str,
+        @cli.Command(positional: true) carte: str,
+        @cli.Command(long: "nombre") nombre: u64 = 1,
+        /// Édition et numéro : "cmm 400"
+        @cli.Command(long: "impression") impression: Option<str>,
+    },
+    /// Change le nombre ou l'impression d'une carte dans la liste d'un deck, ou l'en retire
+    Changer {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) deck: str,
+        @cli.Command(positional: true) carte: str,
+        /// Nouveau nombre ; 0 pour retirer la carte
+        @cli.Command(long: "nombre") nombre: Option<u64>,
+        /// Nouvelle impression : "cmm 400"
+        @cli.Command(long: "impression") impression: Option<str>,
+        /// Impression actuelle, si la carte a plusieurs lignes : "ltc 358"
+        @cli.Command(long: "de") de: Option<str>,
+    },
+    /// Cartes à ajouter à un deck, celles qui lui vont le mieux d'abord ; rien n'est changé
+    Chercher {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) deck: str,
+        /// Partie du nom, en anglais ou en français ; par défaut, tous les sorts
+        @cli.Command(positional: true) texte: Option<str>,
+    },
     /// Retire de la base la liste, les réglages, choix, commentaires et présentation d'un deck ; son fichier de liste n'est pas touché
     SupprimerDeck { @cli.Command(positional: true) base: str, @cli.Command(positional: true) deck: str },
     /// Remplace la présentation d'un deck par le texte d'un fichier
@@ -335,6 +363,14 @@ priv fn plancher(s: str) -> mtg.saisie.Reglage fails { mtg.saisie.Refus } {
     .Plancher { terrain: s.trim()[0..s.trim().len() - dernier.len()].trim(), minimum: n }
 }
 
+/// « cmm 400 »
+priv fn impression(s: Option<str>) -> Option<mtg.liste.Impression> fails { mtg.saisie.Refus } {
+    let .Some(x) = s else { return .None }
+    let (edition, numero) = mtg.saisie.couper(x)
+    if numero.is_empty() { fail refus("Impression attendue : « cmm 400 ».") }
+    .Some(mtg.liste.Impression { edition, numero })
+}
+
 /// Saisie demandée, sans rien changer encore.
 fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
     fails { mtg.saisie.Refus, std.sys.IoError, std.Malformed } {
@@ -357,6 +393,11 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
             .Regler { deck: deck.clone(), nouveau, retirer, reglages: rs }
         },
         .SupprimerDeck { deck, .. } => .SupprimerDeck { deck: deck.clone() },
+        .Ajouter { deck, carte, nombre, impression: i, .. } => .Ajouter { deck: deck.clone(), carte: carte.clone(), nombre, impression: impression(i)? },
+        .Changer { deck, carte, nombre, impression: i, de, .. } => {
+            if nombre is .None && i is .None { fail refus("Donner --nombre ou --impression.") }
+            .Changer { deck: deck.clone(), carte: carte.clone(), de: impression(de)?, nombre, vers: impression(i)? }
+        },
         .Presenter { deck, fichier, retirer, .. } => {
             if retirer == (fichier is .Some(_)) { fail refus("Donner un fichier, ou --retirer.") }
             let texte = if fichier is .Some(f) { std.sys.Fs.read_text(f)? } else { "" }
@@ -407,6 +448,20 @@ fn saisir(base: str, c: Commande) -> u8
     let suite = apres(c)?
     mtg.saisie.modifier(base, a)?
     std.sys.Stdio.write_out("Enregistré\n$suite")?
+    0
+}
+
+fn chercher(deck: str, texte: str) -> u8
+    needs { std.sys.Stdio, sql.Db } fails { mtg.saisie.Refus, mtg.conseil.Refus, std.sys.IoError, sql.Error } {
+    mtg.saisie.deck_connu(deck)?
+    let r = mtg.conseil.chercher(deck, texte)?
+    for p in r.cartes {
+        let raisons = p.fonctions.clone()
+        for t in p.themes { raisons.push("thème $t") }
+        std.sys.Stdio.write_out("${p.carte.nom}${if raisons.is_empty() { "" } else { " (${std.text.join(raisons, ", ")})" }}\n")?
+    }
+    if r.autres > 0 { std.sys.Stdio.eprintln("${r.autres} autres : préciser le nom.") }
+    if r.cartes.is_empty() { std.sys.Stdio.eprintln("Aucune carte de ce nom, légale et dans les couleurs, qui ne soit déjà dans le deck."); return 1 }
     0
 }
 
@@ -551,9 +606,10 @@ fn equilibre(liste: str, commandant: Option<str>) -> u8
 fn generer(x: mtg.conseil.Voeu) -> u8
     needs { std.sys.Stdio, sql.Db } fails { mtg.saisie.Refus, mtg.generation.Refus, std.sys.IoError, sql.Error } {
     if !rangs_presents()? || !impressions_presentes()? { return 1 }
+    let lu = mtg.conseil.comprendre(x.description)?
     // avant de proposer : si la demande est refusée, on sait quand même ce qui a été compris
-    if !x.description.trim().is_empty() { std.sys.Stdio.eprintln("Description\n${mtg.description.lire(mtg.description.vocabulaire()?, x.description).texte()}") }
-    let p = mtg.conseil.proposer(x)?
+    if !x.description.trim().is_empty() { std.sys.Stdio.eprintln("Description\n${lu.texte()}") }
+    let p = mtg.conseil.proposer(x, lu)?
     let .Some(g) = p.genere else { std.sys.Stdio.eprintln("Aucun but compris : préciser la description, ou donner --but."); return 1 }
     std.sys.Stdio.write_out(g.liste)?
     std.sys.Stdio.eprintln(g.bilan)
@@ -752,7 +808,7 @@ fn web(base: str, port: u16, pages: str) -> u8
 
 fn lancer(c: Commande) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.sys.Net, std.sys.Poll }
-    fails { http.RouteConflict, std.os.Errno, mtg.saisie.Refus, mtg.generation.Refus, mtg.scryfall.Refus, mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    fails { http.RouteConflict, std.os.Errno, mtg.saisie.Refus, mtg.conseil.Refus, mtg.generation.Refus, mtg.scryfall.Refus, mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
     match c {
         .Telecharger { base } => {
             provide { sql.sqlite.Open(base, .{}) } {
@@ -800,7 +856,7 @@ fn lancer(c: Commande) -> u8
                 0
             }
         },
-        .Choisir { base, .. } | .Regler { base, .. } | .SupprimerDeck { base, .. } | .Presenter { base, .. } | .CarteMaison { base, .. } | .Lier { base, .. } | .Edition { base, .. } | .Imposer { base, .. } => {
+        .Choisir { base, .. } | .Ajouter { base, .. } | .Changer { base, .. } | .Regler { base, .. } | .SupprimerDeck { base, .. } | .Presenter { base, .. } | .CarteMaison { base, .. } | .Lier { base, .. } | .Edition { base, .. } | .Imposer { base, .. } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
@@ -827,6 +883,13 @@ fn lancer(c: Commande) -> u8
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
                 generer(mtg.conseil.Voeu { commandant: commandant.clone(), buts: buts.clone() ?? "", description: description.clone() ?? "", cartes: cartes.clone() ?? "" })?
+            }
+        },
+        .Chercher { base, deck, texte } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                chercher(deck, texte ?? "")?
             }
         },
         .ImporterListe { base, source, remplacer } => {
@@ -915,7 +978,7 @@ pub fn main() -> u8 fails { http.RouteConflict, std.os.Errno, std.json.Bad, std.
                 std.sys.Stdio.eprintln("$raison Les cartes n'ont pas changé.")
                 1
             }
-            mtg.generation.Refus { raison } => {
+            mtg.generation.Refus { raison } | mtg.conseil.Refus { raison } => {
                 std.sys.Stdio.eprintln(raison)
                 1
             }

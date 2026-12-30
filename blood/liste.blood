@@ -7,6 +7,9 @@ pub struct Entree { pub deck: str, pub lignes: Vec<mtg.deck.Ligne>,
     pub ignorees: Vec<str>,
 }
 
+@derive(std.Json, Eq, Show)
+pub struct Impression { pub edition: str, pub numero: str }
+
 @derive(sql.Row)
 struct Rangee { quantite: i64, carte: str, edition: str, numero: str }
 

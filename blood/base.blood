@@ -203,6 +203,15 @@ pub fn sorts() -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error } {
     out
 }
 
+/// Cartes dont le nom anglais, ou français, contient ce texte ; les plus jouées si elles sont trop nombreuses.
+pub fn contenant(texte: str) -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error } {
+    let cle = mtg.catalogue.cle(texte)
+    let plie = mtg.mtgjson.plier(texte)
+    let out: Vec<mtg.carte.Carte> = []
+    for l in sql"SELECT * FROM cartes WHERE id IN (SELECT carte FROM noms WHERE instr(cle, $cle) UNION SELECT o.carte FROM noms_fr f JOIN oracles o ON o.id = f.oracle WHERE instr(f.cle, $plie)) ORDER BY rang IS NULL, rang, nom, id LIMIT 300".query_as<Ligne>()? { out.push(l.carte()) }
+    out
+}
+
 priv fn trouver(cle: str) -> Vec<Ligne> needs { sql.Db } fails { sql.Error } {
     sql"SELECT c.* FROM noms n JOIN cartes c ON c.id = n.carte WHERE n.cle = $cle".query_as<Ligne>()?
 }

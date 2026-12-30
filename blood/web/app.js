@@ -42,10 +42,10 @@ const envoyer = (adresse, corps) => lire(adresse, {
 /** Envoie une modification, puis relit tout : la page montre ce que la base contient, pas ce qu'elle suppose. */
 async function modifier(action, valeurs) {
   etat.textContent = "";
-  await envoyer("/api/saisie", { [action]: valeurs });
+  const { notes } = await envoyer("/api/saisie", { [action]: valeurs });
   donnees = null;
   await afficher({ garder: true });
-  etat.textContent = "Enregistré.";
+  etat.textContent = notes.length ? `Enregistré. Non repris : ${notes.join(" ; ")}.` : "Enregistré.";
 }
 
 /** Lance `envoi` au clic ou à la validation ; un refus s'affiche, et la saisie reste dans le formulaire. */
@@ -238,6 +238,24 @@ function ouvrir(c) {
     }));
   };
   remplir();
+  const ligne = fenetre.querySelector(".ligne");
+  ligne.hidden = !c.en_liste;
+  if (c.en_liste) {
+    const f = ligne.querySelector("form");
+    const de = { edition: c.edition, numero: c.numero };
+    f.elements.nombre.value = c.qte;
+    f.elements.edition.value = c.edition;
+    f.elements.numero.value = c.numero;
+    const changer = async (nombre, vers) => { await modifier("Changer", { deck, carte: cle, de, nombre, vers }); fenetre.close(); };
+    brancher(f, "submit", (v) => {
+      const vers = { edition: v.edition.trim().toLowerCase(), numero: v.numero.trim() };
+      // impression laissée telle quelle : elle n'est pas revérifiée
+      return changer(Number(v.nombre), vers.edition === de.edition && vers.numero === de.numero ? null : vers);
+    });
+    const retirer = ligne.querySelector(".retirer");
+    retirer.replaceWith(retirer.cloneNode(true)); // sans l'envoi de la carte ouverte avant
+    brancher(ligne.querySelector(".retirer"), "click", () => changer(0, null));
+  }
   const commenter = fenetre.querySelector(".commenter form");
   brancher(commenter, "submit", async (v) => { await modifier("Commenter", { deck, carte: cle, texte: v.texte }); commenter.reset(); remplir(); });
   brancher(fenetre.querySelector(".imposer form"), "submit", async (v) => {
@@ -277,9 +295,10 @@ function commun(k) {
 
 function alertes(d) {
   const out = [];
-  if (!d.liste) out.push("Ce deck n'a pas de liste dans la base : lance « mtg importer-liste » sur son fichier .txt.");
+  if (!d.liste) out.push("Ce deck n'a pas encore de liste : ajoute des cartes, ou colle une liste.");
   else if (d.total !== 100) out.push(`${d.total} cartes, commandant compris : un deck Commander en a 100.`);
   if (d.inconnues.length) out.push(`Cartes absentes de la base : ${d.inconnues.join(", ")}.`);
+  out.push(...d.alertes.map((x) => `À vérifier, ${x}.`));
   if (!donnees.images) out.push("Images absentes de la base : lance « mtg telecharger » pour les obtenir.");
   return out.map((t) => el("p", t));
 }
@@ -289,9 +308,46 @@ function montrer(section, enfants) {
   section.lastElementChild.append(...enfants);
 }
 
-function vueCartes(d) {
+/** Carte qu'on peut mettre dans la liste. */
+function trouvee(p, d) {
+  const li = proposition(p);
+  const b = el("button", "Ajouter");
+  b.type = "button";
+  b.setAttribute("aria-label", `Ajouter ${p.carte.nom}`);
+  brancher(b, "click", () => modifier("Ajouter", { deck: d.nom, carte: p.carte.nom, nombre: 1, impression: null }));
+  li.append(b);
+  return li;
+}
+
+let dire = ""; // message à garder après un changement de page
+let recherche = null; // refaite après un ajout, pour continuer sans la retaper
+
+async function chercher(d, zone) {
+  const r = await lire(`/api/cartes?deck=${encodeURIComponent(d.nom)}&nom=${encodeURIComponent(recherche.nom)}`);
+  const ul = el("ul", undefined, "cartes");
+  ul.append(...r.cartes.map((p) => trouvee(p, d)));
+  zone.replaceChildren(r.cartes.length ? ul : el("p", "Aucune carte de ce nom, légale et dans les couleurs, qui ne soit déjà dans le deck."));
+  if (r.autres) zone.append(el("p", `${nombre(r.autres)} autres : précise le nom.`));
+}
+
+async function vueCartes(d) {
   const a = copie("modele-cartes");
   a.querySelector(".alertes").append(...alertes(d));
+  const ajouter = a.querySelector(".ajouter");
+  const trouvees = ajouter.querySelector(".trouvees");
+  brancher(ajouter.querySelector("form"), "submit", ({ nom }) => {
+    recherche = { deck: d.nom, nom };
+    return chercher(d, trouvees);
+  });
+  if (recherche?.deck === d.nom) {
+    ajouter.querySelector("[name=nom]").value = recherche.nom;
+    await chercher(d, trouvees).catch((e) => trouvees.replaceChildren(el("p", e.message)));
+  } else recherche = null;
+  const coller = a.querySelector(".coller");
+  brancher(coller.querySelector("form"), "submit", async ({ texte }) => {
+    if (d.liste && !confirm(`Remplacer toute la liste du deck ${lisible(d.nom)} ? Une sauvegarde est faite avant.`)) return;
+    await modifier("ImporterListe", { deck: d.nom, texte, remplacer: d.liste });
+  });
   presentation(d, a.querySelector(".presentation"));
   reglages(d, a.querySelector(".reglages"));
   a.querySelector(".rayons").append(...rayons(d.cartes));
@@ -337,8 +393,7 @@ function fonction(f) {
 
 function proposition(p) {
   const li = carte(p.carte);
-  const themes = p.themes.length ? ` ; thème : ${p.themes.join(", ")}` : "";
-  li.querySelector(".impression").textContent = p.fonctions.join(", ") + themes;
+  li.querySelector(".impression").textContent = [p.fonctions.join(", "), p.themes.length ? `thème : ${p.themes.join(", ")}` : ""].filter(Boolean).join(" ; ");
   return li;
 }
 
@@ -403,7 +458,7 @@ async function chargerDeck(nom, vue) {
   if (vue === "propositions") {
     // un refus (carte inconnue, liste absente) ne doit pas cacher le deck
     contenu = await lire(`/api/conseils?nom=${encodeURIComponent(nom)}`).then(vuePropositions, (e) => el("p", e.message));
-  } else contenu = vueCartes(d);
+  } else contenu = await vueCartes(d);
   a.querySelector(".contenu").append(contenu);
   return a;
 }
@@ -517,6 +572,11 @@ function compris(lu) {
 
 function apercu(v) {
   const r = v.reponse;
+  if (r.refus) {
+    const p = el("p", r.refus, "erreur");
+    p.setAttribute("role", "alert");
+    return [...compris(r.lu), p];
+  }
   if (!r.liste) return [...compris(r.lu), el("p", "Aucun but compris : précise la description, ou donne un but.")];
   const a = copie("modele-apercu");
   a.querySelector("h3").textContent = r.commandants.join(" ; ");
@@ -527,12 +587,11 @@ function apercu(v) {
   const lien = cree.querySelector("a");
   lien.textContent = lisible(v.nom);
   lien.href = `#${encodeURIComponent(v.nom)}`;
-  cree.querySelector("strong").textContent = `${v.nom}.txt`;
   // les réglages de l'aperçu affiché, pas ceux du formulaire, qui a pu changer depuis
   brancher(a.querySelector(".creer"), "submit", async ({ nom }) => {
     v.nom = nom.trim();
     try {
-      await modifier("Regler", { deck: v.nom, nouveau: true, retirer: false, reglages: [{ Commandants: { noms: r.commandants } }, ...r.buts.map(({ sorte, nom: n }) => ({ But: { sorte, nom: n } }))] });
+      await modifier("Creer", { deck: v.nom, commandants: r.commandants, buts: r.buts, liste: r.liste });
     } catch (e) {
       v.nom = "";
       throw e;
@@ -566,12 +625,17 @@ function nouveau() {
       zone.replaceChildren(...(voeu ? apercu(voeu) : []));
     }
   });
+  brancher(a.querySelector(".coller form"), "submit", async ({ deck, texte }) => {
+    await modifier("ImporterListe", { deck: deck.trim(), texte, remplacer: false });
+    dire = etat.textContent; // ce qui n'est pas repris doit rester lisible sur la page du deck
+    location.hash = `#${encodeURIComponent(deck.trim())}`;
+  });
   return a;
 }
 
 async function accueil() {
   const contenu = [commun(await lire("/api/commun"))];
-  if (donnees.decks.length === 0) contenu.unshift(el("p", "Aucun deck : lance « mtg importer-liste » sur tes fichiers .txt, ou crée un nouveau deck."));
+  if (donnees.decks.length === 0) contenu.unshift(el("p", "Aucun deck : crée-en un dans « Nouveau deck », ou lance « mtg importer-liste » sur tes fichiers .txt."));
   return contenu;
 }
 
@@ -605,7 +669,8 @@ async function afficher({ garder = false } = {}) {
       if (!fenetre.open) page.focus({ preventScroll: true });
       return;
     }
-    etat.textContent = "";
+    etat.textContent = dire;
+    dire = "";
     window.scrollTo(0, 0);
     if (nom) page.focus({ preventScroll: true });
   } catch (e) {

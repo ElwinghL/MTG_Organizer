@@ -29,6 +29,12 @@ pub enum Action {
     SupprimerDeck { deck: str },
     /// Enregistre des listes ; un deck absent de la base est créé
     ImporterListes { listes: Vec<mtg.liste.Entree>, remplacer: bool },
+    /// Nouveau deck avec sa liste
+    Creer { reglages: Vec<Reglage>, liste: mtg.liste.Entree },
+    /// Met une carte dans la liste d'un deck ; refusée si elle y est déjà
+    Ajouter { deck: str, carte: str, nombre: u64, impression: Option<mtg.liste.Impression> },
+    /// Change une ligne de la liste ; `de` : son impression actuelle, utile si la carte a plusieurs lignes ; nombre 0 : la retire
+    Changer { deck: str, carte: str, de: Option<mtg.liste.Impression>, nombre: Option<u64>, vers: Option<mtg.liste.Impression> },
     /// Texte vide : retire la présentation
     Presenter { deck: str, texte: str },
     AjouterCarte { carte: mtg.carte.Carte },
@@ -129,6 +135,48 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
             let _ = sql"INSERT OR IGNORE INTO decks VALUES(${x.deck})".exec()?
             mtg.liste.ecrire(x.deck, x.lignes)?
         },
+        .Creer { reglages, liste } => {
+            regler(liste.deck, true, false, reglages)?
+            mtg.liste.ecrire(liste.deck, liste.lignes)?
+        },
+        .Ajouter { deck, carte, nombre, impression } => {
+            deck_connu(deck)?
+            let c = carte_connue(carte)?
+            let lignes = mtg.liste.lire(deck)?
+            if !de_la_carte(lignes, c.nom, .None).is_empty() { fail Refus { raison: "${c.nom} est déjà dans la liste de $deck : changer son nombre." } }
+            let i = impression.clone() ?? mtg.liste.Impression { edition: "", numero: "" }
+            lignes.push(mtg.deck.Ligne { qte: quantite(nombre, 1)?, nom: c.nom.clone(), edition: std.text.lower(i.edition), numero: i.numero.clone() })
+            if impression is .Some(x) { imprimee(c.nom, x)? }
+            mtg.liste.ecrire(deck, lignes)?
+        },
+        .Changer { deck, carte, de, nombre, vers } => {
+            deck_connu(deck)?
+            // une carte maison retirée depuis reste dans la liste : on doit pouvoir l'en sortir
+            let c = mtg.base.charger([carte.clone()])?
+            let nom = if c.cherche(carte) is .Some(i) { c.cartes[i].nom.clone() } else { carte.trim() }
+            let lignes = mtg.liste.lire(deck)?
+            let places = de_la_carte(lignes, nom, de)
+            if places.is_empty() { fail Refus { raison: "$nom n'est pas dans la liste de $deck${if de is .Some(x) { " en ${std.text.upper(x.edition)} ${x.numero}" } else { "" }}." } }
+            if places.len() > 1 { fail Refus { raison: "$nom a plusieurs lignes dans $deck : dire laquelle par son impression." } }
+            let x = lignes[places[0]].clone()
+            x.qte = quantite(nombre ?? x.qte, 0)?
+            if vers is .Some(v) { imprimee(nom, v)?; x.edition = std.text.lower(v.edition); x.numero = v.numero.clone() }
+            let reste: Vec<mtg.deck.Ligne> = []
+            let fondue = false
+            for k in 0..lignes.len() {
+                if k == places[0] { continue }
+                let y = lignes[k].clone()
+                // la même impression sur une autre ligne : une seule ligne pour les deux
+                if mtg.catalogue.cle(y.nom) == mtg.catalogue.cle(nom) && y.edition == x.edition && y.numero == x.numero { y.qte += x.qte; fondue = true }
+                reste.push(y)
+            }
+            if x.qte > 0 && !fondue {
+                reste.push(x)
+                // à sa place d'avant
+                for k in 0..reste.len() - 1 - places[0] { reste.swap(reste.len() - 1 - k, reste.len() - 2 - k) }
+            }
+            mtg.liste.ecrire(deck, reste)?
+        },
         .Presenter { deck, texte } => {
             deck_connu(deck)?
             let n = sql"DELETE FROM presentations WHERE deck = $deck".exec()?
@@ -143,9 +191,7 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
         .Imposer { carte, edition: e, numero } => {
             let c = carte_connue(carte)?
             let e = std.text.lower(e)
-            let existe = false
-            for t in mtg.tirage.de(c.nom)? { if t.edition == e && t.numero == numero { existe = true } }
-            if !existe { fail Refus { raison: "${c.nom} n'a pas d'impression ${std.text.upper(e)} $numero." } }
+            imprimee(c.nom, mtg.liste.Impression { edition: e.clone(), numero: numero.clone() })?
             let k = mtg.catalogue.cle(c.nom)
             let _ = sql"INSERT OR REPLACE INTO impressions_imposees VALUES($k, $e, $numero, '')".exec()?
         },
@@ -167,6 +213,28 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
             if sql"DELETE FROM impressions_imposees WHERE cle = $k AND jeton = ''".exec()? == 0 { fail Refus { raison: "${c.nom} n'a pas d'impression imposée." } }
         },
     }
+}
+
+/// Places de la carte, donnée par son nom complet, dans la liste ; `de` : cette impression seulement.
+priv fn de_la_carte(lignes: Vec<mtg.deck.Ligne>, nom: str, de: Option<mtg.liste.Impression>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..lignes.len() {
+        let x: view mtg.deck.Ligne = lignes[i]
+        if mtg.catalogue.cle(x.nom) != mtg.catalogue.cle(nom) { continue }
+        if de is .Some(d) && (std.text.lower(d.edition) != x.edition || d.numero != x.numero) { continue }
+        out.push(i)
+    }
+    out
+}
+
+priv fn quantite(n: u64, min: u64) -> u64 fails { Refus } {
+    if n < min || n > 999 { fail Refus { raison: "Nombre impossible : $n." } }
+    n
+}
+
+priv fn imprimee(nom: str, i: mtg.liste.Impression) needs { sql.Db } fails { Refus, sql.Error } {
+    for t in mtg.tirage.de(nom)? { if t.edition == std.text.lower(i.edition) && t.numero == i.numero { return } }
+    fail Refus { raison: "$nom n'a pas d'impression ${std.text.upper(i.edition)} ${i.numero}." }
 }
 
 priv fn bonne(a: mtg.adresse.Adresse) fails { Refus } {
@@ -251,7 +319,7 @@ priv fn choisir(sorte: str, carte: str, deck: str, retirer: bool) needs { sql.Db
 
 priv fn ou(deck: str) -> str { if deck.is_empty() { " pour tous les decks" } else { " dans $deck" } }
 
-pub const DEJA: str = "ce deck a déjà une liste dans la base ; ajouter --remplacer pour la changer."
+pub const DEJA: str = "ce deck a déjà une liste dans la base ; pour la changer : --remplacer, ou « Remplacer la liste » dans la page."
 
 /// Le nom d'un deck devient celui de fichiers.
 priv fn nommable(deck: str) fails { Refus } {

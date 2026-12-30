@@ -59,11 +59,14 @@ priv fn vignette(nom: str, edition: str, numero: str) -> Vignette needs { sql.Db
     Vignette { nom: nom.clone(), edition: edition.clone(), numero: numero.clone(), image: mtg.tirage.image(nom, edition, numero)? }
 }
 
-pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
+struct Pret { l: mtg.deck.Liste, r: mtg.reglages.Reglages, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck }
+
+/// Deck de la base prêt à recevoir des propositions ; une liste vide est permise si `vide`.
+priv fn preparer(nom: str, vide: bool) -> Pret needs { sql.Db } fails { Refus, sql.Error } {
     let l = mtg.deck.Liste { lignes: mtg.liste.lire(nom)?, ignorees: [] }
-    if l.lignes.is_empty() { fail Refus { raison: "Aucune liste pour ce deck : rien à proposer." } }
+    if l.lignes.is_empty() && !vide { fail Refus { raison: "Aucune liste pour ce deck : rien à proposer." } }
     let r = mtg.reglages.lire(nom)?
-    if r.commandant.is_empty() { fail Refus { raison: "Commandant inconnu : l'enregistrer avec « mtg regler », il fixe les couleurs permises." } }
+    if r.commandant.is_empty() { fail Refus { raison: "Commandant inconnu : l'enregistrer dans les réglages du deck, il fixe les couleurs permises." } }
     if !rangs_presents()? || !impressions_presentes()? { fail Refus { raison: "Base incomplète : lancer « mtg telecharger »." } }
     let voulues = r.commandant.clone()
     for x in l.lignes { voulues.push(x.nom.clone()) }
@@ -71,6 +74,29 @@ pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
     let d = try { mtg.analyse.relier(c, l, r.commandant)? } catch {
         mtg.analyse.Inconnues { noms } => fail Refus { raison: "Cartes absentes de la base : ${std.text.join(noms, ", ")}. Les corriger dans la liste pour avoir des propositions." }
     }
+    Pret { l, r, c, d }
+}
+
+/// `autres` : cartes trouvées en plus de celles montrées.
+@derive(std.Json)
+pub struct Recherche { pub cartes: Vec<Proposition>, pub autres: u64 }
+
+priv const MONTREES: u64 = 30
+
+/// Cartes à ajouter à la main : celles dont le nom contient `texte`, ou les sorts qui vont le mieux au deck s'il est vide.
+pub fn chercher(nom: str, texte: str) -> Recherche needs { sql.Db } fails { Refus, sql.Error } {
+    let Pret { r, c, d, .. } = preparer(nom, true)?
+    let t = texte.trim()
+    let cherchees: Option<Vec<mtg.carte.Carte>> = if t.is_empty() { .None } else { .Some(mtg.base.contenant(t)?) }
+    let tous = mtg.equilibre.classer(c, d, mtg.base.sorts()?, cherchees, mtg.choix.preferences(nom, r)?)
+    let n = std.num.min(tous.len(), MONTREES)
+    let autres = tous.len() - n
+    tous.truncate(n)
+    Recherche { cartes: propositions(tous)?, autres }
+}
+
+pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
+    let Pret { l, r, c, d } = preparer(nom, false)?
     let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, mtg.choix.contraintes(nom, r.options)?, 10)
     let e = mtg.equilibre.equilibrer(c, d, mtg.base.sorts()?, mtg.choix.preferences(nom, r)?)
     let k = Conseils {
@@ -168,7 +194,7 @@ pub fn generer(chefs: Vec<mtg.carte.Carte>, voulues: Vec<mtg.carte.Carte>, r: mt
 pub struct Voeu { pub commandant: str, pub buts: str, pub description: str, pub cartes: str }
 
 /// `genere` absent : la description n'a donné aucun but.
-pub struct Propose { pub lu: mtg.description.Lu, pub r: mtg.reglages.Reglages, pub genere: Option<Genere> }
+pub struct Propose { pub r: mtg.reglages.Reglages, pub genere: Option<Genere> }
 
 priv fn separer(s: str) -> Vec<str> {
     let out: Vec<str> = []
@@ -176,23 +202,27 @@ priv fn separer(s: str) -> Vec<str> {
     out
 }
 
-/// Deck pour une demande écrite. N'enregistre rien.
-pub fn proposer(x: Voeu) -> Propose needs { sql.Db } fails { mtg.saisie.Refus, mtg.generation.Refus, sql.Error } {
+/// Ce que la description veut dire ; à montrer même si la demande est ensuite refusée.
+pub fn comprendre(description: str) -> mtg.description.Lu needs { sql.Db } fails { sql.Error } {
+    if description.trim().is_empty() { return mtg.description.Lu { reconnus: [], ambigus: [], refuses: [], ignores: [] } }
+    mtg.description.lire(mtg.description.vocabulaire()?, description)
+}
+
+/// Deck pour une demande écrite, dont la description a donné `lu`. N'enregistre rien.
+pub fn proposer(x: Voeu, lu: mtg.description.Lu) -> Propose needs { sql.Db } fails { mtg.saisie.Refus, mtg.generation.Refus, sql.Error } {
     let r = mtg.reglages.Reglages { commandant: [], buts: [], options: [] }
     let chefs: Vec<mtg.carte.Carte> = []
     for n in separer(x.commandant) { let c = mtg.saisie.carte_connue(n)?; r.commandant.push(c.nom.clone()); chefs.push(c) }
     for b in separer(x.buts) { let (sorte, nom) = mtg.saisie.couper(b); r.buts.push(mtg.saisie.but(sorte, nom)?) }
-    let decrit = !x.description.trim().is_empty()
-    let lu = if decrit { mtg.description.lire(mtg.description.vocabulaire()?, x.description) } else { mtg.description.Lu { reconnus: [], ambigus: [], refuses: [], ignores: [] } }
     for y in lu.reconnus { if !r.buts.contains(y.but) { r.buts.push(y.but.clone()) } }
     // sans but, le deck serait fait des cartes les plus jouées : pas ce que la description demandait
-    if decrit && r.buts.is_empty() { return Propose { lu, r, genere: .None } }
+    if !x.description.trim().is_empty() && r.buts.is_empty() { return Propose { r, genere: .None } }
     let voulues: Vec<mtg.carte.Carte> = []
     for n in separer(x.cartes) { voulues.push(mtg.saisie.carte_connue(n)?) }
     mtg.generation.verifier(chefs, voulues)?
     // aucun deck de ce nom : seuls les choix communs à tous les decks comptent
     let g = generer(chefs, voulues, r)?
-    Propose { lu, r, genere: .Some(g) }
+    Propose { r, genere: .Some(g) }
 }
 
 priv fn charger(l: mtg.deck.Liste, commandants: Vec<str>) -> (mtg.catalogue.Catalogue, mtg.analyse.Deck)

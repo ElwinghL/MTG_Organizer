@@ -69,3 +69,22 @@ test "poids d'un thème" {
     assert poids_de(0, 60, 0, 999) == 1.0
     assert poids_de(0, 0, 0, 0) == 1.0
 }
+
+test "cartes à ajouter : les plus jouées, le thème suivi d'abord ; par nom, même sans rang" {
+    let c = mtg.catalogue.Catalogue.new(cartes())
+    let l = mtg.deck.lire("40 Forest\n9 Ours\n")
+    let d = mtg.analyse.relier(c, l, ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    let offre = cartes()
+    // seul sorcier parmi beaucoup de cartes : le thème du deck est rare ailleurs
+    for i in 0..60u64 { offre.push(carte("Autre $i", "Sorcery", "G", "", .Some(1000 + i.to_i64()))) }
+    let sans = Preferences { bannies: ["divination"], coeur: [], types: [], themes: [] }
+    let ordre = classer(c, d, offre, .None, sans)
+    assert ordre.len() == 65 && ordre[0].nom == "Colère" && ordre[1].nom == "Roche"
+    for x in ordre { assert x.nom != "Divination" && x.nom != "Pacte" && x.nom != "Maison" }
+    let mages = Preferences { bannies: ["divination"], coeur: [], types: [], themes: mtg.theme.du_deck(mtg.reglages.Reglages { commandant: [], buts: [mtg.reglages.But { sorte: "tribal", nom: "Wizard" }], options: [] }) }
+    let suivi = classer(c, d, offre, .None, mages)
+    assert suivi[0].nom == "Elfe" && suivi[0].themes == ["Wizard"].to_vec()
+    // nommées par l'utilisateur : bannie des propositions ou sans rang, elles restent trouvables
+    let nommees = classer(c, d, offre, .Some([carte("Maison", "Creature", "G", "", .None), carte("Divination", "Sorcery", "U", "", .Some(200)), carte("Pacte", "Sorcery", "B", "", .Some(1)), carte("Ours", "Creature", "G", "", .Some(1))]), sans)
+    assert nommees.len() == 2 && nommees[0].nom == "Divination" && nommees[1].nom == "Maison"
+}

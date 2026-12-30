@@ -66,7 +66,12 @@ pub fn equilibrer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mt
             chance: mtg.analyse.au_moins(taille, sources, std.num.min(7 + tour, taille), 1), cartes: noms[k].clone(),
         })
     }
-    let candidates = possibles(offre, identite, dans, p)
+    let candidates: Vec<Candidate> = []
+    for x in move possibles(offre, identite, dans, p) {
+        let aucune = true
+        for f in x.fonctions { if f { aucune = false } }
+        if !aucune { candidates.push(move x) }
+    }
     let poids: Map<str, f64> = Map.new()
     for t in p.themes {
         let ici = compter(servis, t.nom)
@@ -80,7 +85,51 @@ pub fn equilibrer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mt
     r
 }
 
-/// Carte qu'on peut proposer : elle a une fonction, les couleurs du deck, et n'y est pas.
+/// Cartes à ajouter au deck, celles qui suivent le plus ses thèmes d'abord, puis les plus jouées. `cherchees` : ne classe
+/// que celles-là, même sans rang, bannies des propositions ou Game Changers, car l'utilisateur les a nommées ; sinon
+/// tous les sorts de `offre`.
+pub fn classer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.carte.Carte>, cherchees: Option<Vec<mtg.carte.Carte>>, p: Preferences) -> Vec<Ajout> {
+    let identite = ""
+    let dans: Map<str, bool> = Map.new()
+    for i in d.commandants { identite.push(c.cartes[i].identite); dans.insert(mtg.catalogue.cle(c.cartes[i].nom), true) }
+    let servis: Vec<Vec<str>> = []
+    for x in d.cartes {
+        let carte: view mtg.carte.Carte = c.cartes[x.carte]
+        dans.insert(mtg.catalogue.cle(carte.nom), true)
+        if !carte.est_terrain() { servis.push(mtg.theme.servis(carte, p.themes)) }
+    }
+    let candidates = possibles(offre, identite, dans, p)
+    let poids: Map<str, f64> = Map.new()
+    for t in p.themes {
+        let ailleurs: u64 = 0
+        for x in candidates { if x.themes.contains(t.nom) { ailleurs += 1 } }
+        poids.insert(t.nom.clone(), poids_de(compter(servis, t.nom), servis.len(), ailleurs, candidates.len()))
+    }
+    if cherchees is .Some(xs) {
+        candidates = []
+        for x in xs {
+            // sans rang : carte maison ou trop récente, après les autres
+            if x.legale && !hors(x, identite) && !dans.contains(mtg.catalogue.cle(x.nom)) { candidates.push(candidate(x, x.rang ?? 1000000, p)) }
+        }
+    }
+    let notes: Vec<(f64, Ajout)> = []
+    for x in candidates { notes.push((divise(x.rang, x.themes, poids), Ajout { nom: x.nom.clone(), fonctions: x.fonctions, themes: x.themes.clone() })) }
+    notes.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.nom.cmp(b.1.nom) } }
+    let out: Vec<Ajout> = []
+    for (_, a) in move notes { out.push(a) }
+    out
+}
+
+priv fn hors(x: mtg.carte.Carte, identite: str) -> bool {
+    for w in mtg.analyse.COULEURS { if x.identite.contains(w) && !identite.contains(w) { return true } }
+    false
+}
+
+priv fn candidate(x: mtg.carte.Carte, rang: i64, p: Preferences) -> Candidate {
+    Candidate { nom: x.nom.clone(), types: std.text.lower(x.types), rang: rang.to_f64(), fonctions: mtg.fonction.lire(x), themes: mtg.theme.servis(x, p.themes) }
+}
+
+/// Sort qu'on peut proposer : il a les couleurs du deck, et n'y est pas.
 struct Candidate { nom: str, types: str, rang: f64, fonctions: [bool; 4], themes: Vec<str> }
 
 priv fn possibles(offre: Vec<mtg.carte.Carte>, identite: str, dans: Map<str, bool>, p: Preferences) -> Vec<Candidate> {
@@ -88,18 +137,10 @@ priv fn possibles(offre: Vec<mtg.carte.Carte>, identite: str, dans: Map<str, boo
     for x in offre {
         let .Some(rang) = x.rang else { continue }
         if !x.legale || x.game_changer || x.est_terrain() { continue }
-        let hors = false
-        for w in mtg.analyse.COULEURS { if x.identite.contains(w) && !identite.contains(w) { hors = true } }
-        if hors { continue }
+        if hors(x, identite) { continue }
         let cle = mtg.catalogue.cle(x.nom)
         if dans.contains(cle) || p.bannies.contains(cle) { continue }
-        let f = mtg.fonction.lire(x)
-        let aucune = true
-        for k in 0..mtg.fonction.NOMBRE { if f[k] { aucune = false } }
-        if aucune { continue }
-        out.push(Candidate {
-            nom: x.nom.clone(), types: std.text.lower(x.types), rang: rang.to_f64(), fonctions: f, themes: mtg.theme.servis(x, p.themes),
-        })
+        out.push(candidate(x, rang, p))
     }
     out
 }
