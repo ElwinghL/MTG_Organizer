@@ -19,12 +19,52 @@
   <article>
     <h2 class="nom"></h2>
     <p class="resume"></p>
+    <nav class="vues" aria-label="Vues du deck"><a class="vue-cartes">Cartes</a> <a class="vue-propositions">Propositions</a></nav>
+    <div class="contenu"></div>
+  </article>
+</template>
+
+<template id="modele-cartes">
+  <div>
     <div class="alertes" role="status"></div>
     <details class="presentation" hidden><summary>Présentation</summary><div></div></details>
     <details class="reglages" hidden><summary>Réglages</summary><dl></dl></details>
     <div class="rayons"></div>
     <section class="remarques" hidden><h3>Commentaires sur des cartes hors de la liste</h3><ul></ul></section>
-  </article>
+  </div>
+</template>
+
+<template id="modele-propositions">
+  <div>
+    <p class="note">Calculées sur la liste telle qu'elle est. Rien n'est modifié : c'est à toi de choisir.</p>
+    <section class="terrains">
+      <h3>Terrains</h3>
+      <p class="chances"></p>
+      <ol class="echanges"></ol>
+      <p class="couleurs"></p>
+    </section>
+    <section class="fonctions">
+      <h3>Équilibre</h3>
+      <table>
+        <thead><tr><th scope="col">Fonction</th><th scope="col">Cartes</th><th scope="col">Conseillé</th><th scope="col">Avis</th><th scope="col">Au moins une à temps</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="plan"></p>
+      <div class="ajouts"></div>
+    </section>
+    <section class="impressions">
+      <h3>Impressions</h3>
+      <p class="bilan"></p>
+      <ol class="echanges"></ol>
+    </section>
+  </div>
+</template>
+
+<template id="modele-echange">
+  <li class="echange">
+    <ul class="cartes"></ul>
+    <p class="effet"></p>
+  </li>
 </template>
 
 <template id="modele-rayon">

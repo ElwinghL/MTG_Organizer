@@ -6,7 +6,7 @@ pub struct Habit { pub nom: str, pub qte: u64, pub edition: str, pub numero: str
 pub struct Resultat { pub habits: Vec<Habit> }
 
 /// Au-delà des niveaux de `mtg.gout` : carte sans impression utilisable, écrite sans édition.
-priv const RAISONS: [str; 6] = ["", "second choix", "édition bannie", "style écarté", "dernier recours", "aucune impression utilisable"]
+pub const RAISONS: [str; 6] = ["", "second choix", "édition bannie", "style écarté", "dernier recours", "aucune impression utilisable"]
 
 /// Carte du deck et ses éditions possibles, avec le meilleur numéro de chacune.
 struct Piece { nom: str, qte: u64, niveau: u64, choix: Vec<(str, str)>, pris: Option<u64>, fige: bool, actuelle: str }
@@ -172,15 +172,20 @@ pub fn Resultat.liste(r: Resultat) -> str {
     out
 }
 
-pub fn Resultat.bilan(r: Resultat) -> str {
+/// Éditions utilisées et leur nombre de cartes, la plus utilisée d'abord.
+pub fn Resultat.editions(r: Resultat) -> Vec<(str, u64)> {
     let compte: Map<str, u64> = Map.new()
     for h in r.habits { if !h.edition.is_empty() { compte.insert(h.edition.clone(), (compte.lookup(h.edition) ?? 0) + 1) } }
-    let tri: Vec<(u64, str)> = []
-    for e in compte.keys_view() { tri.push((compte.lookup(e) ?? 0, e.clone())) }
-    tri.sort_by { a, b => if a.0 != b.0 { b.0.cmp(a.0) } else { a.1.cmp(b.1) } }
+    let tri: Vec<(str, u64)> = []
+    for e in compte.keys_view() { tri.push((e.clone(), compte.lookup(e) ?? 0)) }
+    tri.sort_by { a, b => if a.1 != b.1 { b.1.cmp(a.1) } else { a.0.cmp(b.0) } }
+    tri
+}
+
+pub fn Resultat.bilan(r: Resultat) -> str {
     let noms: Vec<str> = []
-    for (n, e) in tri { noms.push("${std.text.upper(e)} $n") }
-    let out = "${tri.len()} éditions : ${std.text.join(noms, ", ")}"
+    for (e, n) in r.editions() { noms.push("${std.text.upper(e)} $n") }
+    let out = "${noms.len()} éditions : ${std.text.join(noms, ", ")}"
     for h in r.habits {
         if h.niveau != mtg.gout.RETENU { out.push("\n  ${h.nom} : ${RAISONS[h.niveau]}") }
     }

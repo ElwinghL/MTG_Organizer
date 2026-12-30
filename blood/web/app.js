@@ -46,10 +46,10 @@ function carte(c) {
     img.src = adresseImage(c.image);
     li.querySelector(".image").append(img);
   }
-  li.querySelector(".qte").textContent = `${c.qte} ×`;
+  li.querySelector(".qte").textContent = c.qte ? `${c.qte} ×` : "";
   li.querySelector(".titre").textContent = c.nom;
   li.querySelector(".impression").textContent = `${c.edition.toUpperCase()} ${c.numero}`.trim();
-  li.querySelector(".commentaires").append(...c.commentaires.map((t) => el("li", t)));
+  li.querySelector(".commentaires").append(...(c.commentaires ?? []).map((t) => el("li", t)));
   return li;
 }
 
@@ -123,15 +123,118 @@ function montrer(section, enfants) {
   section.lastElementChild.append(...enfants);
 }
 
-function deck(d) {
-  const a = copie("modele-deck");
-  a.querySelector(".nom").textContent = lisible(d.nom);
-  a.querySelector(".resume").textContent = d.liste ? `${d.total} cartes, commandant compris` : "Aucune liste";
+function vueCartes(d) {
+  const a = copie("modele-cartes");
   a.querySelector(".alertes").append(...alertes(d));
   montrer(a.querySelector(".presentation"), markdown(d.presentation));
   montrer(a.querySelector(".reglages"), reglages(d));
   a.querySelector(".rayons").append(...rayons(d.cartes));
   montrer(a.querySelector(".remarques"), d.remarques.map((r) => el("li", `${r.carte} : ${r.texte}`)));
+  return a;
+}
+
+const nombre = (x, chiffres = 1) => x.toLocaleString("fr", { maximumFractionDigits: chiffres });
+const pourcent = (x, chiffres = 1) => `${nombre(x * 100, chiffres)} %`;
+
+/** Carte d'avant, si elle est utile à montrer, carte d'après, et effet du changement. */
+function echange(avant, apres, effet) {
+  const li = copie("modele-echange");
+  li.querySelector(".cartes").append(...[avant, apres].filter(Boolean).map(carte));
+  li.querySelector(".effet").textContent = effet;
+  return li;
+}
+
+function effetTerrain(e) {
+  const points = nombre(e.gain * 100);
+  // zéro ou une perte : l'intérêt est ailleurs, terrain banni ou plus rapide
+  const notes = [`${e.gain >= 0.0005 ? "+" : ""}${points === "-0" ? "0" : points} point`];
+  if (e.banni) notes.push("le terrain retiré est banni");
+  if (e.plus_rapide) notes.push("arrive plus souvent dégagé");
+  if (e.type_perdu) notes.push("attention, perd un type cherché par le deck");
+  return notes.join(" ; ");
+}
+
+function avis(f) {
+  if (f.n < f.min) return `manque ${f.min - f.n}`;
+  if (f.n > f.max) return `${f.n - f.max} de trop`;
+  return "bien";
+}
+
+function fonction(f) {
+  const tr = el("tr");
+  const nom = el("th", f.nom);
+  nom.scope = "row";
+  nom.title = f.cartes.join(", ");
+  tr.append(nom, el("td", f.n), el("td", `${f.min} à ${f.max}`), el("td", avis(f), f.n < f.min || f.n > f.max ? "ecart" : ""), el("td", `${pourcent(f.chance, 0)} au tour ${f.tour}`));
+  return tr;
+}
+
+function proposition(p) {
+  const li = carte(p.carte);
+  const themes = p.themes.length ? ` ; thème : ${p.themes.join(", ")}` : "";
+  li.querySelector(".impression").textContent = p.fonctions.join(", ") + themes;
+  return li;
+}
+
+function propositions(titre, liste) {
+  if (!liste.length) return [];
+  const s = copie("modele-rayon");
+  s.querySelector("h3").replaceWith(el("h4", titre));
+  s.querySelector("ul").append(...liste.map(proposition));
+  return [s];
+}
+
+const pareille = (h) => h.avant.edition === h.apres.edition && h.avant.numero === h.apres.numero;
+
+function impression(h) {
+  // sans impression dans la liste (cas du commandant), l'image d'avant serait inventée
+  const etat = pareille(h) ? "gardée" : h.avant.edition ? "" : "aucune impression dans la liste";
+  return echange(pareille(h) || !h.avant.edition ? null : h.avant, h.apres, [etat, h.raison].filter(Boolean).join(" ; "));
+}
+
+function vuePropositions(k) {
+  const a = copie("modele-propositions");
+  const t = k.terrains;
+  a.querySelector(".chances").textContent = t.echanges.length
+    ? `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)} aujourd'hui, ${pourcent(t.apres)} avec ces échanges.`
+    : `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)}. Aucun échange utile.`;
+  a.querySelector(".terrains .echanges").append(...t.echanges.map((e) => echange(e.retire, e.ajoute, effetTerrain(e))));
+  a.querySelector(".couleurs").textContent = `Terrains par couleur : ${t.couleurs.map((c) => `${c.nom} ${c.avant === c.apres ? c.avant : `${c.avant} → ${c.apres}`}`).join(", ")}.`;
+
+  a.querySelector("tbody").append(...k.fonctions.map(fonction));
+  a.querySelector(".plan").textContent = [`${k.plan} cartes sans ces fonctions, pour le plan du deck`, ...k.themes.map((x) => `thème ${x.nom} : ${x.n} cartes`)].join(" ; ") + ".";
+  a.querySelector(".ajouts").append(
+    ...k.fonctions.flatMap((f) => propositions(`Ajouts possibles : ${f.nom}`, f.ajouts)),
+    ...propositions("Retraits possibles : fonctions en excès", k.retraits),
+  );
+
+  const changees = k.changements.filter((h) => !pareille(h)).length;
+  a.querySelector(".bilan").textContent = `Impressions à changer : ${changees} ; à garder : ${k.gardees}. Éditions du résultat : ${k.editions.map((e) => `${e.nom.toUpperCase()} ${e.n}`).join(", ")}.`;
+  a.querySelector(".impressions .echanges").append(...k.changements.map(impression));
+  return a;
+}
+
+function deck(d, vue) {
+  const a = copie("modele-deck");
+  a.querySelector(".nom").textContent = lisible(d.nom);
+  a.querySelector(".resume").textContent = d.liste ? `${d.total} cartes, commandant compris` : "Aucune liste";
+  for (const [v, suite] of [["cartes", ""], ["propositions", "/propositions"]]) {
+    const lien = a.querySelector(`.vue-${v}`);
+    lien.href = `#${encodeURIComponent(d.nom)}${suite}`;
+    if (v === vue) lien.setAttribute("aria-current", "page");
+  }
+  return a;
+}
+
+async function chargerDeck(nom, vue) {
+  const d = await lire(`/api/deck?nom=${encodeURIComponent(nom)}`);
+  const a = deck(d, vue);
+  let contenu;
+  if (vue === "propositions") {
+    // un refus (carte inconnue, liste absente) ne doit pas cacher le deck
+    contenu = await lire(`/api/conseils?nom=${encodeURIComponent(nom)}`).then(vuePropositions, (e) => el("p", e.message));
+  } else contenu = vueCartes(d);
+  a.querySelector(".contenu").append(contenu);
   return a;
 }
 
@@ -153,10 +256,11 @@ async function afficher() {
   const moi = ++demande;
   try {
     donnees ??= await lire("/api/decks");
-    const nom = decodeURIComponent(location.hash.slice(1));
+    const [code, vue] = location.hash.slice(1).split("/");
+    const nom = decodeURIComponent(code);
     menu(nom);
     if (nom) page.replaceChildren(el("p", "Chargement..."));
-    const contenu = nom ? [deck(await lire(`/api/deck?nom=${encodeURIComponent(nom)}`))] : accueil();
+    const contenu = nom ? [await chargerDeck(nom, vue === "propositions" ? vue : "cartes")] : accueil();
     if (moi !== demande) return;
     document.title = nom ? `${lisible(nom)} - MTG Organizer` : "MTG Organizer";
     page.replaceChildren(...contenu);

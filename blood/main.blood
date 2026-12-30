@@ -370,7 +370,7 @@ fn preparer_choix(liste: str, commandant: Option<str>) -> Option<Prepare>
         return .None
     }
     // colonne vide après la migration 3 : sans rang, les propositions seraient prises au hasard des noms
-    if sql"SELECT count(rang) FROM cartes".scalar<i64>()? == 0 {
+    if !mtg.conseil.rangs_presents()? {
         std.sys.Stdio.eprintln("Rangs EDHREC absents de la base : lancer « mtg telecharger ».")
         return .None
     }
@@ -386,15 +386,8 @@ fn equilibre(liste: str, commandant: Option<str>) -> u8
     0
 }
 
-fn habiller(p: Prepare) -> mtg.habillage.Resultat needs { sql.Db } fails { sql.Error } {
-    let g = mtg.gout.enregistres()?
-    let offre: Vec<Vec<mtg.tirage.Tirage>> = []
-    for c in p.c.cartes { offre.push(mtg.tirage.de(c.nom)?) }
-    mtg.habillage.habiller(p.c, p.d, p.l, offre, g)
-}
-
 fn impressions_presentes() -> bool needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
-    let la = sql"SELECT count(*) FROM impressions".scalar<i64>()? > 0
+    let la = mtg.conseil.impressions_presentes()?
     if !la { std.sys.Stdio.eprintln("Impressions absentes de la base : lancer « mtg telecharger ».") }
     la
 }
@@ -404,7 +397,7 @@ fn impressions(liste: str, commandant: Option<str>) -> u8
     fails { std.sys.IoError, std.Malformed, sql.Error } {
     let .Some(p) = preparer(liste, commandant)? else { return 1 }
     if !impressions_presentes()? { return 1 }
-    let r = habiller(p)?
+    let r = mtg.conseil.habiller(p.c, p.d, p.l)?
     std.sys.Stdio.write_out(r.liste())?
     std.sys.Stdio.eprintln(r.bilan())
     0
@@ -435,7 +428,7 @@ fn chaine(listes: str, sortie: str, max: u64) -> u8
         let .Some(p) = preparer_choix(std.path.join(listes, n), .None)? else { refus = true; continue }
         let t = mtg.terrains.optimiser(p.c, p.d, tous, mtg.choix.contraintes(p.nom, p.r.options)?, max)
         let .Some(q) = relier(p.nom, mtg.chaine.echanger(p.c, p.l, t.echanges), p.r, p.r.commandant)? else { refus = true; continue }
-        let h = habiller(q)?
+        let h = mtg.conseil.habiller(q.c, q.d, q.l)?
         let taille: u64 = 0
         for x in q.d.cartes { taille += x.qte }
         let e = mtg.equilibre.equilibrer(q.c, q.d, sorts, mtg.choix.preferences(p.nom, p.r)?)

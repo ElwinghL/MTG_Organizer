@@ -41,13 +41,13 @@ priv fn noms(q: sql.Query) -> Vec<str> needs { sql.Db } fails { sql.Error } {
 }
 
 /// Decks qui ont une liste dans le dossier.
-priv fn listes_de(dossier: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn listes_de(dossier: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
     let out: Vec<str> = []
     for f in std.sys.Fs.list(dossier)? { if f.name.ends_with(".txt") { out.push(f.name[0..f.name.len() - 4].clone()) } }
     out
 }
 
-priv fn liste(dossier: str, deck: str) -> mtg.deck.Liste needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+pub fn liste(dossier: str, deck: str) -> mtg.deck.Liste needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     mtg.deck.lire(std.sys.Fs.read_text(std.path.join(dossier, "$deck.txt"))?)
 }
 
@@ -73,13 +73,6 @@ priv fn compter(commandants: Vec<str>, l: mtg.deck.Liste) -> u64 needs { sql.Db 
     let total = commandants.len()
     for x in l.lignes { if c.cherche(x.nom) is .None { total += x.qte } }
     total
-}
-
-/// Image de l'impression demandée ; sinon celle de la plus récente, papier d'abord.
-priv fn image(nom: str, edition: str, numero: str) -> str needs { sql.Db } fails { sql.Error } {
-    let k = mtg.catalogue.cle(nom)
-    let r = noms(sql"SELECT i.scryfall_id AS nom FROM noms n JOIN impressions i ON i.carte = n.carte WHERE n.cle = $k ORDER BY (i.edition = $edition AND i.numero = $numero) DESC, i.numerique, i.date DESC, i.edition, i.numero LIMIT 1")?
-    if r.is_empty() { "" } else { r[0].clone() }
 }
 
 priv fn fiche(dossier: str, deck: str) -> Fiche
@@ -131,7 +124,7 @@ priv fn carte(c: mtg.catalogue.Catalogue, x: mtg.deck.Ligne, rayon: str, propos:
     needs { sql.Db } fails { sql.Error } {
     let out = Carte {
         nom: x.nom.clone(), qte: x.qte, rayon: if rayon.is_empty() { "Inconnues" } else { rayon.clone() }, types: "",
-        edition: x.edition.clone(), numero: x.numero.clone(), image: image(x.nom, x.edition, x.numero)?, commentaires: [],
+        edition: x.edition.clone(), numero: x.numero.clone(), image: mtg.tirage.image(x.nom, x.edition, x.numero)?, commentaires: [],
     }
     let i = c.cherche(x.nom)
     if i is .Some(k) {
@@ -155,8 +148,9 @@ pub layer Service(port: u16, move listes: str, move pages: str): http.App needs 
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add_endpoint(http.get_route("/api/decks"), 0)?
         b.add_endpoint(http.get_route("/api/deck"), 1)?
-        b.add_endpoint(http.get_route("/"), 2)?
-        b.add_endpoint(http.get_route("/{fichier}"), 3)?
+        b.add_endpoint(http.get_route("/api/conseils"), 2)?
+        b.add_endpoint(http.get_route("/"), 3)?
+        b.add_endpoint(http.get_route("/{fichier}"), 4)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -178,16 +172,18 @@ priv fn choisir(listes: str, pages: str, req: http.Request) -> http.Response nee
     try {
         match req.route_id() {
             0u32 => http.Response.json(200, decks(listes)?),
-            1u32 => {
+            1u32 | 2u32 => {
                 let demande = std.bytes.to_str(req.query())?
                 let nom = std.url.query_param(demande, "nom") catch { NotFound { .. } => return http.Response.error_json(404, "deck", "Aucun deck demandé."), _ => ? }
-                http.Response.json(200, fiche(listes, nom)?)
+                if req.route_id() == 1 { http.Response.json(200, fiche(listes, nom)?) } else { http.Response.json(200, mtg.conseil.deck(listes, nom)?) }
             },
-            2u32 => http.serve_file(std.path.OsPath.from_str(pages), "index.html", req),
+            3u32 => http.serve_file(std.path.OsPath.from_str(pages), "index.html", req),
             _ => http.serve_file(std.path.OsPath.from_str(pages), req.param(0) ?? "", req),
         }
     } catch {
         mtg.saisie.Refus { raison } => http.Response.error_json(404, "deck", raison),
+        // rien à corriger dans la demande : il manque une donnée
+        mtg.conseil.Refus { raison } => http.Response.error_json(422, "conseils", raison),
         std.sys.IoError { path, kind } => http.Response.error_json(500, "fichier", "Fichier inaccessible : $path ($kind)"),
         std.Malformed { .. } => http.Response.error_json(400, "texte", "Adresse ou liste mal écrite (UTF-8 attendu)."),
         sql.Error.Busy | sql.Error.Timeout => http.Response.error_json(503, "base", "Base occupée par un autre programme : réessayer."),

@@ -53,3 +53,20 @@ dd { margin: 0; }
   .cartes { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
   dl { grid-template-columns: 1fr; }
 }
+
+.vues { margin: 1rem 0; }
+.note { color: var(--discret); }
+h4 { margin: 1.5rem 0 .5rem; font-size: 1rem; }
+table { border-collapse: collapse; }
+th, td { padding: .4rem 1.25rem .4rem 0; text-align: left; border-bottom: 1px solid var(--trait); }
+thead th { color: var(--discret); font-weight: 400; }
+td { font-variant-numeric: tabular-nums; }
+.ecart { color: var(--alerte); font-weight: 600; }
+.fonctions { overflow-x: auto; }
+.echanges { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1.5rem; margin: 0; padding: 0; list-style: none; }
+.echange { padding: .75rem; background: var(--carton); border: 1px solid var(--trait); border-radius: .5rem; }
+.echange .cartes { grid-template-columns: 1fr 1fr; gap: 1.75rem; }
+.echange .carte { position: relative; }
+.echange .carte + .carte::before { content: "→" / "devient"; position: absolute; left: -1.75rem; width: 1.75rem; top: 25%; text-align: center; color: var(--accent); font-size: 1.25rem; }
+.effet { margin: .5rem 0 0; font-weight: 600; }
+.effet:empty { display: none; }

@@ -1,0 +1,135 @@
+/// Propositions pour un deck, prêtes à montrer : les mêmes calculs que `mtg terrains`, `equilibre` et `impressions`,
+/// chacun sur la liste telle qu'elle est. Rien n'est modifié.
+namespace mtg.conseil
+
+@derive(Show)
+pub struct Refus { pub raison: str }
+
+/// `image` : identifiant chez Scryfall, vide si la carte n'en a pas.
+@derive(std.Json)
+pub struct Vignette { pub nom: str, pub edition: str, pub numero: str, pub image: str }
+
+@derive(std.Json)
+pub struct Echange { pub retire: Vignette, pub ajoute: Vignette, pub gain: f64, pub banni: bool, pub plus_rapide: bool, pub type_perdu: bool }
+
+@derive(std.Json)
+pub struct Couleur { pub nom: str, pub avant: u64, pub apres: u64 }
+
+/// `avant` et `apres` : chance moyenne d'avoir les couleurs d'un sort à temps, de 0 à 1.
+@derive(std.Json)
+pub struct Terrains { pub avant: f64, pub apres: f64, pub echanges: Vec<Echange>, pub couleurs: Vec<Couleur> }
+
+@derive(std.Json)
+pub struct Proposition { pub carte: Vignette, pub fonctions: Vec<str>, pub themes: Vec<str> }
+
+@derive(std.Json)
+pub struct Fonction {
+    pub nom: str, pub n: u64, pub min: u64, pub max: u64, pub tour: u64, pub chance: f64,
+    pub cartes: Vec<str>, pub ajouts: Vec<Proposition>,
+}
+
+@derive(std.Json)
+pub struct Compte { pub nom: str, pub n: u64 }
+
+/// Impression à changer, ou gardée faute de mieux ; `raison` : pourquoi une impression peu souhaitée est prise, sinon vide.
+@derive(std.Json)
+pub struct Habit { pub avant: Vignette, pub apres: Vignette, pub raison: str }
+
+@derive(std.Json)
+pub struct Conseils {
+    pub terrains: Terrains,
+    pub fonctions: Vec<Fonction>, pub retraits: Vec<Proposition>, pub plan: u64, pub themes: Vec<Compte>,
+    pub editions: Vec<Compte>, pub changements: Vec<Habit>, pub gardees: u64,
+}
+
+/// Colonne vide après la migration 3 : sans rang, les propositions seraient prises au hasard des noms.
+pub fn rangs_presents() -> bool needs { sql.Db } fails { sql.Error } { sql"SELECT count(rang) FROM cartes".scalar<i64>()? > 0 }
+
+pub fn impressions_presentes() -> bool needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM impressions".scalar<i64>()? > 0 }
+
+pub fn habiller(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, l: mtg.deck.Liste) -> mtg.habillage.Resultat
+    needs { sql.Db } fails { sql.Error } {
+    let g = mtg.gout.enregistres()?
+    let offre: Vec<Vec<mtg.tirage.Tirage>> = []
+    for x in c.cartes { offre.push(mtg.tirage.de(x.nom)?) }
+    mtg.habillage.habiller(c, d, l, offre, g)
+}
+
+priv fn vignette(nom: str, edition: str, numero: str) -> Vignette needs { sql.Db } fails { sql.Error } {
+    Vignette { nom: nom.clone(), edition: edition.clone(), numero: numero.clone(), image: mtg.tirage.image(nom, edition, numero)? }
+}
+
+pub fn deck(dossier: str, nom: str) -> Conseils
+    needs { std.sys.Fs, sql.Db } fails { Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    // le nom vient de la page : il doit être celui d'une liste du dossier avant de servir de chemin
+    if !mtg.web.listes_de(dossier)?.contains(nom) { fail Refus { raison: "Aucune liste pour ce deck : rien à proposer." } }
+    let l = mtg.web.liste(dossier, nom)?
+    let r = mtg.reglages.lire(nom)?
+    if r.commandant.is_empty() { fail Refus { raison: "Commandant inconnu : l'enregistrer avec « mtg regler », il fixe les couleurs permises." } }
+    if !rangs_presents()? || !impressions_presentes()? { fail Refus { raison: "Base incomplète : lancer « mtg telecharger »." } }
+    let voulues = r.commandant.clone()
+    for x in l.lignes { voulues.push(x.nom.clone()) }
+    let c = mtg.base.charger(voulues)?
+    let d = try { mtg.analyse.relier(c, l, r.commandant)? } catch {
+        mtg.analyse.Inconnues { noms } => fail Refus { raison: "Cartes absentes de la base : ${std.text.join(noms, ", ")}. Les corriger dans la liste pour avoir des propositions." }
+    }
+    let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, mtg.choix.contraintes(nom, r.options)?, 10)
+    let e = mtg.equilibre.equilibrer(c, d, mtg.base.sorts()?, mtg.choix.preferences(nom, r)?)
+    let k = Conseils {
+        terrains: terrains(c, l, t)?, fonctions: [], retraits: propositions(e.retraits)?, plan: e.plan, themes: [],
+        editions: [], changements: [], gardees: 0,
+    }
+    for i in 0..mtg.fonction.NOMBRE {
+        let s: view mtg.equilibre.Etat = e.etats[i]
+        k.fonctions.push(Fonction {
+            nom: mtg.fonction.NOMS[i].clone(), n: s.n, min: s.min, max: s.max, tour: s.tour, chance: s.chance,
+            cartes: s.cartes.clone(), ajouts: propositions(e.ajouts[i])?,
+        })
+    }
+    for (theme, n) in e.themes { if n > 0 || theme != mtg.theme.AU_CHOIX { k.themes.push(Compte { nom: theme.clone(), n }) } }
+    impressions(mut k, c, l, habiller(c, d, l)?)?
+    k
+}
+
+priv fn terrains(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, t: mtg.terrains.Resultat) -> Terrains needs { sql.Db } fails { sql.Error } {
+    let out = Terrains { avant: t.avant, apres: t.apres, echanges: [], couleurs: [] }
+    for x in t.echanges {
+        let (edition, numero) = actuelle(c, l, x.retire)
+        out.echanges.push(Echange {
+            retire: vignette(x.retire, edition, numero)?, ajoute: vignette(x.ajoute, "", "")?,
+            gain: x.gain, banni: x.banni, plus_rapide: x.plus_rapide, type_perdu: x.type_perdu,
+        })
+    }
+    for w in 0..5u64 {
+        if t.sources_avant[w] + t.sources_apres[w] == 0 { continue }
+        out.couleurs.push(Couleur { nom: mtg.analyse.NOMS[w].clone(), avant: t.sources_avant[w], apres: t.sources_apres[w] })
+    }
+    out
+}
+
+priv fn propositions(ajouts: Vec<mtg.equilibre.Ajout>) -> Vec<Proposition> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<Proposition> = []
+    for a in ajouts {
+        let fonctions: Vec<str> = []
+        for i in 0..mtg.fonction.NOMBRE { if a.fonctions[i] { fonctions.push(mtg.fonction.NOMS[i].clone()) } }
+        out.push(Proposition { carte: vignette(a.nom, "", "")?, fonctions, themes: a.themes.clone() })
+    }
+    out
+}
+
+/// Édition et numéro écrits dans la liste, sous n'importe quel nom de la carte.
+priv fn actuelle(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, nom: str) -> (str, str) {
+    let i = c.cherche(nom)
+    for x in l.lignes { if c.cherche(x.nom) == i { return (x.edition.clone(), x.numero.clone()) } }
+    ("", "")
+}
+
+priv fn impressions(mut k: Conseils, c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, r: mtg.habillage.Resultat) needs { sql.Db } fails { sql.Error } {
+    for (nom, n) in r.editions() { k.editions.push(Compte { nom: nom.clone(), n }) }
+    for h in r.habits {
+        let (edition, numero) = actuelle(c, l, h.nom)
+        let raison = mtg.habillage.RAISONS[h.niveau].clone()
+        if edition == h.edition && numero == h.numero { k.gardees += 1; if raison.is_empty() { continue } }
+        k.changements.push(Habit { avant: vignette(h.nom, edition, numero)?, apres: vignette(h.nom, h.edition, h.numero)?, raison })
+    }
+}

@@ -34,3 +34,13 @@ pub fn de(nom: str) -> Vec<Tirage> needs { sql.Db } fails { sql.Error } {
     let k = mtg.catalogue.cle(nom)
     sql"SELECT i.edition, i.numero, i.date, i.bordure, i.cadre, i.effets, i.promos, i.type_edition, i.full_art, i.textless, i.numerique, i.foil_seul, i.scryfall_id FROM noms n JOIN impressions i ON i.carte = n.carte WHERE n.cle = $k ORDER BY i.date DESC, i.edition, length(i.numero), i.numero".query_as<Tirage>()?
 }
+
+@derive(sql.Row)
+struct Image { id: str }
+
+/// Identifiant de l'image demandée ; sinon celle de la plus récente, papier d'abord ; vide si la carte n'en a pas.
+pub fn image(nom: str, edition: str, numero: str) -> str needs { sql.Db } fails { sql.Error } {
+    let k = mtg.catalogue.cle(nom)
+    let r = sql"SELECT i.scryfall_id AS id FROM noms n JOIN impressions i ON i.carte = n.carte WHERE n.cle = $k ORDER BY (i.edition = $edition AND i.numero = $numero) DESC, i.numerique, i.date DESC, i.edition, i.numero LIMIT 1".query_as<Image>()?
+    if r.is_empty() { "" } else { r[0].id.clone() }
+}

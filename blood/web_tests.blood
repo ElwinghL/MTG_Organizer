@@ -55,7 +55,7 @@ test "un deck : impressions, rayons, commentaires, et rien de perdu en silence" 
             assert demander("/api/deck?nom=SansListe").json<Fiche>()?.cartes.is_empty()
         }
         // sans l'impression demandée : la plus récente en papier
-        assert image("Barrow-Downs", "", "")? == "neuve"
+        assert mtg.tirage.image("Barrow-Downs", "", "")? == "neuve"
     }
 }
 
@@ -81,6 +81,34 @@ test "adresse étrangère, deck inconnu et chemin piégé refusés" {
                 let regles = demander(chemin).header("Content-Security-Policy") ?? ""
                 assert regles.contains("default-src 'none'") && !regles.contains("unsafe")
             }
+        }
+    }
+}
+
+test "conseils : les mêmes que les commandes, et un refus clair quand il manque une donnée" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        provide { Service(8790, move "/listes", move "/web") } {
+            let incomplete = demander("/api/conseils?nom=%C3%89t%C3%A9")
+            assert incomplete.status == 422 && incomplete.body_text()?.contains("mtg telecharger")
+            let _ = sql.exec("UPDATE cartes SET rang = 100", [])?
+            assert demander("/api/conseils?nom=%C3%89t%C3%A9").body_text()?.contains("Mystère")
+            assert demander("/api/conseils?nom=SansListe").status == 422
+            assert demander("/api/conseils?nom=..%2Fsecret").status == 422
+            let _ = sql.exec("INSERT INTO choix VALUES('', 'terrain_banni', 'bojuka bog')", [])?
+            std.sys.Fs.write_atomic("/listes/Été.txt", "2 Barrow-Downs (LTC) 358\n1 Ours\n")?
+            let r = demander("/api/conseils?nom=%C3%89t%C3%A9")
+            assert r.status == 200
+            let k = r.json<mtg.conseil.Conseils>()?
+            assert k.fonctions.len() == 4 && k.fonctions[0].nom == "Ramp" && k.fonctions[0].n == 0
+            assert k.plan == 1 && k.themes[0].nom == "Bear"
+            // gardée : la liste l'écrit sous un autre nom de la carte
+            for h in k.changements { assert h.avant.nom != "Bojuka Bog" }
+            let chef = for h in k.changements { if h.avant.nom == "Chef" { break h.apres.image.clone() } } else { "" }
+            assert k.gardees >= 1 && chef == "chef"
+            // rien n'a été écrit
+            assert std.sys.Fs.read_text("/listes/Été.txt")?.starts_with("2 Barrow-Downs (LTC) 358")
+            assert std.sys.Fs.list("/listes")?.len() == 1
         }
     }
 }
