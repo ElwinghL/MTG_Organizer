@@ -1,4 +1,4 @@
-"""Contrôleur de deck : seul à enchaîner les étapes d'un deck, dans ce processus (plus de script lancé à part) :
+"""Contrôleur de deck : seul à enchaîner les étapes d'un deck, dans ce processus (plus de script lancé à part).
 
   manabase (terrains) -> équilibrage -> si l'équilibrage a changé ce que la manabase lit de la courbe (terrains
   conseillés, ou ±1 source visée d'une couleur), manabase refaite sur la liste équilibrée (ou si elle a plus de
@@ -61,6 +61,7 @@ type Resultat = dict[str, Any]
 
 
 def chaine_parser() -> argparse.ArgumentParser:
+    """Options de l'entrée chaine."""
     # allow_abbrev=False : une option de manabase (--sans-degats...) ne doit jamais passer pour l'abréviation
     # d'une option d'ici (--sans-equilibrage)
     ap = argparse.ArgumentParser(
@@ -246,11 +247,13 @@ class LandStore:
     dire = staticmethod(vm.dire)  # messages des relances de la manabase
 
     def __init__(self, stem: str, cmds: list[Carte], args: argparse.Namespace) -> None:
+        """stem : nom du deck ; cmds : cartes des commandants ; args : options de la manabase (écrites au journal)."""
         from journal_choix import Journal
 
         self._journal = Journal("terrains", stem, cmds, args, config.ecrire_journal)
 
     def journal(self, lignes: list[dict[str, Any]]) -> None:
+        """Écrit au journal les choix d'un écran des terrains validé."""
         self._journal.choix("terrains", lignes)
 
 
@@ -283,11 +286,13 @@ class EqStore:
     historique = staticmethod(config.lire_journal)
 
     def __init__(self, stem: str, cmds: list[Carte], opts: argparse.Namespace) -> None:
+        """stem : nom du deck ; cmds : cartes des commandants ; opts : options de l'équilibrage (écrites au journal)."""
         from journal_choix import Journal
 
         self._journal = Journal("equilibrage", stem, cmds, opts, config.ecrire_journal)
 
     def journal(self, ecran: str, lignes: list[dict[str, Any]]) -> None:
+        """Écrit au journal les choix d'un écran d'équilibrage validé (ecran : « suggestions » ou « deck »)."""
         self._journal.choix(ecran, lignes)
 
     @staticmethod

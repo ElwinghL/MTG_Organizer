@@ -56,6 +56,7 @@ def load_config() -> sc.Config:
 
 
 def save_config(cfg: sc.Config) -> None:
+    """Écrit config/sets_config.json."""
     _write(CONFIG_FILE, cfg)
 
 
@@ -119,6 +120,7 @@ def load_decks() -> dict[str, dict[str, Any]]:
 
 
 def save_decks(decks: dict[str, dict[str, Any]]) -> None:
+    """Écrit config/decks.json (fiches des decks)."""
     _write(DECKS_FILE, decks)
 
 
@@ -134,6 +136,7 @@ def memo_decks() -> dict[str, dict[str, str]]:
 
 
 def commentaires_file() -> Path:
+    """Chemin de config/commentaires.json."""
     return CONFIG_FILE.with_name("commentaires.json")
 
 
@@ -195,6 +198,7 @@ def load_choix() -> cc.Choix:
 
 
 def save_choix(c: cc.Choix) -> None:
+    """Écrit config/choix_cartes.json."""
     _write(choix_file(), c)
 
 

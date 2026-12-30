@@ -1,5 +1,4 @@
-"""
-Contrôleur des données : seul code qui télécharge ou lit les données externes (Scryfall, Wizards, MTGJSON), tient
+"""Contrôleur des données : seul code qui télécharge ou lit les données externes (Scryfall, Wizards, MTGJSON), tient
 leurs caches dans scryfall_data/, lit les cartes maison de custom/ et connaît les dossiers decklist/ et rapports/.
 Les modèles reçoivent ce qu'il charge : scryfall_bulk convertit les impressions du bulk en index, mtgjson fusionne
 le complément, cartes_custom lit le texte d'une carte maison.
@@ -446,6 +445,7 @@ def load_index(name: str, signature: str, *, lecture_seule: bool = False) -> obj
 
 
 def save_index(name: str, signature: str, data: object) -> None:
+    """Met l'index name en cache (pickle), avec l'empreinte du bulk et sa signature ; un échec n'est qu'un avertissement."""
     path = _index_path(name)
     tmp = path.with_suffix(path.suffix + ".part")
     try:
