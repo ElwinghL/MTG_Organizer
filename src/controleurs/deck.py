@@ -366,7 +366,7 @@ def equilibrage(argv):
     est validée."""
     a = eq.parser().parse_args(argv)
     try:
-        deck_path = Path(a.deck) if Path(a.deck).exists() else donnees.find_deck(a.deck)
+        deck_path = donnees.find_deck(a.deck)
     except ValueError as e:
         sys.exit(str(e))
     oracle, alias = donnees.get_shared_index()
@@ -384,6 +384,39 @@ def equilibrage(argv):
             f"Liste copiée dans le presse-papier ({how})." if how else "Presse-papier indisponible : liste non copiée."
         )
     return 0
+
+
+def _rapports_homogeneisation(rep_dir, stem, res):
+    """Écrit les rapports de l'homogénéisation dans rapports/ ; renvoie (libellé, chemin) de ceux à annoncer."""
+    sets_path = rep_dir / f"{stem}.sets_choisis.txt"
+    report_path = rep_dir / f"{stem}.rapport.txt"
+    sets_path.write_text(vt.sets_choisis_texte(res["rapport"]), encoding="utf-8")
+    report_path.write_text(vt.homogeneisation_texte(res["rapport"]), encoding="utf-8")
+    (rep_dir / f"{stem}.homogeneisation.json").write_text(
+        json.dumps(res["rapport_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    out = [("Sets choisis     ", sets_path), ("Rapport détaillé ", report_path)]
+    if res["illustration"] is not None:
+        illus_path = rep_dir / f"{stem}.illustration.txt"
+        illus_path.write_text("\n".join(res["illustration"]) + "\n", encoding="utf-8")
+        out.append(("Illustration     ", illus_path))
+    return out
+
+
+def _copier_decklist(text, lignes, path, dire):
+    """Copie la decklist à jour pour la coller dans Moxfield, ou dit où la prendre."""
+    how = presse_papier.copier(text)
+    if how:
+        dire(
+            "success",
+            f"Decklist à jour copiée dans le presse-papier ({lignes} "
+            f"lignes, via {how}) : colle-la directement dans Moxfield.",
+        )
+    else:
+        dire(
+            "warn",
+            f"Impossible de copier dans le presse-papier (aucun outil trouvé) : ouvre {path} et copie son contenu.",
+        )
 
 
 def homogeneisation(argv):
@@ -415,47 +448,23 @@ def homogeneisation(argv):
     dest = Path(a.sortie) if a.sortie else donnees.decklist_dir()
     dest.mkdir(parents=True, exist_ok=True)
     rep_dir = donnees.reports_dir()
-    report_path = rep_dir / f"{in_path.stem}.rapport.txt"
-    sets_path = rep_dir / f"{in_path.stem}.sets_choisis.txt"
-    illus_path = rep_dir / f"{in_path.stem}.illustration.txt"
     path = dest / (a.nom or in_path.name)
     deck = path.stem  # nom du deck : le commandant y est noté, jamais sous « X.homogene »
     copie = path.resolve() == in_path.resolve() and not a.ecraser
     if copie:  # ne jamais écraser l'entrée ; la copie va dans rapports/ : dans decklist/,
         path = rep_dir / f"{deck}.homogene{path.suffix}"  # deck_files la prendrait pour un deck
-    if not a.sans_rapports:
-        sets_path.write_text(vt.sets_choisis_texte(res["rapport"]), encoding="utf-8")
-        report_path.write_text(vt.homogeneisation_texte(res["rapport"]), encoding="utf-8")
-        (rep_dir / f"{in_path.stem}.homogeneisation.json").write_text(
-            json.dumps(res["rapport_json"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
-        )
-        if res["illustration"] is not None:
-            illus_path.write_text("\n".join(res["illustration"]) + "\n", encoding="utf-8")
+    rapports = [] if a.sans_rapports else _rapports_homogeneisation(rep_dir, in_path.stem, res)
     if res["commandants"]:  # config/commandants.json, éditable aussi depuis la page d'aperçu
         config.set_commander(deck, res["commandants"])
     text = "\n".join(res["lignes"]) + "\n"
     donnees.ecrire_texte(path, text)  # decklist/ : jamais laissée vide ou coupée
     for niveau, texte in hs.bilan_final(res, rg):
         dire(niveau, texte)
-    if not a.sans_rapports:
-        dire("info", f"Sets choisis      : {lien(sets_path)}")
-        dire("info", f"Rapport détaillé  : {lien(report_path)}")
-        if res["illustration"] is not None:
-            dire("info", f"Illustration      : {lien(illus_path)}")
+    for libelle, p in rapports:
+        dire("info", f"{libelle} : {lien(p)}")
     dire("info", f"Decklist à jour   : {lien(path)}")
     if not a.no_clipboard:
-        how = presse_papier.copier(text)
-        if how:
-            dire(
-                "success",
-                f"Decklist à jour copiée dans le presse-papier ({len(res['lignes'])} "
-                f"lignes, via {how}) : colle-la directement dans Moxfield.",
-            )
-        else:
-            dire(
-                "warn",
-                f"Impossible de copier dans le presse-papier (aucun outil trouvé) : ouvre {path} et copie son contenu.",
-            )
+        _copier_decklist(text, len(res["lignes"]), path, dire)
     if a.no_vault:
         return
     if copie:  # le deck d'entrée est inchangé ; la copie n'a pas de note dans le vault

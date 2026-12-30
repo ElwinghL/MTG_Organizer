@@ -1241,6 +1241,14 @@ class Chaine(unittest.TestCase):
         ctrl.equilibrage([str(deck), "--commander", "Chef", "--taille", "2", "--no-clipboard"])
         self.assertEqual(len(copies), 1)  # --no-clipboard : rien
 
+    def test_dossier_passe_comme_deck_message_de_find_deck(self):
+        # un dossier existe mais n'est pas un deck : arrêt avec le message de find_deck, avant l'index
+        self.addCleanup(setattr, donnees, "deck_files", donnees.deck_files)
+        donnees.deck_files = list
+        with self.assertRaises(SystemExit) as e:
+            ctrl.equilibrage([str(self.tmp), "--no-clipboard"])
+        self.assertEqual(str(e.exception), f"deck « {self.tmp} » : aucun. Précise le nom.")
+
     def test_choix_appliques(self):
         new = self.lancer(True, (["Ours"], ["Pioche Verte"]))
         self.assertEqual(new, self.tmp / "X.equilibrage_propose.txt")
