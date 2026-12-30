@@ -15,7 +15,7 @@ from controleurs import vault as cv
 from controleurs.donnees import ROOT
 
 
-def parser():
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="lanceur.py doc", description=__doc__)
     ap.add_argument("--sortie", required=True, metavar="DOSSIER", help="Dossier écrit (absent ou vide)")
     ap.add_argument("--coverage", required=True, metavar="JSON", help="Rapport de « coverage json »")
@@ -25,7 +25,7 @@ def parser():
     return ap
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     args = parser().parse_args(argv)
     out = Path(args.sortie)
     if out.exists() and any(out.iterdir()):  # la branche doc est réécrite en entier : rien d'ancien ne doit s'y glisser
@@ -35,7 +35,9 @@ def main(argv=None):
     tete = [dp.avertissement(args.commit, args.date), ""]
     code = cv.code_notes(cv.code_files(), sorted((ROOT / "tests").glob("test_*.py")), tete)
 
-    def nom(f):  # coverage donne des chemins relatifs, ruff des absolus ; un fichier sans note (tests) : son chemin
+    def nom(
+        f: str,
+    ) -> str:  # coverage donne des chemins relatifs, ruff des absolus ; un fichier sans note (tests) : son chemin
         m = cv.module_name(ROOT / f)
         return m if m in code else (ROOT / f).relative_to(ROOT).as_posix()
 

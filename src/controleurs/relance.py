@@ -15,6 +15,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import fiche
 import vues.messages as vm
@@ -42,10 +43,14 @@ vault suivent, un deck après l'autre.
   --impressions          impressions seules : chaque liste de decklist/ réharmonisée sur place, puis le vault
 Le presse-papier n'est jamais touché ; l'historique est complété à chaque relance.
 """
+# (deck, mention affichée, options de la chaîne) : planifier ; {deck : (statut, durée en s)} : résultats
+type Plan = list[tuple[Path, str, list[str]]]
+type Resultats = dict[Path, tuple[str, float]]
+
 LANCEUR = Path(__file__).resolve().parents[2] / "lanceur.py"
 
 
-def parser():
+def parser() -> argparse.ArgumentParser:
     """Options de l'entrée « relance » (leur aide est aussi celle du menu du lanceur)."""
     ap = argparse.ArgumentParser(
         prog="lanceur.py relance", description=DOC, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -70,7 +75,7 @@ def parser():
     return ap
 
 
-def deck_command(path, full, *, interactif, sans_equilibrage):
+def deck_command(path: Path, full: list[str], *, interactif: bool, sans_equilibrage: bool) -> list[str]:
     """Options de la chaîne pour un deck : écrans seulement si interactif."""
     return [
         str(path),
@@ -81,7 +86,7 @@ def deck_command(path, full, *, interactif, sans_equilibrage):
     ]
 
 
-def degre(n, cpus, memoire):
+def degre(n: int, cpus: int, memoire: int | None) -> int:
     """Decks lancés à la fois : un par processeur, 1 Go par chaîne (pic mesuré : 0,9 Go, optimiseur compris) en
     laissant 1 Go au reste du PC ; un seul si la mémoire est inconnue."""
     if memoire is None:
@@ -89,7 +94,7 @@ def degre(n, cpus, memoire):
     return max(1, min(n, cpus, (memoire - GO) // GO))
 
 
-def planifier(a):
+def planifier(a: argparse.Namespace) -> Plan:
     """[(deck, mention, options)] des decks de decklist/ retenus par --seulement / --sauf ; arrêt sans
     config/decks.json (tous les decks repartiraient sans option et decklist/ et le vault seraient réécrits ainsi)."""
     decks = sorted(p for p in (deck.ROOT / "decklist").glob("*.txt") if p.is_file())
@@ -104,7 +109,7 @@ def planifier(a):
     fiches = config.load_decks()
     hist = deck.load_history()
     extra = shlex.split(a.opts)
-    plan = []
+    plan: Plan = []
     for d in decks:
         if d.stem in fiches:
             opts, tag = fiche.options(fiches[d.stem]), ""
@@ -119,7 +124,7 @@ def planifier(a):
     return plan
 
 
-def lancer_deck(cmd, journal):
+def lancer_deck(cmd: list[str], journal: Path) -> int:
     """Chaîne d'un deck dans son propre processus, sortie dans journal ; rend le code de sortie."""
     with journal.open("w", encoding="utf-8") as out:
         proc = subprocess.Popen(
@@ -132,19 +137,19 @@ def lancer_deck(cmd, journal):
             _EN_COURS.discard(proc)
 
 
-_EN_COURS = set()  # processus des decks en cours : Ctrl+C les arrête tous
+_EN_COURS: set[subprocess.Popen[Any]] = set()  # processus des decks en cours : Ctrl+C les arrête tous
 
 
-def en_parallele(plan, a):
+def en_parallele(plan: Plan, a: argparse.Namespace) -> tuple[Resultats, bool]:
     """Chaîne sans écrans ni impressions de chaque deck, plusieurs à la fois ; rend {deck: statut}."""
     n = degre(len(plan), os.cpu_count() or 1, memoire_disponible())
     vm.ecrire(f"\n{n} deck(s) à la fois (sortie de chacun : rapports/<deck>.relance.log).\n")
     donnees.get_shared_index()  # index construit ici une fois, jamais par plusieurs chaînes à la fois
     rapports = donnees.reports_dir()
     arret = threading.Event()
-    res = {}
+    res: Resultats = {}
 
-    def un(d, full):
+    def un(d: Path, full: list[str]) -> None:
         if arret.is_set():
             return
         cmd = [*deck_command(d, full, interactif=False, sans_equilibrage=a.sans_equilibrage), "--no-homogeneise"]
@@ -171,8 +176,9 @@ def en_parallele(plan, a):
     return res, False
 
 
-def relance(argv):
-    args, i = [], 0
+def relance(argv: list[str]) -> int:
+    args: list[str] = []
+    i = 0
     while i < len(argv):  # --opts "--x" : valeur commençant par -- acceptée
         if argv[i] == "--opts" and i + 1 < len(argv):
             args.append("--opts=" + argv[i + 1])
@@ -217,12 +223,13 @@ def relance(argv):
     return 0 if nok == len(plan) and vault_st == "ok" else 1
 
 
-def finir(plan, res, a):
+def finir(plan: Plan, res: Resultats, a: argparse.Namespace) -> tuple[Resultats, str]:
     """Impressions de chaque deck réussi, l'un après l'autre (config/commandants.json est commun), puis le vault de
     tous ces decks en une fois (notes de cartes communes). Rend (res, statut du vault : « ok » s'il n'avait rien à
     faire)."""
     rapports = donnees.reports_dir()
-    faits, vault_st = [], "ok"
+    faits: list[Path] = []
+    vault_st = "ok"
     for d, _tag, full in plan:
         if res.get(d, ("",))[0] != "ok":
             continue
@@ -254,9 +261,9 @@ def finir(plan, res, a):
     return res, vault_st
 
 
-def un_par_un(plan, a):
+def un_par_un(plan: Plan, a: argparse.Namespace) -> tuple[Resultats, bool]:
     """Relance avec écrans : chaque deck dans ce processus, l'un après l'autre (vault compris)."""
-    res = {}
+    res: Resultats = {}
     for n, (d, _tag, full) in enumerate(plan, 1):
         argv_deck = deck_command(d, full, interactif=True, sans_equilibrage=a.sans_equilibrage)
         vm.ecrire(

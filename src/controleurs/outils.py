@@ -7,6 +7,9 @@ import contextlib
 import io
 import shlex
 import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
 
 import fiche
 import sets_config as sc
@@ -16,7 +19,7 @@ from cartes_custom import COLORS
 from controleurs import config, deck, donnees, vault
 
 
-def cartes_custom(_argv=()):
+def cartes_custom(_argv: Sequence[str] = ()) -> int:
     """Entrée « Cartes personnalisées » du lanceur : liste et vérifie custom/ (aucune option)."""
     folder = donnees.ROOT / donnees.CUSTOM_DIRNAME
     cards, errors = donnees.load_custom_cards(folder)
@@ -33,7 +36,7 @@ def cartes_custom(_argv=()):
     return 1 if errors else 0
 
 
-def known_set_codes():
+def known_set_codes() -> set[str] | None:
     """Codes de set de l'index Scryfall partagé, sans le construire (une édition de sets ne doit pas lancer
     l'indexation). Index absent ou périmé : None, après une ligne qui dit que les codes ne sont pas vérifiés.
     Index Scryfall seul, lu sans message : les cartes maison et le complément n'ont pas de set."""
@@ -44,7 +47,7 @@ def known_set_codes():
     return {p["set"] for ci in index[0].values() for p in ci["prints"]}
 
 
-def show(cfg):
+def show(cfg: dict[str, Any]) -> None:
     vm.ecrire(
         f"Fichier : {config.CONFIG_FILE}"
         f"{'' if config.CONFIG_FILE.exists() else '  (pas encore créé : valeurs par défaut)'}"
@@ -55,7 +58,7 @@ def show(cfg):
     vm.ecrire(f"Set des terrains de base        : {cfg['terrains'].upper()}")
 
 
-def sets_parser():
+def sets_parser() -> argparse.ArgumentParser:
     """Parseur de l'entrée « sets » (son aide est aussi celle du menu du lanceur) ; les anciens mots (list, reset,
     add, remove, au pluriel...) restent acceptés."""
     ap = argparse.ArgumentParser(
@@ -99,7 +102,7 @@ def sets_parser():
     return ap
 
 
-def sets(argv=None):
+def sets(argv: list[str] | None = None) -> int:
     """Entrée « sets » : éditeur de config/sets_config.json (favoris, interdits, bannis, terrains)."""
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] == "aide":
@@ -145,7 +148,7 @@ def sets(argv=None):
     return 0
 
 
-def fiches_parser():
+def fiches_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="lanceur.py fiches",
         description="Crée la fiche (config/decks.json) de chaque deck de decklist/ qui n'en a pas encore, d'après "
@@ -157,7 +160,7 @@ def fiches_parser():
     return ap
 
 
-def options_retenues(deck_file, memo, hist):
+def options_retenues(deck_file: Path, memo: dict[str, Any], hist: list[dict[str, Any]]) -> list[str]:
     """argv de la chaîne retenu pour ce deck : mémoire du menu (entrée chaine), sinon historique, sinon rien."""
     ligne = memo.get(deck_file.name, {}).get("chaine")
     if ligne is not None:
@@ -165,7 +168,7 @@ def options_retenues(deck_file, memo, hist):
     return deck.last_manabase(hist, deck_file) or []
 
 
-def fiches(argv=None):
+def fiches(argv: list[str] | None = None) -> int:
     """Entrée « fiches » : migration, une fois, vers config/decks.json (voir fiches_parser)."""
     a = fiches_parser().parse_args(list(sys.argv[1:] if argv is None else argv))
     decks = config.load_decks()
@@ -174,7 +177,8 @@ def fiches(argv=None):
     with contextlib.redirect_stdout(io.StringIO()):  # messages d'index : inutiles ici
         oracle, alias = donnees.get_shared_index()
     find = lambda n: vo.lookup(oracle, alias, n)
-    nouvelles, erreurs = {}, 0
+    nouvelles: dict[str, dict[str, Any]] = {}
+    erreurs = 0
     for deck_file in sorted((config.ROOT / "decklist").glob("*.txt")):
         if deck_file.stem in decks:
             continue
