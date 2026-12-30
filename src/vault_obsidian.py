@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Génère / met à jour un vault Obsidian qui documente les decks.
 
 Pour chaque decklist : une note <vault>/Decks/<deck>.md avec

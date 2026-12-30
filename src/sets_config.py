@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """sets_config.py — gère les sets FAVORIS, DÉCONSEILLÉS (« interdits ») et BANNIS de l'homogénéisation.
 
 Fichier de configuration : <racine>/config/sets_config.json (créé au premier usage),

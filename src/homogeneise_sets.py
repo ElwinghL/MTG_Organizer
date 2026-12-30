@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Homogénéise les extensions (sets) d'une decklist Magic en utilisant le
 "Bulk Data" de Scryfall : un unique fichier JSONL compressé en gzip
