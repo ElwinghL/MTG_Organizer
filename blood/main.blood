@@ -41,6 +41,16 @@ enum Commande {
         /// Nom du commandant ; par défaut, celui des réglages importés
         @cli.Command(long: "commandant") commandant: Option<str>,
     },
+    /// Construit un deck de 100 cartes : la liste sur la sortie standard, le bilan sur la sortie d'erreur ; rien n'est enregistré
+    Generer {
+        @cli.Command(positional: true) base: str,
+        /// Nom du commandant ; deux partenaires : "A ; B"
+        @cli.Command(long: "commandant") commandant: str,
+        /// Buts, séparés par « ; » : "tribal ours ; style landfall" ; sans but, les cartes les plus jouées
+        @cli.Command(long: "but") buts: Option<str>,
+        /// Cartes à mettre à coup sûr, séparées par « ; »
+        @cli.Command(long: "carte") cartes: Option<str>,
+    },
     /// Écrit la liste avec une impression par carte et le moins d'éditions possible ; le bilan va sur la sortie d'erreur
     Impressions {
         @cli.Command(positional: true) base: str,
@@ -455,11 +465,7 @@ fn preparer_choix(liste: str, commandant: Option<str>) -> Option<Prepare>
         std.sys.Stdio.eprintln("Commandant inconnu : le donner avec --commandant, il fixe les couleurs permises.")
         return .None
     }
-    // colonne vide après la migration 3 : sans rang, les propositions seraient prises au hasard des noms
-    if !mtg.conseil.rangs_presents()? {
-        std.sys.Stdio.eprintln("Rangs EDHREC absents de la base : lancer « mtg telecharger ».")
-        return .None
-    }
+    if !rangs_presents()? { return .None }
     .Some(p)
 }
 
@@ -470,6 +476,36 @@ fn equilibre(liste: str, commandant: Option<str>) -> u8
     let k = mtg.choix.preferences(p.nom, p.r)?
     std.sys.Stdio.write_out(mtg.equilibre.equilibrer(p.c, p.d, mtg.base.sorts()?, k).texte())?
     0
+}
+
+priv fn separer(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in s.split(";") { if !n.trim().is_empty() { out.push(n.trim()) } }
+    out
+}
+
+fn generer(commandant: str, buts: str, imposees: str) -> u8
+    needs { std.sys.Stdio, sql.Db } fails { mtg.saisie.Refus, mtg.generation.Refus, std.sys.IoError, sql.Error } {
+    if !rangs_presents()? || !impressions_presentes()? { return 1 }
+    let r = mtg.reglages.Reglages { commandant: [], buts: [], options: [] }
+    let chefs: Vec<mtg.carte.Carte> = []
+    for n in separer(commandant) { let c = mtg.saisie.carte_connue(n)?; r.commandant.push(c.nom.clone()); chefs.push(c) }
+    for b in separer(buts) { let (sorte, nom) = couper(b); r.buts.push(mtg.saisie.but(sorte, nom)?) }
+    let voulues: Vec<mtg.carte.Carte> = []
+    for n in separer(imposees) { voulues.push(mtg.saisie.carte_connue(n)?) }
+    mtg.generation.verifier(chefs, voulues)?
+    // aucun deck de ce nom : seuls les choix communs à tous les decks comptent
+    let g = mtg.conseil.generer(chefs, voulues, r)?
+    std.sys.Stdio.write_out(g.liste)?
+    std.sys.Stdio.eprintln(g.bilan)
+    0
+}
+
+fn rangs_presents() -> bool needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
+    let la = mtg.conseil.rangs_presents()?
+    // colonne vide après la migration 3 : sans rang, les propositions seraient prises au hasard des noms
+    if !la { std.sys.Stdio.eprintln("Rangs EDHREC absents de la base : lancer « mtg telecharger ».") }
+    la
 }
 
 fn impressions_presentes() -> bool needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
@@ -631,7 +667,7 @@ fn web(base: str, listes: str, port: u16, pages: str) -> u8
 
 fn lancer(c: Commande) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.sys.Net, std.sys.Poll }
-    fails { http.RouteConflict, std.os.Errno, mtg.saisie.Refus, mtg.scryfall.Refus, mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    fails { http.RouteConflict, std.os.Errno, mtg.saisie.Refus, mtg.generation.Refus, mtg.scryfall.Refus, mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
     match c {
         .Telecharger { base } => {
             provide { sql.sqlite.Open(base, .{}) } {
@@ -701,6 +737,13 @@ fn lancer(c: Commande) -> u8
                 equilibre(liste, commandant)?
             }
         },
+        .Generer { base, commandant, buts, cartes } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                generer(commandant, buts ?? "", cartes ?? "")?
+            }
+        },
         .Impressions { base, liste, commandant } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
@@ -764,6 +807,10 @@ pub fn main() -> u8 fails { http.RouteConflict, std.os.Errno, std.json.Bad, std.
             }
             mtg.scryfall.Refus { raison } => {
                 std.sys.Stdio.eprintln("$raison Les cartes n'ont pas changé.")
+                1
+            }
+            mtg.generation.Refus { raison } => {
+                std.sys.Stdio.eprintln(raison)
                 1
             }
             mtg.sauvegarde.Refus { raison } | mtg.saisie.Refus { raison } => {

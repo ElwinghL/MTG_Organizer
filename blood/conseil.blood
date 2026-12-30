@@ -133,3 +133,45 @@ priv fn impressions(mut k: Conseils, c: mtg.catalogue.Catalogue, l: mtg.deck.Lis
         k.changements.push(Habit { avant: vignette(h.nom, edition, numero)?, apres: vignette(h.nom, h.edition, h.numero)?, raison })
     }
 }
+
+/// `liste` : au format Moxfield, avec une impression par carte.
+pub struct Genere { pub liste: str, pub bilan: str, pub c: mtg.catalogue.Catalogue, pub d: mtg.analyse.Deck }
+
+/// Échanges de terrains au plus : assez pour remplacer presque tous les terrains de base d'un deck à cinq couleurs.
+priv const ECHANGES: u64 = 30
+
+/// Deck complet : sorts, puis terrains améliorés, puis impressions. Les cartes ont passé `mtg.generation.verifier`.
+pub fn generer(chefs: Vec<mtg.carte.Carte>, voulues: Vec<mtg.carte.Carte>, r: mtg.reglages.Reglages) -> Genere
+    needs { sql.Db } fails { mtg.generation.Refus, sql.Error } {
+    let taille = 100 - chefs.len()
+    let p = mtg.choix.preferences("", r)?
+    let x = mtg.generation.choisir(chefs, voulues, mtg.base.sorts()?, p, taille)?
+    let (c, d) = charger(x.liste(chefs), r.commandant)?
+    let k = mtg.choix.contraintes("", r.options)?
+    // imposés pour ce deck : aucun échange ne les retire, même bannis d'habitude
+    for t in x.imposes { k.gardes.push(mtg.catalogue.cle(t)) }
+    let bannis: Vec<str> = []
+    for t in k.bannis { if !k.gardes.contains(t) { bannis.push(t.clone()) } }
+    k.bannis = bannis
+    let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, k, ECHANGES)
+    let l = mtg.chaine.echanger(c, x.liste(chefs), t.echanges)
+    let (cf, df) = charger(l, r.commandant)?
+    let h = habiller(cf, df, l)?
+    let b = mtg.analyse.analyser(cf, df, taille)
+    let e = mtg.equilibre.equilibrer(cf, df, [], p)
+    let bilan = "${std.text.join(r.commandant, " ; ")} : ${chefs.len()} commandant(s), ${x.sorts.len()} sorts, ${b.terrains} terrains, valeur de mana moyenne ${mtg.analyse.deux_decimales(b.moyenne())}\n${x.texte()}\n${e.texte()}\nCouleurs à temps (moyenne des sorts, terrains seuls) : ${(t.apres * 100.0).round().to_u64()} %\n"
+    for a in b.alertes { bilan.push("À vérifier : ${a.carte} ${a.raison}\n") }
+    if !b.game_changers.is_empty() { bilan.push("Game Changers imposés : ${std.text.join(b.game_changers, ", ")}\n") }
+    Genere { liste: h.liste(), bilan, c: cf, d: df }
+}
+
+priv fn charger(l: mtg.deck.Liste, commandants: Vec<str>) -> (mtg.catalogue.Catalogue, mtg.analyse.Deck)
+    needs { sql.Db } fails { mtg.generation.Refus, sql.Error } {
+    let noms: Vec<str> = []
+    for x in l.lignes { noms.push(x.nom.clone()) }
+    let c = mtg.base.charger(noms)?
+    let d = mtg.analyse.relier(c, l, commandants) catch {
+        mtg.analyse.Inconnues { noms: absentes } => fail mtg.generation.Refus { raison: "Cartes absentes de la base : ${std.text.join(absentes, ", ")}." }
+    }
+    (c, d)
+}

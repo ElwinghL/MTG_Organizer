@@ -1,0 +1,148 @@
+namespace mtg.generation
+
+fn carte(nom: str, types: str, identite: str, texte: str, mv: u64, rang: i64) -> mtg.carte.Carte {
+    let cout = if mv > 0 && !identite.is_empty() { "{${mv - 1}}{$identite}" } else { "{$mv}" }
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout, mv: mv.to_f64(), types: types.clone(), texte: texte.clone(), identite: identite.clone(),
+        produit: "", legale: true, game_changer: false, rang: .Some(rang), prix: .None, mots_cles: [],
+    }
+}
+
+fn base(nom: str, w: str) -> mtg.carte.Carte {
+    let c = carte(nom, "Basic Land — $nom", w, "({T}: Add {$w}.)", 0, 1)
+    c.produit = w.clone()
+    c.cout = ""
+    c
+}
+
+/// Une vingtaine de cartes par fonction, des ours, et des cartes que le deck n'a pas le droit de prendre.
+fn offre() -> Vec<mtg.carte.Carte> {
+    let out: Vec<mtg.carte.Carte> = [
+        carte("Chef", "Legendary Creature — Bear", "G", "", 3, 500), base("Forest", "G"), base("Island", "U"),
+        carte("Tour", "Land", "", "{T}: Add {C}.", 0, 5),
+    ]
+    for i in 0..60u64 {
+        let mv = 1 + i % 6
+        // des rangs égaux : seul le nom départage
+        let rang = (i / 2 + 10).to_i64()
+        out.push(carte("Roche $i", "Artifact", "", "{T}: Add {C}.", mv, rang))
+        out.push(carte("Pioche $i", "Sorcery", "G", "Draw two cards.", mv, rang))
+        out.push(carte("Coup $i", "Sorcery", "G", "Destroy target creature.", mv, rang))
+        out.push(carte("Ours $i", "Creature — Bear", "G", "", mv, rang + 5000))
+        out.push(carte("Autre $i", "Creature — Cat", "G", "", mv, rang))
+        out.push(carte("Bleue $i", "Creature — Bear", "U", "", mv, 1))
+    }
+    out.push(carte("Colère", "Sorcery", "G", "Destroy all creatures.", 4, 10))
+    let interdite = carte("Interdite", "Creature — Bear", "G", "", 2, 1)
+    interdite.legale = false
+    out.push(interdite)
+    let forte = carte("Forte", "Creature — Bear", "G", "", 2, 1)
+    forte.game_changer = true
+    out.push(forte)
+    out
+}
+
+fn prendre_dans(xs: Vec<mtg.carte.Carte>, nom: str) -> mtg.carte.Carte {
+    for x in xs { if x.nom == nom { return x.clone() } }
+    carte("", "", "", "", 0, 0)
+}
+
+fn ours() -> mtg.reglages.Reglages {
+    mtg.reglages.Reglages { commandant: ["Chef"], buts: [mtg.reglages.But { sorte: "tribal", nom: "Bear" }], options: [] }
+}
+
+fn generer(imposees: Vec<str>) -> mtg.conseil.Genere needs { sql.Db } fails { Refus, sql.Error } {
+    let tous = offre()
+    let voulues: Vec<mtg.carte.Carte> = []
+    for n in imposees { voulues.push(prendre_dans(tous, n)) }
+    mtg.conseil.generer([prendre_dans(tous, "Chef")], voulues, ours())?
+}
+
+test "cent cartes légales, dans les couleurs, avec les cartes imposées" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, offre())?
+        let g = generer(["Autre 59", "Forte", "Tour", "Autre 59"])?
+        let b = mtg.analyse.analyser(g.c, g.d, 99)
+        assert b.alertes.is_empty() && b.taille == 99 && b.game_changers == ["Forte"]
+        assert b.terrains >= 33 && b.terrains <= 42
+        for n in ["Autre 59", "Forte", "Tour"] { assert g.liste.contains("1 $n\n") }
+        assert g.liste.starts_with("1 Chef\n") && !g.liste.contains("Island") && g.bilan.contains("Game Changers imposés : Forte")
+        // fonctions à leur minimum, sans dépasser le maximum, et le reste pour les ours
+        let e = mtg.equilibre.equilibrer(g.c, g.d, [], mtg.equilibre.Preferences { bannies: [], coeur: [], types: [], themes: mtg.theme.du_deck(ours()) })
+        for k in 0..mtg.fonction.NOMBRE { assert e.etats[k].n >= e.etats[k].min && e.etats[k].n <= e.etats[k].max }
+        assert e.themes[0].1 >= 30
+    }
+}
+
+test "même deck sur deux bases chargées séparément, même après une sauvegarde" {
+    let premier = ""
+    let sauvegarde = ""
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, offre())?
+        let _ = sql.exec("INSERT INTO choix VALUES('', 'suggestion_bannie', 'ours 0'), ('', 'suggestion_bannie', 'roche 1')", [])?
+        mtg.base.ajouter_maison(carte("Zèbre", "Creature — Bear", "G", "", 2, 1))?
+        mtg.base.ajouter_maison(carte("Abeille", "Creature — Bear", "G", "", 2, 1))?
+        premier = generer(["Colère"])?.liste
+        assert !premier.contains("1 Ours 0\n") && !premier.contains("1 Roche 1\n")
+        sauvegarde = mtg.sauvegarde.exporter()?
+    }
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        // le fichier de Scryfall n'a pas d'ordre garanti
+        let envers: Vec<mtg.carte.Carte> = []
+        let tous = offre()
+        for i in 0..tous.len() { envers.push(tous[tous.len() - 1 - i].clone()) }
+        mtg.base.remplacer(.Scryfall, envers)?
+        let _ = mtg.sauvegarde.restaurer(sauvegarde)?
+        assert generer(["Colère"])?.liste == premier
+    }
+}
+
+fn refus(chefs: Vec<mtg.carte.Carte>, imposees: Vec<mtg.carte.Carte>) -> str {
+    try { verifier(chefs, imposees)?; "" } catch { Refus { raison } => raison.clone() }
+}
+
+test "refuse ce que les règles refusent" {
+    let xs = offre()
+    let chef = prendre_dans(xs, "Chef")
+    assert refus([chef.clone()], [prendre_dans(xs, "Ours 1")]).is_empty()
+    assert refus([], []).contains("Il faut un commandant")
+    assert refus([prendre_dans(xs, "Ours 1")], []).contains("ne peut pas être un commandant")
+    assert refus([chef.clone()], [prendre_dans(xs, "Interdite")]).contains("interdite")
+    assert refus([chef.clone()], [prendre_dans(xs, "Bleue 1")]).contains("hors des couleurs")
+    paires()
+}
+
+fn legende(nom: str, texte: str) -> mtg.carte.Carte { carte(nom, "Legendary Creature — Elf", "G", texte, 3, 1) }
+
+fn paires() needs { std.r#test.Asserts } {
+    let seul = legende("Seul", "")
+    let a = legende("A", "Vigilance\nPartner (You can have two commanders if both have partner.)")
+    let b = legende("B", "Partner")
+    let c = legende("C", "Partner with D (When this creature enters...)")
+    let d = legende("D", "Partner with C (When this creature enters...)")
+    let ami = legende("Ami", "Friends forever (You can have two commanders if both have friends forever.)")
+    let choix = legende("Héros", "Choose a Background (You can have a Background as a second commander.)")
+    let passe = carte("Passé", "Legendary Enchantment — Background", "G", "", 2, 1)
+    let rose = legende("Rose", "Doctor's companion (You can have two commanders if the other is the Doctor.)")
+    let docteur = carte("Docteur", "Legendary Creature — Time Lord Doctor", "U", "", 4, 1)
+    for (x, y) in [(a.clone(), b.clone()), (c.clone(), d), (choix, passe.clone()), (docteur, rose)] { assert refus([x.clone(), y.clone()], []).is_empty() }
+    for (x, y) in [(a.clone(), seul), (a.clone(), c), (a, ami), (b, passe.clone())] { assert refus([x.clone(), y.clone()], []).contains("ensemble") }
+    assert refus([passe], []).contains("ne peut pas être")
+}
+
+test "terrains de base répartis selon les coûts" {
+    assert repartir([0, 0, 0, 0, 5], "G", 7) == [("Forest", 7)]
+    assert repartir([1, 0, 0, 0, 1], "WG", 5) == [("Plains", 3), ("Forest", 2)]
+    assert repartir([0, 9, 0, 0, 0], "WU", 10) == [("Plains", 1), ("Island", 9)]
+    assert repartir([0; 5], "", 3) == [("Wastes", 3)]
+}
+
+test "trop peu de cartes : le programme le dit" {
+    let p = mtg.equilibre.Preferences { bannies: [], coeur: [], types: [], themes: [] }
+    let xs = offre()
+    let r = try { let _ = choisir([prendre_dans(xs, "Chef")], [], [prendre_dans(xs, "Ours 1")], p, 99)?; "" } catch { Refus { raison } => raison.clone() }
+    assert r.contains("Pas assez de cartes possibles : 1 sorts")
+}

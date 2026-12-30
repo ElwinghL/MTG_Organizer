@@ -3,6 +3,9 @@ namespace mtg.equilibre
 
 /// Minimum et maximum pour 99 cartes, puis tour où il en faut une en main.
 priv const BORNES: [(f64, f64, u64); 4] = [(10.0, 12.0, 2), (10.0, 12.0, 4), (5.0, 8.0, 4), (1.0, 3.0, 6)]
+/// Minimum et maximum d'une fonction dans un deck de 100 cartes.
+pub fn bornes(k: u64) -> (u64, u64) { (BORNES[k].0.to_u64(), BORNES[k].1.to_u64()) }
+
 /// Propositions en plus du manque, pour laisser le choix.
 priv const CHOIX_EN_PLUS: u64 = 2
 /// Rang EDHREC divisé d'autant pour un type favorisé, ou par fonction manquante en plus. Estimation à mesurer.

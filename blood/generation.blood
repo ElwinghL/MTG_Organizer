@@ -1,0 +1,279 @@
+/// Deck construit à partir d'un commandant, de buts et de cartes imposées. Aucun tirage : mêmes entrées, même deck.
+namespace mtg.generation
+
+@derive(Show)
+pub struct Refus { pub raison: str }
+
+/// Un sort choisi. `motif` : fonction manquante, thème servi, ou l'un des deux motifs ci-dessous.
+@derive(Eq, Show)
+pub struct Pris { pub nom: str, pub motif: str }
+
+pub const IMPOSEE: str = "Imposées"
+pub const JOUEE: str = "Très jouées dans ces couleurs"
+
+/// `imposes` : terrains voulus par l'utilisateur ; `bases` : terrains de base et leur nombre.
+pub struct Choix { pub sorts: Vec<Pris>, pub imposes: Vec<str>, pub bases: Vec<(str, u64)> }
+
+/// Sorts au plus par valeur de mana, 7 et plus ensemble : à peu près le plus haut de 7 decks réels.
+priv const COURBE: [u64; 8] = [2, 11, 18, 19, 16, 11, 5, 4]
+/// Chance moyenne voulue d'avoir ses terrains au tour du sort. Mesuré le 2026-12-30 : 7 decks réels vont de 0,73 à 0,87
+/// (37 à 42 terrains) ; 0,78 leur donnerait de 35 à 40 terrains.
+priv const TERRAINS_A_TEMPS: f64 = 0.78
+/// Au-delà, on n'attend plus un terrain par tour.
+priv const TERRAINS_MAX: u64 = 5
+/// Part d'un deck tribal pour les cartes « type de créature au choix », comparée à celle d'un but.
+priv const PART_AU_CHOIX: f64 = 0.25
+/// Rang EDHREC divisé d'autant par fonction manquante ou thème en plus. Estimation à mesurer.
+priv const FAVEUR: f64 = 2.0
+priv const BASES: [str; 5] = ["Plains", "Island", "Swamp", "Mountain", "Forest"]
+
+struct Candidate { nom: str, cle: str, rang: f64, tranche: u64, fonctions: [bool; 4], themes: Vec<str> }
+
+struct Etat { compte: [u64; 4], courbe: [u64; 8], servis: Map<str, u64>, dans: Map<str, bool>, valeurs: Vec<u64> }
+
+/// Ligne qui permet un second commandant : « Partner », « Partner with X », « Friends forever »... ; vide sinon.
+priv fn alliance(c: mtg.carte.Carte) -> str {
+    for l in c.texte.lines() {
+        let bouts = l.split(" (")
+        let t = bouts[0].trim().clone()
+        if t == "Partner" || t.starts_with("Partner—") || t.starts_with("Partner with ") || t == "Friends forever" { return t }
+    }
+    ""
+}
+
+priv fn s_allient(a: mtg.carte.Carte, b: mtg.carte.Carte) -> bool {
+    let x = alliance(a)
+    if x.starts_with("Partner with ") { return x == "Partner with ${b.nom}" }
+    (!x.is_empty() && x == alliance(b)) || (a.texte.contains("Choose a Background") && b.types.contains("Background"))
+        || (a.texte.contains("Doctor's companion") && b.types.contains("Time Lord Doctor"))
+}
+
+/// Refuse un commandant ou une carte que les règles n'acceptent pas.
+pub fn verifier(commandants: Vec<mtg.carte.Carte>, imposees: Vec<mtg.carte.Carte>) fails { Refus } {
+    if commandants.is_empty() || commandants.len() > 2 { fail Refus { raison: "Il faut un commandant, ou deux qui vont ensemble." } }
+    let identite = ""
+    for c in commandants {
+        identite.push(c.identite)
+        let faces = c.types.split(" // ")
+        let t: view str = faces[0]
+        let peut = (t.contains("Legendary") && mtg.terrain.contient(t, ["Creature", "Vehicle", "Spacecraft"]))
+            || c.texte.contains("can be your commander") || (commandants.len() == 2 && t.contains("Background"))
+        if !peut { fail Refus { raison: "${c.nom} ne peut pas être un commandant." } }
+        if !c.legale { fail Refus { raison: "${c.nom} est interdite en Commander." } }
+    }
+    if commandants.len() == 2 && !s_allient(commandants[0], commandants[1]) && !s_allient(commandants[1], commandants[0]) {
+        fail Refus { raison: "${commandants[0].nom} et ${commandants[1].nom} ne peuvent pas commander ensemble." }
+    }
+    for c in imposees {
+        if !c.legale { fail Refus { raison: "${c.nom} est interdite en Commander." } }
+        if hors(c.identite, identite) { fail Refus { raison: "${c.nom} est hors des couleurs du commandant." } }
+    }
+}
+
+priv fn hors(carte: str, identite: str) -> bool {
+    for w in mtg.analyse.COULEURS { if carte.contains(w) && !identite.contains(w) { return true } }
+    false
+}
+
+/// Choisit les sorts et compte les terrains. `taille` : cartes sans les commandants. Les entrées ont passé `verifier`.
+pub fn choisir(
+    commandants: Vec<mtg.carte.Carte>, imposees: Vec<mtg.carte.Carte>, offre: Vec<mtg.carte.Carte>, p: mtg.equilibre.Preferences,
+    taille: u64,
+) -> Choix fails { Refus } {
+    let out = Choix { sorts: [], imposes: [], bases: [] }
+    let e = Etat { compte: [0; 4], courbe: [0; 8], servis: Map.new(), dans: Map.new(), valeurs: [] }
+    let identite = ""
+    let symboles: [u64; 5] = [0; 5]
+    for c in commandants {
+        identite.push(c.identite)
+        e.dans.insert(mtg.catalogue.cle(c.nom), true)
+        let f = mtg.fonction.lire(c)
+        for k in 0..mtg.fonction.NOMBRE { if f[k] { e.compte[k] += 1 } }
+        for w in 0..5u64 { symboles[w] += mtg.carte.symboles(c.cout, mtg.analyse.COULEURS[w]) }
+    }
+    let couts: Map<str, str> = Map.new()
+    for c in imposees {
+        let cle = mtg.catalogue.cle(c.nom)
+        if e.dans.contains(cle) { continue }
+        if c.est_terrain() { e.dans.insert(cle, true); out.imposes.push(c.nom.clone()); continue }
+        couts.insert(c.nom.clone(), c.cout.clone())
+        prendre(mut e, mut out, candidate(c, p.themes), IMPOSEE)
+    }
+    let libres: Vec<Candidate> = []
+    for c in offre {
+        if !c.legale || c.game_changer || c.est_terrain() || c.rang is .None || hors(c.identite, identite) { continue }
+        let cle = mtg.catalogue.cle(c.nom)
+        if e.dans.contains(cle) || p.bannies.contains(cle) { continue }
+        couts.insert(c.nom.clone(), c.cout.clone())
+        libres.push(candidate(c, p.themes))
+    }
+    // le nom départage : l'ordre des cartes dans la base ne change rien
+    libres.sort_by { a, b => if a.rang < b.rang { .Less } else if a.rang > b.rang { .Greater } else { a.nom.cmp(b.nom) } }
+    let chances = tables(taille)
+    while out.sorts.len() + std.num.max(terrains(chances, e.valeurs), out.imposes.len()) < taille {
+        let .Some((i, motif)) = suivante(e, libres, p) else {
+            fail Refus { raison: "Pas assez de cartes possibles : ${out.sorts.len()} sorts trouvés." }
+        }
+        prendre(mut e, mut out, libres[i], motif)
+    }
+    if out.sorts.len() + out.imposes.len() > taille { fail Refus { raison: "Trop de cartes imposées : ${out.sorts.len() + out.imposes.len()} pour $taille places." } }
+    for s in out.sorts {
+        for w in 0..5u64 { symboles[w] += mtg.carte.symboles(couts.lookup(s.nom) ?? "", mtg.analyse.COULEURS[w]) }
+    }
+    out.bases = repartir(symboles, identite, taille - out.sorts.len() - out.imposes.len())
+    out
+}
+
+priv fn candidate(c: mtg.carte.Carte, themes: Vec<mtg.theme.Theme>) -> Candidate {
+    Candidate {
+        nom: c.nom.clone(), cle: mtg.catalogue.cle(c.nom), rang: (c.rang ?? std.i64.MAX).to_f64(), tranche: std.num.min(c.mv.to_u64(), 7),
+        fonctions: mtg.fonction.lire(c), themes: mtg.theme.servis(c, themes),
+    }
+}
+
+priv fn prendre(mut e: Etat, mut out: Choix, x: Candidate, motif: str) {
+    e.dans.insert(x.cle.clone(), true)
+    for k in 0..mtg.fonction.NOMBRE { if x.fonctions[k] { e.compte[k] += 1 } }
+    e.courbe[x.tranche] += 1
+    e.valeurs.push(x.tranche)
+    for t in x.themes { e.servis.insert(t.clone(), (e.servis.lookup(t) ?? 0) + 1) }
+    out.sorts.push(Pris { nom: x.nom.clone(), motif: motif.clone() })
+}
+
+/// Prochaine carte et son motif : une fonction sous son minimum, puis le thème le moins servi, puis les plus jouées.
+priv fn suivante(e: Etat, libres: Vec<Candidate>, p: mtg.equilibre.Preferences) -> Option<(u64, str)> {
+    // courbe pleine partout où il reste des cartes : mieux vaut la dépasser que manquer de cartes
+    for stricte in [true, false] {
+        let manque: [bool; 4] = [false; 4]
+        let plein: [bool; 4] = [false; 4]
+        for k in 0..mtg.fonction.NOMBRE {
+            let (min, max) = mtg.equilibre.bornes(k)
+            manque[k] = e.compte[k] < min
+            plein[k] = e.compte[k] >= max
+        }
+        let possibles: Vec<u64> = []
+        for i in 0..libres.len() {
+            let x: view Candidate = libres[i]
+            if e.dans.contains(x.cle) || (stricte && e.courbe[x.tranche] >= COURBE[x.tranche]) { continue }
+            let trop = false
+            for k in 0..mtg.fonction.NOMBRE { if x.fonctions[k] && plein[k] { trop = true } }
+            if !trop { possibles.push(i) }
+        }
+        if utile(possibles, libres, manque) is .Some(i) {
+            for k in 0..mtg.fonction.NOMBRE { if manque[k] && libres[i].fonctions[k] { return .Some((i, mtg.fonction.NOMS[k].clone())) } }
+        }
+        if du_theme(e, possibles, libres, p) is .Some(x) { return .Some(x) }
+        if !possibles.is_empty() { return .Some((possibles[0], JOUEE.clone())) }
+    }
+    .None
+}
+
+/// Carte qui comble le mieux ce qui manque ; une carte du thème passe avant une autre à peine plus jouée.
+priv fn utile(possibles: Vec<u64>, libres: Vec<Candidate>, manque: [bool; 4]) -> Option<u64> {
+    let mieux: Option<u64> = .None
+    let note = 0.0
+    for i in possibles {
+        let x: view Candidate = libres[i]
+        let n: u64 = 0
+        for k in 0..mtg.fonction.NOMBRE { if x.fonctions[k] && manque[k] { n += 1 } }
+        if n == 0 { continue }
+        let ici = x.rang
+        for _ in 1..n + x.themes.len() { ici = ici / FAVEUR }
+        if mieux is .None || ici < note { mieux = .Some(i); note = ici }
+    }
+    mieux
+}
+
+/// Le but le moins servi reçoit la carte la plus jouée qui le sert ; en servir deux aide.
+priv fn du_theme(e: Etat, possibles: Vec<u64>, libres: Vec<Candidate>, p: mtg.equilibre.Preferences) -> Option<(u64, str)> {
+    let ordre: Vec<(f64, str)> = []
+    for t in p.themes {
+        let part = if t.nom == mtg.theme.AU_CHOIX { PART_AU_CHOIX } else { 1.0 }
+        ordre.push(((e.servis.lookup(t.nom) ?? 0).to_f64() / part, t.nom.clone()))
+    }
+    ordre.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.cmp(b.1) } }
+    for (_, nom) in ordre {
+        let mieux: Option<u64> = .None
+        let note = 0.0
+        for i in possibles {
+            let x: view Candidate = libres[i]
+            if !x.themes.contains(nom) { continue }
+            let ici = x.rang
+            for _ in 1..x.themes.len() { ici = ici / FAVEUR }
+            if mieux is .None || ici < note { mieux = .Some(i); note = ici }
+        }
+        if mieux is .Some(i) { return .Some((i, nom.clone())) }
+    }
+    .None
+}
+
+/// `[v][n]` : chance d'avoir les terrains d'un sort de valeur `v` à son tour, avec `n` terrains.
+priv fn tables(taille: u64) -> Vec<Vec<f64>> {
+    let out: Vec<Vec<f64>> = []
+    for v in 0..8u64 {
+        let t: Vec<f64> = []
+        let tour = std.num.max(v, 1)
+        for n in 0..=taille { t.push(mtg.analyse.au_moins(taille, n, 7 + tour, std.num.clamp(v, 1, TERRAINS_MAX))) }
+        out.push(t)
+    }
+    out
+}
+
+/// Plus petit nombre de terrains qui donne assez souvent les terrains à temps.
+priv fn terrains(chances: Vec<Vec<f64>>, valeurs: Vec<u64>) -> u64 {
+    if valeurs.is_empty() { return 0 }
+    for n in 0..chances[0].len() {
+        let total = 0.0
+        for v in valeurs { total += chances[v][n] }
+        if total >= TERRAINS_A_TEMPS * valeurs.len().to_f64() { return n }
+    }
+    chances[0].len() - 1
+}
+
+/// Terrains de base selon les symboles des coûts ; les restes vont aux plus grandes fractions, puis dans l'ordre WUBRG.
+priv fn repartir(symboles: [u64; 5], identite: str, n: u64) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    if identite.is_empty() { if n > 0 { out.push(("Wastes", n)) }; return out }
+    let poids: [u64; 5] = [0; 5]
+    let total: u64 = 0
+    // une couleur du commandant garde toujours au moins un terrain
+    for w in 0..5u64 { if identite.contains(mtg.analyse.COULEURS[w]) { poids[w] = std.num.max(symboles[w], 1); total += poids[w] } }
+    let parts: [u64; 5] = [0; 5]
+    let restes: Vec<(u64, u64)> = []
+    let faits: u64 = 0
+    for w in 0..5u64 {
+        parts[w] = n * poids[w] / total
+        faits += parts[w]
+        if poids[w] > 0 { restes.push((n * poids[w] % total, w)) }
+    }
+    restes.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
+    for i in 0..n - faits { parts[restes[i].1] += 1 }
+    for w in 0..5u64 { if parts[w] > 0 { out.push((BASES[w].clone(), parts[w])) } }
+    out
+}
+
+/// Liste sans impressions, commandants en tête.
+pub fn Choix.liste(x: Choix, commandants: Vec<mtg.carte.Carte>) -> mtg.deck.Liste {
+    let l = mtg.deck.Liste { lignes: [], ignorees: [] }
+    for c in commandants { l.lignes.push(ligne(c.nom, 1)) }
+    for s in x.sorts { l.lignes.push(ligne(s.nom, 1)) }
+    for t in x.imposes { l.lignes.push(ligne(t, 1)) }
+    for (t, n) in x.bases { l.lignes.push(ligne(t, n)) }
+    l
+}
+
+priv fn ligne(nom: str, qte: u64) -> mtg.deck.Ligne { mtg.deck.Ligne { qte, nom: nom.clone(), edition: "", numero: "" } }
+
+/// Sorts par motif, dans l'ordre où ils ont été choisis.
+pub fn Choix.texte(x: Choix) -> str {
+    let motifs: Vec<str> = []
+    for s in x.sorts { if !motifs.contains(s.motif) { motifs.push(s.motif.clone()) } }
+    let out = ""
+    for m in motifs {
+        let noms: Vec<str> = []
+        for s in x.sorts { if s.motif == m { noms.push(s.nom.clone()) } }
+        out.push("  $m (${noms.len()}) : ${std.text.join(noms, " ; ")}\n")
+    }
+    if !x.imposes.is_empty() { out.push("  Terrains imposés (${x.imposes.len()}) : ${std.text.join(x.imposes, " ; ")}\n") }
+    out
+}

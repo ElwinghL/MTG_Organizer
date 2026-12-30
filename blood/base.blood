@@ -188,14 +188,14 @@ priv fn Ligne.carte(l: Ligne) -> mtg.carte.Carte {
 /// Tous les terrains de la base.
 pub fn terrains() -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error } {
     let out: Vec<mtg.carte.Carte> = []
-    for l in sql"SELECT * FROM cartes WHERE types LIKE '%Land%'".query_as<Ligne>()? { out.push(l.carte()) }
+    for l in sql"SELECT * FROM cartes WHERE types LIKE '%Land%' ORDER BY nom, id".query_as<Ligne>()? { out.push(l.carte()) }
     out
 }
 
 /// Sorts proposables, légaux et classés par EDHREC.
 pub fn sorts() -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error } {
     let out: Vec<mtg.carte.Carte> = []
-    for l in sql"SELECT * FROM cartes WHERE legale AND NOT game_changer AND rang IS NOT NULL".query_as<Ligne>()? { out.push(l.carte()) }
+    for l in sql"SELECT * FROM cartes WHERE legale AND NOT game_changer AND rang IS NOT NULL ORDER BY nom, id".query_as<Ligne>()? { out.push(l.carte()) }
     out
 }
 
