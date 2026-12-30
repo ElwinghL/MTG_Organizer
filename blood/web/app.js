@@ -171,6 +171,11 @@ function listeChoix(choix, deck) {
 const but = (texte) => { const [sorte, nom] = couper(texte); return { But: { sorte, nom } }; };
 const option = (texte) => { const [nom, valeur] = couper(texte); return { Option: { nom, valeur } }; };
 
+const ADRESSES = { moxfield: "Moxfield", dos: "Dos de carte", playmat: "Playmat" };
+const adresser = (deck, identite, sorte, url) => modifier("Adresser", { adresse: { deck, identite, sorte, url } });
+/** Même ordre des couleurs que dans la base. */
+const identite = (lettres) => (/^c$/i.test(lettres) ? "C" : [..."WUBRG"].filter((x) => lettres.toUpperCase().includes(x)).join(""));
+
 function reglages(d, zone) {
   const regler = (reglage, retirer = false) => modifier("Regler", { deck: d.nom, nouveau: false, retirer, reglages: [reglage] });
   const retrait = (reglage) => () => regler(reglage, true);
@@ -178,15 +183,20 @@ function reglages(d, zone) {
     ...rubrique("Buts", d.buts.map((b) => etiquette(b, retrait(but(b)), "span"))),
     ...rubrique("Options", d.options.map((o) => etiquette(o, retrait(option(o)), "span"))),
     ...rubrique("Minimums de terrains", d.planchers.map((p) => etiquette(`${p.terrain} ${p.minimum}`, retrait({ Plancher: p }), "span"))),
+    ...rubrique("Adresses", d.adresses.map((a) => a.deck
+      ? etiquette(`${ADRESSES[a.sorte]} : ${a.url}`, () => adresser(d.nom, "", a.sorte, ""), "span")
+      : el("span", `${ADRESSES[a.sorte]}, selon les couleurs (${a.identite}) : ${a.url}`))),
     ...listeChoix(d.choix, d.nom),
   );
+  choisirDans(zone.querySelector(".adresse [name=sorte]"), ADRESSES);
+  brancher(zone.querySelector(".adresse"), "submit", (v) => adresser(d.nom, "", v.sorte, v.url.trim()));
   zone.querySelector("[name=noms]").value = d.commandants.join(" ; ");
   brancher(zone.querySelector(".commandants"), "submit", (v) => regler({ Commandants: { noms: v.noms.split(";").map((n) => n.trim()).filter(Boolean) } }));
   brancher(zone.querySelector(".but"), "submit", (v) => regler({ But: { sorte: v.sorte, nom: v.nom.trim() } }));
   brancher(zone.querySelector(".option"), "submit", (v) => regler(option(v.option)));
   brancher(zone.querySelector(".supprimer"), "click", async () => {
     const suite = d.liste ? "Sa liste .txt reste dans son dossier : le deck s'affichera encore, sans réglages." : "Il n'a pas de liste : il disparaîtra de la page.";
-    if (!confirm(`Supprimer les données du deck ${lisible(d.nom)} ? Commandant, buts, options, choix, minimums, commentaires et présentation seront retirés. Une sauvegarde est faite avant. ${suite}`)) return;
+    if (!confirm(`Supprimer les données du deck ${lisible(d.nom)} ? Commandant, buts, options, choix, minimums, commentaires, présentation et adresses seront retirés. Une sauvegarde est faite avant. ${suite}`)) return;
     await modifier("SupprimerDeck", { deck: d.nom });
     if (!d.liste) location.hash = "";
   });
@@ -258,6 +268,9 @@ function commun(k) {
     const suite = m.decks.length ? ` Elle est encore citée par : ${m.decks.map(lisible).join(", ")}. Elle y deviendra une carte inconnue.` : "";
     if (confirm(`Retirer la carte maison ${m.nom} ?${suite}`)) await modifier("RetirerCarte", { nom: m.nom });
   })));
+  a.querySelector(".adresses ul").append(...k.adresses.map((x) => etiquette(`${x.identite}, ${ADRESSES[x.sorte]} : ${x.url}`, () => adresser("", x.identite, x.sorte, ""))));
+  choisirDans(a.querySelector(".adresses [name=sorte]"), { dos: ADRESSES.dos, playmat: ADRESSES.playmat });
+  brancher(a.querySelector(".adresses form"), "submit", (v) => adresser("", identite(v.identite), v.sorte, v.url.trim()));
   brancher(a.querySelector(".maison form"), "submit", (v) => modifier("AjouterCarte", { texte: v.texte }));
   return a;
 }
@@ -382,10 +395,13 @@ function deck(d, vue) {
   const a = copie("modele-deck");
   a.querySelector(".nom").textContent = lisible(d.nom);
   a.querySelector(".resume").textContent = d.liste ? `${d.total} cartes, commandant compris` : "Aucune liste";
+  const lien = d.adresses.find((x) => x.sorte === "moxfield");
+  a.querySelector(".moxfield").hidden = !lien;
+  if (lien) a.querySelector(".moxfield a").href = lien.url;
   for (const [v, suite] of [["cartes", ""], ["propositions", "/propositions"]]) {
-    const lien = a.querySelector(`.vue-${v}`);
-    lien.href = `#${encodeURIComponent(d.nom)}${suite}`;
-    if (v === vue) lien.setAttribute("aria-current", "page");
+    const vers = a.querySelector(`.vue-${v}`);
+    vers.href = `#${encodeURIComponent(d.nom)}${suite}`;
+    if (v === vue) vers.setAttribute("aria-current", "page");
   }
   return a;
 }

@@ -142,7 +142,7 @@ fn envoyer(corps: str, origine: str, jeton: str) -> http.TestRes needs { http.Ap
 }
 
 /// Une demande par action, dans un ordre où chacune change quelque chose.
-const DEMANDES: [str; 19] = [
+const DEMANDES: [str; 21] = [
     r#"{"Commenter":{"deck":"Été","carte":"Ours","texte":"à tester"}}"#,
     r#"{"RetirerCommentaire":{"deck":"Été","carte":"Barrow-Downs","texte":"garder"}}"#,
     r#"{"Choisir":{"sorte":"coeur","carte":"Ours","deck":"Été","retirer":false}}"#,
@@ -161,6 +161,8 @@ const DEMANDES: [str; 19] = [
     r#"{"Styliser":{"style":{"famille":"terrains","edition":"LTC","critere":"cadre","valeur":"*","niveau":"second"}}}"#,
     r#"{"Styliser":{"style":{"famille":"terrains","edition":"","critere":"favoris_acceptent_tout","valeur":"","niveau":"non"}}}"#,
     r#"{"Styliser":{"style":{"famille":"terrains","edition":"","critere":"numerique","valeur":"oui","niveau":""}}}"#,
+    r#"{"Adresser":{"adresse":{"deck":"Été","identite":"","sorte":"moxfield","url":"https://moxfield.com/decks/a"}}}"#,
+    r#"{"Adresser":{"adresse":{"deck":"Été","identite":"","sorte":"moxfield","url":""}}}"#,
     r#"{"SupprimerDeck":{"deck":"Neuf"}}"#,
 ]
 

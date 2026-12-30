@@ -17,6 +17,7 @@ fn remplir() needs { sql.Db } fails { sql.Error } {
     let _ = sql"INSERT INTO presentations VALUES('d', ${"## Plan\r\n\nsuite"})".exec()?
     let _ = sql"INSERT INTO cartes(id, nom, cout, mv, types, texte, identite, produit, legale, game_changer, maison, rang) VALUES(-1, 'Chat Pelle', '{R}', 2.5, 'Creature', 'a', 'R', '', 1, 0, 1, NULL)".exec()?
     let _ = sql.exec("INSERT INTO noms VALUES('chat pelle', -1)", [])?
+    let _ = sql.exec("INSERT INTO adresses VALUES('d', '', 'dos', 'https://exemple.org/a.png')", [])?
 }
 
 /// Raison du refus, vide si la restauration passe ; annule tout dans les deux cas, comme `mtg restaurer` en cas d'erreur.
@@ -37,7 +38,7 @@ test "aller-retour : tout revient, à côté des cartes de Scryfall" {
         mtg.base.migrer()?
         let _ = sql.exec("INSERT INTO cartes(id, nom, cout, mv, types, texte, identite, produit, legale, game_changer) VALUES(4, 'Chat Pelle', '', 0, '', '', '', '', 1, 0)", [])?
         let _ = sql.exec("INSERT INTO noms VALUES('chat pelle', 4)", [])?
-        assert restaurer(avant)? == 15
+        assert restaurer(avant)? == 16
         assert exporter()? == avant
         assert refuse(avant)?.contains("base neuve")
     }
@@ -47,6 +48,21 @@ test "aller-retour : tout revient, à côté des cartes de Scryfall" {
 struct Nom { nom: str }
 @derive(sql.Row)
 struct Colonne { name: str }
+
+test "une sauvegarde au premier format est encore lue" {
+    let avant = ""
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { remplir()?; avant = exporter()? }
+    let coupe = avant.find("{\"table\":\"adresses\"")?
+    let debut = avant[0..coupe].clone()
+    let ancienne = debut.replace("mtg-blood 2", "mtg-blood 1")
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        // la même, annoncée au format actuel, est une sauvegarde coupée
+        assert !refuse(debut)?.is_empty()
+        assert restaurer(ancienne)? == 15
+        assert exporter()?.starts_with(debut)
+    }
+}
 
 /// Une migration qui ajoute une table ou une colonne doit choisir : sauvegardée, ou retéléchargée.
 test "aucune table ni colonne oubliée" {
@@ -72,10 +88,12 @@ test "fichier étranger, coupé ou trafiqué : refus" {
         let vide = exporter()?
         assert refuse(bon)?.is_empty()
         assert refuse("autre chose")?.contains("pas une sauvegarde")
-        assert refuse(bon[0..bon.len() / 2].clone())?.contains("coupée")
+        assert refuse(bon[0..bon.find("chat pelle")?].clone())?.contains("coupée")
         assert refuse(bon.replace("\"table\":\"choix\"", "\"table\":\"impressions\""))?.contains("inattendu")
         assert refuse(bon.replace("\"colonnes\":\"nom\"", "\"colonnes\":\"nom) SELECT 1;--\""))?.contains("inattendu")
         assert refuse("${bon}[1]\n")?.contains("en trop")
+        // la page en ferait un lien
+        assert try { let _ = refuse(bon.replace("https://exemple.org/a.png", "javascript:alert(1)"))?; false } catch { sql.Error.Constraint => true, _ => ? }
         // rien ne reste des essais coupés en route
         assert exporter()? == vide
     }

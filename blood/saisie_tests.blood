@@ -19,7 +19,7 @@ fn donnees() -> Importation {
     decks.insert("Neuf", mtg.reglages.Reglages { commandant: [], buts: [], options: [] })
     Importation {
         gouts: mtg.gout.Gouts.new(), jetons: Map.new(), choix, commentaires: Map.new(), presentations: Map.new(),
-        cartes: [], decks,
+        cartes: [], decks, adresses: [],
     }
 }
 
@@ -271,6 +271,7 @@ test "supprimer un deck : rien n'en reste, les autres decks et la sauvegarde son
             let _ = sql"INSERT INTO planchers VALUES($d, 'forest', 3)".exec()?
             let _ = sql"INSERT INTO commentaires VALUES($d, 'Forest', 0, 'garder')".exec()?
             let _ = sql"INSERT INTO presentations VALUES($d, 'plan')".exec()?
+            let _ = sql"INSERT INTO adresses VALUES($d, '', 'dos', 'https://exemple.org/a.png')".exec()?
         }
         let _ = sql.exec("INSERT INTO choix VALUES('', 'coeur', 'forest')", [])?
         // toute table qui a une colonne `deck`, même ajoutée après ce test
@@ -294,5 +295,41 @@ test "supprimer un deck : rien n'en reste, les autres decks et la sauvegarde son
         let texte = std.sys.Fs.read_text(std.path.join("/b.db.sauvegardes", derniere))?
         ok(.Restaurer { texte, remplacer: true })?
         assert mtg.sauvegarde.exporter()? == avant
+    }
+}
+
+fn adresser(deck: str, identite: str, sorte: str, url: str) -> Action {
+    .Adresser { adresse: mtg.adresse.Adresse { deck: deck.clone(), identite: identite.clone(), sorte: sorte.clone(), url: url.clone() } }
+}
+
+test "adresses : le deck l'emporte sur l'identité, une mauvaise est refusée" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        ok(adresser("", "WG", "dos", "https://exemple.org/wg.png"))?
+        ok(adresser("D", "", "moxfield", "https://moxfield.com/decks/a-B_9"))?
+        // Scryfall donne les couleurs par ordre alphabétique
+        let l = mtg.adresse.du_deck("D", .Some("GW"))?
+        assert l.len() == 2 && l[0].sorte == "moxfield" && l[1].identite == "WG"
+        ok(adresser("D", "", "dos", "https://exemple.org/d.png"))?
+        assert mtg.adresse.du_deck("D", .Some("GW"))?[1].deck == "D"
+        assert mtg.adresse.du_deck("Autre", .Some("GW"))?.len() == 1 && mtg.adresse.du_deck("Autre", .None)?.is_empty()
+        let avant = mtg.sauvegarde.exporter()?
+        for (d, i, s, u) in [
+            ("D", "", "dos", "http://exemple.org/x.png"), ("D", "", "dos", "javascript:alert(1)"), ("D", "", "dos", "https://exemple.org/a b"),
+            ("D", "", "dos", "https://exemple.org/a)b"), ("D", "", "moxfield", "https://moxfield.com.exemple.org/decks/a"),
+            ("D", "", "moxfield", "https://moxfield.com/decks/a/../b"), ("", "WG", "moxfield", "https://moxfield.com/decks/a"),
+            ("", "GW", "dos", "https://exemple.org/x.png"), ("", "WX", "dos", "https://exemple.org/x.png"), ("", "", "dos", "https://exemple.org/x.png"),
+            ("D", "WG", "dos", "https://exemple.org/x.png"), ("Absent", "", "dos", "https://exemple.org/x.png"), ("D", "", "fond", "https://exemple.org/x.png"),
+            ("D", "", "playmat", ""),
+        ] { assert !refus(adresser(d, i, s, u))?.is_empty() }
+        assert mtg.sauvegarde.exporter()? == avant
+        ok(adresser("D", "", "dos", ""))?
+        assert mtg.adresse.du_deck("D", .Some("GW"))?[1].identite == "WG"
+        // une importation refuse aussi une mauvaise adresse, sans rien changer
+        let d = donnees()
+        d.adresses.push(mtg.adresse.Adresse { deck: "Neuf", identite: "", sorte: "dos", url: "ftp://x" })
+        let ici = mtg.sauvegarde.exporter()?
+        assert refus(.Importer { donnees: d, remplacer: true })?.contains("https://")
+        assert mtg.sauvegarde.exporter()? == ici
     }
 }

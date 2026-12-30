@@ -163,6 +163,15 @@ async function essayer(adresse, p) {
   await clic(".presentation form button");
   await voir("présentation mise en forme, HTML affiché comme du texte", `document.querySelector(".presentation .texte strong")?.textContent === "gras" && !document.querySelector(".presentation .texte i")`);
 
+  await ecrire(".adresse [name=url]", "https://exemple.org/decks/a");
+  await clic(".adresse button");
+  await voir("lien Moxfield refusé : raison affichée", `etat.textContent.includes("Lien Moxfield attendu")`);
+  await ecrire(".adresse [name=url]", "https://moxfield.com/decks/a-1");
+  await clic(".adresse button");
+  await voir("lien Moxfield en tête du deck", `!document.querySelector(".moxfield").hidden && document.querySelector(".moxfield a").href === "https://moxfield.com/decks/a-1"`);
+  await clic(".reglages .etiquette button[aria-label*=Moxfield]");
+  await voir("lien Moxfield retiré", `document.querySelector(".moxfield").hidden && ${absent(".reglages .etiquette", "Moxfield")}`);
+
   // --- propositions
   await aller("#Essai_Ours/propositions");
   await voir("propositions calculées", `document.querySelectorAll(".fonctions tbody tr").length > 3 && document.querySelector(".chances").textContent.includes("%")`);
@@ -176,6 +185,10 @@ async function essayer(adresse, p) {
   await ecrire(".editions [name=code]", "ess");
   await clic(".editions form button");
   await voir("édition ajoutée", present(".editions .etiquette", "ESS"));
+  await ecrire(".adresses [name=identite]", "gw");
+  await ecrire(".adresses [name=url]", "https://exemple.org/dos.png");
+  await clic(".adresses form button");
+  await voir("dos de carte réglé par couleurs, dans l'ordre WUBRG", present(".adresses .etiquette", "WG, Dos de carte"));
   await ecrire(".maison textarea", "Nom: Carte maison d'essai\nType: Creature\nTexte:\nVol");
   await clic(".maison form button");
   await voir("carte maison ajoutée", present(".maison .etiquette", "Carte maison d'essai"));

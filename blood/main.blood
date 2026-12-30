@@ -116,6 +116,18 @@ enum Commande {
         /// Avec --retirer : dossier des listes, pour nommer celles qui citent encore la carte
         @cli.Command(long: "listes") listes: Option<str>,
     },
+    /// Adresse d'un deck (moxfield, dos ou playmat), ou d'une identité de couleurs (dos ou playmat)
+    Lier {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) sorte: str,
+        /// Adresse en https://
+        @cli.Command(positional: true) url: Option<str>,
+        @cli.Command(long: "deck") deck: Option<str>,
+        /// Couleurs des commandants : WUG, ou C pour incolore
+        @cli.Command(long: "identite") identite: Option<str>,
+        /// Retire cette adresse
+        @cli.Command(long: "retirer") retirer: bool,
+    },
     /// Niveau d'une édition : favori, deconseille, banni, terrains ou lairs
     Edition {
         @cli.Command(positional: true) base: str,
@@ -182,6 +194,37 @@ fn telecharger(base: str) -> u8
     0
 }
 
+/// Images de Tabletop Simulator de l'ancien projet ; vides si elles ne sont pas réglées.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+struct Images { dos: Option<str>, playmat: Option<str> }
+
+fn adresses_de(projet: str) -> Vec<mtg.adresse.Adresse> needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let out: Vec<mtg.adresse.Adresse> = []
+    // chacun n'est créé qu'au premier réglage : son absence est normale
+    let moxfield = std.path.join(projet, "config/moxfield.json")
+    if std.sys.Fs.exists(moxfield)? {
+        let liens = std.json.decode<Map<str, str>>(std.sys.Fs.read_text(moxfield)?)?
+        for deck in liens.keys_view() {
+            out.push(mtg.adresse.Adresse { deck: deck.clone(), identite: "", sorte: "moxfield", url: liens.lookup(deck) ?? "" })
+        }
+    }
+    let tts = std.path.join(projet, "config/tts.json")
+    if std.sys.Fs.exists(tts)? {
+        let images = std.json.decode<Map<str, Images>>(std.sys.Fs.read_text(tts)?)?
+        for cle in images.keys_view() {
+            let .Some(x) = images.get_view(cle) else { continue }
+            // la même clé sert aux identités (WUG) et aux noms de deck
+            let i = mtg.adresse.identite(cle)
+            for (sorte, url) in [("dos", x.dos.clone() ?? ""), ("playmat", x.playmat.clone() ?? "")] {
+                if url.is_empty() { continue }
+                out.push(mtg.adresse.Adresse { deck: if i.is_empty() { cle.clone() } else { "" }, identite: i.clone(), sorte: sorte.clone(), url: url.clone() })
+            }
+        }
+    }
+    out
+}
+
 fn importer(base: str, projet: str, remplacer: bool) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db }
     fails { mtg.saisie.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, sql.Error } {
@@ -215,9 +258,10 @@ fn importer(base: str, projet: str, remplacer: bool) -> u8
             presentations.insert(f.name.replace(".md", ""), std.sys.Fs.read_text(std.path.join(notes, f.name))?)
         }
     }
+    let adresses = adresses_de(projet)?
     let (gouts, jetons) = mtg.gout.lire(std.sys.Fs.read_text(std.path.join(projet, "config/sets_config.json"))?)?
     let bilan = "${cartes.len()} cartes maison, réglages de ${decks.len()} decks\n"
-    let donnees = mtg.saisie.Importation { gouts, jetons, choix, commentaires, presentations, cartes, decks }
+    let donnees = mtg.saisie.Importation { gouts, jetons, choix, commentaires, presentations, cartes, decks, adresses }
     mtg.saisie.modifier(base, .Importer { donnees, remplacer })?
     std.sys.Stdio.write_out(bilan)?
     0
@@ -304,6 +348,12 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
             if retirer is .Some(nom) { return .RetirerCarte { nom: nom.clone() } }
             let texte = std.sys.Fs.read_text(fichier ?? "")?
             .AjouterCarte { carte: mtg.maison.lire(texte) catch { mtg.maison.Refus { raison } => fail refus("Carte refusée, $raison.") } }
+        },
+        .Lier { sorte, url, deck, identite, retirer, .. } => {
+            if retirer == (url is .Some(_)) { fail refus("Donner une adresse, ou --retirer.") }
+            let couleurs = if identite is .Some(i) { mtg.adresse.identite(i) } else { "" }
+            if identite is .Some(i) && couleurs.is_empty() { fail refus("Identité de couleurs inconnue : $i. Exemple : WUG, ou C pour incolore.") }
+            .Adresser { adresse: mtg.adresse.Adresse { deck: deck.clone() ?? "", identite: couleurs, sorte: sorte.clone(), url: url.clone() ?? "" } }
         },
         .Edition { niveau, code, retirer, .. } => .Edition { niveau: niveau.clone(), code: code.clone(), retirer },
         .Imposer { carte, edition, numero, retirer, .. } => {
@@ -478,13 +528,20 @@ fn chaine(listes: str, sortie: str, max: u64) -> u8
         let Prepare { nom, c, d, r, .. } = q
         let finale = mtg.deck.lire(h.liste())
         let jetons = jetons(c, d, finale)?
-        fiches.push(mtg.vault.Fiche { nom, l: finale, c, d, r, propos, jetons })
+        let adresses = adresses(nom, c, d)?
+        fiches.push(mtg.vault.Fiche { nom, l: finale, c, d, r, propos, jetons, adresses })
     }
     if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
     for x in mtg.vault.notes(fiches, rulings(fiches)?) { fichiers.push(mtg.ecriture.Note { chemin: "Vault/${x.chemin}", texte: x.texte.clone() }) }
     let b = mtg.ecriture.ecrire(sortie, mtg.ecriture.CHAINE, fichiers)?
     std.sys.Stdio.write_out("$bilans${b.ecrites} fichiers écrits, ${b.inchangees} inchangés, ${b.retirees} retirés\n")?
     0
+}
+
+fn adresses(nom: str, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> Vec<mtg.adresse.Adresse> needs { sql.Db } fails { sql.Error } {
+    let couleurs = ""
+    for i in d.commandants { couleurs.push(c.cartes[i].identite) }
+    mtg.adresse.du_deck(nom, if d.commandants.is_empty() { .None } else { .Some(couleurs) })?
 }
 
 /// Jetons des cartes d'un deck, assortis aux éditions de sa liste.
@@ -522,7 +579,8 @@ fn vault(listes: str, sortie: str) -> u8
         let Prepare { nom, l, c, d, r } = p
         let propos = mtg.propos.lire(nom)?
         let jetons = jetons(c, d, l)?
-        decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos, jetons })
+        let adresses = adresses(nom, c, d)?
+        decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos, jetons, adresses })
     }
     if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
     let r = mtg.ecriture.ecrire(sortie, mtg.ecriture.VAULT, mtg.vault.notes(decks, rulings(decks)?))?
@@ -612,7 +670,7 @@ fn lancer(c: Commande) -> u8
                 0
             }
         },
-        .Choisir { base, .. } | .Regler { base, .. } | .SupprimerDeck { base, .. } | .Presenter { base, .. } | .CarteMaison { base, .. } | .Edition { base, .. } | .Imposer { base, .. } => {
+        .Choisir { base, .. } | .Regler { base, .. } | .SupprimerDeck { base, .. } | .Presenter { base, .. } | .CarteMaison { base, .. } | .Lier { base, .. } | .Edition { base, .. } | .Imposer { base, .. } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?

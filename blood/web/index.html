@@ -47,6 +47,7 @@
   <article>
     <h2 class="nom"></h2>
     <p class="resume"></p>
+    <p class="moxfield" hidden><a target="_blank" rel="noopener noreferrer">Voir sur Moxfield</a></p>
     <nav class="vues" aria-label="Vues du deck"><a class="vue-cartes">Cartes</a> <a class="vue-propositions">Propositions</a></nav>
     <div class="contenu"></div>
   </article>
@@ -80,6 +81,11 @@
         <label>Minimum du terrain de base <input name="terrain" required placeholder="Forest"></label>
         <label>Nombre <input name="minimum" type="number" min="0" max="99" required></label>
         <button>Fixer le minimum</button>
+      </form>
+      <form class="adresse">
+        <label>Adresse <select name="sorte"></select></label>
+        <label>Lien <input name="url" type="url" size="40" required placeholder="https://..."></label>
+        <button>Enregistrer l'adresse</button>
       </form>
       <button class="supprimer" type="button">Supprimer les données de ce deck</button>
     </details>
@@ -148,6 +154,17 @@
       <h3>Impressions imposées</h3>
       <ul class="etiquettes"></ul>
       <p class="note">Pour en imposer une : bouton « Modifier » d'une carte, dans un deck.</p>
+    </section>
+    <section class="adresses">
+      <h3>Tabletop Simulator, par couleurs</h3>
+      <p class="note">Pour tous les decks dont le commandant a ces couleurs, sauf ceux qui ont leur propre réglage.</p>
+      <ul class="etiquettes"></ul>
+      <form>
+        <label>Couleurs <input name="identite" size="6" required pattern="[WUBRGCwubrgc]{1,5}" title="Lettres parmi WUBRG, ou C pour incolore" placeholder="WUG"></label>
+        <label>Image <select name="sorte"></select></label>
+        <label>Lien <input name="url" type="url" size="40" required placeholder="https://..."></label>
+        <button>Enregistrer l'adresse</button>
+      </form>
     </section>
     <section class="maison">
       <h3>Cartes maison</h3>

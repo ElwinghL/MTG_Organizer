@@ -37,6 +37,8 @@ struct Fiche {
     presentation: str,
     /// Commentaires sur des cartes sorties de la liste.
     remarques: Vec<Remarque>,
+    /// Celles sans `deck` viennent des couleurs du commandant.
+    adresses: Vec<mtg.adresse.Adresse>,
 }
 
 @derive(sql.Row)
@@ -114,11 +116,12 @@ priv fn fiche(dossier: str, deck: str) -> Fiche
         connu: sql"SELECT count(*) FROM decks WHERE nom = $deck".scalar<i64>()? > 0,
         ignorees: l.ignorees.clone(), inconnues: [], commandants: r.commandant.clone(), buts: [], options: [], choix: [],
         planchers: sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck ORDER BY terrain".query_as<Plancher>()?,
-        presentation: propos.presentation.clone(), remarques: [],
+        presentation: propos.presentation.clone(), remarques: [], adresses: [],
     }
     let chefs: Vec<u64> = []
+    let couleurs = ""
     for n in r.commandant {
-        if c.cherche(n) is .Some(i) { chefs.push(i) }
+        if c.cherche(n) is .Some(i) { chefs.push(i); couleurs.push(c.cartes[i].identite) }
         let x = mtg.deck.Ligne { qte: 1, nom: n.clone(), edition: "", numero: "" }
         // l'impression choisie dans la liste, si le commandant y est
         for y in l.lignes { if c.cherche(y.nom) is .Some(i) && c.cherche(n) == .Some(i) { x = mtg.deck.Ligne { qte: 1, nom: n.clone(), edition: y.edition.clone(), numero: y.numero.clone() } } }
@@ -141,6 +144,7 @@ priv fn fiche(dossier: str, deck: str) -> Fiche
             else if !f.options.is_empty() { f.options[f.options.len() - 1].push(" $o") }
     }
     f.choix = choix(deck)?
+    f.adresses = mtg.adresse.du_deck(deck, if chefs.is_empty() { .None } else { .Some(couleurs) })?
     f
 }
 
@@ -172,6 +176,8 @@ struct Maison { nom: str, types: str, decks: Vec<str> }
 struct Commun { choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, maison: Vec<Maison>,
     /// Listes mal écrites, où une carte maison n'a pas pu être cherchée.
     illisibles: Vec<str>,
+    /// Par identité de couleurs.
+    adresses: Vec<mtg.adresse.Adresse>,
 }
 
 priv fn commun(dossier: str) -> Commun needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } {
@@ -189,7 +195,7 @@ priv fn commun(dossier: str) -> Commun needs { std.sys.Fs, sql.Db } fails { std.
     Commun {
         choix: choix("")?, editions,
         imposees: sql"SELECT cle AS carte, edition, numero FROM impressions_imposees WHERE jeton = '' ORDER BY cle".query_as<Imposee>()?,
-        maison, illisibles,
+        maison, illisibles, adresses: mtg.adresse.des_identites()?,
     }
 }
 
@@ -210,6 +216,8 @@ enum Saisie {
     Imposer { carte: str, edition: str, numero: str },
     NePlusImposer { carte: str },
     Styliser { style: mtg.saisie.Style },
+    /// Adresse vide : la retire.
+    Adresser { adresse: mtg.adresse.Adresse },
 }
 
 priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.saisie.Refus, sql.Error } {
@@ -234,6 +242,7 @@ priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.sais
         .Imposer { carte, edition, numero } => .Imposer { carte: carte.clone(), edition: edition.clone(), numero: numero.clone() },
         .NePlusImposer { carte } => .NePlusImposer { carte: carte.clone() },
         .Styliser { style } => .Styliser { style: style.clone() },
+        .Adresser { adresse } => .Adresser { adresse: adresse.clone() },
     }
 }
 

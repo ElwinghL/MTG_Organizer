@@ -9,6 +9,7 @@ pub struct Fiche {
     pub r: mtg.reglages.Reglages,
     pub propos: mtg.propos.Propos,
     pub jetons: Vec<mtg.jeton.Prevu>,
+    pub adresses: Vec<mtg.adresse.Adresse>,
 }
 
 /// Le premier type trouvé range la carte : une créature-artefact est une créature.
@@ -226,11 +227,14 @@ priv fn note_deck(f: Fiche) -> str {
     let out = "---\ndeck: ${yaml(f.nom)}\nidentite: ${yaml(identite)}\ncartes: $taille\ntags: [deck]\n---\n\n# ${f.nom}\n\n"
     if !commandants.is_empty() { out.push("**Commandant** : ${std.text.join(commandants, " · ")}\n\n") }
     let b = mtg.analyse.analyser(f.c, f.d, taille)
-    if !b.alertes.is_empty() {
+    let total = taille + f.d.commandants.len()
+    if !b.alertes.is_empty() || total != 100 {
         out.push("> [!warning] Hors des règles (simple avertissement)\n")
+        if total != 100 { out.push("> - $total cartes, commandant compris : un deck Commander en a 100\n") }
         for a in b.alertes { out.push("> - ${lien("Cartes", a.carte)} : ${a.raison}\n") }
         out.push("\n")
     }
+    for a in f.adresses { if a.sorte == "moxfield" { out.push("**Moxfield** : ${a.url}\n\n") } }
     for b in f.r.buts { out.push("**But** : ${b.sorte} ${b.nom}\n\n") }
     if !f.propos.presentation.is_empty() { out.push("${f.propos.presentation}\n\n") }
     out.push("## Fonctions\n\n")
@@ -256,6 +260,7 @@ priv fn note_deck(f: Fiche) -> str {
     if !mots.is_empty() { out.push("\n## Mots-clés du deck\n\n${std.text.join(mots, " · ")}\n") }
     commenter(mut out, f)
     prevoir(mut out, f.jetons)
+    tabletop(mut out, f.adresses)
     out.push("\n## Liste\n")
     for g in 0..TYPES.len() {
         let n: u64 = 0
@@ -275,6 +280,15 @@ priv fn note_deck(f: Fiche) -> str {
         for (_, l) in lignes { out.push("$l\n") }
     }
     out
+}
+
+priv fn tabletop(mut out: str, adresses: Vec<mtg.adresse.Adresse>) {
+    let images: Vec<str> = []
+    for a in adresses {
+        if a.sorte == "dos" { images.push("**Dos de carte** : ${a.url}\n\n![dos|150](${a.url})\n") }
+        if a.sorte == "playmat" { images.push("**Playmat**, à écrire dans le chat du jeu : `playmat ${a.url}`\n\n![playmat|400](${a.url})\n") }
+    }
+    if !images.is_empty() { out.push("\n## Tabletop Simulator\n\n${std.text.join(images, "\n")}") }
 }
 
 priv fn prevoir(mut out: str, jetons: Vec<mtg.jeton.Prevu>) {

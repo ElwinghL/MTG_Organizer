@@ -1,0 +1,85 @@
+/// Adresses choisies par l'utilisateur : page Moxfield d'un deck, dos de carte et playmat pour Tabletop Simulator.
+/// Les deux derniers se règlent pour un deck ou pour toute une identité de couleurs ; le deck l'emporte.
+namespace mtg.adresse
+
+/// Nom écrit par l'utilisateur, titre.
+pub const SORTES: [(str, str); 3] = [("moxfield", "Moxfield"), ("dos", "Dos de carte"), ("playmat", "Playmat")]
+
+/// Un seul de `deck` et `identite` est rempli.
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct Adresse { pub deck: str, pub identite: str, pub sorte: str, pub url: str }
+
+pub fn titre(sorte: str) -> str {
+    for (s, t) in SORTES { if s == sorte { return t.clone() } }
+    sorte.clone()
+}
+
+/// Lettres dans l'ordre `WUBRG`, « C » pour un deck incolore ; vide si une lettre n'est pas une couleur.
+pub fn identite(couleurs: str) -> str {
+    let brut = std.text.upper(couleurs.trim())
+    if brut.is_empty() || brut == "C" { return "C" }
+    for i in 0..brut.len() { if !"WUBRG".contains(brut[i..i + 1]) { return "" } }
+    let out = ""
+    for w in ["W", "U", "B", "R", "G"] { if brut.contains(w) { out.push(w) } }
+    out
+}
+
+/// Ce qui empêche d'enregistrer cette adresse ; vide si elle est bonne. Elle finit dans un lien de la page et du vault.
+pub fn defaut(a: Adresse) -> str {
+    let connue = false
+    for (s, _) in SORTES { if s == a.sorte { connue = true } }
+    if !connue { return "Sorte d'adresse inconnue : ${a.sorte}. Possibles : moxfield, dos, playmat." }
+    if a.deck.is_empty() == a.identite.is_empty() { return "Donner un deck, ou une identité de couleurs." }
+    if !a.identite.is_empty() && identite(a.identite) != a.identite { return "Identité de couleurs inconnue : ${a.identite}. Exemple : WUG, ou C pour incolore." }
+    if a.sorte == "moxfield" {
+        if a.deck.is_empty() { return "Un lien Moxfield est celui d'un seul deck." }
+        let debut = "https://moxfield.com/decks/"
+        let bonne = a.url.starts_with(debut) && a.url.len() > debut.len()
+        for i in debut.len()..std.num.max(a.url.len(), debut.len()) {
+            let b = a.url.byte(i)
+            if !std.text.is_ascii_alnum(b) && b != '-' && b != '_' { bonne = false }
+        }
+        return if bonne { "" } else { "Lien Moxfield attendu : https://moxfield.com/decks/<identifiant>." }
+    }
+    let bonne = a.url.starts_with("https://") && a.url.len() > 8 && a.url.len() <= 500
+    for i in 0..a.url.len() {
+        let b = a.url.byte(i)
+        if b <= 32 || b >= 127 { bonne = false }
+    }
+    // ils fermeraient le lien dans une note Obsidian
+    for s in ["<", ">", "(", ")", "[", "]", "\"", "\\", "`", "|"] { if a.url.contains(s) { bonne = false } }
+    if bonne { "" } else { "Adresse attendue : https://..., sans espace, accent ni parenthèse." }
+}
+
+/// Remplace toutes les adresses ; à appeler dans une transaction.
+pub fn remplacer(xs: Vec<Adresse>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM adresses".exec()?
+    for a in xs { ecrire(a)? }
+}
+
+/// Remplace l'adresse de même cible et de même sorte.
+pub fn ecrire(a: Adresse) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT OR REPLACE INTO adresses VALUES(${a.deck}, ${a.identite}, ${a.sorte}, ${a.url})".exec()?
+}
+
+/// Faux s'il n'y en avait pas.
+pub fn retirer(a: Adresse) -> bool needs { sql.Db } fails { sql.Error } {
+    sql"DELETE FROM adresses WHERE deck = ${a.deck} AND identite = ${a.identite} AND sorte = ${a.sorte}".exec()? > 0
+}
+
+/// Adresses d'un deck, dans l'ordre de `SORTES`. `couleurs` : celles des commandants, `.None` s'ils sont inconnus.
+pub fn du_deck(deck: str, couleurs: Option<str>) -> Vec<Adresse> needs { sql.Db } fails { sql.Error } {
+    let i = if couleurs is .Some(c) { identite(c) } else { "" }
+    let toutes = sql"SELECT deck, identite, sorte, url FROM adresses WHERE deck = $deck OR (deck = '' AND identite = $i)".query_as<Adresse>()?
+    let out: Vec<Adresse> = []
+    for (s, _) in SORTES {
+        let choisie: Option<Adresse> = .None
+        for a in toutes { if a.sorte == s && (choisie is .None || !a.deck.is_empty()) { choisie = .Some(a.clone()) } }
+        if choisie is .Some(a) { out.push(a) }
+    }
+    out
+}
+
+pub fn des_identites() -> Vec<Adresse> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT deck, identite, sorte, url FROM adresses WHERE deck = '' ORDER BY length(identite), identite, sorte".query_as<Adresse>()?
+}

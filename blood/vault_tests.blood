@@ -32,6 +32,10 @@ fn fiche(nom: str, liste: str) -> Fiche {
             },
             par: ["Chef", "Roche"],
         }],
+        adresses: [
+            mtg.adresse.Adresse { deck: "Un", identite: "", sorte: "moxfield", url: "https://moxfield.com/decks/a" },
+            mtg.adresse.Adresse { deck: "", identite: "G", sorte: "dos", url: "https://exemple.org/g.png" },
+        ],
     }
 }
 
@@ -52,7 +56,8 @@ test "notes reliées entre decks, cartes, types et mots-clés" {
     assert deck.contains("- 1 [[Cartes/Roche|Roche]] · [CMM 703](https://scryfall.com/card/cmm/703)")
     assert deck.contains("[[Cartes/Roche|Roche]] : à garder vraiment")
     assert deck.contains("## Jetons à prévoir (1)\n\n- **Bear** 2/2 {W} {G} · *Token Creature — Bear* · [TCMM 5](https://scryfall.com/card/tcmm/5) · Vigilance Haste\n  - Créé par [[Cartes/Chef|Chef]], [[Cartes/Roche|Roche]]\n")
-    assert deck.contains("## Mots-clés du deck\n\n[[Mots-cles/Transform|Transform]] (1)\n") && !deck.contains("Hors des règles")
+    assert deck.contains("## Mots-clés du deck\n\n[[Mots-cles/Transform|Transform]] (1)\n") && deck.contains("> - 6 cartes, commandant compris : un deck Commander en a 100\n")
+    assert deck.contains("**Moxfield** : https://moxfield.com/decks/a\n") && deck.contains("## Tabletop Simulator\n\n**Dos de carte** : https://exemple.org/g.png\n")
     assert note(ns, "Types/Artefacts.md").contains("## Decks\n\n- [[Decks/Deux|Deux]] (1)\n- [[Decks/Un|Un]] (1)\n")
     // la carte est sortie du deck, le commentaire reste
     assert deck.contains("- Partie (plus dans le deck) : souvenir")
@@ -65,7 +70,7 @@ test "notes reliées entre decks, cartes, types et mots-clés" {
     assert note(ns, "Cartes/Growing Rites -- Itlimoc.md").contains("[[Mots-cles/Transform|Transform]]")
     assert note(ns, "Types/Enchantements.md").contains("[[Cartes/Growing Rites -- Itlimoc|Growing Rites // Itlimoc]]")
     let double = notes([fiche("Un", "2 Roche\n")], rulings)
-    assert note(double, "Decks/Un.md").contains("> [!warning] Hors des règles (simple avertissement)\n> - [[Cartes/Roche|Roche]] : 2 exemplaires, 1 au plus\n")
+    assert note(double, "Decks/Un.md").contains("> [!warning] Hors des règles (simple avertissement)\n> - 3 cartes, commandant compris : un deck Commander en a 100\n> - [[Cartes/Roche|Roche]] : 2 exemplaires, 1 au plus\n")
     assert note(ns, "Types-creatures/Bear.md").contains("[[Cartes/Chef|Chef]]")
 }
 

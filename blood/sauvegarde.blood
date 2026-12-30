@@ -6,7 +6,7 @@ namespace mtg.sauvegarde
 pub struct Refus { pub raison: str }
 
 /// Table, colonnes, lignes à garder (vide : toutes). Dans l'ordre des références : `decks` avant ses détails.
-pub const TABLES: [(str, str, str); 14] = [
+pub const TABLES: [(str, str, str); 15] = [
     ("decks", "nom", ""),
     ("deck_commandants", "deck,rang,nom", ""),
     ("deck_buts", "deck,rang,sorte,nom", ""),
@@ -22,9 +22,12 @@ pub const TABLES: [(str, str, str); 14] = [
     // cartes maison : identifiants négatifs (voir base.blood)
     ("cartes", "id,nom,cout,mv,types,texte,identite,produit,legale,game_changer,maison,rang,prix,mots_cles", "id < 0"),
     ("noms", "cle,carte", "carte < 0"),
+    ("adresses", "deck,identite,sorte,url", ""),
 ]
 
-const FORMAT: str = "mtg-blood 1"
+const FORMAT: str = "mtg-blood 2"
+/// Formats lus, et combien de `TABLES` ils ont : une table nouvelle s'ajoute donc à la fin, avec un nouveau format.
+const FORMATS: [(str, u64); 2] = [("mtg-blood 1", 14), (FORMAT, 15)]
 
 /// Début d'une table ; `lignes` permet de reconnaître un fichier coupé.
 @derive(std.Json)
@@ -95,10 +98,13 @@ pub fn ecrire(dossier: str, texte: str) -> str
 pub fn restaurer(texte: str) -> u64 needs { sql.Db } fails { Refus, sql.Error } {
     if !vide()? { fail Refus { raison: "La base contient déjà des données : restaurer dans une base neuve, ou ajouter --remplacer." } }
     let ls = texte.split("\n")
-    if ls[0] != FORMAT { fail Refus { raison: "Ce fichier n'est pas une sauvegarde de cette version (« $FORMAT » attendu)." } }
+    let presentes: u64 = 0
+    for (f, k) in FORMATS { if ls[0] == f { presentes = k } }
+    if presentes == 0 { fail Refus { raison: "Ce fichier n'est pas une sauvegarde de cette version (« $FORMAT » attendu)." } }
     let n: u64 = 0
     let i: u64 = 1
-    for (table, connues, _) in TABLES {
+    for t in 0..presentes {
+        let (table, connues, _) = TABLES[t]
         if i >= ls.len() { fail Refus { raison: "Sauvegarde coupée avant la table $table." } }
         let e = try { std.json.decode<Entete>(ls[i])? } catch { _ => fail Refus { raison: "Ligne ${i + 1} illisible." } }
         i += 1

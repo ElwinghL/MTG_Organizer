@@ -25,6 +25,19 @@ test "cartes retrouvées par nom ou alias, remplacées sans reste" {
     }
 }
 
+test "une carte légale prend son nom avant une carte interdite" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        migrer()?
+        let essai = carte("Poison", ["Fiole"])
+        essai.legale = false
+        remplacer(.Scryfall, [essai, carte("Poison", ["Fiole"])])?
+        for n in ["Poison", "Fiole"] { assert charger([n.clone()])?.cartes[0].legale }
+        // rendu par une carte maison retirée, le nom revient à la même
+        ajouter_maison(carte("Poison", []))?
+        assert retirer_maison("Poison")? && charger(["Poison"])?.cartes[0].legale
+    }
+}
+
 test "carte maison prioritaire, gardée quand Scryfall est rechargé" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         migrer()?

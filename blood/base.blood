@@ -73,6 +73,13 @@ CREATE INDEX jetons_oracle ON jetons(oracle);
 CREATE TABLE cree(carte INTEGER NOT NULL, jeton TEXT NOT NULL, PRIMARY KEY(carte, jeton)) WITHOUT ROWID;
 DELETE FROM versions WHERE source = 'default-cards';
 """ },
+        // deck ou identité : l'autre est vide. CHECK : une sauvegarde trafiquée est rejouée sans passer par `adresse.defaut`
+        sql.Migration { version: 10, name: "adresses", up: """
+CREATE TABLE adresses(deck TEXT NOT NULL, identite TEXT NOT NULL, sorte TEXT NOT NULL,
+    url TEXT NOT NULL CHECK(url GLOB 'https://*'),
+    PRIMARY KEY(deck, identite, sorte)) WITHOUT ROWID;
+DELETE FROM versions WHERE source = 'default-cards';
+""" },
     ])?
 }
 
@@ -92,9 +99,13 @@ pub fn remplacer(o: Origine, cartes: Vec<mtg.carte.Carte>) needs { sql.Db } fail
     let _ = sql"DELETE FROM noms WHERE carte IN (SELECT id FROM cartes WHERE maison = $maison)".exec()?
     let _ = sql"DELETE FROM cartes WHERE maison = $maison".exec()?
     if maison { rendre(cles)? }
-    for i in 0..cartes.len() { inserer(o, ident(o, i), cartes[i])? }
+    // [[Cartes/Pick Your Poison]] ; [[Cartes/Red Herring]] : une carte d'essai interdite porte le même nom ; la carte
+    // légale doit le prendre, quel que soit l'ordre du fichier
+    for legale in [true, false] { for i in 0..cartes.len() { if cartes[i].legale == legale { inserer(o, ident(o, i), cartes[i])? } } }
     // après tous les vrais noms : un alias ne masque jamais une carte
-    for i in 0..cartes.len() { for a in cartes[i].alias { nommer(.Scryfall, a, ident(o, i))? } }
+    for legale in [true, false] {
+        for i in 0..cartes.len() { if cartes[i].legale == legale { for a in cartes[i].alias { nommer(.Scryfall, a, ident(o, i))? } } }
+    }
 }
 
 priv fn inserer(o: Origine, id: i64, c: mtg.carte.Carte) needs { sql.Db } fails { sql.Error } {
@@ -119,7 +130,7 @@ pub fn cles_maison() -> Vec<str> needs { sql.Db } fails { sql.Error } {
 /// shortcut: nom complet seulement ; un nom de face ou d'illustration revient au prochain chargement des cartes.
 pub fn rendre(cles: Vec<str>) needs { sql.Db } fails { sql.Error } {
     if cles.is_empty() { return }
-    for l in sql"SELECT id, nom FROM cartes WHERE id >= 0 ORDER BY id".query_as<Ident>()? {
+    for l in sql"SELECT id, nom FROM cartes WHERE id >= 0 ORDER BY legale DESC, id".query_as<Ident>()? {
         if cles.contains(mtg.catalogue.cle(l.nom)) { nommer(.Scryfall, l.nom, l.id)? }
     }
 }

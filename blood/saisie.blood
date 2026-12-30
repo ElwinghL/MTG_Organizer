@@ -13,6 +13,7 @@ pub struct Importation {
     pub presentations: Map<str, str>,
     pub cartes: Vec<mtg.carte.Carte>,
     pub decks: Map<str, mtg.reglages.Reglages>,
+    pub adresses: Vec<mtg.adresse.Adresse>,
 }
 
 pub enum Action {
@@ -34,6 +35,8 @@ pub enum Action {
     Imposer { carte: str, edition: str, numero: str },
     NePlusImposer { carte: str },
     Styliser { style: Style },
+    /// Adresse vide : la retire
+    Adresser { adresse: mtg.adresse.Adresse },
 }
 
 /// Style d'impression. `edition` vide : toutes ; `valeur` : `*` pour toutes les autres ; `niveau` vide : retire le réglage.
@@ -61,7 +64,7 @@ const BUTS: [str; 3] = ["tribal", "mot-cle", "style"]
 const TYPES: [str; 7] = ["artifact", "battle", "creature", "enchantment", "instant", "planeswalker", "sorcery"]
 
 /// Tables qui citent un deck dans une colonne `deck` ; un test refuse d'en oublier une.
-pub const PAR_DECK: [str; 7] = ["deck_commandants", "deck_buts", "deck_options", "choix", "planchers", "commentaires", "presentations"]
+pub const PAR_DECK: [str; 8] = ["deck_commandants", "deck_buts", "deck_options", "choix", "planchers", "commentaires", "presentations", "adresses"]
 
 /// Dossier des sauvegardes automatiques d'une base.
 pub fn dossier(base: str) -> str { "$base.sauvegardes" }
@@ -87,6 +90,8 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
             mtg.propos.remplacer(d.commentaires, d.presentations)?
             mtg.base.remplacer(.Maison, d.cartes)?
             mtg.reglages.remplacer(d.decks)?
+            for x in d.adresses { bonne(x)? }
+            mtg.adresse.remplacer(d.adresses)?
         },
         .Restaurer { texte, remplacer } => {
             if remplacer { mtg.sauvegarde.vider()? }
@@ -135,12 +140,28 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
             let _ = sql"INSERT OR REPLACE INTO impressions_imposees VALUES($k, $e, $numero, '')".exec()?
         },
         .Styliser { style } => styliser(style)?,
+        .Adresser { adresse } => {
+            if !adresse.deck.is_empty() { deck_connu(adresse.deck)? }
+            if adresse.url.is_empty() {
+                if !mtg.adresse.retirer(adresse)? {
+                    fail Refus { raison: "Aucune adresse à retirer : ${mtg.adresse.titre(adresse.sorte)}, ${adresse.deck}${adresse.identite}." }
+                }
+            } else {
+                bonne(adresse)?
+                mtg.adresse.ecrire(adresse)?
+            }
+        },
         .NePlusImposer { carte } => {
             let c = carte_connue(carte)?
             let k = mtg.catalogue.cle(c.nom)
             if sql"DELETE FROM impressions_imposees WHERE cle = $k AND jeton = ''".exec()? == 0 { fail Refus { raison: "${c.nom} n'a pas d'impression imposée." } }
         },
     }
+}
+
+priv fn bonne(a: mtg.adresse.Adresse) fails { Refus } {
+    let d = mtg.adresse.defaut(a)
+    if !d.is_empty() { fail Refus { raison: "${mtg.adresse.titre(a.sorte)}, ${a.deck}${a.identite} : $d" } }
 }
 
 priv fn styliser(s: Style) needs { sql.Db } fails { Refus, sql.Error } {

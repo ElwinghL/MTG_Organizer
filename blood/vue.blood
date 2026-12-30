@@ -25,6 +25,7 @@ pub fn deck(nom: str) -> str needs { sql.Db } fails { mtg.saisie.Refus, sql.Erro
     if !r.options.is_empty() { out.push("  Options : ${std.text.join(r.options, " ").replace("--", "")}\n") }
     section(mut out, "Minimum par terrain de base", sql"SELECT terrain AS titre, CAST(minimum AS TEXT) AS valeur FROM planchers WHERE deck = $nom ORDER BY terrain".query_as<Ligne>()?)
     choix(mut out, nom)?
+    section(mut out, "Adresses", sql"SELECT sorte AS titre, url AS valeur FROM adresses WHERE deck = $nom ORDER BY sorte".query_as<Ligne>()?)
     section(mut out, "Commentaires", sql"SELECT carte AS titre, texte AS valeur FROM commentaires WHERE deck = $nom ORDER BY carte, rang".query_as<Ligne>()?)
     let p = mtg.propos.lire(nom)?.presentation
     if !p.is_empty() { out.push("\nPrésentation\n$p\n") }
@@ -40,6 +41,7 @@ pub fn commun() -> str needs { sql.Db } fails { sql.Error } {
         section(mut out, "Éditions $n", sql"SELECT code AS titre, '' AS valeur FROM editions WHERE sorte = $n ORDER BY rang".query_as<Ligne>()?)
     }
     section(mut out, "Impressions imposées", sql"SELECT cle AS titre, edition || ' ' || numero AS valeur FROM impressions_imposees WHERE jeton = '' ORDER BY cle".query_as<Ligne>()?)
+    section(mut out, "Adresses par identité de couleurs", sql"SELECT identite || ' ' || sorte AS titre, url AS valeur FROM adresses WHERE deck = '' ORDER BY length(identite), identite, sorte".query_as<Ligne>()?)
     section(mut out, "Cartes maison", sql"SELECT nom AS titre, types AS valeur FROM cartes WHERE id < 0 ORDER BY nom".query_as<Ligne>()?)
     out
 }
