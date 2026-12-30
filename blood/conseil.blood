@@ -83,7 +83,8 @@ priv fn preparer(nom: str, vide: bool) -> Pret needs { sql.Db } fails { Refus, s
 @derive(std.Json)
 pub struct Recherche { pub cartes: Vec<Proposition>, pub autres: u64 }
 
-priv const MONTREES: u64 = 30
+/// Cartes affichées par une recherche.
+pub const MONTREES: u64 = 30
 
 /// Cartes à ajouter à la main : celles dont le nom contient `texte`, ou les sorts qui vont le mieux au deck s'il est vide.
 pub fn chercher(nom: str, texte: str) -> Recherche needs { sql.Db } fails { Refus, sql.Error } {

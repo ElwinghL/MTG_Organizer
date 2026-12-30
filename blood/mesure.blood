@@ -1,4 +1,5 @@
-/// Mesure de la génération : pour chaque liste réelle, un deck généré avec le même commandant et les mêmes buts.
+/// Mesures sur les listes réelles : deck généré avec le même commandant et les mêmes buts, et place des cartes choisies
+/// dans la recherche sans nom.
 namespace mtg.mesure
 
 /// Une liste ou un deck généré, en chiffres.
@@ -38,4 +39,57 @@ priv fn ligne(nom: str, version: str, x: Chiffres, communs: str) -> str {
     for k in 0..mtg.fonction.NOMBRE { out.push(" ${x.fonctions[k]} |") }
     out.push(" ${x.theme} | ${x.changelins} | $communs |\n")
     out
+}
+
+/// Place d'une carte du deck dans la recherche sans nom une fois qu'elle en est retirée, à partir de 1 ; `rang` : place
+/// au seul rang EDHREC.
+pub struct Place { pub nom: str, pub theme: bool, pub place: u64, pub rang: u64 }
+
+/// Chaque sort du deck, caché à son tour. Une carte que la recherche ne propose jamais (Game Changer, bannie des
+/// propositions, sans rang) n'a pas de place.
+pub fn places(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.carte.Carte>, p: mtg.equilibre.Preferences) -> Vec<Place> {
+    let sans = mtg.equilibre.Preferences { bannies: p.bannies.clone(), coeur: [], types: [], themes: [] }
+    let out: Vec<Place> = []
+    for cachee in d.cartes {
+        let x: view mtg.carte.Carte = c.cartes[cachee.carte]
+        if x.est_terrain() { continue }
+        let reste = mtg.analyse.Deck { cartes: [], commandants: d.commandants.clone() }
+        for y in d.cartes { if y.carte != cachee.carte { reste.cartes.push(mtg.analyse.Place { carte: y.carte, qte: y.qte }) } }
+        let .Some(place) = rang_de(mtg.equilibre.classer(c, reste, offre, .None, p), x.nom) else { continue }
+        let .Some(rang) = rang_de(mtg.equilibre.classer(c, reste, offre, .None, sans), x.nom) else { continue }
+        out.push(Place { nom: x.nom.clone(), theme: !mtg.theme.servis(x, p.themes).is_empty(), place, rang })
+    }
+    out
+}
+
+priv fn rang_de(classees: Vec<mtg.equilibre.Ajout>, nom: str) -> Option<u64> {
+    for i in 0..classees.len() { if classees[i].nom == nom { return .Some(i + 1) } }
+    .None
+}
+
+pub const TITRES_RECHERCHE: str = "| Deck | Sorts | Cartes | Place médiane | Au seul rang EDHREC | Dans les 30 montrées | Au seul rang EDHREC |\n|---|---|---|---|---|---|---|\n"
+
+/// Deux lignes du tableau : les sorts qui servent un but, puis les autres.
+pub fn lignes_recherche(nom: str, xs: Vec<Place>) -> str {
+    "${ligne_recherche(nom, "du thème", xs, true)}${ligne_recherche(nom, "autres", xs, false)}"
+}
+
+priv fn ligne_recherche(nom: str, sorte: str, xs: Vec<Place>, theme: bool) -> str {
+    let places: Vec<u64> = []
+    let rangs: Vec<u64> = []
+    for x in xs { if x.theme == theme { places.push(x.place); rangs.push(x.rang) } }
+    if places.is_empty() { return "" }
+    "| $nom | $sorte | ${places.len()} | ${mediane(places)} | ${mediane(rangs)} | ${montrees(places)} | ${montrees(rangs)} |\n"
+}
+
+priv fn mediane(xs: Vec<u64>) -> u64 {
+    let ordre = xs.clone()
+    ordre.sort()
+    ordre[ordre.len() / 2]
+}
+
+priv fn montrees(xs: Vec<u64>) -> u64 {
+    let n: u64 = 0
+    for x in xs { if x <= mtg.conseil.MONTREES { n += 1 } }
+    n
 }

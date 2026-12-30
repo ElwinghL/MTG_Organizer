@@ -88,3 +88,17 @@ test "cartes à ajouter : les plus jouées, le thème suivi d'abord ; par nom, m
     let nommees = classer(c, d, offre, .Some([carte("Maison", "Creature", "G", "", .None), carte("Divination", "Sorcery", "U", "", .Some(200)), carte("Pacte", "Sorcery", "B", "", .Some(1)), carte("Ours", "Creature", "G", "", .Some(1))]), sans)
     assert nommees.len() == 2 && nommees[0].nom == "Divination" && nommees[1].nom == "Maison"
 }
+
+test "mesure de la recherche : chaque sort caché retrouve sa place, une carte bannie n'en a pas" {
+    let c = mtg.catalogue.Catalogue.new(cartes())
+    let l = mtg.deck.lire("40 Forest\n9 Ours\n1 Elfe\n1 Divination\n")
+    let d = mtg.analyse.relier(c, l, ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    let offre = cartes()
+    for i in 0..60u64 { offre.push(carte("Autre $i", "Sorcery", "G", "", .Some(1000 + i.to_i64()))) }
+    let mages = Preferences { bannies: ["divination"], coeur: [], types: [], themes: mtg.theme.du_deck(mtg.reglages.Reglages { commandant: [], buts: [mtg.reglages.But { sorte: "tribal", nom: "Wizard" }], options: [] }) }
+    let xs = mtg.mesure.places(c, d, offre, mages)
+    for x in xs { assert x.nom != "Divination" && x.nom != "Forest" }
+    let vus: u64 = 0
+    for x in xs { if x.nom == "Elfe" { vus += 1; assert x.theme && x.rang > 1 && x.place <= x.rang } }
+    assert vus == 1
+}

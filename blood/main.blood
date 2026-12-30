@@ -72,7 +72,11 @@ enum Commande {
         @cli.Command(long: "deck") deck: Option<str>,
     },
     /// Compare chaque deck de la base, de 100 cartes au plus, à un deck généré avec le même commandant et les mêmes buts ; tableau sur la sortie standard
-    Mesurer { @cli.Command(positional: true) base: str },
+    Mesurer {
+        @cli.Command(positional: true) base: str,
+        /// Mesure plutôt la recherche sans nom : place de chaque sort des decks, caché à son tour (plusieurs minutes)
+        @cli.Command(long: "recherche") recherche: bool,
+    },
     /// Écrit la liste avec une impression par carte et le moins d'éditions possible ; le bilan va sur la sortie d'erreur
     Impressions {
         @cli.Command(positional: true) base: str,
@@ -634,6 +638,22 @@ fn mesurer() -> u8
     0
 }
 
+fn mesurer_recherche() -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db } fails { std.sys.IoError, sql.Error } {
+    let out = mtg.mesure.TITRES_RECHERCHE.clone()
+    let offre = mtg.base.sorts()?
+    let toutes: Vec<mtg.mesure.Place> = []
+    for n in decks_de_la_base()? {
+        let .Some(p) = preparer_choix(n, .None)? else { return 1 }
+        let xs = mtg.mesure.places(p.c, p.d, offre, mtg.choix.preferences(p.nom, p.r)?)
+        out.push(mtg.mesure.lignes_recherche(std.text.join(p.r.commandant, " ; "), xs))
+        for x in move xs { toutes.push(x) }
+    }
+    out.push(mtg.mesure.lignes_recherche("Tous", toutes))
+    std.sys.Stdio.write_out(out)?
+    0
+}
+
 fn rangs_presents() -> bool needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
     let la = mtg.conseil.rangs_presents()?
     // colonne vide après la migration 3 : sans rang, les propositions seraient prises au hasard des noms
@@ -906,11 +926,11 @@ fn lancer(c: Commande) -> u8
                 exporter(dossier, deck)?
             }
         },
-        .Mesurer { base } => {
+        .Mesurer { base, recherche } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
-                mesurer()?
+                if recherche { mesurer_recherche()? } else { mesurer()? }
             }
         },
         .Impressions { base, liste, commandant } => {
