@@ -48,7 +48,17 @@ struct Fiche {
     adresses: Vec<mtg.adresse.Adresse>,
     /// Vide sans liste.
     tts: mtg.tts.Export,
+    jetons: Vec<Jeton>,
+    terrains: u64,
+    /// Sorts par valeur de mana, sans le commandant ; le dernier rang regroupe 7 et plus ; vide si une carte est inconnue.
+    courbe: Vec<u64>,
+    /// Valeur de mana moyenne des sorts.
+    moyenne: f64,
 }
+
+/// Jeton que le deck peut créer, avec l'impression prise. `impose` : choisie par l'utilisateur, pour tous les decks.
+@derive(std.Json)
+struct Jeton { oracle: str, nom: str, types: str, force: str, texte: str, edition: str, numero: str, image: str, par: Vec<str>, impose: bool }
 
 @derive(sql.Row)
 struct Nom { nom: str }
@@ -94,6 +104,7 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
         inconnues: [], alertes: [], game_changers: [], bracket: 0, commandants: r.commandant.clone(), buts: [], options: [], choix: [],
         planchers: sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck ORDER BY terrain".query_as<Plancher>()?,
         presentation: propos.presentation.clone(), remarques: [], adresses: [], tts: mtg.tts.Export { liste: "", exclues: [] },
+        jetons: [], terrains: 0, courbe: [], moyenne: 0.0,
     }
     let chefs: Vec<u64> = []
     let couleurs = ""
@@ -122,6 +133,9 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
         if !hors.is_empty() { f.alertes.push(hors) }
         f.bracket = mtg.analyse.bracket_au_moins(b.game_changers.len())
         f.game_changers = b.game_changers.clone()
+        f.terrains = b.terrains
+        f.courbe = b.courbe.to_vec()
+        f.moyenne = b.moyenne()
     }
     for m in propos.commentaires {
         let i = c.cherche(m.carte)
@@ -141,10 +155,18 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
         for x in f.cartes { noms.push(x.nom.clone()) }
         let editions: Vec<str> = []
         for x in lignes { editions.push(x.edition.clone()) }
-        f.tts = mtg.tts.exporter(c, r.commandant, lignes, mtg.jeton.prevoir(noms, editions)?)?
+        let prevus = mtg.jeton.prevoir(noms, editions)?
+        f.tts = mtg.tts.exporter(c, r.commandant, lignes, prevus)?
+        let imposes = noms_imposes()?
+        for p in prevus {
+            let j = p.jeton.clone()
+            f.jetons.push(Jeton { impose: imposes.contains(j.oracle), oracle: j.oracle, nom: j.nom, types: j.types, force: j.force, texte: j.texte, edition: j.edition, numero: j.numero, image: j.id, par: p.par.clone() })
+        }
     }
     f
 }
+
+priv fn noms_imposes() -> Vec<str> needs { sql.Db } fails { sql.Error } { noms(sql"SELECT cle AS nom FROM impressions_imposees WHERE jeton != ''")? }
 
 /// Choix d'un deck, ou ceux de tous les decks si `deck` est vide.
 priv fn choix(deck: str) -> Vec<Choix> needs { sql.Db } fails { sql.Error } {
@@ -179,11 +201,27 @@ priv fn tirages(carte: str) -> Tirages needs { sql.Db } fails { sql.Error } {
     out
 }
 
+priv fn tirages_jeton(oracle: str) -> Tirages needs { sql.Db } fails { sql.Error } {
+    let out = Tirages { tirages: [] }
+    for j in mtg.jeton.impressions(oracle)? {
+        let notes: Vec<str> = []
+        if j.numerique { notes.push("numérique seulement") }
+        out.tirages.push(Tirage { edition: j.edition.clone(), numero: j.numero.clone(), annee: if j.date.len() >= 4 { j.date[0..4].clone() } else { "" }, image: j.id.clone(), notes })
+    }
+    out
+}
+
+@derive(std.Json)
+struct Noms { noms: Vec<mtg.completion.Nom> }
+
 @derive(std.Json)
 struct Niveau { niveau: str, codes: Vec<str> }
 
 @derive(std.Json, sql.Row)
 struct Imposee { carte: str, edition: str, numero: str }
+
+@derive(std.Json, sql.Row)
+struct JetonImpose { oracle: str, nom: str, edition: str, numero: str }
 
 @derive(sql.Row)
 struct Ecrite { nom: str, types: str }
@@ -194,7 +232,7 @@ struct Maison { nom: str, types: str, decks: Vec<str> }
 
 /// Ce qui vaut pour tous les decks.
 @derive(std.Json)
-struct Commun { choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, maison: Vec<Maison>,
+struct Commun { choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, jetons: Vec<JetonImpose>, maison: Vec<Maison>,
     /// Par identité de couleurs.
     adresses: Vec<mtg.adresse.Adresse>,
 }
@@ -213,6 +251,7 @@ priv fn commun() -> Commun needs { sql.Db } fails { sql.Error } {
     Commun {
         choix: choix("")?, editions,
         imposees: sql"SELECT cle AS carte, edition, numero FROM impressions_imposees WHERE jeton = '' ORDER BY cle".query_as<Imposee>()?,
+        jetons: sql"SELECT cle AS oracle, jeton AS nom, edition, numero FROM impressions_imposees WHERE jeton != '' ORDER BY jeton, cle".query_as<JetonImpose>()?,
         maison, adresses: mtg.adresse.des_identites()?,
     }
 }
@@ -239,6 +278,8 @@ enum Saisie {
     Edition { niveau: str, code: str, retirer: bool },
     Imposer { carte: str, edition: str, numero: str },
     NePlusImposer { carte: str },
+    ImposerJeton { oracle: str, edition: str, numero: str },
+    NePlusImposerJeton { oracle: str },
     Styliser { style: mtg.saisie.Style },
     /// Adresse vide : la retire.
     Adresser { adresse: mtg.adresse.Adresse },
@@ -275,6 +316,8 @@ priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.sais
         .Edition { niveau, code, retirer } => .Edition { niveau: niveau.clone(), code: code.clone(), retirer },
         .Imposer { carte, edition, numero } => .Imposer { carte: carte.clone(), edition: edition.clone(), numero: numero.clone() },
         .NePlusImposer { carte } => .NePlusImposer { carte: carte.clone() },
+        .ImposerJeton { oracle, edition, numero } => .ImposerJeton { oracle: oracle.clone(), edition: edition.clone(), numero: numero.clone() },
+        .NePlusImposerJeton { oracle } => .NePlusImposerJeton { oracle: oracle.clone() },
         .Styliser { style } => .Styliser { style: style.clone() },
         .Adresser { adresse } => .Adresser { adresse: adresse.clone() },
     }
@@ -401,6 +444,8 @@ pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock
         b.add_endpoint(http.get_route("/api/journal"), 12)?
         b.add_endpoint(http.get_route("/api/image"), 13)?
         b.add_endpoint(http.post_route("/api/chaine"), CHAINE)?
+        b.add_endpoint(http.get_route("/api/jetons"), 14)?
+        b.add_endpoint(http.get_route("/api/noms"), 15)?
         b.add_endpoint(http.get_route("/"), 6)?
         b.add_endpoint(http.get_route("/{fichier}"), 7)?
     }
@@ -459,6 +504,8 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
                 .Some(png) => http.Response.bytes(200, png.clone()).with_content_type("image/png").with_header("X-Content-Type-Options", "nosniff"),
                 .None => http.Response.error_json(404, "image", "Pas d'image pour cette carte."),
             },
+            14u32 => http.Response.json(200, tirages_jeton(parametre(req, "oracle")?)?),
+            15u32 => http.Response.json(200, Noms { noms: mtg.completion.noms(parametre(req, "sorte")?, parametre(req, "debut")?)? }),
             10u32 => http.Response.json(200, tirages(parametre(req, "carte")?)?),
             6u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),
             _ => http.serve_file(std.path.OsPath.from_str(o.pages), req.param(0) ?? "", req),

@@ -45,6 +45,9 @@ function portLibre() {
   });
 }
 
+/** Images des jetons : leur identifiant est obligatoire, donc la page les demande, et le réseau coupé les refuse. */
+const image_jeton = (u) => u.startsWith("https://cards.scryfall.io/normal/front/j/e/jeton-");
+
 /** De quoi proposer un deck entier : cent cartes ne tiennent pas dans cartes.jsonl, qui reste lisible. */
 function reserve() {
   const modele = JSON.parse(fs.readFileSync(path.join(ici, "cartes.jsonl"), "utf8").split("\n")[1]);
@@ -108,7 +111,7 @@ async function ouvrir() {
     "Network.requestWillBeSent": (d) => p.requetes.push(d.request.url),
     "Runtime.exceptionThrown": (d) => p.soucis.push(d.exceptionDetails.exception?.description ?? d.exceptionDetails.text),
     // un refus de ces adresses est attendu, et Chrome l'écrit aussi dans la console
-    "Log.entryAdded": ({ entry: e }) => { if (e.level === "error" && !(e.source === "network" && /\/api\/(saisie|apercu|chaine)$/.test(e.url))) p.soucis.push(`${e.text} ${e.url ?? ""}`); },
+    "Log.entryAdded": ({ entry: e }) => { if (e.level === "error" && !(e.source === "network" && (/\/api\/(saisie|apercu|chaine)$/.test(e.url) || image_jeton(e.url)))) p.soucis.push(`${e.text} ${e.url ?? ""}`); },
     "Page.javascriptDialogOpening": (d) => { p.message = d.message; p.cdp("Page.handleJavaScriptDialog", { accept: p.accepter }).catch((e) => p.soucis.push(e.message)); },
   };
   ws.onmessage = (m) => {
@@ -157,6 +160,23 @@ async function essayer(adresse, p) {
   await p.cdp("Page.navigate", { url: `${adresse}/#Essai_Ours` });
   await voir("deck affiché, 13 cartes", `document.querySelector(".resume")?.textContent.startsWith("13 cartes")`);
   await voir("rayons dans l'ordre", `[...document.querySelectorAll(".rayon h3")].map((x) => x.textContent).join() === "Commandant,Créatures (2),Rituels (1),Artefacts (1),Terrains (8)"`);
+  await voir("courbe de mana : une barre par valeur, nombres écrits", `[...document.querySelectorAll(".courbe li")].map((x) => x.textContent).join() === "0,1,32,13,4,5,6,7+" && document.querySelector(".courbe figcaption").textContent.endsWith("2,25 en moyenne") && document.querySelectorAll(".courbe .barre")[2].offsetHeight > 50`);
+  if (process.env.CAPTURE) fs.writeFileSync(process.env.CAPTURE, Buffer.from((await p.cdp("Page.captureScreenshot")).data, "base64"));
+  await clic(".jetons summary");
+  await voir("jeton du deck, avec la carte qui le crée", `${present(".jetons summary", "Jetons (1)")} && ${present(".jetons .impression", "TESS 1 ; par Ourse d'essai")}`);
+  await clic(".jetons .modifier");
+  await voir("fenêtre d'un jeton : ses impressions seulement", `fenetre.open && fenetre.querySelector(".commenter").hidden && fenetre.querySelector(".ne-plus").hidden && document.querySelector("#fenetre .scryfall a").href === "https://scryfall.com/card/tess/1"`);
+  await clic("#fenetre .voir");
+  await voir("impressions du jeton", `document.querySelectorAll("#fenetre .tirages .carte").length === 2 && !document.querySelector("#fenetre .prendre-ici")`);
+  await clic("#fenetre .partout");
+  await voir("impression du jeton imposée", `!fenetre.open && document.querySelector(".jetons").open && ${present(".jetons .impression", "TDEU 1 ; imposée")} && document.querySelector(".liste-tts").value.includes("TDEU")`);
+  await clic(".jetons .modifier");
+  await clic("#fenetre .ne-plus button");
+  await voir("jeton rendu au choix du programme", `!fenetre.open && ${absent(".jetons .impression", "imposée")}`);
+  await js(`{ const x = document.querySelector(".commandants [name=noms]"); x.value = "Ourse d'essai ; ourse"; x.dispatchEvent(new Event("input")); }`);
+  await voir("commandants proposés pendant la frappe, le premier gardé", `[...document.querySelector(".commandants [name=noms]").list.options].map((o) => o.value).join() === "Ourse d'essai ; Ourse d'essai"`);
+  await js(`{ const x = document.querySelector(".but"); x.elements.sorte.value = "style"; x.elements.nom.dispatchEvent(new Event("focus")); }`);
+  await voir("styles proposés avant toute frappe", `document.querySelector(".but [name=nom]").list.options.length > 30`);
   await clic(".rayon:nth-child(2) .modifier");
   await voir("fenêtre de la carte", `fenetre.open && fenetre.querySelector("h2").textContent === "Ourson d'essai"`);
   await ecrire("#fenetre [name=texte]", "essai <b>gras</b>");
@@ -246,7 +266,7 @@ async function essayer(adresse, p) {
   await voir("deck trop court : de quoi le compléter", `[...document.querySelectorAll("h4")].some((x) => x.textContent.startsWith("Pour compléter le deck") && x.parentElement.querySelector(".prendre input"))`);
   await voir("rien de coché : bouton inactif", `document.querySelector(".appliquer button").disabled && ${present(".compte", "Rien de coché")}`);
   await clic(".ajouts .prendre input");
-  await voir("effet annoncé", `!document.querySelector(".appliquer button").disabled && ${present(".compte", "1 coché ; le deck aura 14 cartes, au lieu de 100")}`);
+  await voir("effet annoncé", `!document.querySelector(".appliquer button").disabled && ${present(".compte", "1 coché ; le deck aura 14 cartes, au lieu de 100, dont 8 terrains")}`);
   const ajoutee = await js(`document.querySelector(".ajouts .titre").textContent`);
   await clic(".appliquer button");
   await voir("proposition appliquée, propositions refaites", `${present(".resume", "14 cartes")} && ${present(".compte", "Rien de coché")} && ![...document.querySelectorAll(".ajouts .titre")].some((x) => x.textContent === ${s(ajoutee)})`);
@@ -317,6 +337,9 @@ async function essayer(adresse, p) {
   // --- nouveau deck
   await aller("#/nouveau");
   await voir("page d'un nouveau deck", `${present(".demande button")} && ${present(".general a[aria-current]", "Nouveau deck")}`);
+  await js(`{ const x = document.querySelector(".demande [name=buts]"); x.value = "style landfall ; tribal be"; x.dispatchEvent(new Event("input")); }`);
+  await voir("buts proposés pendant la frappe", `[...document.querySelector(".demande [name=buts]").list.options].some((o) => o.value === "style landfall ; tribal Bear")`);
+  await ecrire(".demande [name=buts]", "");
   await ecrire(".demande [name=commandant]", "Ourson d'essai");
   await clic(".demande button");
   await voir("commandant impossible : raison affichée, saisie gardée", `${present(".apercu .erreur", "ne peut pas être un commandant")} && document.querySelector(".demande [name=commandant]").value === "Ourson d'essai"`);
@@ -377,7 +400,7 @@ async function essayer(adresse, p) {
   await clic(".copier-liste");
   await voir("liste du jeu copiée", `navigator.clipboard.readText().then((t) => t === document.querySelector(".liste-tts").value)`);
 
-  const dehors = p.requetes.filter((u) => new URL(u).origin !== adresse);
+  const dehors = p.requetes.filter((u) => new URL(u).origin !== adresse && !image_jeton(u));
   if (dehors.length) throw new Error(`requêtes hors de ${adresse} : ${dehors.map((u) => u.slice(0, 200)).join(", ")}`);
   if (p.soucis.length) throw new Error(`erreurs dans la console :\n${p.soucis.join("\n")}`);
   console.log(`${p.requetes.length} requêtes, toutes vers ${adresse} ; aucune erreur de console`);

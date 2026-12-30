@@ -94,7 +94,8 @@ function illustrer(li, id) {
   li.querySelector(".image").append(img);
 }
 
-function carte(c) {
+/** `ouvre` : ce que fait « Modifier ». */
+function carte(c, ouvre = ouvrir) {
   const li = copie("modele-carte");
   li.querySelector(".sans-image").textContent = c.nom;
   illustrer(li, c.image);
@@ -104,7 +105,7 @@ function carte(c) {
   li.querySelector(".commentaires").append(...(c.commentaires ?? []).map((t) => el("li", t)));
   const b = li.querySelector(".modifier");
   b.setAttribute("aria-label", `Modifier ${c.nom}`);
-  if (fiche) b.addEventListener("click", () => ouvrir(c));
+  if (fiche) b.addEventListener("click", () => ouvre(c));
   else b.remove();
   return li;
 }
@@ -133,6 +134,32 @@ function markdown(texte) {
   return out;
 }
 
+/** Propose des noms pendant la frappe. `sorte` : ce qu'on cherche, ou une fonction de la partie tapée qui rend [sorte, début, texte à garder devant].
+ *  `plusieurs` : noms séparés par « ; », seul le dernier est complété. */
+function completer(champ, sorte, plusieurs = false) {
+  const liste = el("datalist");
+  liste.id = `noms-${++completer.n}`;
+  champ.after(liste);
+  champ.setAttribute("list", liste.id);
+  champ.autocomplete = "off";
+  let attente, tour = 0;
+  const proposer = async () => {
+    const moi = ++tour;
+    const i = plusieurs ? champ.value.lastIndexOf(";") + 1 : 0;
+    const avant = i ? `${champ.value.slice(0, i)} ` : "";
+    const debut = champ.value.slice(i).trim();
+    const [quoi, texte, garde] = typeof sorte === "function" ? sorte(debut) : [sorte, debut, ""];
+    // une erreur ici ne gêne pas la saisie : le champ reste libre, et l'envoi dira ce qui ne va pas
+    const { noms } = quoi ? await lire(`/api/noms?sorte=${encodeURIComponent(quoi)}&debut=${encodeURIComponent(texte)}`).catch(() => ({ noms: [] })) : { noms: [] };
+    if (moi !== tour) return;
+    // le navigateur compare tout le champ à la proposition : elle reprend ce qui précède, nom français compris
+    liste.replaceChildren(...noms.map((n) => new Option(n.aide ? `${avant}${garde}${n.aide}` : "", `${avant}${garde}${n.nom}`)));
+  };
+  champ.addEventListener("focus", proposer);
+  champ.addEventListener("input", () => { clearTimeout(attente); attente = setTimeout(proposer, 150); });
+}
+completer.n = 0;
+
 const CHOIX = {
   "coeur": "Cartes du cœur, jamais retirées",
   "suggestion-bannie": "Cartes à ne plus proposer",
@@ -150,7 +177,7 @@ function rayons(cartes) {
     const s = copie("modele-rayon");
     const n = par.get(r).reduce((t, c) => t + c.qte, 0);
     s.querySelector("h3").textContent = r === "Commandant" ? r : `${r} (${n})`;
-    s.querySelector("ul").append(...par.get(r).map(carte));
+    s.querySelector("ul").append(...par.get(r).map((c) => carte(c)));
     return s;
   });
 }
@@ -196,6 +223,9 @@ function reglages(d, zone) {
   brancher(zone.querySelector(".adresse"), "submit", (v) => adresser(d.nom, "", v.sorte, v.url.trim()));
   zone.querySelector("[name=noms]").value = d.commandants.join(" ; ");
   brancher(zone.querySelector(".commandants"), "submit", (v) => regler({ Commandants: { noms: v.noms.split(";").map((n) => n.trim()).filter(Boolean) } }));
+  completer(zone.querySelector("[name=noms]"), "commandant", true);
+  const sorteBut = zone.querySelector(".but [name=sorte]");
+  completer(zone.querySelector(".but [name=nom]"), (debut) => [sorteBut.value, debut, ""]);
   brancher(zone.querySelector(".but"), "submit", (v) => regler({ But: { sorte: v.sorte, nom: v.nom.trim() } }));
   brancher(zone.querySelector(".option"), "submit", (v) => regler(option(v.option)));
   brancher(zone.querySelector(".supprimer"), "click", async () => {
@@ -237,14 +267,60 @@ function tirage(c, t, prendre, imposer) {
   return li;
 }
 
+/** Titre, lien Scryfall et formulaires neufs : les anciens garderaient l'envoi de la carte précédente. */
+function preparerFenetre(c) {
+  for (const f of fenetre.querySelectorAll("section form")) f.replaceWith(f.cloneNode(true));
+  fenetre.querySelector("h2").textContent = c.nom;
+  fenetre.querySelector(".erreur").textContent = "";
+  const lien = fenetre.querySelector(".scryfall");
+  lien.hidden = Boolean(c.image?.startsWith("maison/")); // Scryfall ne connaît pas les cartes maison
+  lien.firstElementChild.href = c.edition && c.numero
+    ? `https://scryfall.com/card/${encodeURIComponent(c.edition)}/${encodeURIComponent(c.numero)}`
+    : `https://scryfall.com/search?q=${encodeURIComponent(`!"${c.nom}"`)}`;
+}
+
+/** Bouton qui montre les impressions rendues par `adresse`, chacune avec ses boutons. */
+function impressions(c, adresse, prendre, imposer) {
+  const tirages = fenetre.querySelector(".tirages");
+  tirages.replaceWith(tirages.cloneNode(true)); // sans le bouton ni les images de la carte ouverte avant
+  const [voir, combien, images] = [".voir", ".combien", ".cartes"].map((x) => fenetre.querySelector(`.tirages ${x}`));
+  images.replaceChildren();
+  combien.textContent = "";
+  voir.hidden = false;
+  fenetre.querySelector(".ne-plus").hidden = true;
+  brancher(voir, "click", async () => {
+    const r = await lire(adresse);
+    combien.textContent = r.tirages.length ? `${r.tirages.length} impression${r.tirages.length > 1 ? "s" : ""}, la plus récente d'abord` : "Aucune impression connue de cette carte.";
+    images.replaceChildren(...r.tirages.map((t) => tirage(c, t, prendre, imposer)));
+    voir.hidden = true;
+  });
+}
+
+/** Fenêtre d'un jeton : il n'est pas dans la liste, seule son impression se choisit. */
+function ouvrirJeton(j) {
+  preparerFenetre(j);
+  for (const s of fenetre.querySelectorAll("section")) s.hidden = !s.matches(".tirages");
+  impressions(j, `/api/jetons?oracle=${encodeURIComponent(j.oracle)}`, null, async (v) => { await modifier("ImposerJeton", { oracle: j.oracle, ...v }); fenetre.close(); });
+  const nePlus = fenetre.querySelector(".ne-plus");
+  nePlus.hidden = !j.impose;
+  brancher(nePlus.firstElementChild, "click", async () => { await modifier("NePlusImposerJeton", { oracle: j.oracle }); fenetre.close(); });
+  fenetre.showModal();
+}
+
+function jeton(j) {
+  const li = carte(j, ouvrirJeton);
+  if (j.force) li.querySelector(".titre").textContent += ` ${j.force}`;
+  li.querySelector(".titre").title = [j.types, j.texte].filter(Boolean).join("\n");
+  li.querySelector(".impression").textContent = [`${j.edition.toUpperCase()} ${j.numero}`, j.impose && "imposée", `par ${j.par.join(", ")}`].filter(Boolean).join(" ; ");
+  return li;
+}
+
 /** Fenêtre d'une carte ; elle reste ouverte après un changement, avec les données relues. */
 function ouvrir(c) {
   const cle = c.cle ?? c.nom.toLowerCase(); // une carte proposée porte déjà son nom complet
   const deck = fiche.nom;
-  // formulaires neufs à chaque ouverture : les anciens garderaient l'envoi de la carte précédente
-  for (const f of fenetre.querySelectorAll("section form")) f.replaceWith(f.cloneNode(true));
-  fenetre.querySelector("h2").textContent = c.nom;
-  fenetre.querySelector(".erreur").textContent = "";
+  preparerFenetre(c);
+  for (const s of fenetre.querySelectorAll("section")) s.hidden = false; // un jeton en cache
   const remplir = () => {
     const presente = fiche.cartes.find((x) => x.cle === cle);
     fenetre.querySelector(".commenter ul").replaceChildren(...(presente?.commentaires ?? []).map((texte) => etiquette(texte, async () => { await modifier("RetirerCommentaire", { deck, carte: cle, texte }); remplir(); })));
@@ -286,18 +362,7 @@ function ouvrir(c) {
   const commenter = fenetre.querySelector(".commenter form");
   brancher(commenter, "submit", async (v) => { await modifier("Commenter", { deck, carte: cle, texte: v.texte }); commenter.reset(); remplir(); });
   brancher(fenetre.querySelector(".imposer form"), "submit", (v) => imposer({ edition: v.edition.trim(), numero: v.numero.trim() }));
-  const tirages = fenetre.querySelector(".tirages");
-  tirages.replaceWith(tirages.cloneNode(true)); // sans le bouton ni les images de la carte ouverte avant
-  const [voir, combien, images] = [".voir", ".combien", ".cartes"].map((x) => fenetre.querySelector(`.tirages ${x}`));
-  images.replaceChildren();
-  combien.textContent = "";
-  voir.hidden = false;
-  brancher(voir, "click", async () => {
-    const r = await lire(`/api/tirages?carte=${encodeURIComponent(cle)}`);
-    combien.textContent = r.tirages.length ? `${r.tirages.length} impressions, la plus récente d'abord` : "Aucune impression connue de cette carte.";
-    images.replaceChildren(...r.tirages.map((t) => tirage(c, t, prendre, imposer)));
-    voir.hidden = true;
-  });
+  impressions(c, `/api/tirages?carte=${encodeURIComponent(cle)}`, prendre, imposer);
   fenetre.showModal();
 }
 
@@ -311,13 +376,15 @@ function commun(k) {
   const a = copie("modele-commun");
   a.querySelector(".choix dl").append(...listeChoix(k.choix, ""));
   choisirDans(a.querySelector("[name=sorte]"), CHOIX);
+  completer(a.querySelector(".choix [name=carte]"), "carte");
   brancher(a.querySelector(".choix form"), "submit", (v) => modifier("Choisir", { sorte: v.sorte, carte: v.carte, deck: "", retirer: false }));
 
   a.querySelector(".editions dl").append(...k.editions.flatMap((n) => rubrique(NIVEAUX[n.niveau] ?? n.niveau, n.codes.map((code) => etiquette(code.toUpperCase(), () => modifier("Edition", { niveau: n.niveau, code, retirer: true }), "span")))));
   choisirDans(a.querySelector("[name=niveau]"), NIVEAUX);
   brancher(a.querySelector(".editions form"), "submit", (v) => modifier("Edition", { niveau: v.niveau, code: v.code.trim(), retirer: false }));
 
-  a.querySelector(".imposees ul").append(...k.imposees.map((i) => etiquette(`${i.carte} : ${i.edition.toUpperCase()} ${i.numero}`, () => modifier("NePlusImposer", { carte: i.carte }))));
+  a.querySelector(".imposees ul").append(...k.imposees.map((i) => etiquette(`${i.carte} : ${i.edition.toUpperCase()} ${i.numero}`, () => modifier("NePlusImposer", { carte: i.carte }))),
+    ...k.jetons.map((j) => etiquette(`Jeton ${j.nom} : ${j.edition.toUpperCase()} ${j.numero}`, () => modifier("NePlusImposerJeton", { oracle: j.oracle }))));
   a.querySelector(".maison ul").append(...k.maison.map((m) => etiquette(`${m.nom} (${m.types})`, async () => {
     const suite = m.decks.length ? ` Elle est encore citée par : ${m.decks.map(lisible).join(", ")}. Elle y deviendra une carte inconnue.` : "";
     if (confirm(`Retirer la carte maison ${m.nom} ?${suite}`)) await modifier("RetirerCarte", { nom: m.nom });
@@ -411,6 +478,7 @@ async function vueCartes(d) {
   a.querySelector(".alertes").append(...alertes(d));
   const ajouter = a.querySelector(".ajouter");
   const trouvees = ajouter.querySelector(".trouvees");
+  completer(ajouter.querySelector("[name=nom]"), "carte");
   brancher(ajouter.querySelector("form"), "submit", ({ nom }) => {
     recherche = { deck: d.nom, nom };
     return chercher(d, trouvees);
@@ -428,6 +496,10 @@ async function vueCartes(d) {
   presentation(d, a.querySelector(".presentation"));
   journal(d, a.querySelector(".journal"));
   reglages(d, a.querySelector(".reglages"));
+  const jetons = a.querySelector(".jetons");
+  jetons.hidden = !d.jetons.length;
+  jetons.querySelector("summary").textContent = `Jetons (${d.jetons.length})`;
+  jetons.querySelector("ul").append(...d.jetons.map(jeton));
   a.querySelector(".rayons").append(...rayons(d.cartes));
   montrer(a.querySelector(".remarques"), d.remarques.map((r) => etiquette(`${r.carte} : ${r.texte}`, () => modifier("RetirerCommentaire", { deck: d.nom, carte: r.carte, texte: r.texte }))));
   return a;
@@ -439,7 +511,7 @@ const pourcent = (x, chiffres = 1) => `${nombre(x * 100, chiffres)} %`;
 /** Carte d'avant, si elle est utile à montrer, carte d'après, et effet du changement. */
 function echange(avant, apres, effet) {
   const li = copie("modele-echange");
-  li.querySelector(".cartes").append(...[avant, apres].filter(Boolean).map(carte));
+  li.querySelector(".cartes").append(...[avant, apres].filter(Boolean).map((c) => carte(c)));
   li.querySelector(".effet").textContent = effet;
   return li;
 }
@@ -567,7 +639,8 @@ function appliquer(k, a) {
     const r = retenues(a);
     const n = r.echanges.length + r.ajouts.length + r.retraits.length + r.impressions.length + r.terrains_ajoutes.length + r.terrains_retires.length;
     const apres = total + r.ajouts.length - r.retraits.length + r.terrains_ajoutes.length - r.terrains_retires.length;
-    f.querySelector(".compte").textContent = n ? `${n} coché${n > 1 ? "s" : ""} ; le deck aura ${apres} cartes${apres === 100 ? "" : ", au lieu de 100"}.` : "Rien de coché.";
+    const terrains = k.terrains.n + r.terrains_ajoutes.length - r.terrains_retires.length;
+    f.querySelector(".compte").textContent = n ? `${n} coché${n > 1 ? "s" : ""} ; le deck aura ${apres} cartes${apres === 100 ? "" : ", au lieu de 100"}, dont ${terrains} terrains.` : "Rien de coché.";
     f.querySelector("button").disabled = !n;
   };
   a.addEventListener("change", compter);
@@ -593,11 +666,33 @@ function appliquer(k, a) {
   });
 }
 
+/** Une barre par valeur de mana ; les nombres sont écrits, la barre n'est qu'une aide. */
+function courbe(d, zone) {
+  const sorts = d.courbe.reduce((t, n) => t + n, 0);
+  zone.hidden = !sorts;
+  if (!sorts) return;
+  zone.querySelector("figcaption").textContent = `Sorts par valeur de mana, sans le commandant ; ${nombre(d.moyenne, 2)} en moyenne`;
+  const haut = Math.max(...d.courbe);
+  zone.querySelector("ol").append(...d.courbe.map((n, i) => {
+    const li = el("li");
+    const mana = i === d.courbe.length - 1 ? `${i}+` : `${i}`;
+    li.title = `${n} sort${n > 1 ? "s" : ""} à ${mana} mana`;
+    li.setAttribute("aria-label", li.title);
+    const colonne = el("div", undefined, "colonne");
+    const barre = el("span", undefined, "barre");
+    barre.style.height = `${n / haut * 5}rem`; // le reste de la colonne est pour le nombre
+    colonne.append(el("span", n || ""), barre);
+    li.append(colonne, el("span", mana, "mana"));
+    return li;
+  }));
+}
+
 function deck(d, vue) {
   const a = copie("modele-deck");
   a.querySelector(".nom").textContent = lisible(d.nom);
-  a.querySelector(".resume").textContent = d.liste ? `${d.total} cartes, commandant compris` : "Aucune liste";
+  a.querySelector(".resume").textContent = d.liste ? `${d.total} cartes, commandant compris${d.courbe.length ? `, dont ${d.terrains} terrains` : ""}` : "Aucune liste";
   if (d.game_changers.length) a.querySelector(".resume").textContent += ` ; ${d.game_changers.length} Game Changer${d.game_changers.length > 1 ? "s" : ""} (${d.game_changers.join(", ")}) : bracket ${d.bracket} au moins`;
+  courbe(d, a.querySelector(".courbe"));
   const lien = d.adresses.find((x) => x.sorte === "moxfield");
   a.querySelector(".moxfield").hidden = !lien;
   if (lien) a.querySelector(".moxfield a").href = lien.url;
@@ -767,6 +862,12 @@ function nouveau() {
   const a = copie("modele-nouveau");
   const f = a.querySelector(".demande");
   const zone = a.querySelector(".apercu");
+  completer(f.elements.commandant, "commandant", true);
+  completer(f.elements.cartes, "carte", true);
+  completer(f.elements.buts, (debut) => {
+    const [sorte, nom] = couper(debut);
+    return sorte in SORTES_BUT ? [sorte, nom, `${sorte} `] : ["", "", ""];
+  }, true);
   if (voeu) {
     for (const [nom, valeur] of Object.entries(voeu.demande)) f.elements[nom].value = valeur;
     zone.append(...apercu(voeu));

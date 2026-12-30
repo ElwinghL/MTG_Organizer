@@ -20,6 +20,7 @@
 
 <dialog id="fenetre" aria-labelledby="fenetre-titre">
   <h2 id="fenetre-titre"></h2>
+  <p class="scryfall"><a target="_blank" rel="noopener noreferrer">Voir sur Scryfall</a></p>
   <section class="ligne">
     <h3>Dans la liste</h3>
     <form>
@@ -46,6 +47,7 @@
     <h3>Toutes les impressions</h3>
     <p><button class="voir" type="button">Voir les impressions de cette carte</button></p>
     <p class="combien" role="status"></p>
+    <p class="ne-plus" hidden><button type="button">Ne plus imposer d'impression</button></p>
     <ul class="cartes"></ul>
   </section>
   <section class="imposer">
@@ -59,6 +61,8 @@
   <p class="erreur" role="alert"></p>
   <form method="dialog"><button>Fermer</button></form>
 </dialog>
+
+<datalist id="basiques"><option>Plains</option><option>Island</option><option>Swamp</option><option>Mountain</option><option>Forest</option><option>Wastes</option></datalist>
 
 <datalist id="options">
   <option value="favoriser-type creature">Type à favoriser dans les ajouts</option>
@@ -102,6 +106,10 @@
   <article>
     <h2 class="nom"></h2>
     <p class="resume"></p>
+    <figure class="courbe" hidden>
+      <figcaption></figcaption>
+      <ol></ol>
+    </figure>
     <p class="moxfield" hidden><a target="_blank" rel="noopener noreferrer">Voir sur Moxfield</a></p>
     <nav class="vues" aria-label="Vues du deck"><a class="vue-cartes">Cartes</a> <a class="vue-propositions">Propositions</a></nav>
     <div class="contenu"></div>
@@ -160,7 +168,7 @@
         <button>Ajouter l'option</button>
       </form>
       <form class="plancher">
-        <label>Minimum du terrain de base <input name="terrain" required placeholder="Forest"></label>
+        <label>Minimum du terrain de base <input name="terrain" required placeholder="Forest" list="basiques"></label>
         <label>Nombre <input name="minimum" type="number" min="0" max="99" required></label>
         <button>Fixer le minimum</button>
       </form>
@@ -170,6 +178,10 @@
         <button>Enregistrer l'adresse</button>
       </form>
       <button class="supprimer" type="button">Supprimer ce deck</button>
+    </details>
+    <details class="jetons"><summary>Jetons</summary>
+      <p class="note">Ceux que les cartes du deck peuvent créer. « Modifier » impose une impression, pour tous les decks.</p>
+      <ul class="cartes"></ul>
     </details>
     <div class="rayons"></div>
     <section class="remarques" hidden><h3>Commentaires sur des cartes hors de la liste</h3><ul></ul></section>
@@ -261,7 +273,7 @@
     <section class="imposees">
       <h3>Impressions imposées</h3>
       <ul class="etiquettes"></ul>
-      <p class="note">Pour en imposer une : bouton « Modifier » d'une carte, dans un deck.</p>
+      <p class="note">Pour en imposer une : bouton « Modifier » d'une carte ou d'un jeton, dans un deck.</p>
     </section>
     <section class="adresses">
       <h3>Tabletop Simulator, par couleurs</h3>
@@ -293,7 +305,7 @@
       <label>Commandant, ou deux séparés par « ; » <input name="commandant" size="40" required></label>
       <label>Description libre <textarea name="description" rows="2" maxlength="1000" placeholder="des ours qui font des jetons"></textarea></label>
       <label>Buts, séparés par « ; » <input name="buts" size="40" maxlength="500" placeholder="tribal Bear ; style landfall"></label>
-      <label>Cartes imposées, séparées par « ; » <textarea name="cartes" rows="2" maxlength="2000" placeholder="Sol Ring ; Beast Within"></textarea></label>
+      <label>Cartes imposées, séparées par « ; » <input name="cartes" size="40" maxlength="2000" placeholder="Sol Ring ; Beast Within"></label>
       <button>Proposer un deck</button>
     </form>
     <div class="apercu"></div>

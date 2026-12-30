@@ -1,0 +1,38 @@
+/// Noms proposés pendant la frappe, pour les champs de l'interface.
+namespace mtg.completion
+
+/// `aide` : nom français, qui peut avoir été tapé à la place du nom ; vide s'il n'y en a pas.
+@derive(std.Json)
+pub struct Nom { pub nom: str, pub aide: str }
+
+/// Au plus, pour les cartes ; une liste plus longue ne se lit pas.
+priv const CARTES: u64 = 20
+
+/// `sorte` : carte, commandant, tribal, mot-cle ou style ; une autre ne propose rien. `debut` vide : tous les noms, sauf pour
+/// les cartes, trop nombreuses.
+pub fn noms(sorte: str, debut: str) -> Vec<Nom> needs { sql.Db } fails { sql.Error } {
+    let t = mtg.mtgjson.plier(debut.trim())
+    if sorte == "carte" || sorte == "commandant" { return if t.is_empty() { [] } else { cartes(debut.trim(), sorte == "commandant")? } }
+    let tous: Vec<Nom> = []
+    if sorte == "tribal" {
+        for n in mtg.description.types_de_creature()? {
+            tous.push(Nom { nom: n.clone(), aide: std.text.join(mtg.mtgjson.types_francais(n)?, ", ") })
+        }
+    }
+    if sorte == "mot-cle" { for n in mtg.description.mots_cles()? { tous.push(Nom { nom: n.clone(), aide: "" }) } }
+    if sorte == "style" { for (n, _) in mtg.theme.STYLES { tous.push(Nom { nom: n.clone(), aide: "" }) } }
+    let out: Vec<Nom> = []
+    for n in tous { if mtg.mtgjson.plier(n.nom).contains(t) || mtg.mtgjson.plier(n.aide).contains(t) { out.push(n.clone()) } }
+    out.sort_by { a, b => a.nom.cmp(b.nom) }
+    out
+}
+
+priv fn cartes(debut: str, commandant: bool) -> Vec<Nom> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<Nom> = []
+    for c in mtg.base.contenant(debut)? {
+        if commandant && !mtg.generation.commande(c) { continue }
+        out.push(Nom { nom: c.nom.clone(), aide: if mtg.mtgjson.de(c.nom)? is .Some(x) { x.nom_fr.clone() } else { "" } })
+        if out.len() == CARTES { return out }
+    }
+    out
+}

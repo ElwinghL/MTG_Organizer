@@ -52,6 +52,9 @@ pub enum Action {
     Edition { niveau: str, code: str, retirer: bool },
     Imposer { carte: str, edition: str, numero: str },
     NePlusImposer { carte: str },
+    /// `oracle` : identifiant du jeton, commun à toutes ses impressions
+    ImposerJeton { oracle: str, edition: str, numero: str },
+    NePlusImposerJeton { oracle: str },
     Styliser { style: Style },
     /// Adresse vide : la retire
     Adresser { adresse: mtg.adresse.Adresse },
@@ -242,6 +245,12 @@ priv fn appliquer(a: Action) needs { std.sys.Clock, sql.Db } fails { Refus, mtg.
                 bonne(adresse)?
                 mtg.adresse.ecrire(adresse)?
             }
+        },
+        .ImposerJeton { oracle, edition: e, numero } => {
+            if !mtg.jeton.imposer(oracle, std.text.lower(e), numero)? { fail Refus { raison: "Ce jeton n'a pas d'impression ${std.text.upper(e)} $numero." } }
+        },
+        .NePlusImposerJeton { oracle } => {
+            if !mtg.jeton.ne_plus_imposer(oracle)? { fail Refus { raison: "Ce jeton n'a pas d'impression imposée." } }
         },
         .NePlusImposer { carte } => {
             let c = carte_connue(carte)?

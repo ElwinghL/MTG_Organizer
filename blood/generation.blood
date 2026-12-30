@@ -53,15 +53,20 @@ priv fn s_allient(a: mtg.carte.Carte, b: mtg.carte.Carte) -> bool {
         || (a.texte.contains("Doctor's companion") && b.types.contains("Time Lord Doctor"))
 }
 
+/// Peut commander seule.
+pub fn commande(c: mtg.carte.Carte) -> bool {
+    let faces = c.types.split(" // ")
+    let t: view str = faces[0]
+    (t.contains("Legendary") && mtg.terrain.contient(t, ["Creature", "Vehicle", "Spacecraft"])) || c.texte.contains("can be your commander")
+}
+
 /// Refuse un commandant ou une carte que les règles n'acceptent pas.
 pub fn verifier(commandants: Vec<mtg.carte.Carte>, imposees: Vec<mtg.carte.Carte>) fails { Refus } {
     if commandants.is_empty() || commandants.len() > 2 { fail Refus { raison: "Il faut un commandant, ou deux qui vont ensemble." } }
     let droits = mtg.regle.droits(commandants, imposees)
     for c in commandants {
         let faces = c.types.split(" // ")
-        let t: view str = faces[0]
-        let peut = (t.contains("Legendary") && mtg.terrain.contient(t, ["Creature", "Vehicle", "Spacecraft"]))
-            || c.texte.contains("can be your commander") || (commandants.len() == 2 && t.contains("Background"))
+        let peut = commande(c) || (commandants.len() == 2 && faces[0].contains("Background"))
         if !peut { fail Refus { raison: "${c.nom} ne peut pas être un commandant." } }
         if !c.legale { fail Refus { raison: "${c.nom} est interdite en Commander." } }
     }

@@ -20,6 +20,7 @@ fn preparer() needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } 
         "INSERT INTO deck_buts VALUES('Été', 0, 'tribal', 'Bear')", "INSERT INTO choix VALUES('Été', 'suggestion_bannie', 'ours')",
         "INSERT INTO commentaires VALUES('Été', 'Bojuka Bog', 0, 'garder'), ('Été', 'Partie', 0, 'à revoir')",
         // Mystère : une carte maison retirée depuis
+        "INSERT INTO jetons VALUES('j1', 'ours', 'Bear', 'Token Creature — Bear', 'G', '2/2', '', 'tcmm', '2', '2020-01-01', 0), ('j2', 'ours', 'Bear', 'Token Creature — Bear', 'G', '2/2', '', 'tnew', '1', '2025-01-01', 0)",
         "INSERT INTO lignes VALUES('Été', 0, 1, 'Chef', 'cmd', '9'), ('Été', 1, 2, 'Barrow-Downs', 'ltc', '358'), ('Été', 2, 1, 'Ours', '', ''), ('Été', 3, 1, 'Mystère', '', '')",
     ] { let _ = sql.exec(q, [])? }
     std.sys.Fs.make_dir_all("/web")?
@@ -64,6 +65,70 @@ test "un deck : impressions, rayons, commentaires, et rien de perdu en silence" 
         }
         // sans l'impression demandée : la plus récente en papier
         assert mtg.tirage.image("Barrow-Downs", "", "")? == "neuve"
+    }
+}
+
+test "jetons d'un deck : impression imposée, puis rendue au choix du programme" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        let _ = sql.exec("INSERT INTO cree(carte, jeton) SELECT carte, 'j1' FROM noms WHERE cle = 'chef'", [])?
+        provide { Service(ouverture()) } {
+            let ici = "http://127.0.0.1:8790"
+            let t = demander("/api/jetons?oracle=ours").json<Tirages>()?.tirages
+            assert t.len() == 2 && t[0].edition == "tnew" && t[0].image == "j2" && t[0].annee == "2025"
+            assert demander("/api/jetons?oracle=absent").json<Tirages>()?.tirages.is_empty()
+            for (edition, image) in [("tcmm", "j1"), ("tnew", "j2")] {
+                let n = if edition == "tcmm" { "2" } else { "1" }
+                assert envoyer("{\"ImposerJeton\":{\"oracle\":\"ours\",\"edition\":\"$edition\",\"numero\":\"$n\"}}", ici, "secret").status == 200
+                let j = demander("/api/deck?nom=%C3%89t%C3%A9").json<Fiche>()?.jetons
+                assert j.len() == 1 && j[0].impose && j[0].image == image && j[0].par == ["Chef"].to_vec() && j[0].force == "2/2"
+            }
+            let k = demander("/api/commun").json<Commun>()?
+            // un jeton imposé n'est pas une carte imposée
+            assert k.imposees.is_empty() && k.jetons.len() == 1 && k.jetons[0].nom == "Bear"
+            let r = envoyer(r#"{"ImposerJeton":{"oracle":"ours","edition":"zzz","numero":"1"}}"#, ici, "secret")
+            assert r.status == 409 && r.body_text()?.contains("n'a pas d'impression ZZZ 1")
+            assert envoyer(r#"{"NePlusImposerJeton":{"oracle":"ours"}}"#, ici, "secret").status == 200
+            assert !demander("/api/deck?nom=%C3%89t%C3%A9").json<Fiche>()?.jetons[0].impose
+            assert envoyer(r#"{"NePlusImposerJeton":{"oracle":"ours"}}"#, ici, "secret").status == 409
+        }
+    }
+}
+
+test "courbe et terrains : absents tant qu'une carte est inconnue" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        provide { Service(ouverture()) } {
+            assert demander("/api/deck?nom=%C3%89t%C3%A9").json<Fiche>()?.courbe.is_empty()
+            let _ = sql.exec("DELETE FROM lignes WHERE carte = 'Mystère'", [])?
+            let _ = sql.exec("UPDATE cartes SET mv = 9 WHERE nom = 'Ours'", [])?
+            let f = demander("/api/deck?nom=%C3%89t%C3%A9").json<Fiche>()?
+            // sans le commandant, comme le bilan
+            assert f.terrains == 2 && f.courbe == [0u64, 0, 0, 0, 0, 0, 0, 1].to_vec() && f.moyenne == 9.0
+        }
+    }
+}
+
+test "noms proposés pendant la frappe" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        let _ = sql.exec("INSERT INTO types_fr VALUES('ours', 'ours', 'Bear', 3)", [])?
+        for q in [
+            "INSERT OR REPLACE INTO oracles SELECT carte, 'bog' FROM noms WHERE cle = 'bojuka bog'",
+            "INSERT INTO complements VALUES('bog', 'Tourbière de Bojuka', NULL)", "INSERT INTO noms_fr VALUES('tourbiere de bojuka', 'bog')",
+        ] { let _ = sql.exec(q, [])? }
+        provide { Service(ouverture()) } {
+            for (demande, attendu) in [
+                ("carte&debut=bog", "Bojuka Bog"), ("commandant&debut=ours", ""), ("commandant&debut=che", "Chef"), ("carte&debut=", ""), ("autre&debut=a", ""),
+                ("tribal&debut=OUR", "Bear"), ("tribal&debut=bea", "Bear"), ("style&debut=landf", "landfall"),
+            ] {
+                let n: Vec<str> = []
+                for x in demander("/api/noms?sorte=$demande").json<Noms>()?.noms { n.push(x.nom.clone()) }
+                assert "$demande ${std.text.join(n, ",")}" == "$demande $attendu"
+            }
+            assert demander("/api/noms?sorte=carte&debut=tourbi").body_text()? == "{\"noms\":[{\"nom\":\"Bojuka Bog\",\"aide\":\"Tourbière de Bojuka\"}]}"
+            assert demander("/api/noms?sorte=style&debut=").json<Noms>()?.noms.len() == mtg.theme.STYLES.len()
+        }
     }
 }
 
@@ -143,7 +208,7 @@ fn poster(chemin: str, corps: str, origine: str, jeton: str) -> http.TestRes nee
 }
 
 /// Une demande par action, dans un ordre où chacune change quelque chose.
-const DEMANDES: [str; 28] = [
+const DEMANDES: [str; 30] = [
     r#"{"Commenter":{"deck":"Été","carte":"Ours","texte":"à tester"}}"#,
     r#"{"RetirerCommentaire":{"deck":"Été","carte":"Barrow-Downs","texte":"garder"}}"#,
     r#"{"Choisir":{"sorte":"coeur","carte":"Ours","deck":"Été","retirer":false}}"#,
@@ -166,6 +231,8 @@ const DEMANDES: [str; 28] = [
     r#"{"Edition":{"niveau":"favori","code":"ltc","retirer":true}}"#,
     r#"{"Imposer":{"carte":"Bojuka Bog","edition":"ltc","numero":"358"}}"#,
     r#"{"NePlusImposer":{"carte":"Bojuka Bog"}}"#,
+    r#"{"ImposerJeton":{"oracle":"ours","edition":"TCMM","numero":"2"}}"#,
+    r#"{"NePlusImposerJeton":{"oracle":"ours"}}"#,
     r#"{"Styliser":{"style":{"famille":"terrains","edition":"","critere":"numerique","valeur":"oui","niveau":"jamais"}}}"#,
     r#"{"Styliser":{"style":{"famille":"terrains","edition":"LTC","critere":"cadre","valeur":"*","niveau":"second"}}}"#,
     r#"{"Styliser":{"style":{"famille":"terrains","edition":"","critere":"favoris_acceptent_tout","valeur":"","niveau":"non"}}}"#,

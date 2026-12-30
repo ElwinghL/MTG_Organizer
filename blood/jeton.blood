@@ -64,10 +64,30 @@ pub fn prevoir(cartes: Vec<str>, editions: Vec<str>) -> Vec<Prevu> needs { sql.D
     out
 }
 
+/// Toutes les impressions d'un jeton, la plus récente d'abord ; vide si la base ne le connaît pas.
+pub fn impressions(oracle: str) -> Vec<Jeton> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, oracle, nom, types, couleurs, force, texte, edition, numero, date, numerique FROM jetons WHERE oracle = $oracle ORDER BY date DESC, edition, length(numero), numero".query_as<Jeton>()?
+}
+
+/// Impose une impression pour tous les decks ; faux si ce jeton n'a pas cette impression.
+pub fn imposer(oracle: str, edition: str, numero: str) -> bool needs { sql.Db } fails { sql.Error } {
+    for j in impressions(oracle)? {
+        if j.edition != edition || j.numero != numero { continue }
+        let _ = sql"INSERT OR REPLACE INTO impressions_imposees VALUES($oracle, $edition, $numero, ${j.nom})".exec()?
+        return true
+    }
+    false
+}
+
+/// Faux si rien n'était imposé.
+pub fn ne_plus_imposer(oracle: str) -> bool needs { sql.Db } fails { sql.Error } {
+    sql"DELETE FROM impressions_imposees WHERE cle = $oracle AND jeton != ''".exec()? > 0
+}
+
 /// Impression imposée par l'utilisateur ; sinon la mieux notée, la plus récente à égalité.
 priv fn choisir(oracle: str, editions: Vec<str>, bannies: Vec<str>) -> Jeton needs { sql.Db } fails { sql.Error } {
     let imposees = sql"SELECT edition, numero FROM impressions_imposees WHERE cle = $oracle AND jeton != ''".query_as<Imposee>()?
-    let tous = sql"SELECT id, oracle, nom, types, couleurs, force, texte, edition, numero, date, numerique FROM jetons WHERE oracle = $oracle ORDER BY date DESC, edition, length(numero), numero".query_as<Jeton>()?
+    let tous = impressions(oracle)?
     let meilleur: u64 = 0
     let note: u64 = 0
     for i in 0..tous.len() {

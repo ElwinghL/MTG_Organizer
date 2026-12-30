@@ -126,22 +126,23 @@ struct Traduit { fr: str, en: str }
 @derive(sql.Row)
 struct Texte { t: str }
 
-/// Types de créature et mots-clés de la base, en français et en anglais, puis `EXPRESSIONS`.
-pub fn vocabulaire() -> Vocabulaire needs { sql.Db } fails { sql.Error } {
-    let v = Vocabulaire { buts: Map.new() }
-    let types: Map<str, bool> = Map.new()
-    let anglais: Vec<str> = []
+/// Types de créature des cartes légales, en anglais.
+pub fn types_de_creature() -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let vus: Map<str, bool> = Map.new()
+    let out: Vec<str> = []
     let autres: Vec<str> = mtg.theme.AUTRES_TYPES.to_vec()
     for l in sql"SELECT DISTINCT types AS t FROM cartes WHERE legale AND types LIKE '%Creature%' ORDER BY types".query_as<Texte>()? {
         for face in l.t.split(" // ") {
             let parts = face.split(" — ")
             if parts.len() < 2 || !parts[0].contains("Creature") { continue }
-            for t in parts[1].split(" ") { if !t.is_empty() && !types.contains(t) && !autres.contains(std.text.lower(t)) { types.insert(t.clone(), true); anglais.push(t.clone()) } }
+            for t in parts[1].split(" ") { if !t.is_empty() && !vus.contains(t) && !autres.contains(std.text.lower(t)) { vus.insert(t.clone(), true); out.push(t.clone()) } }
         }
     }
-    for t in anglais { v.apprendre(t, "tribal", t) }
-    for l in sql"SELECT fr, en FROM types_fr ORDER BY fr, en".query_as<Traduit>()? { if types.contains(l.en) { v.apprendre(l.fr, "tribal", l.en) } }
-    for (sorte, nom, expressions) in EXPRESSIONS { for e in expressions.split("|") { v.apprendre(e, sorte, nom) } }
+    out
+}
+
+/// Mots-clés d'au moins `CARTES_MIN` cartes légales.
+pub fn mots_cles() -> Vec<str> needs { sql.Db } fails { sql.Error } {
     let n: Map<str, u64> = Map.new()
     let cles: Vec<str> = []
     for l in sql"SELECT mots_cles AS t FROM cartes WHERE legale AND mots_cles != '' ORDER BY nom, id".query_as<Texte>()? {
@@ -152,6 +153,17 @@ pub fn vocabulaire() -> Vocabulaire needs { sql.Db } fails { sql.Error } {
             if k == CARTES_MIN { cles.push(m.clone()) }
         }
     }
+    cles
+}
+
+/// Types de créature et mots-clés de la base, en français et en anglais, puis `EXPRESSIONS`.
+pub fn vocabulaire() -> Vocabulaire needs { sql.Db } fails { sql.Error } {
+    let v = Vocabulaire { buts: Map.new() }
+    let types: Map<str, bool> = Map.new()
+    for t in types_de_creature()? { types.insert(t.clone(), true); v.apprendre(t, "tribal", t) }
+    for l in sql"SELECT fr, en FROM types_fr ORDER BY fr, en".query_as<Traduit>()? { if types.contains(l.en) { v.apprendre(l.fr, "tribal", l.en) } }
+    for (sorte, nom, expressions) in EXPRESSIONS { for e in expressions.split("|") { v.apprendre(e, sorte, nom) } }
+    let cles = mots_cles()?
     // appris en dernier : « Landfall » et « Mill » ont déjà leur style, qui trouve plus de cartes que le mot seul
     for m in cles { if !v.buts.contains(cle(m)) { v.apprendre(m, "mot-cle", m) } }
     for (s, _) in mtg.theme.STYLES { if !v.buts.contains(cle(s)) { v.apprendre(s, "style", s) } }
