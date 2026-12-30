@@ -471,3 +471,20 @@ test "options de l'ancien projet : traduites, et celles sans effet nommées" {
     let (o2, s2) = traduire(o)
     assert o2 == o && s2 == s
 }
+
+test "commandants importés : ceux que les règles refusent sont nommés, les absents aussi" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [chef("Reine", ""), chef("Seul", ""), carte("Forest", [])])?
+        let decks: Map<str, mtg.reglages.Reglages> = Map.new()
+        for (deck, noms) in [("Bon", "Reine"), ("Couple", "Reine;Seul"), ("Terrain", "Forest"), ("Vieux", "Perdue"), ("Vide", "")] {
+            let commandant: Vec<str> = []
+            for n in noms.split(";") { if !n.is_empty() { commandant.push(n.clone()) } }
+            decks.insert(deck.clone(), mtg.reglages.Reglages { commandant, buts: [], options: [] })
+        }
+        let t = commandants_refuses(decks)?
+        assert t.lines().len() == 3 && !t.contains("Bon :") && !t.contains("Vide :")
+        assert t.contains("Couple : gardé") && t.contains("ne peuvent pas commander ensemble") && t.contains("Forest ne peut pas être un commandant")
+        assert t.contains("absents de la base : Perdue\n")
+    }
+}

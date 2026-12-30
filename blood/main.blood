@@ -347,8 +347,9 @@ fn importer(base: str, projet: str, remplacer: bool) -> u8
         bilan.push("Journal des choix : $seances séances, ${ds.len()} choix lus\n")
         journal = ds
     }
-    let donnees = mtg.saisie.Importation { gouts, jetons, choix, commentaires, presentations, cartes, decks, adresses, journal }
+    let donnees = mtg.saisie.Importation { gouts, jetons, choix, commentaires, presentations, cartes, decks: decks.clone(), adresses, journal }
     mtg.saisie.modifier(base, .Importer { donnees, remplacer })?
+    bilan.push(mtg.saisie.commandants_refuses(decks)?)
     std.sys.Stdio.write_out(bilan)?
     0
 }

@@ -471,6 +471,24 @@ priv fn regler(deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage>) 
     mtg.reglages.ecrire(deck, r)?
 }
 
+/// Commandants importés que les règles refusent, une ligne par deck ; les decks sont gardés. À appeler après
+/// l'importation, qui apporte les cartes maison.
+pub fn commandants_refuses(decks: Map<str, mtg.reglages.Reglages>) -> str needs { sql.Db } fails { sql.Error } {
+    let out = ""
+    let absents: Vec<str> = []
+    for deck in decks.keys_view() {
+        let .Some(r) = decks.get_view(deck) else { continue }
+        let c = mtg.base.charger(r.commandant)?
+        let cartes: Vec<mtg.carte.Carte> = []
+        for n in r.commandant { if c.cherche(n) is .Some(i) { cartes.push(c.cartes[i].clone()) } else { absents.push(n.clone()) } }
+        if cartes.is_empty() || cartes.len() < r.commandant.len() { continue }
+        mtg.generation.verifier(cartes, []) catch { mtg.generation.Refus { raison } => out.push("$deck : gardé, mais commandant refusé par les règles : $raison\n") }
+    }
+    // première importation : les cartes ne sont pas encore chargées
+    if !absents.is_empty() { out.push("Commandants non vérifiés, absents de la base : ${std.text.join(absents, ", ")}\n") }
+    out
+}
+
 /// Options de l'ancien projet : celles que cette version comprend sous leur nom d'ici, les autres gardées telles
 /// quelles ; puis ces autres, à nommer à l'utilisateur.
 pub fn traduire(anciennes: Vec<str>) -> (Vec<str>, Vec<str>) {
