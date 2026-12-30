@@ -27,3 +27,25 @@ test "mana réservé, sacrifice et effets repérés" {
     assert profil("When this land enters, you gain 1 life.\n{T}: Add {B} or {G}.").simple
     assert profil("As this land enters, you may reveal a Treefolk card from your hand. If you don't, this land enters tapped.\n{T}: Add {W}.").entree == .Engage
 }
+
+/// Nombre de types demandés.
+fn demande(nom: str, texte: str) -> u64 {
+    let d = demandes(mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "", mv: 0.0, types: "", texte: texte.clone(), identite: "", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None,
+    })
+    let n: u64 = 0
+    for w in 0..5u64 { if d[w] { n += 1 } }
+    n
+}
+
+test "types de terrain dont une carte se sert" {
+    assert demande("Farseek", "Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped, then shuffle.") == 4
+    assert demande("Glacial Fortress", "This land enters tapped unless you control a Plains or an Island.\n{T}: Add {W} or {U}.") == 2
+    assert demande("Scion of Draco", "Domain — This spell costs {2} less to cast for each basic land type among lands you control.") == 5
+    // type donné, terrain de base exigé, jeton, nom de la carte : aucune demande
+    assert demande("Urborg", "Each land is a Swamp in addition to its other land types.") == 0
+    assert demande("Naya Panorama", "{1}, {T}, Sacrifice this land: Search your library for a basic Mountain, Forest, or Plains card, put it onto the battlefield tapped, then shuffle.") == 0
+    assert demande("Awaken the Woods", "Create X 1/1 green Forest Dryad land creature tokens.") == 0
+    assert demande("Crescent Island Temple", "When Crescent Island Temple enters, draw a card.") == 0
+}

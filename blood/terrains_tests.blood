@@ -86,3 +86,34 @@ test "un chercheur de terrain de base demande deux terrains de base" {
     assert chercheurs("14 Lent\n1 Island\n24 Sort\n") == 0
     assert chercheurs("14 Lent\n1 Island\n1 Forest\n24 Sort\n") == 1
 }
+
+/// Extrait d'Arzakon et de Codie : triomes, terrain triple sans type et Evolving Wilds.
+fn triome(cherche: str) -> Resultat {
+    let cartes: Vec<mtg.carte.Carte> = [
+        carte("Chef", "{W}{U}{B}{R}{G}", 5.0, "Legendary Creature", "WUBRG", "", 1),
+        carte("Forest", "", 0.0, "Basic Land — Forest", "G", "({T}: Add {G}.)", 1),
+        carte("Island", "", 0.0, "Basic Land — Island", "U", "({T}: Add {U}.)", 1),
+        carte("Swamp", "", 0.0, "Basic Land — Swamp", "B", "({T}: Add {B}.)", 1),
+        carte("Mountain", "", 0.0, "Basic Land — Mountain", "R", "({T}: Add {R}.)", 1),
+        carte("Plains", "", 0.0, "Basic Land — Plains", "W", "({T}: Add {W}.)", 1),
+        carte("Raffine's Tower", "", 0.0, "Land — Plains Island Swamp", "WUB", "({T}: Add {W}, {U}, or {B}.)\nThis land enters tapped.\nCycling {3}", 2),
+        carte("Arcane Sanctum", "", 0.0, "Land", "WUB", "This land enters tapped.\n{T}: Add {W}, {U}, or {B}.", 3),
+        carte("Evolving Wilds", "", 0.0, "Land", "", "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.", 0),
+        carte("Farseek", "{1}{G}", 2.0, "Sorcery", "G", "Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped, then shuffle.", 4),
+        carte("Three Visits", "{1}{G}", 2.0, "Sorcery", "G", "Search your library for a Forest card, put it onto the battlefield, then shuffle.", 4),
+        carte("Sort", "{R}{G}", 2.0, "Instant", "RG", "", 5),
+    ]
+    let c = mtg.catalogue.Catalogue.new(cartes.clone())
+    let l = mtg.deck.lire("3 Forest\n3 Island\n3 Swamp\n3 Mountain\n3 Plains\n1 Raffine's Tower\n1 Arcane Sanctum\n10 $cherche\n50 Sort\n")
+    let d = mtg.analyse.relier(c, l, ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    optimiser(c, d, cartes, libre(), 1)
+}
+
+test "un triome cherché reste, le terrain sans type part à sa place" {
+    let r = triome("Farseek")
+    assert r.echanges.len() == 1
+    assert r.echanges[0].retire == "Arcane Sanctum"
+    assert !r.echanges[0].type_perdu
+    // Three Visits ne trouve pas ce triome : aucun type perdu, l'ordre des terrains décide
+    assert triome("Three Visits").echanges[0].retire == "Raffine's Tower"
+}

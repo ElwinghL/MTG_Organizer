@@ -16,7 +16,7 @@ pub struct Contraintes {
     pub prix_max: Option<f64>,
 }
 
-pub struct Echange { pub retire: str, pub ajoute: str, pub gain: f64, pub banni: bool, pub plus_rapide: bool }
+pub struct Echange { pub retire: str, pub ajoute: str, pub gain: f64, pub banni: bool, pub plus_rapide: bool, pub type_perdu: bool }
 
 pub struct Resultat {
     pub avant: f64,
@@ -26,24 +26,31 @@ pub struct Resultat {
     pub echanges: Vec<Echange>,
 }
 
-/// Un terrain engagé fait perdre un mana le tour où il est posé : estimé à ce prix, en probabilité moyenne.
+/// Une carte qui se sert d'un type de terrain (Farseek, fetch, check land) et que l'échange prive d'une cible : en
+/// probabilité moyenne, pour un deck de 100 cartes. Estimation à mesurer : une carte vaut un échange moyen.
+priv const COUT_TYPE: f64 = 0.005
+/// Un terrain engagé fait perdre un mana le tour où il est posé : ce prix, en probabilité moyenne. Estimation
+/// à mesurer.
 priv const COUT_ENGAGE: f64 = 0.0015
-/// Sous ce gain, un échange ne vaut pas la carte à trouver.
+/// Sous ce gain, un échange ne vaut pas la carte à trouver. Estimation à mesurer.
 priv const GAIN_MIN: f64 = 0.0005
 /// Un terrain banni part avant tout autre échange.
 priv const COUT_BANNI: f64 = 1.0
 /// À gain égal, le terrain qui donne le plus de couleurs : bien plus petit que tout gain réel.
 priv const BONUS_COULEUR: f64 = 0.000001
-/// Terrains de base gardés par couleur sans réglage contraire (Farseek, Evolving Wilds, Blood Moon).
+/// Terrains de base gardés par couleur sans réglage contraire (Evolving Wilds, Blood Moon). Estimation à mesurer.
 priv const PLANCHER: u64 = 3
 /// Un terrain qui cherche un terrain de base pour autant de terrains de base : au-delà il risque de ne rien trouver.
+/// Estimation à mesurer.
 priv const BASES_PAR_CHERCHEUR: u64 = 2
-/// Un commandant est toujours disponible : il compte autant que plusieurs sorts.
+/// Un commandant est toujours disponible : il compte autant que plusieurs sorts. Estimation à mesurer.
 priv const POIDS_COMMANDANT: f64 = 5.0
 
-priv const TYPES: [str; 5] = ["Plains", "Island", "Swamp", "Mountain", "Forest"]
+struct Terrain { cle: str, nom: str, qte: u64, donne: [bool; 5], lent: f64, banni: bool, fixe: bool, mini: u64, de_base: bool, types: [bool; 5] }
 
-struct Terrain { cle: str, nom: str, qte: u64, donne: [bool; 5], lent: f64, banni: bool, fixe: bool, mini: u64, de_base: bool }
+/// Cartes qui se servent d'un de ces types.
+@derive(Copy)
+struct Demande { types: [bool; 5], poids: f64 }
 
 struct Sort { poids: f64, tables: Vec<Vec<f64>>, rangs: Vec<u64> }
 
@@ -91,7 +98,7 @@ priv fn trouvables(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> [[bool; 5
     for p in d.cartes {
         let x: view mtg.carte.Carte = c.cartes[p.carte]
         for w in 0..5u64 {
-            if x.types.contains(TYPES[w]) {
+            if x.types.contains(mtg.terrain.TYPES[w]) {
                 out[1][w] = true
                 if est_basique(x) { out[0][w] = true }
             }
@@ -133,7 +140,7 @@ priv fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, k: Contraintes,
             donne: couleurs,
             lent: lenteur(f.entree), banni: k.bannis.contains(cle),
             fixe: k.gardes.contains(cle) || famille || (!f.simple && !k.liberes.contains(cle)), mini,
-            de_base: f.cherche == .DeBase,
+            de_base: f.cherche == .DeBase, types: mtg.terrain.types(x),
         })
     }
     out
@@ -168,6 +175,7 @@ priv fn proposables(tous: Vec<mtg.carte.Carte>, identite: str, k: Contraintes, t
         retenus.push((x.rang ?? std.i64.MAX, Terrain {
             cle, nom: x.nom.clone(), qte: if base { 999 } else { 1 }, donne: d, lent: lenteur(f.entree),
             banni: false, fixe: false, mini: 0, de_base: f.cherche == .DeBase,
+            types: mtg.terrain.types(x),
         }))
     }
     retenus.sort_by { a, b =>
@@ -190,6 +198,12 @@ pub fn optimiser(
     let taille: u64 = 0
     let terrains: u64 = 0
     for p in d.cartes { taille += p.qte }
+    let demandes: Vec<Demande> = []
+    for p in d.cartes {
+        demandes.push(Demande {
+            types: mtg.terrain.demandes(c.cartes[p.carte]), poids: COUT_TYPE * p.qte.to_f64() * 100.0 / taille.to_f64(),
+        })
+    }
     let bases: u64 = 0
     for p in d.cartes { if est_basique(c.cartes[p.carte]) { bases += p.qte } }
     let sources: [u64; 5] = [0; 5]
@@ -219,11 +233,15 @@ pub fn optimiser(
                 if b.qte == 0 || b.cle == a.cle || present(deck, b) { continue }
                 if b.de_base && !a.de_base && (chercheurs + 1) * BASES_PAR_CHERCHEUR > bases { continue }
                 let genre = (b.lent * 2.0).to_u64()
-                for w in 0..5u64 { genre = genre * 2 + (if b.donne[w] { 1 } else { 0 }) }
+                for w in 0..5u64 {
+                    genre = genre * 4 + (if b.donne[w] { 2 } else { 0 }) + (if b.types[w] { 1 } else { 0 })
+                }
                 if vus.contains(genre) { continue }
                 vus.push(genre)
                 let s = echanger(sources, a, b)
                 let gain = chance(sorts, s) - actuelle + (a.lent - b.lent) * COUT_ENGAGE
+                // une perte se paie, un type gagné ne rapporte rien : sinon la recherche court après les types
+                gain -= std.num.max(service(demandes, a) - service(demandes, b), 0.0)
                 for w in 0..5u64 { if b.donne[w] { gain += BONUS_COULEUR } }
                 if a.banni { gain += COUT_BANNI }
                 if gain > meilleur { meilleur = gain; choix = .Some((i, j)) }
@@ -235,6 +253,7 @@ pub fn optimiser(
         r.echanges.push(Echange {
             retire: deck[i].nom.clone(), ajoute: offre[j].nom.clone(), gain: nouvelle - actuelle, banni: deck[i].banni,
             plus_rapide: offre[j].lent < deck[i].lent,
+            type_perdu: service(demandes, offre[j]) < service(demandes, deck[i]),
         })
         actuelle = nouvelle
         deck[i].qte -= 1
@@ -244,6 +263,15 @@ pub fn optimiser(
     r.apres = actuelle
     r.sources_apres = sources
     r
+}
+
+/// Valeur des types d'un terrain pour les cartes qui s'en servent.
+priv fn service(demandes: Vec<Demande>, t: Terrain) -> f64 {
+    let total: f64 = 0.0
+    for d in demandes {
+        for w in 0..5u64 { if d.types[w] && t.types[w] { total += d.poids; break } }
+    }
+    total
 }
 
 /// Un terrain autre que de base est unique en Commander.
@@ -258,7 +286,7 @@ priv fn ajouter(mut deck: Vec<Terrain>, b: Terrain) {
     for t in mut deck { if t.cle == b.cle { t.qte += 1; return } }
     deck.push(Terrain {
         cle: b.cle.clone(), nom: b.nom.clone(), qte: 1, donne: b.donne, lent: b.lent, banni: false, fixe: true, mini: 0,
-        de_base: b.de_base,
+        de_base: b.de_base, types: b.types,
     })
 }
 
@@ -284,7 +312,8 @@ pub fn Resultat.texte(r: Resultat) -> str {
     out.push("\nÉchanges, du plus utile au moins utile\n")
     for e in r.echanges {
         let note = if e.banni { " (terrain banni)" } else if e.plus_rapide { " (arrive plus souvent dégagé)" } else { "" }
-        out.push("  - ${e.retire}  + ${e.ajoute} : ${points(e.gain)} pt$note\n")
+        let types = if e.type_perdu { " (perd un type cherché par le deck)" } else { "" }
+        out.push("  - ${e.retire}  + ${e.ajoute} : ${points(e.gain)} pt$note$types\n")
     }
     out.push("\nTerrains par couleur\n")
     for w in 0..5u64 {

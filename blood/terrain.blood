@@ -41,6 +41,33 @@ priv fn union(mut a: str, b: str) {
 
 priv fn selon_condition(l: str) -> Entree { if contient(l, CONDITIONS) { .Condition } else { .Engage } }
 
+pub const TYPES: [str; 5] = ["Plains", "Island", "Swamp", "Mountain", "Forest"]
+
+pub fn types(c: mtg.carte.Carte) -> [bool; 5] {
+    let out: [bool; 5] = [false; 5]
+    for w in 0..5u64 { out[w] = c.types.contains(TYPES[w]) }
+    out
+}
+
+/// Lignes où un type nommé ne demande rien aux terrains du deck : type donné (Urborg), jeton (Awaken the Woods),
+/// destruction, ou terrain de base exigé (les triomes n'y servent pas).
+priv const SANS_DEMANDE: [str; 5] = ["Each land is", "reate ", "estroy ", "basic ", "in addition to"]
+
+/// Types de terrain dont la carte se sert, un seul suffit : Farseek, fetchs, check lands, domaine.
+pub fn demandes(c: mtg.carte.Carte) -> [bool; 5] {
+    let out: [bool; 5] = [false; 5]
+    let texte = c.texte.replace(c.nom, "")
+    for brute in texte.lines() {
+        // rappel entre parenthèses : « ({T}: Add {G}.) »
+        let morceaux = brute.split("(")
+        let l: view str = morceaux[0]
+        if l.contains("basic land type among") { return [true; 5] }
+        if contient(l, SANS_DEMANDE) { continue }
+        for w in 0..5u64 { if l.contains(TYPES[w]) { out[w] = true } }
+    }
+    out
+}
+
 pub fn lire(c: mtg.carte.Carte) -> Profil {
     let p = Profil { couleurs: "", entree: .Degage, cherche: .Rien, simple: true, fiable: true }
     for brute in c.texte.lines() {
