@@ -65,7 +65,7 @@ def steps(deck_file: Path, explicit_commander: str | None = None) -> list[tuple[
     label = f"Liste de {stem} ({'commandant : ' + ' ; '.join(names) if names else 'commandant inconnu'})"
     if custom:
         label += f" ; cartes maison à ajouter à la main : {', '.join(custom)}"
-    out = [
+    out: list[tuple[str, str | None]] = [
         ("Dos de carte", urls["dos"])
         if urls.get("dos")
         else (

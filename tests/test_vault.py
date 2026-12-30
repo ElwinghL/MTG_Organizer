@@ -606,7 +606,7 @@ class DocumentationDuCode(unittest.TestCase):
             "Bear": {"type": "Creature — Elf"},
         }
         cv.write_creature_type_notes(
-            self.tmp, {"Forest": {"A"}, "Elf": {"A"}, "Doc": {"B"}, "Bear": {"B"}}, cartes.get, True
+            self.tmp, {"Forest": {"A"}, "Elf": {"A"}, "Doc": {"B"}, "Bear": {"B"}}, cartes.get, with_cards=True
         )
         self.assertEqual(
             sorted(p.name for p in (self.tmp / "Types-creatures").iterdir()),
@@ -627,7 +627,7 @@ class DocumentationDuCode(unittest.TestCase):
             "Elf": {"type": "Creature — Elf"},
             "Bear": {"type": "Artifact Creature — Bear"},
         }
-        cv.write_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A", "B"}, "Bear": {"B"}}, cartes.get, True)
+        cv.write_type_notes(self.tmp, {"Forest": {"A"}, "Elf": {"A", "B"}, "Bear": {"B"}}, cartes.get, with_cards=True)
         self.assertEqual(sorted(p.name for p in (self.tmp / "Types").iterdir()), ["Créatures.md", "Terrains.md"])
         t = (self.tmp / "Types" / "Créatures.md").read_text()
         self.assertIn("tags: [type, creature]", t)
@@ -857,7 +857,7 @@ class ReglesMotsCles(unittest.TestCase):
 
     def test_note_de_mot_cle_sans_lien_wiki(self):
         with tempfile.TemporaryDirectory() as d:
-            cv.write_keyword_notes(Path(d), {"Flying": ["Bird"]}, {"Flying": ["A"]}, False, CR)
+            cv.write_keyword_notes(Path(d), {"Flying": ["Bird"]}, {"Flying": ["A"]}, with_cards=False, cr=CR)
             t = (Path(d) / "Mots-cles" / "Flying.md").read_text()
         self.assertNotIn("mtg.wiki", t)
         self.assertIn("## Règle\n\n702.9a Flying is an evasion ability.\n\nExample: A creature with flying.\n", t)

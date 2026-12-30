@@ -7,7 +7,7 @@ import re
 import unicodedata
 import urllib.parse
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 import regles_speciales as rs
@@ -38,7 +38,7 @@ type Groupes = dict[str, list[Entree]]
 # carte trouvée du deck : (quantité, nom, carte) ; archétype : (nom, cartes, noms) ; finisseurs : (catégorie, noms)
 type Jouee = tuple[int, str, Carte]
 type Archetype = tuple[str, int, list[str]]
-type Finisseurs = list[tuple[str, list[str]]]
+type Finisseurs = list[tuple[str, Iterable[str]]]
 # (set, numéro) -> (nom du set, date, petite image, illustrations) : scryfall_bulk.build_prints
 type IndexImpressions = dict[tuple[str, str], tuple[Any, ...]]
 
@@ -917,7 +917,11 @@ def presentation_block(
 
 
 def keyword_notes(
-    kw_cards: dict[str, Collection[str]], kw_decks: dict[str, Iterable[str]], *, with_cards: bool, cr: str | None = None
+    kw_cards: Mapping[str, Collection[str]],
+    kw_decks: Mapping[str, Iterable[str]],
+    *,
+    with_cards: bool,
+    cr: str | None = None,
 ) -> dict[str, str]:
     """{nom de fichier : texte} des notes Mots-cles/. cr : texte des Comprehensive Rules (règle de chaque mot-clé
     recopiée dans sa note), None si indisponible."""
@@ -958,7 +962,7 @@ def keyword_notes(
 
 
 def _note_de_type(
-    proprietes: list[str], titre: str, quoi: str, cards: list[tuple[str, list[str]]], *, with_cards: bool
+    proprietes: list[str], titre: str, quoi: str, cards: list[tuple[str, Iterable[str]]], *, with_cards: bool
 ) -> str:
     """Texte d'une note Types/ ou Types-creatures/ : decks (nombre de cartes du type dans chacun) et cartes.
     cards : [(nom, decks)]."""
@@ -973,11 +977,11 @@ def _note_de_type(
     return "\n".join(L)
 
 
-def type_notes(card_decks: dict[str, list[str]], find: Find, *, with_cards: bool) -> dict[str, str]:
+def type_notes(card_decks: Mapping[str, Iterable[str]], find: Find, *, with_cards: bool) -> dict[str, str]:
     """{nom de fichier : texte} : une note par type de carte (Types/<type>.md), decks et cartes de ce type, d'après
     le type principal (main_type) des cartes de toutes les decklists (card_decks : {nom Scryfall: decks})."""
     notes: dict[str, str] = {}
-    by_type: dict[str, list[tuple[str, list[str]]]] = {}
+    by_type: dict[str, list[tuple[str, Iterable[str]]]] = {}
     for name, decks in card_decks.items():
         by_type.setdefault(main_type(find(name)), []).append((name, decks))
     for t, cards in by_type.items():
@@ -991,11 +995,11 @@ def type_notes(card_decks: dict[str, list[str]], find: Find, *, with_cards: bool
     return notes
 
 
-def creature_type_notes(card_decks: dict[str, list[str]], find: Find, *, with_cards: bool) -> dict[str, str]:
+def creature_type_notes(card_decks: Mapping[str, Iterable[str]], find: Find, *, with_cards: bool) -> dict[str, str]:
     """{nom de fichier : texte} : une note par type de créature présent dans les decks (Types-creatures/<type>.md),
     decks et cartes de ce type. Les notes de carte y renvoient : chaque type devient un nœud du graphe."""
     notes: dict[str, str] = {}
-    by_type: dict[str, list[tuple[str, list[str]]]] = {}
+    by_type: dict[str, list[tuple[str, Iterable[str]]]] = {}
     for name, decks in card_decks.items():
         for t in creature_types(find(name)):
             by_type.setdefault(t, []).append((name, decks))

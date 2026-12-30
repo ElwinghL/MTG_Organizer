@@ -18,9 +18,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import commentaires as cm
 import doc_code as dc
@@ -35,35 +36,49 @@ from erreurs import EntreeInvalideError
 from vues import notes as vn
 from vues.messages import lien
 
+type Carte = dict[str, Any]
+type Find = Callable[[str], Carte | None]
+# ligne de decklist : quantité, nom, set et numéro
+type Ligne = tuple[int, str, str | None, str | None]
+type Rulings = list[dict[str, str]]
+# (liens, impressions) des jetons : donnees.get_token_index
+type Jetons = tuple[Any, Any]
+type Chemin = str | Path
+# decks de chaque carte, ou de chaque mot-clé
+type Appartenance = dict[str, set[str]]
+
 # données de l'utilisateur lues pour trouver un commandant (attributs de module : les tests les redirigent)
 VAULT_DIR = ROOT / "vault"
 RAPPORTS_DIRS = (ROOT / "rapports", Path("rapports"))  # dépôt, puis dossier courant
 
 
-def parse_deck(path, *, side=False):
+def parse_deck(path: Chemin, *, side: bool = False) -> list[Ligne]:
     """Cartes du deck (q, nom, set, num), ou avec side=True celles après SIDEBOARD: / MAYBEBOARD: (hors du deck)."""
     return vo.deck_lines(Path(path).read_text(encoding="utf-8"), side=side)
 
 
-def moxfield_links(config_dir, set_stem=None, set_url=None):
+def moxfield_links(config_dir: Chemin, set_stem: str | None = None, set_url: str | None = None) -> dict[str, str]:
     """Liens decklist -> Moxfield (config/moxfield.json, {nom du deck: URL}, écrit par l'écriture sûre : jamais coupé).
     Avec set_stem/set_url : valide l'URL, l'enregistre et renvoie la table à jour."""
     p = Path(config_dir) / "moxfield.json"
     links = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
     if set_stem:
-        if not vo.MOXFIELD_RE.fullmatch(set_url):
-            raise ValueError(f"lien Moxfield invalide : {set_url} (attendu : https://moxfield.com/decks/<id>)")
-        links[set_stem] = set_url.rstrip("/")
+        url = set_url or ""  # set_stem sans URL : refusée comme une URL vide
+        if not vo.MOXFIELD_RE.fullmatch(url):
+            raise ValueError(f"lien Moxfield invalide : {url} (attendu : https://moxfield.com/decks/<id>)")
+        links[set_stem] = url.rstrip("/")
         donnees.ecrire_texte(p, json.dumps(links, indent=2, ensure_ascii=False) + "\n")
     return links
 
 
-def deck_commander(stem, explicit, cmd_mana, oracle, find):
+def deck_commander(
+    stem: str, explicit: str | None, cmd_mana: dict[str, Any] | None, oracle: dict[str, Carte], find: Find
+) -> tuple[list[str], list[Carte]]:
     """([noms], [cartes]) des commandants (un, ou deux partenaires « A ; B ») : donnés, sinon la fiche du deck
     (config/decks.json), sinon --commander du dernier lancement de manabase (historique), sinon
     rapports/<deck>.manabase.json, sinon config/commandants.json.
     Un nom partiel est complété (« Arzakon ») ; [cartes] ne garde que les commandants trouvés."""
-    commander = explicit or " ; ".join(config.load_decks().get(stem, {}).get("commandant", []))
+    commander: str | None = explicit or " ; ".join(config.load_decks().get(stem, {}).get("commandant", []))
     if not commander and cmd_mana:
         _, o = vo.split_cmd(cmd_mana["cmd"])
         commander = next((v for k, v in o if k == "--commander"), None)
@@ -73,7 +88,8 @@ def deck_commander(stem, explicit, cmd_mana, oracle, find):
             commander = load_manabase_json(rp)["commandant"]
     if not commander:  # deck jamais passé par manabase avec --commander : noms notés dans config/commandants.json
         commander = " ; ".join(e[0] for e in config.load_commanders().get(stem, []))
-    names, ccards = [], []
+    names: list[str] = []
+    ccards: list[Carte] = []
     for name in (n.strip() for n in (commander or "").split(";") if n.strip()):
         ccard = find(name)
         complet = name
@@ -91,7 +107,7 @@ def deck_commander(stem, explicit, cmd_mana, oracle, find):
     return names, ccards
 
 
-def last_manabase_cmd(deck_file, vault_dir=None):
+def last_manabase_cmd(deck_file: Chemin, vault_dir: Chemin | None = None) -> dict[str, Any] | None:
     """Dernier lancement de la chaîne ou de la manabase sur ce deck (historique du lanceur), ou None."""
     return next(
         (
@@ -103,7 +119,7 @@ def last_manabase_cmd(deck_file, vault_dir=None):
     )
 
 
-def tts_urls(identity, stem, config_dir):
+def tts_urls(identity: str | None, stem: str | None, config_dir: Chemin) -> dict[str, str]:
     """{"dos": URL, "playmat": URL} de config/tts.json : entrée du deck, sinon de son identité
     (lettres WUBRG, "C" pour incolore, None si commandant inconnu)."""
     p = Path(config_dir) / "tts.json"
@@ -119,9 +135,9 @@ def tts_urls(identity, stem, config_dir):
         return {}
 
 
-def load_history(deck_file, vault_dir=None):
+def load_history(deck_file: Chemin, vault_dir: Chemin | None = None) -> list[dict[str, Any]]:
     """Lancements du lanceur concernant ce deck (vault/.historique.jsonl, et celui du vault demandé)."""
-    out = []
+    out: list[dict[str, Any]] = []
     for p in {VAULT_DIR / ".historique.jsonl", Path(vault_dir or VAULT_DIR) / ".historique.jsonl"}:
         out += [
             e for e in donnees.lire_historique(p) if any(Path(a).name == Path(deck_file).name for a in e.get("cmd", []))
@@ -131,7 +147,7 @@ def load_history(deck_file, vault_dir=None):
     return sorted(uniq.values(), key=lambda e: e["date"])
 
 
-def load_report_json(path, version, relance):
+def load_report_json(path: Chemin, version: int, relance: str) -> dict[str, Any]:
     """Données d'un rapports/<deck>.*.json ; une version inconnue arrête le script (format changé :
     le vault doit être mis à jour, pas deviner)."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -143,11 +159,11 @@ def load_report_json(path, version, relance):
     return data
 
 
-def load_manabase_json(path):
+def load_manabase_json(path: Chemin) -> dict[str, Any]:
     return load_report_json(path, vo.MANABASE_JSON_VERSION, "relancer la manabase")
 
 
-def read_presentation(stem, cfg_dir):
+def read_presentation(stem: str, cfg_dir: Chemin) -> str | None:
     """Texte de config/presentations/<deck>.md (notes personnelles de la présentation), ou None."""
     for d in (cfg_dir, Path("config")):
         p = Path(d) / "presentations" / f"{stem}.md"
@@ -156,9 +172,9 @@ def read_presentation(stem, cfg_dir):
     return None
 
 
-def deck_prints(deck_files, find):
+def deck_prints(deck_files: Iterable[Chemin], find: Find) -> dict[str, dict[str, tuple[str, str]]]:
     """{nom Scryfall: {deck: (set, numéro)}} : impression jouée par chaque deck, sideboard compris."""
-    out = {}
+    out: dict[str, dict[str, tuple[str, str]]] = {}
     for f in deck_files:
         stem = Path(f).stem
         for _q, name, st, num in parse_deck(f) + parse_deck(f, side=True):
@@ -168,11 +184,16 @@ def deck_prints(deck_files, find):
     return out
 
 
-def deck_membership(deck_files, find, all_kw):
+def deck_membership(
+    deck_files: Iterable[Chemin], find: Find, all_kw: Iterable[str]
+) -> tuple[Appartenance, Appartenance, Appartenance, Appartenance]:
     """Appartenance calculée sur TOUTES les decklists (pas seulement celles du lancement) :
     {carte: decks}, {mot-clé: cartes}, {mot-clé: decks}, {carte: decks où elle n'est qu'au
     sideboard}. Clés = noms Scryfall des cartes ; le sideboard ne compte pas pour les mots-clés."""
-    card_decks, kw_cards, kw_decks, card_side = {}, {}, {}, {}
+    card_decks: Appartenance = {}
+    kw_cards: Appartenance = {}
+    kw_decks: Appartenance = {}
+    card_side: Appartenance = {}
     for f in deck_files:
         stem = Path(f).stem
         for _q, name, _s, _n in parse_deck(f, side=True):
@@ -196,10 +217,10 @@ def deck_membership(deck_files, find, all_kw):
 
 _API_LOCK = threading.Lock()  # créé à l'import : une création paresseuse pouvait en donner un par fil
 _API_LAST = [0.0]
-_WARNED = []
+_WARNED: list[int] = []
 
 
-def _api_wait():
+def _api_wait() -> None:
     """Cadence globale (tous fils confondus) : une requête toutes les 0,15 s au plus."""
     with _API_LOCK:
         d = _API_LAST[0] + 0.15 - time.time()
@@ -208,7 +229,7 @@ def _api_wait():
         _API_LAST[0] = time.time()
 
 
-def fetch_rulings(card, cache, bulk):
+def fetch_rulings(card: Carte, cache: dict[str, Rulings], bulk: Mapping[str, Rulings]) -> Rulings | None:
     """Rulings d'une carte : bulk Scryfall d'abord (instantané), sinon API carte par carte
     (cache disque, cadence limitée, reprise sur erreur 429). None = échec (on réessaiera).
     bulk : {oracle_id: [rulings]} du fichier bulk, vide s'il manque."""
@@ -236,7 +257,7 @@ def fetch_rulings(card, cache, bulk):
         + urllib.parse.quote(str(pr["num"]), safe="")
         + "/rulings"
     )
-    last_err = None
+    last_err: Exception | None = None
     for attempt in range(6):
         _api_wait()
         try:
@@ -268,25 +289,25 @@ def fetch_rulings(card, cache, bulk):
     return None
 
 
-def code_files():
+def code_files() -> list[Path]:
     """Modules documentés dans Code/ (et lus pour les liens vers les cartes) : tout src/, sous-dossiers compris
     (contrôleurs, vues), et lanceur.py."""
     return sorted(p for p in (ROOT / "src").rglob("*.py") if p.name != "__init__.py") + [ROOT / "lanceur.py"]
 
 
-def module_name(p):
+def module_name(chemin: Chemin) -> str:
     """Nom de la note Code/ d'un fichier : chemin relatif à src/ avec des points (controleurs.vault), pour que
     controleurs/vault.py et vault_obsidian.py ne se chevauchent pas ; les modules de src/ gardent leur nom."""
-    p = Path(p)
+    p = Path(chemin)
     if p.is_relative_to(ROOT / "src"):
         return ".".join(p.relative_to(ROOT / "src").with_suffix("").parts)
     return p.stem
 
 
-def card_refs(paths):
+def card_refs(paths: Iterable[Path]) -> dict[str, list[tuple[int, str, str]]]:
     """{module: [(ligne, note de carte, raison)]} lus dans les commentaires « # [[Cartes/<note>]] : raison » :
     chaque exception du code pour une carte est reliée à sa note, et la note à l'exception."""
-    out = {}
+    out: dict[str, list[tuple[int, str, str]]] = {}
     for p in paths:
         with p.open("rb") as f:
             for tok in tokenize.tokenize(f.readline):
@@ -297,7 +318,14 @@ def card_refs(paths):
     return out
 
 
-def code_notes(paths, tests=(), tete=(), *, depot=None, commit=None):
+def code_notes(
+    paths: Sequence[Path],
+    tests: Iterable[Path] = (),
+    tete: Iterable[str] = (),
+    *,
+    depot: str | None = None,
+    commit: str | None = None,
+) -> dict[str, str]:
     """{module: note Projet/Code/<module>.md}, plus « Index du code », lues dans le source (doc_code) et écrites par
     vues/doc_code : une section par fonction, classe et méthode, modules importés et importateurs, tests qui
     importent le module, cartes citées. tete : lignes sous les propriétés de chaque note (avertissement daté de la
@@ -305,7 +333,7 @@ def code_notes(paths, tests=(), tete=(), *, depot=None, commit=None):
     sources = {module_name(p): p.read_text(encoding="utf-8") for p in paths}
     chemins = {module_name(p): (p.relative_to(ROOT) if p.is_relative_to(ROOT) else p).as_posix() for p in paths}
     modules = dc.analyse(sources)
-    tested = {}
+    tested: dict[str, list[str]] = {}
     for t in tests:
         for m in dc.imports(ast.parse(t.read_text(encoding="utf-8"))):
             tested.setdefault(m, []).append(t.name)
@@ -327,7 +355,7 @@ def code_notes(paths, tests=(), tete=(), *, depot=None, commit=None):
 DOC_DEPOT = ROOT
 
 
-def recopie_doc(vault):
+def recopie_doc(vault: Path) -> None:
     """Remplace <vault>/Projet/ par la branche doc que la CI publie après chaque push dans main (README, notes du
     code, couverture, qualité). Sans réseau, ou avant la première publication, la recopie est sautée avec un
     message et la doc déjà présente reste."""
@@ -356,31 +384,40 @@ def recopie_doc(vault):
     vm.ecrire(f"Documentation du projet recopiée dans {lien(d)}")
 
 
-def _write_notes(d, notes):
+def _write_notes(d: Path, notes: dict[str, str]) -> None:
     d.mkdir(parents=True, exist_ok=True)
     for name, txt in notes.items():
         (d / name).write_text(txt, encoding="utf-8")
 
 
-def write_keyword_notes(vault, kw_cards, kw_decks, with_cards, cr=None):
+def write_keyword_notes(
+    vault: Path,
+    kw_cards: Mapping[str, Collection[str]],
+    kw_decks: Mapping[str, Iterable[str]],
+    *,
+    with_cards: bool,
+    cr: str | None = None,
+) -> None:
     notes = vn.keyword_notes(kw_cards, kw_decks, with_cards=with_cards, cr=cr)
     _write_notes(vault / "Mots-cles", notes)
     vm.ecrire(f"{len(notes)} note(s) de mot-clé dans {lien(vault / 'Mots-cles')}")
 
 
-def write_type_notes(vault, card_decks, find, with_cards):
+def write_type_notes(vault: Path, card_decks: Mapping[str, Iterable[str]], find: Find, *, with_cards: bool) -> None:
     notes = vn.type_notes(card_decks, find, with_cards=with_cards)
     _write_notes(vault / "Types", notes)
     vm.ecrire(f"{len(notes)} note(s) de type dans {lien(vault / 'Types')}")
 
 
-def write_creature_type_notes(vault, card_decks, find, with_cards):
+def write_creature_type_notes(
+    vault: Path, card_decks: Mapping[str, Iterable[str]], find: Find, *, with_cards: bool
+) -> None:
     notes = vn.creature_type_notes(card_decks, find, with_cards=with_cards)
     _write_notes(vault / "Types-creatures", notes)
     vm.ecrire(f"{len(notes)} note(s) de type de créature dans {lien(vault / 'Types-creatures')}")
 
 
-def _update_obsidian_json(path, change, what):
+def _update_obsidian_json(path: Path, change: Callable[[dict[str, Any]], dict[str, Any]], what: str) -> None:
     """Relit un réglage Obsidian (.obsidian/*.json), le modifie (change : dict -> dict) et le réécrit ; illisible :
     message, fichier laissé tel quel (réglage de l'utilisateur)."""
     try:
@@ -391,17 +428,17 @@ def _update_obsidian_json(path, change, what):
     donnees.ecrire_texte(path, json.dumps(change(cfg), indent=2, ensure_ascii=False) + "\n")
 
 
-def write_graph_colors(vault):
+def write_graph_colors(vault: Path) -> None:
     _update_obsidian_json(vault / ".obsidian" / "graph.json", vo.graph_colors, "couleurs du graphe non écrites")
 
 
-def write_graph_startup(vault):
+def write_graph_startup(vault: Path) -> None:
     _update_obsidian_json(
         vault / ".obsidian" / "workspace.json", vo.graph_startup, "ouverture sur le graphe non réglée"
     )
 
 
-def parser():
+def parser() -> argparse.ArgumentParser:
     """Options de l'entrée « vault » (leur aide est aussi celle du menu du lanceur)."""
     ap = argparse.ArgumentParser(
         prog="lanceur.py vault", description=vo.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -449,20 +486,20 @@ class _Lancement(NamedTuple):
 
     args: argparse.Namespace
     vault: Path
-    oracle: dict
-    find: object  # nom -> carte de l'index, ou None
-    lien_carte: object  # card_link : find avec --cartes (les notes de carte existent), sinon None
-    all_kw: list
-    tokens: tuple
-    moxfield: dict
-    cfg_sets: dict
-    commander_prints: dict
-    commentaires: dict
-    used: dict  # nom de carte -> [decks]
-    commanders: dict  # nom Scryfall du commandant -> decks (hors decklist)
+    oracle: dict[str, Carte]
+    find: Find
+    lien_carte: Find | None  # card_link : find avec --cartes (les notes de carte existent), sinon None
+    all_kw: list[str]
+    tokens: Jetons
+    moxfield: dict[str, str]
+    cfg_sets: dict[str, Any]
+    commander_prints: dict[str, Any]
+    commentaires: cm.Commentaires
+    used: dict[str, list[str]]  # nom de carte -> [decks]
+    commanders: Appartenance  # nom Scryfall du commandant -> decks (hors decklist)
 
 
-def _reset_prevu(args):
+def _reset_prevu(args: argparse.Namespace) -> list[Path]:
     """--reset : annonce ce qui sera supprimé et demande confirmation (arrêt si refus). Renvoie les chemins à
     supprimer ; ils ne le sont qu'une fois decks et index chargés."""
     vroot = Path(args.vault)
@@ -498,9 +535,9 @@ def _reset_prevu(args):
     return present
 
 
-def _expand(items):
+def _expand(items: Iterable[str]) -> list[str]:
     """Fichier, dossier (tous ses .txt) ou motif (decklist/*.txt), sans doublon."""
-    out = []
+    out: list[str] = []
     for it in items:
         p = Path(it)
         if p.is_dir():
@@ -512,7 +549,7 @@ def _expand(items):
     return list(dict.fromkeys(out))
 
 
-def _decks_a_traiter(args, ap):
+def _decks_a_traiter(args: argparse.Namespace, ap: argparse.ArgumentParser) -> None:
     """Decks donnés et --scan ; on ne garde que les vraies decklists (au moins 3 lignes « quantité nom »)."""
     decks = _expand(args.decks)
     if args.scan is not None:
@@ -540,7 +577,7 @@ def _decks_a_traiter(args, ap):
         vm.ecrire(f"Lien Moxfield enregistré pour {Path(args.decks[0]).stem}")
 
 
-def _index_a_jour(decks):
+def _index_a_jour(decks: Sequence[str]) -> tuple[dict[str, Carte], Find, Jetons]:
     """(oracle, find, jetons) ; un index ancien est reconstruit, et des cartes introuvables font chercher une
     version plus récente du bulk Scryfall (nouveau set) avant de relancer la détection."""
     oracle, alias = donnees.get_shared_index()  # télécharge le bulk s'il manque
@@ -550,10 +587,10 @@ def _index_a_jour(decks):
         vm.ecrire("Index Scryfall ancien (sans identifiants Oracle / mots-clés) : reconstruction forcée.")
         oracle, alias = donnees.get_shared_index(force=True)
 
-    def find(n):
+    def find(n: str) -> Carte | None:
         return vo.lookup(oracle, alias, n)
 
-    def unknown_cards():
+    def unknown_cards() -> list[str]:
         return sorted(
             {n for d in decks for s in (False, True) for _q, n, _s, _nm in parse_deck(d, side=s) if find(n) is None}
         )
@@ -575,7 +612,7 @@ def _index_a_jour(decks):
     return oracle, find, tokens
 
 
-def _find_rep(stem, *suffixes):
+def _find_rep(stem: str, *suffixes: str) -> Path | None:
     """Premier rapport du deck trouvé, dans l'ordre des suffixes, dans rapports/ du dépôt puis du dossier courant."""
     for d in (ROOT / "rapports", Path("rapports")):
         for sf in suffixes:
@@ -585,7 +622,7 @@ def _find_rep(stem, *suffixes):
     return None
 
 
-def _note_rapport(vault, stem):
+def _note_rapport(vault: Path, stem: str) -> str | None:
     """Note Decks/Rapports/<deck> - rapport.md, s'il y a un rapport ; renvoie son nom, ou None."""
     rap = _find_rep(stem, "manabase.json")
     old_txt = _find_rep(stem, "manabase.txt")
@@ -608,7 +645,7 @@ def _note_rapport(vault, stem):
     return rn
 
 
-def _note_deck(lc, deck_file):
+def _note_deck(lc: _Lancement, deck_file: str) -> None:
     """Écrit la note Decks/<deck>.md (et celle de son rapport) ; note dans lc.used et lc.commanders les cartes
     du deck, pour les notes de carte."""
     args, find, used, vault = lc.args, lc.find, lc.used, lc.vault
@@ -674,7 +711,7 @@ def _note_deck(lc, deck_file):
     vm.ecrire(f"Note du deck : {lien(vault / 'Decks' / (vo.safe(stem) + '.md'))}")
 
 
-def _rulings_bulk(lc, rcache):
+def _rulings_bulk(lc: _Lancement, rcache: dict[str, Rulings]) -> dict[str, Rulings]:
     """Rulings du fichier bulk ({oracle_id: [rulings]}) ; sans lui, repli : API carte par carte en parallèle
     (3 fils, cadence limitée) pour remplir rcache."""
     bulk = donnees.download_rulings() or {}
@@ -682,14 +719,16 @@ def _rulings_bulk(lc, rcache):
         vm.ecrire(f"  {len(bulk)} cartes avec rulings (bulk) : aucune requête par carte.")
         return bulk
     find = lc.find
-    todo = [find(n) for n in lc.used if find(n) and not find(n).get("custom") and find(n)["name"].lower() not in rcache]
+    todo = [c for n in lc.used if (c := find(n)) and not c.get("custom") and c["name"].lower() not in rcache]
     vm.ecrire(f"  Repli API : {len(todo)} carte(s) à interroger (3 en parallèle, cadence limitée)...")
     with ThreadPoolExecutor(max_workers=3) as ex:
         list(ex.map(lambda cc: fetch_rulings(cc, rcache, bulk), todo))
     return bulk
 
 
-def _notes_cartes(lc, every_deck, card_decks, card_side, rcache):
+def _notes_cartes(
+    lc: _Lancement, every_deck: list[str], card_decks: Appartenance, card_side: Appartenance, rcache: dict[str, Rulings]
+) -> None:
     """Notes Cartes/<carte>.md : cartes des decks, commandants hors decklist et cartes citées dans le code."""
     args, find, used, vault = lc.args, lc.find, lc.used, lc.vault
     (vault / "Cartes").mkdir(exist_ok=True)
@@ -707,7 +746,7 @@ def _notes_cartes(lc, every_deck, card_decks, card_side, rcache):
             if st and num:
                 prints_of.setdefault(n, {})[d] = (st.lower(), num)
     bulk = _rulings_bulk(lc, rcache) if args.rulings else {}
-    written = set()
+    written: set[str] = set()
     for name in used:
         c = find(name)
         if c is None or c["name"] in written:
@@ -729,7 +768,7 @@ def _notes_cartes(lc, every_deck, card_decks, card_side, rcache):
     vm.ecrire(f"{len(written)} note(s) de carte dans {lien(vault / 'Cartes')}")
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     ap = parser()
     args = ap.parse_args(argv)
     present = _reset_prevu(args) if args.reset else []
@@ -775,9 +814,9 @@ def main(argv=None):
         for k in vo.card_keywords(find(n), lc.all_kw):
             kw_cards.setdefault(k, set()).add(n)
             kw_decks.setdefault(k, set()).update(ds)
-    write_keyword_notes(vault, kw_cards, kw_decks, args.cartes, donnees.download_comp_rules())
-    write_type_notes(vault, card_decks, find, args.cartes)
-    write_creature_type_notes(vault, card_decks, find, args.cartes)
+    write_keyword_notes(vault, kw_cards, kw_decks, with_cards=args.cartes, cr=donnees.download_comp_rules())
+    write_type_notes(vault, card_decks, find, with_cards=args.cartes)
+    write_creature_type_notes(vault, card_decks, find, with_cards=args.cartes)
     if args.cartes:
         _notes_cartes(lc, every_deck, card_decks, card_side, rcache)
         if args.rulings:
