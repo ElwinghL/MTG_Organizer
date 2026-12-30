@@ -44,6 +44,7 @@ def resume(entries, find):
 
 
 def mv_moyenne(mvs):
+    """Valeur de mana moyenne des sorts, 0 pour une liste vide."""
     return sum(mvs) / len(mvs) if mvs else 0.0
 
 
@@ -284,17 +285,21 @@ class AccueilSession:
     FIN = ("nouveau", "outils")
 
     def __init__(self, decks, choisi=None) -> None:
+        """choisi : deck sous le curseur au départ (le premier s'il n'est pas dans la liste)."""
         self.decks = decks
         noms = [d["nom"] for d in decks]
         self.i = noms.index(choisi) if choisi in noms else 0
 
     def taille(self):
+        """Nombre de lignes : les decks, puis « Nouveau deck » et « Outils »."""
         return len(self.decks) + len(self.FIN)
 
     def bouger(self, pas):
+        """Déplace le curseur de pas lignes, en bouclant."""
         self.i = (self.i + pas) % self.taille()
 
     def aller(self, quoi):
+        """Met le curseur sur « nouveau » ou « outils »."""
         self.i = len(self.decks) + self.FIN.index(quoi)
 
     def choix(self):
@@ -327,6 +332,7 @@ class FicheSession:
     enregistrer(fiche) ; refusé, la fiche reste telle quelle et message dit pourquoi."""
 
     def __init__(self, nom, fiche, find, enregistrer) -> None:
+        """find(nom) -> carte ou None ; enregistrer(fiche) écrit la fiche validée."""
         self.nom, self.fiche, self.find, self.enregistrer = nom, fiche, find, enregistrer
         self.message = ""
         self.a_valider = None  # liste que validera la touche v (affichée dans la fiche)
@@ -343,12 +349,14 @@ class FicheSession:
         return True
 
     def commandant(self, texte):
+        """Remplace les commandants par ceux de texte (noms séparés par « ; ») ; False si la fiche est refusée."""
         noms = [n.strip().strip("\"'") for n in texte.split(";") if n.strip().strip("\"'")]
         cartes = [self.find(n) for n in noms]
         # nom Scryfall exact quand la carte est trouvée ; sinon valider dit lequel manque
         return self._changer(commandant=[c["name"] if c else n for n, c in zip(noms, cartes, strict=True)])
 
     def ajouter_but(self, texte):
+        """Ajoute le but tapé (« tribal Elf », « style flash ») ; False s'il est inconnu, déjà présent ou refusé."""
         try:
             b = but_depuis_texte(texte)
         except ValueError as e:
@@ -360,11 +368,13 @@ class FicheSession:
         return self._changer(buts=[*self.fiche["buts"], b])
 
     def retirer_but(self, i):
+        """Retire le but numéro i ; False si i est hors de la liste ou si la fiche est refusée."""
         if not 0 <= i < len(self.fiche["buts"]):
             return False
         return self._changer(buts=[b for k, b in enumerate(self.fiche["buts"]) if k != i])
 
     def options(self, texte):
+        """Remplace les options par texte, découpé comme une ligne de commande ; False si les guillemets sont mal fermés ou la fiche refusée."""
         try:
             argv = shlex.split(texte)
         except ValueError as e:
@@ -464,6 +474,7 @@ class AjoutSession:
     synergie(cartes) -> [{"name", "syn", ...}] ; enregistrer(lignes) après chaque changement."""
 
     def __init__(self, nom, lignes, candidats, find, synergie, taille, enregistrer, commandants=()) -> None:
+        """candidats : cartes jouables triées par rang EDHREC ; taille : nombre de cartes visé ; commandants : leurs noms."""
         self.nom, self.lignes, self.candidats, self.find = nom, list(lignes), candidats, find
         self.jouables = {c["name"] for c in candidats}
         self.commandants = commandants
@@ -480,27 +491,34 @@ class AjoutSession:
         self.i["droite"] = min(self.i["droite"], max(len(self.droite) - 1, 0))
 
     def compte(self):
+        """Nombre de cartes de la liste."""
         return sum(e["qty"] for e in mb.parse_lines("\n".join(self.lignes)) if e["name"])
 
     def mvs(self):
+        """Valeurs de mana des sorts de la liste, une par exemplaire."""
         return [c["cmc"] for q, c in self.cartes if not eq.is_land_card(c) for _ in range(q)]
 
     def gauche(self):
+        """Cartes jouables dont le nom contient le filtre, au plus MONTRES."""
         f = self.filtre.lower()
         return [c for c in self.candidats if f in c["name"].lower()][:MONTRES]
 
     def liste(self):
+        """Liste du côté actif (gauche : jouables filtrées ; droite : synergie)."""
         return self.gauche() if self.cote == "gauche" else self.droite
 
     def taper(self, texte):
+        """Change le filtre par nom de la liste de gauche et remonte son curseur."""
         self.filtre = texte
         self.i["gauche"] = 0
 
     def bouger(self, pas):
+        """Déplace le curseur du côté actif de pas lignes, sans sortir de la liste."""
         n = len(self.liste())
         self.i[self.cote] = min(max(self.i[self.cote] + pas, 0), max(n - 1, 0))
 
     def changer_de_liste(self):
+        """Passe d'une liste à l'autre."""
         self.cote = "droite" if self.cote == "gauche" else "gauche"
 
     def choisie(self):
@@ -541,7 +559,9 @@ class AjoutSession:
         return True
 
     def ajouter(self):
+        """Ajoute un exemplaire de la carte sous le curseur (voir changer)."""
         return self._changer(1)
 
     def retirer(self):
+        """Retire un exemplaire de la carte sous le curseur (voir changer)."""
         return self._changer(-1)

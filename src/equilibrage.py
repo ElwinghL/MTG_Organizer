@@ -685,6 +685,7 @@ class EquilibrageSession:
     screen()["ecran"] ; result() = lignes de la liste modifiée, ou None."""
 
     def __init__(self, lines, stem, cmds, oracle, alias, opts, target, store) -> None:
+        """lines : liste du deck ; stem : nom du deck ; cmds : cartes des commandants ; opts : options de l'équilibrage ; target : nombre de cartes visé."""
         self.stem, self.cmds, self.oracle, self.alias = stem, cmds, oracle, alias
         self.opts, self.target, self.store = opts, target, store
         self.work = list(lines)  # liste analysée, puis modifiée par chaque écran validé
@@ -741,6 +742,7 @@ class EquilibrageSession:
         return self.store.memoriser_categories(self.stem, sans)
 
     def report(self):
+        """Données du rapport d'équilibrage, d'après le dernier bilan."""
         return report_data(self.stem, self.b, self.adds, self.cuts, self.notes, self.total, self.target)
 
     def _info(self, name):
@@ -752,19 +754,23 @@ class EquilibrageSession:
         }
 
     def ban(self, name):
+        """Bannit name des suggestions de tous les decks (touche b) ; renvoie le message à afficher."""
         self.store.ban_suggestion_all(name)
         self.banned.append(name)
         return f"{name} : bannie des suggestions, pour tous les decks (config/choix_cartes.json)."
 
     def exclude(self, name):
+        """Bannit name des suggestions de ce deck seulement (touche e)."""
         self.store.ban_suggestion(self.stem, name)
         self.excluded.append(name)
 
     def protect(self, name):
+        """Met name dans le cœur du deck (touche c de l'écran suggestions) : il n'est plus proposé au retrait."""
         self.store.mark_core(self.stem, name)
         self.cored.append(name)
 
     def set_core(self, name, on):
+        """Met name dans le cœur du deck (on) ou l'en sort (touche c de l'écran deck)."""
         (self.store.mark_core if on else self.store.unmark_core)(self.stem, name)
         (self.freed.discard if on else self.freed.add)(name)
         if on:
@@ -809,6 +815,7 @@ class EquilibrageSession:
         return {"deck": deck, "mv": mv}
 
     def screen(self):
+        """Données de l'écran courant : propositions de l'écran suggestions, ou lignes de l'écran deck par catégorie."""
         if self.ecran == "suggestions":
             return {
                 "ecran": "suggestions",
@@ -895,6 +902,7 @@ class EquilibrageSession:
         self.ecran = "suggestions"
 
     def result(self):
+        """Lignes de la liste modifiée, ou None si aucun écran validé n'a rien changé."""
         return self.work if self.changed else None
 
 

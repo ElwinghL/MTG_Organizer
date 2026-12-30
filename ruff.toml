@@ -57,7 +57,7 @@ extend-ignore-names = ["L", "N", "K"]
 ]
 # Docstrings (transition) : D vaut pour les modules documentés (« Documentation du code ») ; tous les autres l'ignorent.
 # Un groupe documenté entre dans ce motif.
-"!src/{erreurs,ordre,roles,styles,historique,journal_choix,commentaires,choix_cartes,sets_config,cartes_custom,mtgjson,scryfall_bulk,apercu_prints,esthetique,regles_speciales,generation,fiche,doc_projet,synergie,vault_obsidian,manabase_optim,homogeneise_sets}.py" = [
+"!src/{erreurs,ordre,roles,styles,historique,journal_choix,commentaires,choix_cartes,sets_config,cartes_custom,mtgjson,scryfall_bulk,apercu_prints,esthetique,regles_speciales,generation,fiche,doc_projet,synergie,vault_obsidian,manabase_optim,homogeneise_sets,equilibrage,atelier}.py" = [
     "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D415",
 ]
 "tests/*" = [
