@@ -1,0 +1,52 @@
+# Contrôles et tests de la version Blood du projet (dossier blood/), sans lien avec la CI du code Python.
+name: Blood
+
+on:
+  push:
+    paths: ["blood/**", ".github/workflows/blood.yml"]
+  pull_request:
+    paths: ["blood/**", ".github/workflows/blood.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  blood:
+    # Version d'Ubuntu fixée : clang-19 vient de ses dépôts.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Langage en pré-version : chaque version peut casser le code. À changer avec `toolchain` dans package.blood.
+      BLOOD_VERSION: "0.0.26"
+      BLOOD_SHA256: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
+      BLOOD_CC: clang-19
+    steps:
+      - uses: actions/checkout@v7
+      - name: clang 19
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends clang-19
+      - name: Blood
+        run: |
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          echo "$BLOOD_SHA256  $archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Vérification
+        working-directory: blood
+        run: blood check --all-errors
+      - name: Lint (bloquant)
+        working-directory: blood
+        # `blood lint` rend 0 même avec des remarques : on exige « 0 lint findings ».
+        run: |
+          blood lint | tee "$RUNNER_TEMP/lint.txt"
+          grep -qx "ok: 0 lint findings" "$RUNNER_TEMP/lint.txt"
+      - name: Tests
+        working-directory: blood
+        run: blood test
+      - name: Compilation
+        working-directory: blood
+        run: blood build mtg.main -o "$RUNNER_TEMP/mtg"
