@@ -289,8 +289,9 @@ STYLES: dict[str, tuple[str, Sequence[str | re.Pattern[str]], list[str]]] = {
 }
 
 
-# motif du coût et de la ligne de type : cherché sur « coût ligne de type », pas sur le texte (theme_hit)
 class OnCard(NamedTuple):
+    """Motif cherché sur « coût ligne de type » de la carte, pas sur son texte (theme_hit)."""
+
     rx: re.Pattern
 
 

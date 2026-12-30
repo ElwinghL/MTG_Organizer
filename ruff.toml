@@ -28,11 +28,10 @@ ignore = [
     "S603", "S607",  # commandes fixes sans shell (git, xdg-open, xdotool, pbcopy...), cherchées dans le PATH exprès
 
     # --- À corriger (transition) : une famille quitte cette liste dans le commit qui la corrige, la CI reste verte.
-    # Comptes au 2026-12-30 (main 38ecdde). D : avec « Documentation du code ».
+    # Comptes au 2026-12-30 (main 38ecdde). D : par fichier, dans per-file-ignores (motif inversé), avec « Documentation du code ».
     # PLR0911-PLR0917/C901 attendent la tâche « Duplication et longueur du code ». Pas d'ignore pour de bon.
     # ANN : par fichier, dans per-file-ignores (motif inversé).
     "C901",                                                                 # 36
-    "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D415",  # 131
     "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 127
 ]
 
@@ -55,6 +54,11 @@ extend-ignore-names = ["L", "N", "K"]
 # Un groupe annoté entre dans ce motif et dans files de mypy.ini.
 "!src/{erreurs,ordre,roles,cartes_custom,controleurs/memoire,controleurs/presse_papier,journal_choix,styles,historique,fiche,controleurs/tts,mtgjson,scryfall_bulk,commentaires,choix_cartes,sets_config,apercu_prints,esthetique,generation,regles_speciales,controleurs/outils,controleurs/doc,controleurs/relance,controleurs/apercu,controleurs/serveur,doc_projet,vues/messages,vues/texte,doc_code,vues/doc_code,vues/notes}.py" = [
     "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",
+]
+# Docstrings (transition) : D vaut pour les modules documentés (« Documentation du code ») ; tous les autres l'ignorent.
+# Un groupe documenté entre dans ce motif.
+"!src/{erreurs,ordre,roles,styles,historique,journal_choix,commentaires,choix_cartes,sets_config,cartes_custom,mtgjson,scryfall_bulk,apercu_prints,esthetique,regles_speciales,generation,fiche,doc_projet}.py" = [
+    "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D415",
 ]
 "tests/*" = [
     "RUF012",  # attributs de classe de test (données de test partagées, jamais modifiés)

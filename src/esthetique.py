@@ -150,6 +150,7 @@ class Regles:
     """Réglages esthétiques appliqués : niveau d'une impression, favoris d'une famille."""
 
     def __init__(self, esth: Dico) -> None:
+        """esth : bloc « esthetique » de la config, déjà validé (normalise)."""
         self.esth = esth
         self._tables: dict[tuple[str, str | None], dict[str, dict[Any, tuple[int, int]]]] = {}
 
@@ -193,6 +194,8 @@ class Regles:
         return self.esth.get(fam, {}).get("favoris", ["*"])
 
     def favoris_acceptent_tout(self, fam: str) -> bool:
+        """Les sets favoris globaux prennent-ils toute impression de la famille, sauf « dernier » et « jamais » ? Le
+        réglage de la famille la plus proche décide (elle, puis ses parentes) ; aucun : oui."""
         for f in reversed(self._chaine(fam)):
             if "favoris_acceptent_tout" in self.esth.get(f, {}):
                 return self.esth[f]["favoris_acceptent_tout"]

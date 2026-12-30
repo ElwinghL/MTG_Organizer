@@ -1,5 +1,4 @@
-"""
-commentaires.py : commentaires sur une carte au sein d'un deck, gardés hors des listes (config/commentaires.json)
+"""commentaires.py : commentaires sur une carte au sein d'un deck, gardés hors des listes (config/commentaires.json)
 pour survivre aux régénérations de decklist/ et du vault.
 
 Structure : {"<deck>": {"<Carte>": ["Commentaire", ...]}}, deck = nom du fichier sans .txt (comme choix_cartes.json),

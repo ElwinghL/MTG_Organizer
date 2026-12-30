@@ -175,6 +175,7 @@ def normalise(data: object) -> Config:
 
 
 def state_of(cfg: Config, code: str) -> str:
+    """État d'un set dans la config : favori, deconseille (liste interdits), banni, sinon neutre."""
     code = code.lower()
     for st, key in _STATE_KEY.items():
         if code in cfg.get(key, []):

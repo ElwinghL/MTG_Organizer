@@ -39,11 +39,13 @@ def _tete(tags: Iterable[str], commit: str, date: str, titre: str) -> list[str]:
 
 
 def note_readme(texte: str, commit: str, date: str) -> str:
+    """Note README du projet : le README (texte) tel quel, sous les propriétés et l'avertissement daté."""
     return "\n".join(_tete(["code", "readme"], commit, date, "README du projet")) + "\n" + texte
 
 
 def note_couverture(total: float, modules: Iterable[tuple[str, float, int]], commit: str, date: str) -> str:
-    """total : taux global (%) ; modules : [(module, taux %, lignes non couvertes)], le moins couvert d'abord."""
+    """Note Couverture : taux global et tableau par module, le moins couvert d'abord. total : taux global (%) ;
+    modules : [(module, taux %, lignes non couvertes)] ; commit et date : avertissement en tête."""
     L = _tete(["code", "couverture"], commit, date, "Couverture des tests")
     L += [
         f"Total : **{total:.0f} %** (lignes et branches).",
@@ -61,8 +63,8 @@ def note_couverture(total: float, modules: Iterable[tuple[str, float, int]], com
 def note_qualite(
     avertissements: list[tuple[str, int, str, str]], modules: Collection[str], commit: str, date: str
 ) -> str:
-    """avertissements : [(module ou fichier, ligne, règle, message)] de ruff check ; modules : ceux qui ont une
-    note de code."""
+    """Note Qualite : avertissements de ruff check en tableau, triés par fichier. avertissements : [(module ou
+    fichier, ligne, règle, message)] ; modules : ceux qui ont une note de code (les autres restent en texte)."""
     L = _tete(["code", "qualite"], commit, date, "Qualité du code (ruff)")
     if not avertissements:
         return "\n".join(L + ["Aucun avertissement de `ruff check`.", ""])

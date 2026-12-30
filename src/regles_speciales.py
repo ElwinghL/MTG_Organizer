@@ -213,6 +213,7 @@ def allowed_off_identity(rule: Regle | None, c: Carte) -> bool:
 
 
 def is_land(c: Carte) -> bool:
+    """Vrai si la carte est un terrain (ligne de type de la face avant)."""
     return _is(c, "Land")
 
 

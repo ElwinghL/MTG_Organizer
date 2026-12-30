@@ -70,6 +70,7 @@ SKIP_LAYOUTS = {"art_series", "token", "double_faced_token", "emblem", "vanguard
 
 
 def front_type(c: Carte) -> str:
+    """Ligne de type de la face avant d'une carte du bulk (« A // B » : A)."""
     return (c.get("type_line") or "").split(" // ")[0]
 
 

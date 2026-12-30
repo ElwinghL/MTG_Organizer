@@ -34,12 +34,15 @@ class Journal:
         opts: argparse.Namespace,
         ecrire: Callable[[list[dict[str, Any]]], None],
     ) -> None:
+        """outil : "equilibrage" ou "terrains" ; deck : nom du deck ; cmds : cartes des commandants (identité) ; opts :
+        options du lancement, recopiées dans la ligne session ; ecrire : ajout de lignes au journal."""
         self.outil, self.deck, self.cmds, self.opts = outil, deck, cmds, opts
         self._write = ecrire
         self.id: str | None = None
 
     def choix(self, ecran: str, lignes: list[dict[str, Any]]) -> None:
-        """lignes : [{"carte", "sens", "action", "rang", "categories", "precochee"}] ; rien à écrire si vide."""
+        """Note les choix faits sur un écran (ecran : nom de l'écran), précédés de la ligne session au premier
+        appel. lignes : [{"carte", "sens", "action", "rang", "categories", "precochee"}] ; rien à écrire si vide."""
         if not lignes:
             return
         head: list[dict[str, Any]] = []
