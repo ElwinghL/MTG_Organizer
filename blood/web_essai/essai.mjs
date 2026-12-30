@@ -203,6 +203,8 @@ async function essayer(adresse, p) {
   await clic(".presentation form button");
   await voir("présentation mise en forme, HTML affiché comme du texte", `document.querySelector(".presentation .texte strong")?.textContent === "gras" && !document.querySelector(".presentation .texte i")`);
 
+  await clic(".presentation summary");
+  await voir("portrait calculé, à l'ouverture du panneau", `${present(".portrait h4", "Portrait calculé")} && ${present(".portrait .note", "texte des cartes")} && document.querySelector(".presentation .texte strong")`);
   await ecrire(".adresse [name=url]", "https://exemple.org/decks/a");
   await clic(".adresse button");
   await voir("lien Moxfield refusé : raison affichée", `etat.textContent.includes("Lien Moxfield attendu")`);

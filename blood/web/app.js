@@ -238,7 +238,33 @@ function reglages(d, zone) {
   brancher(zone.querySelector(".plancher"), "submit", (v) => regler({ Plancher: { terrain: v.terrain, minimum: Number(v.minimum) } }));
 }
 
+const SORTES_TRAIT = { type: "type", style: "style", "mot-cle": "mot-clé" };
+
+function portrait(p) {
+  const liste = (xs) => { const ul = el("ul"); ul.append(...xs.map((t) => el("li", t))); return ul; };
+  const out = [el("h4", "Portrait calculé"), el("p", "Lu sur le texte des cartes : ce que ce deck joue bien plus que les autres, et par quoi il peut gagner. Le combat et les combos ne se lisent pas ainsi.", "note")];
+  out.push(p.traits.length ? liste(p.traits.map((t) => `${SORTES_TRAIT[t.sorte]} ${t.nom} (${t.n}${t.chef ? ", comme le commandant" : ""}) : ${t.cartes.join(", ")}`)) : el("p", "Aucun trait ne ressort."));
+  if (p.voies.length) out.push(el("h4", "Par quoi gagner"), liste(p.voies.map((v) => `${v.nom} : ${v.cartes.join(", ")}`)));
+  return out;
+}
+
+/** Lit `adresse` à la première ouverture du panneau seulement, et y met ce que `montrer` en fait. */
+function aOuverture(panneau, ici, adresse, montrer) {
+  let lu = false;
+  panneau.addEventListener("toggle", async () => {
+    if (!panneau.open || lu) return;
+    lu = true;
+    try {
+      ici.replaceChildren(...montrer(await lire(adresse)));
+    } catch (e) {
+      lu = false;
+      ici.replaceChildren(el("p", e.message));
+    }
+  });
+}
+
 function presentation(d, zone) {
+  if (d.liste) aOuverture(zone, zone.querySelector(".portrait"), `/api/portrait?nom=${encodeURIComponent(d.nom)}`, portrait);
   zone.querySelector(".texte").append(...markdown(d.presentation));
   zone.querySelector("textarea").value = d.presentation;
   brancher(zone.querySelector("form"), "submit", async (v) => {
@@ -457,19 +483,12 @@ const ACTIONS = { cochee: "pris", ignoree: "laissé", exclue: "exclu", bannie: "
 
 /** Lu à l'ouverture seulement : il peut avoir des centaines de lignes. */
 function journal(d, zone) {
-  zone.addEventListener("toggle", async () => {
-    if (!zone.open) return;
-    const ici = zone.querySelector("div");
-    try {
-      const { decisions } = await lire(`/api/journal?deck=${encodeURIComponent(d.nom)}`);
-      ici.replaceChildren(...[...Map.groupBy(decisions, (x) => x.seance).values()].flatMap((xs) => [
+  aOuverture(zone, zone.querySelector("div"), `/api/journal?deck=${encodeURIComponent(d.nom)}`, ({ decisions }) => {
+    if (!decisions.length) return [el("p", "Aucun choix noté pour ce deck.")];
+    return [...Map.groupBy(decisions, (x) => x.seance).values()].flatMap((xs) => [
         el("h4", `${xs[0].date}, ${xs[0].ecran}`),
         ...[...Map.groupBy(xs, (x) => `${x.sens === "ajout" ? "Ajout" : "Retrait"} ${ACTIONS[x.action] ?? x.action}`)].map(([quoi, ls]) => el("p", `${quoi} : ${ls.map((x) => x.carte).join(", ")}`)),
-      ]));
-      if (!decisions.length) ici.append(el("p", "Aucun choix noté pour ce deck."));
-    } catch (e) {
-      ici.replaceChildren(el("p", e.message));
-    }
+    ]);
   });
 }
 

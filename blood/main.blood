@@ -824,12 +824,13 @@ fn vault(sortie: str) -> u8
     let noms = decks_de_la_base()?
     if noms.is_empty() { return 1 }
     let decks: Vec<mtg.vault.Fiche> = []
+    let reperes = mtg.portrait.reperes()?
     let refus = false
     for n in noms {
         // écrire sans ce deck retirerait ses notes du vault, comme s'il n'existait plus
         let .Some(p) = preparer(n, .None)? else { refus = true; continue }
         let Prepare { nom, l, c, d, r } = p
-        decks.push(mtg.chaine.fiche(nom, l, c, d, r)?)
+        decks.push(mtg.chaine.fiche(nom, l, c, d, r, reperes)?)
     }
     if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
     let absentes: Vec<str> = []

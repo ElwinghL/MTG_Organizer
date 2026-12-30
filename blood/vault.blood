@@ -11,6 +11,7 @@ pub struct Fiche {
     pub jetons: Vec<mtg.jeton.Prevu>,
     pub adresses: Vec<mtg.adresse.Adresse>,
     pub tts: mtg.tts.Export,
+    pub portrait: mtg.portrait.Portrait,
 }
 
 /// Le premier type trouvé range la carte : une créature-artefact est une créature.
@@ -272,6 +273,7 @@ priv fn note_deck(f: Fiche) -> str {
     for a in f.adresses { if a.sorte == "moxfield" { out.push("**Moxfield** : ${a.url}\n\n") } }
     for b in f.r.buts { out.push("**But** : ${b.sorte} ${b.nom}\n\n") }
     if !f.propos.presentation.is_empty() { out.push("${f.propos.presentation}\n\n") }
+    portraiturer(mut out, f.portrait)
     out.push("## Fonctions\n\n")
     let limites = mtg.choix.limites(f.r.options)
     let e = mtg.equilibre.equilibrer(f.c, f.d, [], mtg.equilibre.Preferences { bannies: [], coeur: [], delaissees: [], types: [], themes: [], limites })
@@ -322,6 +324,24 @@ priv fn note_deck(f: Fiche) -> str {
         for (_, l) in lignes { out.push("$l\n") }
     }
     out
+}
+
+priv fn portraiturer(mut out: str, p: mtg.portrait.Portrait) {
+    if p.traits.is_empty() && p.voies.is_empty() { return }
+    out.push("## Portrait\n\n*Calculé sur le texte des cartes : ce que ce deck joue bien plus que les autres, et par quoi il peut gagner. Le combat et les combos ne se lisent pas ainsi.*\n\n")
+    for t in p.traits {
+        let sorte = if t.sorte == "mot-cle" { "mot-clé" } else { t.sorte.clone() }
+        out.push("- **$sorte ${t.nom}** (${t.n}${if t.chef { ", comme le commandant" } else { "" }}) : ${liens_cartes(t.cartes)}\n")
+    }
+    if !p.voies.is_empty() { out.push("\n### Par quoi gagner\n\n") }
+    for v in p.voies { out.push("- **${v.nom}** : ${liens_cartes(v.cartes)}\n") }
+    out.push("\n")
+}
+
+priv fn liens_cartes(noms: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for n in noms { out.push(lien("Cartes", n)) }
+    std.text.join(out, ", ")
 }
 
 priv fn tabletop(mut out: str, adresses: Vec<mtg.adresse.Adresse>, tts: mtg.tts.Export) {

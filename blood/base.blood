@@ -214,6 +214,13 @@ pub fn sorts() -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error } {
     out
 }
 
+/// Les `n` cartes légales les plus jouées, terrains compris.
+pub fn jouees(n: i64) -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<mtg.carte.Carte> = []
+    for l in sql"SELECT * FROM cartes WHERE legale AND rang IS NOT NULL ORDER BY rang, id LIMIT $n".query_as<Ligne>()? { out.push(l.carte()) }
+    out
+}
+
 /// Cartes dont le nom anglais, ou français, contient ce texte ; les plus jouées si elles sont trop nombreuses.
 pub fn contenant(texte: str) -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error } {
     let cle = mtg.catalogue.cle(texte)

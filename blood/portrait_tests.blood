@@ -1,0 +1,79 @@
+namespace mtg.portrait
+
+fn jouee(i: u64, types: str, texte: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: "Carte $i", alias: [], cout: "", mv: 0.0, types: types.clone(), texte: texte.clone(), identite: "", produit: "",
+        legale: true, game_changer: false, rang: .Some(i.to_i64() + 1), prix: .None, mots_cles: [],
+    }
+}
+
+/// 200 cartes : une sur dix est un ours, une sur dix parle de meule, une seule est une Gate.
+fn preparer() needs { sql.Db } fails { sql.Error } {
+    mtg.base.migrer()?
+    let xs: Vec<mtg.carte.Carte> = []
+    for i in 0..200u64 {
+        xs.push(if i == 5 { jouee(i, "Land — Gate", "{T}: Add {C}.") } else if i % 10 == 1 { jouee(i, "Creature — Bear", "") }
+            else if i % 10 == 2 { jouee(i, "Creature — Human", "Whenever this enters, target player mills two cards.") }
+            else if i == 9 { jouee(i, "Enchantment", "At the beginning of your upkeep, if you control ten Gates, you win the game.") }
+            else { jouee(i, "Instant", "Draw a card. (Then you win the game.)") })
+    }
+    mtg.base.remplacer(.Scryfall, xs)?
+}
+
+fn portrait_de(noms: Vec<(str, u64)>, chef: str) -> Portrait needs { sql.Db } fails { sql.Error } {
+    let l = mtg.deck.Liste { lignes: [], ignorees: [] }
+    let voulues: Vec<str> = [chef.clone()]
+    for (n, q) in noms { voulues.push(n.clone()); l.lignes.push(mtg.deck.Ligne { qte: q, nom: n.clone(), edition: "", numero: "" }) }
+    let c = mtg.base.charger(voulues)?
+    let d = mtg.analyse.relier(c, l, [chef.clone()]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    lire(c, d, reperes()?)
+}
+
+fn cartes_de(reste: u64, combien: u64) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for i in 0..combien { out.push(("Carte ${i * 10 + reste}", 1u64)) }
+    out
+}
+
+test "un trait habituel ne ressort pas, un trait du deck oui, avec ce que le commandant partage" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        preparer()?
+        // dix ours sur cent cartes : la part habituelle
+        let banal = cartes_de(1, 5)
+        for (n, q) in cartes_de(3, 20) { banal.push((n.clone(), q * 2)) }
+        assert portrait_de(banal, "Carte 191")?.traits.is_empty()
+        let ours = cartes_de(1, 15)
+        for (n, q) in cartes_de(3, 20) { ours.push((n.clone(), q)) }
+        let p = portrait_de(ours, "Carte 191")?
+        assert p.traits.len() == 1 && p.traits[0].sorte == "type" && p.traits[0].nom == "Bear" && p.traits[0].n == 15
+        assert p.traits[0].chef && p.traits[0].cartes[0] == "Carte 1"
+        assert !portrait_de(ours, "Carte 0")?.traits[0].chef
+    }
+}
+
+test "une carte jouée en dizaines ne donne qu'un trait, et les suivants se jugent sans elle" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        preparer()?
+        let xs = cartes_de(3, 20)
+        xs.push(("Carte 2", 40))
+        xs.push(("Carte 5", 6))
+        let p = portrait_de(xs, "Carte 0")?
+        let noms = ""
+        for t in p.traits { noms.push("${t.sorte} ${t.nom} ${t.n}, ") }
+        assert p.traits.len() == 2 && noms.contains("type Gate 6")
+        assert p.voies.len() == 1 && p.voies[0].nom == "Meule" && p.voies[0].cartes == ["Carte 2"].to_vec()
+    }
+}
+
+test "victoires : la règle compte, le rappel entre parenthèses non ; sans repères, aucun trait inventé" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        preparer()?
+        let xs = cartes_de(1, 15)
+        xs.push(("Carte 9", 1))
+        xs.push(("Carte 3", 1))
+        let p = portrait_de(xs, "Carte 0")?
+        assert p.voies.len() == 1 && p.voies[0].cartes == ["Carte 9"].to_vec()
+        let _ = sql.exec("UPDATE cartes SET rang = NULL", [])?
+        assert portrait_de(xs, "Carte 0")?.traits.is_empty()
+    }
+}

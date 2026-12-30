@@ -178,6 +178,7 @@ test "conseils : les mêmes que les commandes, et un refus clair quand il manque
             let _ = sql.exec("UPDATE cartes SET rang = 100", [])?
             assert demander("/api/conseils?nom=%C3%89t%C3%A9").body_text()?.contains("Mystère")
             assert demander("/api/conseils?nom=SansListe").status == 422
+            assert demander("/api/portrait?nom=SansListe").status == 422 && demander("/api/portrait?nom=absent").status == 422
             assert demander("/api/conseils?nom=..%2Fsecret").status == 422
             let _ = sql.exec("INSERT INTO choix VALUES('', 'terrain_banni', 'bojuka bog')", [])?
             let _ = sql.exec("DELETE FROM lignes WHERE carte IN ('Chef', 'Mystère')", [])?
@@ -185,6 +186,7 @@ test "conseils : les mêmes que les commandes, et un refus clair quand il manque
             let r = demander("/api/conseils?nom=%C3%89t%C3%A9")
             assert r.status == 200
             let k = r.json<mtg.conseil.Conseils>()?
+            assert demander("/api/portrait?nom=%C3%89t%C3%A9").json<mtg.portrait.Portrait>()?.voies.is_empty()
             assert k.fonctions.len() == 4 && k.fonctions[0].nom == "Ramp" && k.fonctions[0].n == 0
             assert k.plan == 1 && k.themes[0].nom == "Bear"
             // gardée : la liste l'écrit sous un autre nom de la carte

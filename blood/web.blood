@@ -212,6 +212,12 @@ priv fn tirages_jeton(oracle: str) -> Tirages needs { sql.Db } fails { sql.Error
     out
 }
 
+/// Calculé à la demande, car il lit des milliers de cartes.
+priv fn portrait(nom: str) -> mtg.portrait.Portrait needs { sql.Db } fails { mtg.conseil.Refus, sql.Error } {
+    let p = mtg.conseil.preparer(nom, false)?
+    mtg.portrait.lire(p.c, p.d, mtg.portrait.reperes()?)
+}
+
 @derive(std.Json)
 struct Noms { noms: Vec<mtg.completion.Nom> }
 
@@ -447,6 +453,7 @@ pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock
         b.add_endpoint(http.post_route("/api/chaine"), CHAINE)?
         b.add_endpoint(http.get_route("/api/jetons"), 14)?
         b.add_endpoint(http.get_route("/api/noms"), 15)?
+        b.add_endpoint(http.get_route("/api/portrait"), 16)?
         b.add_endpoint(http.get_route("/"), 6)?
         b.add_endpoint(http.get_route("/{fichier}"), 7)?
     }
@@ -506,6 +513,7 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
                 .None => http.Response.error_json(404, "image", "Pas d'image pour cette carte."),
             },
             14u32 => http.Response.json(200, tirages_jeton(parametre(req, "oracle")?)?),
+            16u32 => http.Response.json(200, portrait(parametre(req, "nom")?)?),
             15u32 => http.Response.json(200, Noms { noms: mtg.completion.noms(parametre(req, "sorte")?, parametre(req, "debut")?)? }),
             10u32 => http.Response.json(200, tirages(parametre(req, "carte")?)?),
             6u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),

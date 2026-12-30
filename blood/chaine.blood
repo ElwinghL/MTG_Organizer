@@ -76,6 +76,7 @@ pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
     let sorts = mtg.base.sorts()?
     let fichiers: Vec<mtg.ecriture.Note> = []
     let fiches: Vec<mtg.vault.Fiche> = []
+    let reperes = mtg.portrait.reperes()?
     let refus: Vec<str> = []
     let jamais: Vec<str> = []
     for nom in noms {
@@ -89,7 +90,7 @@ pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
             fichiers.push(mtg.ecriture.Note { chemin: "Listes/$nom.txt", texte })
             let rapport = std.path.join(sortie, "Rapports/$nom.txt")
             if std.sys.Fs.exists(rapport)? { fichiers.push(mtg.ecriture.Note { chemin: "Rapports/$nom.txt", texte: std.sys.Fs.read_text(rapport)? }) }
-            fiches.push(fiche(nom, l, c, d, r)?)
+            fiches.push(fiche(nom, l, c, d, r, reperes)?)
             continue
         }
         let p = mtg.conseil.preparer(nom, false) catch { mtg.conseil.Refus { raison } => { refus.push("$nom : $raison"); continue }, _ => ? }
@@ -112,7 +113,7 @@ pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
         })
         out.decks.push("$nom : $compte, ${t.echanges.len()} échange(s) de terrains$faits")
         let finale = mtg.deck.lire(h.liste())
-        fiches.push(fiche(nom, finale, c, d, p.r)?)
+        fiches.push(fiche(nom, finale, c, d, p.r, reperes)?)
     }
     if !jamais.is_empty() { out.avertissements.push("Jamais passés dans ce dossier, donc absents du vault : ${std.text.join(jamais, ", ")}") }
     if !refus.is_empty() { fail mtg.conseil.Refus { raison: std.text.join(refus, "\n") } }
@@ -126,12 +127,12 @@ pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
 }
 
 /// Un deck prêt pour le vault, avec ce que la base en sait.
-pub fn fiche(nom: str, l: mtg.deck.Liste, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, r: mtg.reglages.Reglages) -> mtg.vault.Fiche
+pub fn fiche(nom: str, l: mtg.deck.Liste, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, r: mtg.reglages.Reglages, reperes: mtg.portrait.Reperes) -> mtg.vault.Fiche
     needs { sql.Db } fails { sql.Error } {
     let jetons = jetons(c, d, l)?
     let tts = mtg.tts.exporter(c, r.commandant, l.lignes, jetons)?
     let adresses = adresses(nom, c, d)?
-    mtg.vault.Fiche { nom: nom.clone(), l: l.clone(), c: c.clone(), d: d.clone(), r: r.clone(), propos: mtg.propos.lire(nom)?, jetons, adresses, tts }
+    mtg.vault.Fiche { nom: nom.clone(), l: l.clone(), c: c.clone(), d: d.clone(), r: r.clone(), propos: mtg.propos.lire(nom)?, jetons, adresses, tts, portrait: mtg.portrait.lire(c, d, reperes) }
 }
 
 /// Analyse d'un deck, avec le bracket voulu s'il est dépassé.

@@ -1,0 +1,137 @@
+/// Portrait d'un deck, lu sur le texte de ses cartes : ce qu'il a de particulier, et par quoi il peut gagner.
+/// Aucun seuil par thème : un trait compte s'il est bien plus fréquent dans le deck que parmi les cartes les plus jouées.
+namespace mtg.portrait
+
+/// `sorte` et `nom` : écrits comme un but quand c'en est un, « style landfall ». `chef` : un commandant l'a aussi.
+@derive(std.Json)
+pub struct Trait { pub sorte: str, pub nom: str, pub n: u64, pub chef: bool, pub cartes: Vec<str> }
+
+/// Façon de gagner et les cartes qui la donnent.
+@derive(std.Json)
+pub struct Voie { pub nom: str, pub cartes: Vec<str> }
+
+@derive(std.Json)
+pub struct Portrait { pub traits: Vec<Trait>, pub voies: Vec<Voie> }
+
+/// Part des cartes les plus jouées qui ont chaque trait.
+pub struct Reperes { n: u64, vus: Map<str, u64> }
+
+/// Cartes les plus jouées qui servent de repère.
+priv const REPERES: i64 = 3000
+/// Écarts-types au-dessus de la part habituelle. Réglé sur les 8 decks, dont les plans sont connus.
+priv const ECART: f64 = 3.0
+/// Traits montrés au plus.
+priv const MONTRES: u64 = 4
+
+priv const VOIES: [(str, str); 7] = [
+    ("Victoire écrite sur la carte", "you win the game"),
+    ("Élimination directe", "player loses the game|opponent loses the game"),
+    ("Perte de vie et dégâts à toute la table", "each opponent loses * life|opponents lose * life|damage to each opponent|damage to each player"),
+    ("Meule", "opponent mills|target player mills|each player mills|opponents mill|that player mills"),
+    ("Poison", "=infect|=toxic|poison counter"),
+    ("Combats en plus", "additional combat"),
+    ("Attaque de masse", "creatures you control get +* gain|creatures you control gain * get +|creatures you control get +x|creatures you control gain double strike|creatures you control have double strike"),
+]
+
+pub fn reperes() -> Reperes needs { sql.Db } fails { sql.Error } {
+    let r = Reperes { n: 0, vus: Map.new() }
+    let styles = styles()
+    for c in mtg.base.jouees(REPERES)? {
+        r.n += 1
+        for t in traits(c, styles) { r.vus.insert(t.clone(), (r.vus.lookup(t) ?? 0) + 1) }
+    }
+    r
+}
+
+priv fn styles() -> Vec<mtg.theme.Theme> {
+    let buts: Vec<mtg.reglages.But> = []
+    for (s, _) in mtg.theme.STYLES { buts.push(mtg.reglages.But { sorte: "style", nom: s.clone() }) }
+    mtg.theme.du_deck(mtg.reglages.Reglages { commandant: [], buts, options: [] })
+}
+
+/// « style landfall », « mot-cle Mutate », « type Bear ». Un terrain n'a que ses types : « Gate » dit quelque chose du deck,
+/// un terrain qui se sacrifie non.
+priv fn traits(c: mtg.carte.Carte, styles: Vec<mtg.theme.Theme>) -> Vec<str> {
+    let out: Vec<str> = []
+    for face in c.types.split(" // ") {
+        let parts = face.split(" — ")
+        if parts.len() < 2 { continue }
+        for t in parts[1].split(" ") { if !t.is_empty() && !mtg.terrain.TYPES.to_vec().contains(t) && !out.contains("type $t") { out.push("type $t") } }
+    }
+    if c.est_terrain() { return out }
+    for m in c.mots_cles { out.push("mot-cle $m") }
+    for s in mtg.theme.servis(c, styles) { out.push("style $s") }
+    out
+}
+
+struct Vu { trait: str, part: f64, cartes: Vec<mtg.analyse.Place> }
+
+pub fn lire(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, r: Reperes) -> Portrait {
+    let styles = styles()
+    let chefs: Vec<str> = []
+    for i in d.commandants { for t in traits(c.cartes[i], styles) { chefs.push(t.clone()) } }
+    let rang: Map<str, u64> = Map.new()
+    let vus: Vec<Vu> = []
+    let reste: u64 = 0
+    for p in d.cartes {
+        reste += p.qte
+        for t in traits(c.cartes[p.carte], styles) {
+            let i = rang.lookup(t) ?? vus.len()
+            if i == vus.len() {
+                // un de plus : un trait que les cartes jouées n'ont jamais ne vaut pas l'infini
+                let part = ((r.vus.lookup(t) ?? 0) + 1).to_f64() / (r.n + 2).to_f64()
+                rang.insert(t.clone(), i)
+                vus.push(Vu { trait: t.clone(), part, cartes: [] })
+            }
+            vus[i].cartes.push(p)
+        }
+    }
+    vus.sort_by { a, b => a.trait.cmp(b.trait) }
+    let out = Portrait { traits: [], voies: voies(c, d) }
+    // cartes d'un trait gardé : les suivants se jugent sans elles, donc « Mutate » mot-clé et style ne font qu'un, et
+    // [[Cartes/Persistent Petitioners]] : jouée en dizaines, ne fait pas aussi un deck d'humains
+    let pris: Map<u64, bool> = Map.new()
+    while out.traits.len() < MONTRES {
+        let meilleur: Option<u64> = .None
+        let haut = ECART
+        for i in 0..vus.len() {
+            let n: u64 = 0
+            for p in vus[i].cartes { if !pris.contains(p.carte) { n += p.qte } }
+            let attendu = vus[i].part * reste.to_f64()
+            let ecart = (n.to_f64() - attendu) / std.f64.sqrt(attendu * (1.0 - vus[i].part) + 1.0)
+            if ecart > haut { haut = ecart; meilleur = .Some(i) }
+        }
+        let .Some(i) = meilleur else { break }
+        let n: u64 = 0
+        let cartes: Vec<u64> = []
+        for p in vus[i].cartes {
+            n += p.qte
+            cartes.push(p.carte)
+            if !pris.contains(p.carte) { pris.insert(p.carte, true); reste -= p.qte }
+        }
+        let (sorte, nom) = mtg.saisie.couper(vus[i].trait)
+        out.traits.push(Trait { sorte, nom, n, chef: chefs.contains(vus[i].trait), cartes: noms(c, cartes) })
+    }
+    out
+}
+
+priv fn voies(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> Vec<Voie> {
+    let toutes: Vec<u64> = d.commandants.clone()
+    for p in d.cartes { toutes.push(p.carte) }
+    let out: Vec<Voie> = []
+    for (nom, phrases) in VOIES {
+        let ici: Vec<u64> = []
+        for i in toutes {
+            let x: view mtg.carte.Carte = c.cartes[i]
+            if mtg.theme.repond(mtg.theme.sans_rappels(std.text.lower(x.texte)), "", "", phrases.split("|")) { ici.push(i) }
+        }
+        if !ici.is_empty() { out.push(Voie { nom: nom.clone(), cartes: noms(c, ici) }) }
+    }
+    out
+}
+
+priv fn noms(c: mtg.catalogue.Catalogue, cartes: Vec<u64>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in cartes { out.push(c.cartes[i].nom.clone()) }
+    out
+}
