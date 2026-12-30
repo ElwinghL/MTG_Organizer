@@ -85,6 +85,14 @@ enum Commande {
         /// Nom du commandant ; par défaut, celui des réglages importés
         @cli.Command(long: "commandant") commandant: Option<str>,
     },
+    /// Écrit la liste à coller dans l'importeur de Tabletop Simulator, jetons compris ; dos, playmat et cartes à ajouter à la main vont sur la sortie d'erreur
+    Tts {
+        @cli.Command(positional: true) base: str,
+        /// Fichier .txt, ou nom d'un deck de la base
+        @cli.Command(positional: true) liste: str,
+        /// Nom du commandant ; par défaut, celui des réglages importés
+        @cli.Command(long: "commandant") commandant: Option<str>,
+    },
     /// Écrit un vault Obsidian des decks de la base (decks, cartes, types, mots-clés) ; n'écrase jamais un fichier qu'il n'a pas créé
     Vault {
         @cli.Command(positional: true) base: str,
@@ -678,6 +686,23 @@ fn impressions(liste: str, commandant: Option<str>) -> u8
     0
 }
 
+fn tts(liste: str, commandant: Option<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db }
+    fails { std.sys.IoError, sql.Error } {
+    let .Some(p) = preparer(liste, commandant)? else { return 1 }
+    if !mtg.jeton.presents()? { std.sys.Stdio.eprintln("Jetons absents de la base : lancer « mtg telecharger » pour les avoir dans la liste.") }
+    let noms: Vec<str> = []
+    for i in p.d.commandants { noms.push(p.c.cartes[i].nom.clone()) }
+    let x = mtg.tts.exporter(p.c, noms, p.l.lignes, jetons(p.c, p.d, p.l)?)?
+    std.sys.Stdio.write_out(x.liste)?
+    for a in adresses(p.nom, p.c, p.d)? {
+        if a.sorte == "dos" { std.sys.Stdio.eprintln("Dos de carte : ${a.url}") }
+        if a.sorte == "playmat" { std.sys.Stdio.eprintln("Dans le chat du jeu : playmat ${a.url}") }
+    }
+    if !x.exclues.is_empty() { std.sys.Stdio.eprintln("À ajouter à la main, l'importeur ne les connaît pas : ${std.text.join(x.exclues, ", ")}") }
+    0
+}
+
 /// Decks qui ont une liste ; nomme les autres, qui ne seront pas traités.
 fn decks_de_la_base() -> Vec<str> needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
     let noms = mtg.liste.decks()?
@@ -728,8 +753,9 @@ fn chaine(sortie: str, max: u64) -> u8
         let Prepare { nom, c, d, r, .. } = q
         let finale = mtg.deck.lire(h.liste())
         let jetons = jetons(c, d, finale)?
+        let tts = mtg.tts.exporter(c, r.commandant, finale.lignes, jetons)?
         let adresses = adresses(nom, c, d)?
-        fiches.push(mtg.vault.Fiche { nom, l: finale, c, d, r, propos, jetons, adresses })
+        fiches.push(mtg.vault.Fiche { nom, l: finale, c, d, r, propos, jetons, adresses, tts })
     }
     if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
     for x in mtg.vault.notes(fiches, annexes(fiches)?) { fichiers.push(mtg.ecriture.Note { chemin: "Vault/${x.chemin}", texte: x.texte.clone() }) }
@@ -786,8 +812,9 @@ fn vault(sortie: str) -> u8
         let Prepare { nom, l, c, d, r } = p
         let propos = mtg.propos.lire(nom)?
         let jetons = jetons(c, d, l)?
+        let tts = mtg.tts.exporter(c, r.commandant, l.lignes, jetons)?
         let adresses = adresses(nom, c, d)?
-        decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos, jetons, adresses })
+        decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos, jetons, adresses, tts })
     }
     if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
     let r = mtg.ecriture.ecrire(sortie, mtg.ecriture.VAULT, mtg.vault.notes(decks, annexes(decks)?))?
@@ -938,6 +965,13 @@ fn lancer(c: Commande) -> u8
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
                 impressions(liste, commandant)?
+            }
+        },
+        .Tts { base, liste, commandant } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                tts(liste, commandant)?
             }
         },
         .Vault { base, sortie } => {

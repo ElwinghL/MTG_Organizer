@@ -304,6 +304,18 @@ async function essayer(adresse, p) {
   await clic(".coller button");
   await voir("deck créé depuis une liste collée", `${present(".resume", "2 cartes")} && ${present(".nom", "Colle")} && etat.textContent.includes("Non repris : Titre")`);
 
+  // --- Tabletop Simulator
+  await aller("#Essai_Ours");
+  await voir("liste du jeu : commandant à part, playmat manquant annoncé", `document.querySelector(".liste-tts")?.value.startsWith("Commander\\n1 Ourse d'essai") && document.querySelector(".copier-playmat").hidden && ${present(".manque", "playmat")}`);
+  await ecrire(".adresse [name=sorte]", "playmat");
+  await ecrire(".adresse [name=url]", "https://exemple.org/tapis.png");
+  await clic(".adresse button");
+  await voir("playmat enregistré", `document.querySelector(".copier-playmat")?.hidden === false`);
+  await clic(".copier-playmat");
+  await voir("commande du playmat copiée", `etat.textContent.includes("copiée") && navigator.clipboard.readText().then((t) => t === "playmat https://exemple.org/tapis.png")`);
+  await clic(".copier-liste");
+  await voir("liste du jeu copiée", `navigator.clipboard.readText().then((t) => t === document.querySelector(".liste-tts").value)`);
+
   const dehors = p.requetes.filter((u) => new URL(u).origin !== adresse);
   if (dehors.length) throw new Error(`requêtes hors de ${adresse} : ${dehors.map((u) => u.slice(0, 200)).join(", ")}`);
   if (p.soucis.length) throw new Error(`erreurs dans la console :\n${p.soucis.join("\n")}`);

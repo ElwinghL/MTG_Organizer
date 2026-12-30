@@ -90,6 +90,8 @@ CREATE INDEX oracles_id ON oracles(id);
 CREATE TABLE lignes(deck TEXT NOT NULL REFERENCES decks(nom), rang INTEGER NOT NULL, quantite INTEGER NOT NULL CHECK(quantite > 0),
     carte TEXT NOT NULL, edition TEXT NOT NULL, numero TEXT NOT NULL, PRIMARY KEY(deck, rang)) WITHOUT ROWID;
 """ },
+        // donjons et cartes d'aide à relier aux cartes déjà chargées
+        sql.Migration { version: 13, name: "cartes_d_aide", up: "DELETE FROM versions WHERE source = 'default-cards';" },
     ])?
 }
 

@@ -41,6 +41,8 @@ struct Fiche {
     remarques: Vec<Remarque>,
     /// Celles sans `deck` viennent des couleurs du commandant.
     adresses: Vec<mtg.adresse.Adresse>,
+    /// Vide sans liste.
+    tts: mtg.tts.Export,
 }
 
 @derive(sql.Row)
@@ -85,7 +87,7 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
         nom: deck.clone(), liste: presente, total: if presente { compter(r.commandant, lignes)? } else { 0 }, cartes: [],
         inconnues: [], alertes: [], commandants: r.commandant.clone(), buts: [], options: [], choix: [],
         planchers: sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck ORDER BY terrain".query_as<Plancher>()?,
-        presentation: propos.presentation.clone(), remarques: [], adresses: [],
+        presentation: propos.presentation.clone(), remarques: [], adresses: [], tts: mtg.tts.Export { liste: "", exclues: [] },
     }
     let chefs: Vec<u64> = []
     let couleurs = ""
@@ -123,6 +125,13 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
     }
     f.choix = choix(deck)?
     f.adresses = mtg.adresse.du_deck(deck, if chefs.is_empty() { .None } else { .Some(couleurs) })?
+    if presente {
+        let noms: Vec<str> = []
+        for x in f.cartes { noms.push(x.nom.clone()) }
+        let editions: Vec<str> = []
+        for x in lignes { editions.push(x.edition.clone()) }
+        f.tts = mtg.tts.exporter(c, r.commandant, lignes, mtg.jeton.prevoir(noms, editions)?)?
+    }
     f
 }
 

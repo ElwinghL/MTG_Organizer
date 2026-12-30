@@ -17,10 +17,12 @@ test "jetons d'un deck : liens, regroupement et impression choisie" {
         jeton("ecran", "ours", "tarn", "$ours\"2027-01-01\",\"digital\":true"),
         ligne("role", r#""oracle_id":"role","layout":"flip","set_type":"token","set":"twoe","collector_number":"17","name":"Wicked // Cursed","type_line":"Token Enchantment // Token Enchantment","released_at":"2023-01-01","digital":false,"card_faces":[{"name":"Wicked","oracle_text":"Un"},{"name":"Cursed","oracle_text":"Deux"}]"#),
         ligne("emb", r#""oracle_id":"emb","layout":"emblem","set_type":"token","set":"tcmm","collector_number":"9","name":"Chef Emblem","type_line":"Emblem — Chef","released_at":"2020-01-01","digital":false"#),
+        ligne("donjon", r#""oracle_id":"donjon","layout":"double_faced_token","set_type":"token","set":"tclb","collector_number":"20","name":"Undercity // The Initiative","type_line":"Dungeon — Undercity // Card","released_at":"2022-01-01","digital":false"#),
+        ligne("aide", r#""oracle_id":"aide","layout":"token","set_type":"token","set":"txln","collector_number":"1","name":"Ixalan Checklist","type_line":"Card","released_at":"2017-01-01","digital":false"#),
         // deux impressions de la même carte, liées à deux impressions du même jeton
         ligne("a1", r#""oracle_id":"a","layout":"normal","set_type":"expansion","set":"cmm","collector_number":"1","name":"Tanière","type_line":"Enchantment","released_at":"2020-01-01","digital":false,"all_parts":[{"id":"a1","component":"combo_piece","name":"Tanière","type_line":"Enchantment"},{"id":"vieux","component":"token","name":"Bear","type_line":"Token Creature — Bear"}]"#),
         ligne("a2", r#""oracle_id":"a","layout":"normal","set_type":"expansion","set":"new","collector_number":"1","name":"Tanière","type_line":"Enchantment","released_at":"2025-01-01","digital":false,"all_parts":[{"id":"neuf","component":"token","name":"Bear","type_line":"Token Creature — Bear"}]"#),
-        ligne("c1", r#""oracle_id":"c","layout":"normal","set_type":"expansion","set":"cmm","collector_number":"2","name":"Chef","type_line":"Planeswalker","released_at":"2020-01-01","digital":false,"all_parts":[{"id":"emb","component":"combo_piece","name":"Chef Emblem","type_line":"Emblem — Chef"},{"id":"vieux","component":"token","name":"Bear","type_line":"Token Creature — Bear"},{"id":"role","component":"token","name":"Wicked // Cursed","type_line":"Token Enchantment // Token Enchantment"},{"id":"a1","component":"combo_piece","name":"Tanière","type_line":"Enchantment"}]"#),
+        ligne("c1", r#""oracle_id":"c","layout":"normal","set_type":"expansion","set":"cmm","collector_number":"2","name":"Chef","type_line":"Planeswalker","released_at":"2020-01-01","digital":false,"all_parts":[{"id":"emb","component":"combo_piece","name":"Chef Emblem","type_line":"Emblem — Chef"},{"id":"vieux","component":"token","name":"Bear","type_line":"Token Creature — Bear"},{"id":"role","component":"token","name":"Wicked // Cursed","type_line":"Token Enchantment // Token Enchantment"},{"id":"donjon","component":"combo_piece","name":"Undercity // The Initiative","type_line":"Dungeon — Undercity // Card"},{"id":"aide","component":"combo_piece","name":"Ixalan Checklist","type_line":"Card"},{"id":"a1","component":"combo_piece","name":"Tanière","type_line":"Enchantment"}]"#),
     ], "")
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         mtg.base.migrer()?
@@ -30,10 +32,11 @@ test "jetons d'un deck : liens, regroupement et impression choisie" {
         let _ = sql"INSERT INTO editions VALUES('banni', 0, 'ban')".exec()?
         let deck = ["Tanière", "Chef"].to_vec()
         let p = prevoir(deck, ["cmm", "cmm", "new"])?
-        assert p.len() == 3
+        assert p.len() == 4
         assert p[0].jeton.id == "vieux" && p[0].par == deck && p[0].jeton.force == "2/2" && p[0].jeton.couleurs == "G"
         assert p[1].jeton.nom == "Chef Emblem" && p[1].par == ["Chef"].to_vec()
-        assert p[2].jeton.nom == "Wicked // Cursed" && p[2].jeton.texte == "Un // Deux"
+        assert p[2].jeton.nom == "Undercity // The Initiative"
+        assert p[3].jeton.nom == "Wicked // Cursed" && p[3].jeton.texte == "Un // Deux"
         // sans édition commune : la plus récente en papier, hors éditions bannies
         assert prevoir(["Tanière"], [])?[0].jeton.id == "neuf"
         let _ = sql"INSERT INTO impressions_imposees VALUES('ours', 'tarn', '1', 'Bear')".exec()?

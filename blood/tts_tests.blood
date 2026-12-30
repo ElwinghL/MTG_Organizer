@@ -1,0 +1,28 @@
+namespace mtg.tts
+
+fn carte(nom: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "{G}", mv: 1.0, types: "Creature", texte: "", identite: "G", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+    }
+}
+
+test "liste pour Tabletop Simulator : commandant à part, jetons, cartes que l'importeur ne connaît pas" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.ajouter_maison(carte("Maison"))?
+        let _ = sql"INSERT INTO impressions_imposees VALUES('roche', 'sld', '7', '')".exec()?
+        let c = mtg.catalogue.Catalogue.new([carte("Chef"), carte("Roche"), carte("Feu // Glace"), carte("Maison")])
+        let l = mtg.deck.lire("1 Chef (CMM) 1\n2 Roche\n1 Feu / Glace (APC) 128\n1 Maison\n1 Mystère\n")
+        let j = mtg.jeton.Prevu {
+            jeton: mtg.jeton.Jeton { id: "", oracle: "", nom: "Bear", types: "Token Creature — Bear", couleurs: "G", force: "2/2", texte: "", edition: "tcmm", numero: "5", date: "", numerique: false },
+            par: ["Chef"],
+        }
+        let x = exporter(c, ["Chef"], l.lignes, [j])?
+        assert x.liste == "Commander\n1 Chef (CMM) 1\n\nDeck\n2 Roche (SLD) 7\n1 Feu // Glace (APC) 128\n\nSideboard\n// Jetons\n1 Bear (TCMM) 5\n"
+        assert x.exclues == ["Maison", "Mystère"].to_vec()
+        // commandant maison, sans jetons : ni bloc vide, ni titre seul
+        let y = exporter(c, ["Maison"], mtg.deck.lire("1 Roche (CMM) 3\n").lignes, [])?
+        assert y.liste == "Deck\n1 Roche (CMM) 3\n" && y.exclues == ["Maison"].to_vec()
+    }
+}

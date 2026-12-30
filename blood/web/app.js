@@ -330,6 +330,26 @@ async function chercher(d, zone) {
   if (r.autres) zone.append(el("p", `${nombre(r.autres)} autres : précise le nom.`));
 }
 
+async function copier(texte, message) {
+  await navigator.clipboard.writeText(texte);
+  etat.textContent = message;
+}
+
+function tabletop(d, zone) {
+  zone.hidden = !d.tts.liste;
+  const url = (sorte) => d.adresses.find((x) => x.sorte === sorte)?.url;
+  const dos = url("dos"), playmat = url("playmat");
+  for (const [nom, texte, message] of [["dos", dos, "Dos de carte copié."], ["liste", d.tts.liste, "Liste copiée."], ["playmat", playmat && `playmat ${playmat}`, "Commande du playmat copiée."]]) {
+    const b = zone.querySelector(`.copier-${nom}`);
+    b.hidden = !texte;
+    brancher(b, "click", () => copier(texte, message));
+  }
+  const manque = [!dos && "dos de carte", !playmat && "playmat"].filter(Boolean);
+  zone.querySelector(".manque").textContent = manque.length ? `Pas de ${manque.join(" ni de ")} : à ajouter dans Réglages, Adresse.` : "";
+  zone.querySelector(".exclues").textContent = d.tts.exclues.length ? `À ajouter à la main, l'importeur ne les connaît pas : ${d.tts.exclues.join(", ")}` : "";
+  zone.querySelector(".liste-tts").value = d.tts.liste;
+}
+
 async function vueCartes(d) {
   const a = copie("modele-cartes");
   a.querySelector(".alertes").append(...alertes(d));
@@ -348,6 +368,7 @@ async function vueCartes(d) {
     if (d.liste && !confirm(`Remplacer toute la liste du deck ${lisible(d.nom)} ? Une sauvegarde est faite avant.`)) return;
     await modifier("ImporterListe", { deck: d.nom, texte, remplacer: d.liste });
   });
+  tabletop(d, a.querySelector(".tabletop"));
   presentation(d, a.querySelector(".presentation"));
   reglages(d, a.querySelector(".reglages"));
   a.querySelector(".rayons").append(...rayons(d.cartes));
@@ -653,10 +674,7 @@ function apercu(v) {
     }
   });
   a.querySelector(".liste").value = r.liste;
-  brancher(a.querySelector(".copier"), "click", async () => {
-    await navigator.clipboard.writeText(r.liste);
-    etat.textContent = "Liste copiée.";
-  });
+  brancher(a.querySelector(".copier"), "click", () => copier(r.liste, "Liste copiée."));
   a.querySelector("pre").textContent = r.bilan;
   a.querySelector(".rayons").append(...rayons(r.cartes));
   return [...compris(r.lu), a];

@@ -34,7 +34,7 @@ struct Face {
 
 /// Autre carte liée à celle-ci.
 @derive(std.Json)
-struct Partie { id: str, component: str, type_line: Option<str> }
+struct Partie { id: str, name: str, component: str, type_line: Option<str> }
 
 @derive(std.Json)
 struct Legalites { commander: str }
@@ -114,8 +114,11 @@ pub fn lire(ligne: [u8]) -> Ligne fails { std.json.Bad, Malformed } {
     if hors_jeu.contains(i.layout) { return .Autre }
     let jetons: Vec<str> = []
     for p in i.all_parts.clone() ?? [] {
-        // un emblème est noté comme une carte associée, pas comme un jeton
-        if p.component == "token" || (p.type_line.clone() ?? "").starts_with("Emblem") { jetons.push(p.id.clone()) }
+        // emblèmes, donjons et cartes d'aide (l'Initiative, Day // Night) sont notés comme des cartes associées ; une
+        // Checklist ne sert qu'à remplacer une carte double face sans pochette
+        let genre = p.type_line.clone() ?? ""
+        let a_cote = genre.starts_with("Emblem") || genre.starts_with("Dungeon") || genre.starts_with("Card")
+        if p.component == "token" || (a_cote && !p.name.ends_with(" Checklist")) { jetons.push(p.id.clone()) }
     }
     let c = Carte {
         nom: i.name.clone(),

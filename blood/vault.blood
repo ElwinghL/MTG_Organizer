@@ -10,6 +10,7 @@ pub struct Fiche {
     pub propos: mtg.propos.Propos,
     pub jetons: Vec<mtg.jeton.Prevu>,
     pub adresses: Vec<mtg.adresse.Adresse>,
+    pub tts: mtg.tts.Export,
 }
 
 /// Le premier type trouvé range la carte : une créature-artefact est une créature.
@@ -280,7 +281,7 @@ priv fn note_deck(f: Fiche) -> str {
     if !mots.is_empty() { out.push("\n## Mots-clés du deck\n\n${std.text.join(mots, " · ")}\n") }
     commenter(mut out, f)
     prevoir(mut out, f.jetons)
-    tabletop(mut out, f.adresses)
+    tabletop(mut out, f.adresses, f.tts)
     out.push("\n## Liste\n")
     for g in 0..TYPES.len() {
         let n: u64 = 0
@@ -302,13 +303,15 @@ priv fn note_deck(f: Fiche) -> str {
     out
 }
 
-priv fn tabletop(mut out: str, adresses: Vec<mtg.adresse.Adresse>) {
-    let images: Vec<str> = []
+priv fn tabletop(mut out: str, adresses: Vec<mtg.adresse.Adresse>, tts: mtg.tts.Export) {
+    let blocs: Vec<str> = []
     for a in adresses {
-        if a.sorte == "dos" { images.push("**Dos de carte** : ${a.url}\n\n![dos|150](${a.url})\n") }
-        if a.sorte == "playmat" { images.push("**Playmat**, à écrire dans le chat du jeu : `playmat ${a.url}`\n\n![playmat|400](${a.url})\n") }
+        if a.sorte == "dos" { blocs.push("**Dos de carte** : ${a.url}\n\n![dos|150](${a.url})\n") }
+        if a.sorte == "playmat" { blocs.push("**Playmat**, à écrire dans le chat du jeu : `playmat ${a.url}`\n\n![playmat|400](${a.url})\n") }
     }
-    if !images.is_empty() { out.push("\n## Tabletop Simulator\n\n${std.text.join(images, "\n")}") }
+    if !tts.liste.is_empty() { blocs.push("**Liste**, à coller dans l'importeur :\n\n```text\n${tts.liste}```\n") }
+    if !tts.exclues.is_empty() { blocs.push("**À ajouter à la main**, l'importeur ne les connaît pas : ${std.text.join(tts.exclues, ", ")}\n") }
+    if !blocs.is_empty() { out.push("\n## Tabletop Simulator\n\n${std.text.join(blocs, "\n")}") }
 }
 
 priv fn prevoir(mut out: str, jetons: Vec<mtg.jeton.Prevu>) {

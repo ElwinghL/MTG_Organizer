@@ -36,6 +36,7 @@ fn fiche(nom: str, liste: str) -> Fiche {
             mtg.adresse.Adresse { deck: "Un", identite: "", sorte: "moxfield", url: "https://moxfield.com/decks/a" },
             mtg.adresse.Adresse { deck: "", identite: "G", sorte: "dos", url: "https://exemple.org/g.png" },
         ],
+        tts: mtg.tts.Export { liste: "Commander\n1 Chef\n", exclues: ["Maison"] },
     }
 }
 
@@ -61,6 +62,7 @@ test "notes reliées entre decks, cartes, types et mots-clés" {
     assert deck.contains("## Jetons à prévoir (1)\n\n- **Bear** 2/2 {W} {G} · *Token Creature — Bear* · [TCMM 5](https://scryfall.com/card/tcmm/5) · Vigilance Haste\n  - Créé par [[Cartes/Chef|Chef]], [[Cartes/Roche|Roche]]\n")
     assert deck.contains("## Mots-clés du deck\n\n[[Mots-cles/Transform|Transform]] (1)\n") && deck.contains("> - 6 cartes, commandant compris : un deck Commander en a 100\n")
     assert deck.contains("**Moxfield** : https://moxfield.com/decks/a\n") && deck.contains("## Tabletop Simulator\n\n**Dos de carte** : https://exemple.org/g.png\n")
+    assert deck.contains("```text\nCommander\n1 Chef\n```\n\n**À ajouter à la main**, l'importeur ne les connaît pas : Maison\n")
     assert note(ns, "Types/Artefacts.md").contains("## Decks\n\n- [[Decks/Deux|Deux]] (1)\n- [[Decks/Un|Un]] (1)\n")
     // la carte est sortie du deck, le commentaire reste
     assert deck.contains("- Partie (plus dans le deck) : souvenir")

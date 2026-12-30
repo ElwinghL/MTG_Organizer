@@ -1,0 +1,52 @@
+/// Liste à coller dans l'importeur de decks de Tabletop Simulator. Format constaté par de vrais imports
+/// (tests/tts/FORMAT.md) : en-têtes « Commander », « Deck » et « Sideboard » sans deux-points, une pile chacun.
+namespace mtg.tts
+
+/// `exclues` : cartes que l'importeur ne peut pas trouver, à ajouter à la main dans le jeu.
+@derive(std.Json)
+pub struct Export { pub liste: str, pub exclues: Vec<str> }
+
+@derive(sql.Row)
+struct Imposee { cle: str, edition: str, numero: str }
+
+/// Un jeton de chaque sorte, comme l'importeur le fait de lui-même : le jeton listé remplace le sien, avec l'impression
+/// voulue. Il range les jetons dans leur pile, quel que soit le bloc.
+pub fn exporter(c: mtg.catalogue.Catalogue, commandants: Vec<str>, lignes: Vec<mtg.deck.Ligne>, jetons: Vec<mtg.jeton.Prevu>) -> Export
+    needs { sql.Db } fails { sql.Error } {
+    let maison = mtg.base.cles_maison()?
+    let imposees: Map<str, (str, str)> = Map.new()
+    for x in sql"SELECT cle, edition, numero FROM impressions_imposees WHERE jeton = ''".query_as<Imposee>()? { imposees.insert(x.cle.clone(), (x.edition.clone(), x.numero.clone())) }
+    let chefs: Vec<Option<u64>> = []
+    // les commandants d'abord, sans impression s'ils ne sont pas dans la liste
+    let toutes: Vec<(bool, mtg.deck.Ligne)> = []
+    for n in commandants {
+        let i = c.cherche(n)
+        let x = mtg.deck.Ligne { qte: 1, nom: n.clone(), edition: "", numero: "" }
+        for y in lignes { if i is .Some(_) && c.cherche(y.nom) == i { x.edition = y.edition.clone(); x.numero = y.numero.clone() } }
+        chefs.push(i)
+        toutes.push((true, x))
+    }
+    for x in lignes { if c.cherche(x.nom) is .None || !chefs.contains(c.cherche(x.nom)) { toutes.push((false, x.clone())) } }
+    let blocs = ["", "", ""].to_vec()
+    let exclues: Vec<str> = []
+    for (chef, x) in toutes {
+        let .Some(i) = c.cherche(x.nom) else { exclues.push(x.nom.clone()); continue }
+        let nom = c.cartes[i].nom.clone()
+        let cle = mtg.catalogue.cle(nom)
+        if maison.contains(cle) { exclues.push(nom); continue }
+        let (edition, numero) = if x.edition.is_empty() { imposees.lookup(cle) ?? ("", "") } else { (x.edition.clone(), x.numero.clone()) }
+        blocs[if chef { 0u64 } else { 1u64 }].push(ligne(x.qte, nom, edition, numero))
+    }
+    for p in jetons { blocs[2].push(ligne(1, p.jeton.nom, p.jeton.edition, p.jeton.numero)) }
+    let out: Vec<str> = []
+    // l'importeur ignore les lignes qui commencent par « // »
+    for (i, titre) in [(0u64, "Commander\n"), (1u64, "Deck\n"), (2u64, "Sideboard\n// Jetons\n")] { if !blocs[i].is_empty() { out.push("$titre${blocs[i]}") } }
+    Export { liste: std.text.join(out, "\n"), exclues }
+}
+
+/// Deux barres entre les faces, là où Moxfield n'en met qu'une.
+priv fn ligne(qte: u64, nom: str, edition: str, numero: str) -> str {
+    let out = "$qte $nom"
+    if !edition.is_empty() { out.push(" (${std.text.upper(edition)}) $numero") }
+    "$out\n"
+}
