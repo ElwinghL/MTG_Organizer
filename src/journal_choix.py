@@ -11,8 +11,11 @@ retiree (écran deck de l'équilibrage, ou terrain imposé retiré).
 Une ligne par carte (et non par écran) : compter « refusée N fois pour tel type de deck » reste un simple comptage.
 """
 
+import argparse
 import time
 import uuid
+from collections.abc import Callable
+from typing import Any
 
 from manabase import options_hash
 
@@ -23,16 +26,23 @@ class Journal:
     """Une session d'écran (un deck, un outil) ; la ligne session n'est écrite qu'au premier choix : un
     lancement sans écran ne laisse rien. ecrire(lignes) : ajout au fichier (controleurs/config.ecrire_journal)."""
 
-    def __init__(self, outil, deck, cmds, opts, ecrire) -> None:
+    def __init__(
+        self,
+        outil: str,
+        deck: str,
+        cmds: list[dict[str, Any]],
+        opts: argparse.Namespace,
+        ecrire: Callable[[list[dict[str, Any]]], None],
+    ) -> None:
         self.outil, self.deck, self.cmds, self.opts = outil, deck, cmds, opts
         self._write = ecrire
-        self.id = None
+        self.id: str | None = None
 
-    def choix(self, ecran, lignes):
+    def choix(self, ecran: str, lignes: list[dict[str, Any]]) -> None:
         """lignes : [{"carte", "sens", "action", "rang", "categories", "precochee"}] ; rien à écrire si vide."""
         if not lignes:
             return
-        head = []
+        head: list[dict[str, Any]] = []
         if self.id is None:
             self.id = uuid.uuid4().hex
             options = {k: v for k, v in vars(self.opts).items() if k != "deck"}

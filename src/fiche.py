@@ -8,6 +8,9 @@ Forme : {"commandant": ["Nom Scryfall", ...], "buts": [{"sorte": ..., "nom": ...
 - options : les autres options de la chaîne (manabase, équilibrage), en argv, sans les options d'un seul lancement
   (EXECUTION)."""
 
+from collections.abc import Callable
+from typing import Any
+
 import manabase as mb
 import regles_speciales as rs
 import styles
@@ -20,7 +23,7 @@ EXECUTION = {"--interactif", "--no-clipboard", "--no-homogeneise", "--no-vault",
 _OPTION_BUT = {v: k for k, v in AVEC_NOM.items()}
 
 
-def a_jour(fiche):
+def a_jour(fiche: dict[str, Any]) -> dict[str, Any]:
     """Fiche dont les anciens buts (landfall, gain-vie, perte-vie) sont devenus des buts style ; un but en double
     après la conversion n'est gardé qu'une fois. Les autres fiches sont rendues telles quelles."""
     if not any(b.get("sorte") in ANCIENS for b in fiche.get("buts", ())):
@@ -37,9 +40,9 @@ def a_jour(fiche):
     return {**fiche, "buts": buts}
 
 
-def _groupes(argv):
+def _groupes(argv: list[str]) -> list[list[str]]:
     """[[option, valeurs...]] : une option suivie des mots sans -- qui la suivent (« --taille 100 »)."""
-    out = []
+    out: list[list[str]] = []
     for w in argv:
         if w.startswith("--") or not out:
             out.append([w])
@@ -48,7 +51,7 @@ def _groupes(argv):
     return out
 
 
-def options(fiche):
+def options(fiche: dict[str, Any]) -> list[str]:
     """argv de la chaîne pour cette fiche : commandant, buts, puis les autres options."""
     out = ["--commander", " ; ".join(fiche["commandant"])]
     for b in a_jour(fiche)["buts"]:
@@ -56,18 +59,18 @@ def options(fiche):
     return out + list(fiche["options"])
 
 
-def avec_sans_categories(fiche, sans):
+def avec_sans_categories(fiche: dict[str, Any], sans: list[str]) -> dict[str, Any]:
     """Fiche dont les options ne gardent, des --sans-categorie, que celles de sans (écran des catégories de
     l'équilibrage)."""
     garde = [w for g in _groupes(fiche["options"]) if g[0] != "--sans-categorie" for w in g]
     return {**fiche, "options": garde + [w for c in sans for w in ("--sans-categorie", c)]}
 
 
-def depuis_argv(argv):
+def depuis_argv(argv: list[str]) -> dict[str, Any]:
     """Fiche tirée d'une ligne de commande de la chaîne (migration depuis le menu ou l'historique). Les noms du
     commandant restent tels que donnés (« Arzakon ») : le contrôleur les complète avec l'index. Un but répété
     (« --tribal Merfolk --tribal Merfolk ») n'est gardé qu'une fois."""
-    fiche = {"commandant": [], "buts": [], "options": []}
+    fiche: dict[str, Any] = {"commandant": [], "buts": [], "options": []}
     # « --tribal=Elf » (forme argparse) : coupé en deux mots, sinon la valeur serait perdue
     mots = [m for w in argv for m in (w.split("=", 1) if w.startswith("--") else [w])]
     for cle, *vals in _groupes(mots):
@@ -88,7 +91,7 @@ def depuis_argv(argv):
     return fiche
 
 
-def valider(fiche, find):
+def valider(fiche: dict[str, Any], find: Callable[[str], dict[str, Any] | None]) -> None:
     """Arrête (ValueError, message clair) une fiche mal formée ; find(nom) -> carte de l'index ou None."""
     if set(fiche) != {"commandant", "buts", "options"}:
         raise ValueError(f"clés attendues : commandant, buts, options (trouvé : {', '.join(sorted(fiche))})")
@@ -97,9 +100,10 @@ def valider(fiche, find):
         raise ValueError("commandant : un nom, ou deux (partenaires)")
     cs = []
     for nom in cmd:
-        cs.append(find(nom))
-        if cs[-1] is None:
+        c = find(nom)
+        if c is None:
             raise ValueError(f"commandant introuvable dans l'index : {nom}")
+        cs.append(c)
     # un Background n'est pas une créature : seul le second d'un couple peut l'être (comme mb.commander_in_list)
     for c in cs[:1] if len(cs) == 2 else cs:
         if not mb.can_command(c):

@@ -9,7 +9,8 @@ la manabase n'est concernée que par landfall, lifeloss et lifegain (SYNERGIES :
 
 import argparse
 import re
-from typing import NamedTuple
+from collections.abc import Iterable, Sequence
+from typing import Any, NamedTuple
 
 from roles import ROLE_PATTERNS as R
 
@@ -38,7 +39,8 @@ LIFEGAIN_RE = re.compile(
 # nom anglais (vocabulaire courant des tags) : (libellé, motifs du texte, motifs du coût et de la ligne de type)
 _BLINK = [R["Blink"], r"\bexile [^.]*\breturn (?:it|that card|them|those cards) to the battlefield", r"\bflicker"]
 
-STYLES = {
+# (libellé, motifs du texte : chaîne ou motif déjà compilé, motifs du coût et de la ligne de type)
+STYLES: dict[str, tuple[str, Sequence[str | re.Pattern[str]], list[str]]] = {
     "aristocrats": (
         "Aristocrates",
         [R["Aristocrates"], r"\bsacrifice (?:a|another) creature", r"\bwhenever [^.]*\bcreatures? [^.]*\bdies?\b"],
@@ -300,15 +302,15 @@ SYNERGIES = ("landfall", "lifeloss", "lifegain")
 ALIAS = {"--landfall": "landfall", "--gain-vie": "lifegain", "--perte-vie": "lifeloss"}
 
 
-def alias_styles(ap):
+def alias_styles(ap: argparse.ArgumentParser) -> None:
     """Options cachées --landfall, --gain-vie, --perte-vie du parser ap (qui a déjà --style)."""
     for opt, style in ALIAS.items():
         ap.add_argument(opt, dest="style", action="append_const", const=style, help=argparse.SUPPRESS)
 
 
-def patterns(names):
+def patterns(names: Iterable[str]) -> list[re.Pattern[str] | OnCard]:
     """Motifs compilés des styles nommés : re.Pattern pour le texte, OnCard pour le coût et la ligne de type."""
-    out = []
+    out: list[re.Pattern[str] | OnCard] = []
     for n in names:
         _, text, card = STYLES[n]
         # motif déjà compilé (LANDFALL_RE...) : gardé tel quel, l'équilibrage le reconnaît (fetchs du landfall)
@@ -317,7 +319,7 @@ def patterns(names):
     return out
 
 
-def theme_hit(c, themes, text=None):
+def theme_hit(c: dict[str, Any], themes: Iterable[re.Pattern[str] | OnCard], text: str | None = None) -> bool:
     """Vrai si un motif du thème trouve la carte ; text : texte à lire à la place de c["text"] (synergie le nettoie)."""
     line = f"{c.get('cost') or ''} {c['type']}"
     text = c["text"] if text is None else text

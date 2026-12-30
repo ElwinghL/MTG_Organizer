@@ -55,7 +55,7 @@ extend-ignore-names = ["L", "N", "K"]
 [lint.per-file-ignores]
 # Typage (transition) : ANN vaut pour les modules annotés, vérifiés par mypy (mypy.ini) ; tous les autres l'ignorent.
 # Un groupe annoté entre dans ce motif et dans files de mypy.ini.
-"!src/{erreurs,ordre,roles,cartes_custom,controleurs/memoire,controleurs/presse_papier}.py" = [
+"!src/{erreurs,ordre,roles,cartes_custom,controleurs/memoire,controleurs/presse_papier,journal_choix,styles,historique,fiche,controleurs/tts}.py" = [
     "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",
 ]
 "tests/*" = [

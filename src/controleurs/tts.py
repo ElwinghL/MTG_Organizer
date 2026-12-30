@@ -18,6 +18,7 @@ import argparse
 import contextlib
 import io
 import sys
+from pathlib import Path
 
 import esthetique as es
 import vault_obsidian as vo
@@ -27,7 +28,7 @@ from controleurs import vault as cv
 from controleurs.donnees import ROOT
 
 
-def choose_deck(files):
+def choose_deck(files: list[Path]) -> Path:
     if not files:
         sys.exit("Aucun deck dans decklist/.")
     for i, p in enumerate(files, 1):
@@ -39,7 +40,7 @@ def choose_deck(files):
         vm.ecrire(f"Entre un numéro entre 1 et {len(files)}.")
 
 
-def steps(deck_file, explicit_commander=None):
+def steps(deck_file: Path, explicit_commander: str | None = None) -> list[tuple[str, str | None]]:
     """[(libellé, texte à copier)] : dos, liste, puis playmat s'il existe."""
     with contextlib.redirect_stdout(io.StringIO()):  # messages d'index : inutiles ici
         oracle, alias = donnees.get_shared_index()
@@ -77,7 +78,7 @@ def steps(deck_file, explicit_commander=None):
     return out
 
 
-def parser():
+def parser() -> argparse.ArgumentParser:
     """Options de l'entrée « tts » (leur aide est aussi celle du menu du lanceur)."""
     ap = argparse.ArgumentParser(
         prog="lanceur.py tts", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -90,7 +91,7 @@ def parser():
     return ap
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     a = parser().parse_args(argv)
     try:
         deck_file = donnees.find_deck(a.deck) if a.deck else choose_deck(donnees.deck_files())
