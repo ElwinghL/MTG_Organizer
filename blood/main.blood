@@ -331,7 +331,14 @@ fn importer(base: str, projet: str, remplacer: bool) -> u8
     let adresses = adresses_de(projet)?
     let (gouts, jetons) = mtg.gout.lire(std.sys.Fs.read_text(std.path.join(projet, "config/sets_config.json"))?)?
     let bilan = "${cartes.len()} cartes maison, réglages de ${decks.len()} decks\n"
-    let donnees = mtg.saisie.Importation { gouts, jetons, choix, commentaires, presentations, cartes, decks, adresses }
+    let journal: Vec<mtg.journal.Decision> = []
+    let choisis = std.path.join(projet, "config/journal_choix.jsonl")
+    if std.sys.Fs.exists(choisis)? {
+        let (ds, seances) = mtg.journal.lire_ancien(std.sys.Fs.read_text(choisis)?) catch { mtg.journal.Refus { raison } => fail mtg.saisie.Refus { raison }, _ => ? }
+        bilan.push("Journal des choix : $seances séances, ${ds.len()} choix lus\n")
+        journal = ds
+    }
+    let donnees = mtg.saisie.Importation { gouts, jetons, choix, commentaires, presentations, cartes, decks, adresses, journal }
     mtg.saisie.modifier(base, .Importer { donnees, remplacer })?
     std.sys.Stdio.write_out(bilan)?
     0

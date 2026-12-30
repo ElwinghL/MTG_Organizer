@@ -197,7 +197,7 @@ function reglages(d, zone) {
   brancher(zone.querySelector(".but"), "submit", (v) => regler({ But: { sorte: v.sorte, nom: v.nom.trim() } }));
   brancher(zone.querySelector(".option"), "submit", (v) => regler(option(v.option)));
   brancher(zone.querySelector(".supprimer"), "click", async () => {
-    if (!confirm(`Supprimer le deck ${lisible(d.nom)} ? Liste, commandant, buts, options, choix, minimums, commentaires, présentation et adresses seront retirés. Une sauvegarde est faite avant.`)) return;
+    if (!confirm(`Supprimer le deck ${lisible(d.nom)} ? Liste, commandant, buts, options, choix, minimums, commentaires, présentation, adresses et journal des choix seront retirés. Une sauvegarde est faite avant.`)) return;
     // sans modifier(), qui réafficherait le deck qui n'existe plus
     await envoyer("/api/saisie", { SupprimerDeck: { deck: d.nom } });
     donnees = null;
@@ -384,6 +384,26 @@ function tabletop(d, zone) {
   zone.querySelector(".liste-tts").value = d.tts.liste;
 }
 
+const ACTIONS = { cochee: "pris", ignoree: "laissé", exclue: "exclu", bannie: "banni", coeur: "mis au cœur", retiree: "retiré", deverrouillee: "déverrouillé" };
+
+/** Lu à l'ouverture seulement : il peut avoir des centaines de lignes. */
+function journal(d, zone) {
+  zone.addEventListener("toggle", async () => {
+    if (!zone.open) return;
+    const ici = zone.querySelector("div");
+    try {
+      const { decisions } = await lire(`/api/journal?deck=${encodeURIComponent(d.nom)}`);
+      ici.replaceChildren(...[...Map.groupBy(decisions, (x) => x.seance).values()].flatMap((xs) => [
+        el("h4", `${xs[0].date}, ${xs[0].ecran}`),
+        ...[...Map.groupBy(xs, (x) => `${x.sens === "ajout" ? "Ajout" : "Retrait"} ${ACTIONS[x.action] ?? x.action}`)].map(([quoi, ls]) => el("p", `${quoi} : ${ls.map((x) => x.carte).join(", ")}`)),
+      ]));
+      if (!decisions.length) ici.append(el("p", "Aucun choix noté pour ce deck."));
+    } catch (e) {
+      ici.replaceChildren(el("p", e.message));
+    }
+  });
+}
+
 async function vueCartes(d) {
   const a = copie("modele-cartes");
   a.querySelector(".alertes").append(...alertes(d));
@@ -404,6 +424,7 @@ async function vueCartes(d) {
   });
   tabletop(d, a.querySelector(".tabletop"));
   presentation(d, a.querySelector(".presentation"));
+  journal(d, a.querySelector(".journal"));
   reglages(d, a.querySelector(".reglages"));
   a.querySelector(".rayons").append(...rayons(d.cartes));
   montrer(a.querySelector(".remarques"), d.remarques.map((r) => etiquette(`${r.carte} : ${r.texte}`, () => modifier("RetirerCommentaire", { deck: d.nom, carte: r.carte, texte: r.texte }))));
@@ -507,9 +528,9 @@ function vuePropositions(k) {
   return a;
 }
 
-function retenues(a) {
+function retenues(a, cochees = true) {
   const r = { echanges: [], ajouts: [], retraits: [], impressions: [] };
-  for (const c of a.querySelectorAll(".prendre input:checked")) c.retenir(r);
+  for (const c of a.querySelectorAll(".prendre input")) if (c.checked === cochees) c.retenir(r);
   return r;
 }
 
@@ -536,7 +557,7 @@ function appliquer(k, a) {
   compter();
   brancher(f, "submit", async () => {
     try {
-      await modifier("Appliquer", { deck: nom, empreinte: k.empreinte, retenues: retenues(a) });
+      await modifier("Appliquer", { deck: nom, empreinte: k.empreinte, retenues: retenues(a), ecartees: retenues(a, false) });
     } catch (e) {
       // la liste a pu changer ailleurs : montrer les propositions à jour avec la raison
       donnees = null;

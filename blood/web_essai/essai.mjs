@@ -239,6 +239,12 @@ async function essayer(adresse, p) {
   const ajoutee = await js(`document.querySelector(".ajouts .titre").textContent`);
   await clic(".appliquer button");
   await voir("proposition appliquée, propositions refaites", `${present(".resume", "14 cartes")} && ${present(".compte", "Rien de coché")} && ![...document.querySelectorAll(".ajouts .titre")].some((x) => x.textContent === ${s(ajoutee)})`);
+  await aller("#Essai_Ours");
+  await voir("retour aux cartes", present(".journal summary"));
+  await clic(".journal summary");
+  await voir("journal : choix pris et laissés", `${present(".journal p", `Ajout pris : ${ajoutee}`)} && ${present(".journal p", "Ajout laissé : ")}`);
+  await aller("#Essai_Ours/propositions");
+  await voir("retour aux propositions", present(".ajouts .prendre"));
   await clic(".ajouts .prendre input");
   // la liste change dans un autre programme, après le calcul affiché
   lancer("changer", base, "Essai_Ours", ajoutee, "--nombre", "0");

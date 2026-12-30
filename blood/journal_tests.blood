@@ -1,0 +1,25 @@
+namespace mtg.journal
+
+test "ancien journal : repris une fois, même importé deux fois ; une ligne illisible refuse tout" {
+    let seance = r#"{"v": 1, "type": "session", "id": "a1", "date": "2026-12-18", "outil": "terrains", "deck": "Ours", "options": {"sims": 5}}"#
+    let choix = r#"{"v":1,"type":"choix","session":"a1","ecran":"terrains","precochee":true,"rang":null,"categories":[],"carte":"Forest","sens":"ajout","action":"ignoree"}"#
+    let rien: Vec<Decision> = []
+    let (ds, n) = lire_ancien("$seance\n$choix\n$choix\n") catch { Refus { .. } => (rien, 0u64) }
+    assert n == 1 && ds.len() == 2 && ds[1].rang == 1 && ds[0].deck == "Ours" && ds[0].precochee
+    for (texte, ligne) in [("$choix\n", 1u64), ("$seance\npas du json\n", 2), (seance.replace("\"v\": 1", "\"v\": 2"), 1)] {
+        let raison = try { let _ = lire_ancien(texte)?; "" } catch { Refus { raison } => raison.clone() }
+        assert raison.contains("ligne $ligne ")
+    }
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        ajouter(ds)?
+        ajouter(ds)?
+        assert du_deck("Ours")?.len() == 2 && du_deck("Autre")?.is_empty()
+        noter("Ours", "suggestions", "2026-12-30", [("Sol Ring", "ajout", false)])?
+        assert du_deck("Ours")?.len() == 2
+        for _k in 0..2 { noter("Ours", "suggestions", "2026-12-30", [("Sol Ring", "ajout", true), ("Opt", "retrait", false)])? }
+        let j = du_deck("Ours")?
+        assert j.len() == 6 && j[0].seance == "mtg-2" && j[2].seance == "mtg-1" && j[4].seance == "a1"
+        assert j[0].action == "cochee" && j[1].action == "ignoree" && j[1].carte == "Opt"
+    }
+}

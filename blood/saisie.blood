@@ -14,6 +14,7 @@ pub struct Importation {
     pub cartes: Vec<mtg.carte.Carte>,
     pub decks: Map<str, mtg.reglages.Reglages>,
     pub adresses: Vec<mtg.adresse.Adresse>,
+    pub journal: Vec<mtg.journal.Decision>,
 }
 
 pub enum Action {
@@ -35,8 +36,8 @@ pub enum Action {
     Ajouter { deck: str, carte: str, nombre: u64, impression: Option<mtg.liste.Impression> },
     /// Change une ligne de la liste ; `de` : son impression actuelle, utile si la carte a plusieurs lignes ; nombre 0 : la retire
     Changer { deck: str, carte: str, de: Option<mtg.liste.Impression>, nombre: Option<u64>, vers: Option<mtg.liste.Impression> },
-    /// Propositions retenues, toutes ou aucune ; `empreinte` : celle de la liste qui a servi à les calculer
-    Appliquer { deck: str, empreinte: str, retenues: Retenues },
+    /// Propositions retenues, toutes ou aucune ; `ecartees` : les autres propositions affichées, pour le journal ; `empreinte` : celle de la liste qui a servi à les calculer
+    Appliquer { deck: str, empreinte: str, retenues: Retenues, ecartees: Retenues },
     /// Texte vide : retire la présentation
     Presenter { deck: str, texte: str },
     AjouterCarte { carte: mtg.carte.Carte },
@@ -84,7 +85,7 @@ const BUTS: [str; 3] = ["tribal", "mot-cle", "style"]
 const TYPES: [str; 7] = ["artifact", "battle", "creature", "enchantment", "instant", "planeswalker", "sorcery"]
 
 /// Tables qui citent un deck dans une colonne `deck` ; un test refuse d'en oublier une.
-pub const PAR_DECK: [str; 9] = ["deck_commandants", "deck_buts", "deck_options", "choix", "planchers", "commentaires", "presentations", "adresses", "lignes"]
+pub const PAR_DECK: [str; 10] = ["deck_commandants", "deck_buts", "deck_options", "choix", "planchers", "commentaires", "presentations", "adresses", "lignes", "journal"]
 
 /// Dossier des sauvegardes automatiques d'une base.
 pub fn dossier(base: str) -> str { "$base.sauvegardes" }
@@ -99,7 +100,7 @@ pub fn modifier(base: str, a: Action)
     } })?
 }
 
-priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refus, sql.Error } {
+priv fn appliquer(a: Action) needs { std.sys.Clock, sql.Db } fails { Refus, mtg.sauvegarde.Refus, sql.Error } {
     match a {
         .Importer { donnees: d, remplacer } => {
             if !remplacer && !mtg.sauvegarde.vide()? {
@@ -114,6 +115,8 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
             mtg.reglages.remplacer(d.decks)?
             for x in d.adresses { bonne(x)? }
             mtg.adresse.remplacer(d.adresses)?
+            // complété, jamais remplacé : les choix faits dans cette version restent
+            mtg.journal.ajouter(d.journal)?
         },
         .Restaurer { texte, remplacer } => {
             if remplacer { mtg.sauvegarde.vider()? }
@@ -189,11 +192,12 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
             }
             mtg.liste.ecrire(deck, reste)?
         },
-        .Appliquer { deck, empreinte, retenues } => {
+        .Appliquer { deck, empreinte, retenues, ecartees } => {
             deck_connu(deck)?
             let lignes = mtg.liste.lire(deck)?
             if mtg.liste.empreinte(lignes) != empreinte { fail Refus { raison: "La liste de $deck a changé depuis ce calcul : rien n'est appliqué, voici les propositions à jour." } }
             mtg.liste.ecrire(deck, retenir(lignes, retenues, mtg.reglages.lire(deck)?.commandant)?)?
+            noter(deck, retenues, ecartees)?
         },
         .Presenter { deck, texte } => {
             deck_connu(deck)?
@@ -274,6 +278,20 @@ priv fn retenir(lignes: Vec<mtg.deck.Ligne>, r: Retenues, commandants: Vec<str>)
         ajouter_un(mut out, n)?
     }
     out
+}
+
+/// Les impressions n'y sont pas : elles se comptent par dizaines et ne disent rien du jeu.
+priv fn noter(deck: str, retenues: Retenues, ecartees: Retenues) needs { std.sys.Clock, sql.Db } fails { sql.Error } {
+    let date = std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%Y-%m-%d")
+    let terrains: Vec<(str, str, bool)> = []
+    let suggestions: Vec<(str, str, bool)> = []
+    for (r, coche) in [(retenues.clone(), true), (ecartees.clone(), false)] {
+        for x in r.echanges { terrains.push((x.retire.clone(), "retrait", coche)); terrains.push((x.ajoute.clone(), "ajout", coche)) }
+        for n in r.ajouts { suggestions.push((n.clone(), "ajout", coche)) }
+        for n in r.retraits { suggestions.push((n.clone(), "retrait", coche)) }
+    }
+    mtg.journal.noter(deck, "terrains", date, terrains)?
+    mtg.journal.noter(deck, "suggestions", date, suggestions)?
 }
 
 priv fn contient_carte(noms: Vec<str>, nom: str) -> bool {

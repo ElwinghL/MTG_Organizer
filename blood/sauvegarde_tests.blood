@@ -19,6 +19,7 @@ fn remplir() needs { sql.Db } fails { sql.Error } {
     let _ = sql.exec("INSERT INTO noms VALUES('chat pelle', -1)", [])?
     let _ = sql.exec("INSERT INTO adresses VALUES('d', '', 'dos', 'https://exemple.org/a.png')", [])?
     let _ = sql.exec("INSERT INTO lignes VALUES('Deck \"é\"', 0, 2, 'Fire // Ice', 'mh2', '290')", [])?
+    let _ = sql.exec("INSERT INTO journal VALUES('mtg-1', 0, '2026-12-30', 'd', 'terrains', 'ajout', 'Forest', 'cochee', 0)", [])?
 }
 
 /// Raison du refus, vide si la restauration passe ; annule tout dans les deux cas, comme `mtg restaurer` en cas d'erreur.
@@ -39,7 +40,7 @@ test "aller-retour : tout revient, à côté des cartes de Scryfall" {
         mtg.base.migrer()?
         let _ = sql.exec("INSERT INTO cartes(id, nom, cout, mv, types, texte, identite, produit, legale, game_changer) VALUES(4, 'Chat Pelle', '', 0, '', '', '', '', 1, 0)", [])?
         let _ = sql.exec("INSERT INTO noms VALUES('chat pelle', 4)", [])?
-        assert restaurer(avant)? == 17
+        assert restaurer(avant)? == 18
         assert exporter()? == avant
         assert refuse(avant)?.contains("base neuve")
     }
@@ -50,11 +51,11 @@ struct Nom { nom: str }
 @derive(sql.Row)
 struct Colonne { name: str }
 
-test "les sauvegardes aux formats 1 et 2 sont encore lues" {
+test "les sauvegardes aux formats 1 à 3 sont encore lues" {
     let avant = ""
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { remplir()?; avant = exporter()? }
     // première table que le format n'avait pas, et lignes de données qu'il gardait
-    for (format, absente, n) in [("mtg-blood 1", "adresses", 15u64), ("mtg-blood 2", "lignes", 16)] {
+    for (format, absente, n) in [("mtg-blood 1", "adresses", 15u64), ("mtg-blood 2", "lignes", 16), ("mtg-blood 3", "journal", 17)] {
         let debut = avant[0..avant.find("{\"table\":\"$absente\"")?].clone()
         provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
             mtg.base.migrer()?

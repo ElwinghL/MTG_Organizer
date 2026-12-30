@@ -1,0 +1,72 @@
+/// Journal des propositions cochées ou laissées de côté, pour savoir plus tard ce que l'utilisateur garde vraiment.
+/// Aucun calcul ne s'en sert.
+namespace mtg.journal
+
+@derive(Show)
+pub struct Refus { pub raison: str }
+
+/// Une décision. `seance` : un envoi depuis un écran ; `rang` : sa place dans la séance. `ecran` : terrains, suggestions
+/// ou deck ; `sens` : ajout ou retrait ; `action` : cochee, ignoree, ou un mot de l'ancien projet (exclue, bannie,
+/// coeur, retiree, deverrouillee). `precochee` : cochée d'avance, donc « ignoree » veut dire décochée.
+@derive(sql.Row, std.Json, Eq, Show)
+pub struct Decision {
+    pub seance: str, pub rang: i64, pub date: str, pub deck: str, pub ecran: str, pub sens: str, pub carte: str,
+    pub action: str, pub precochee: bool,
+}
+
+/// Une ligne de `config/journal_choix.jsonl` : une séance, ou un choix qui renvoie à elle.
+@derive(std.Json)
+struct Ancienne {
+    v: u64, @std.Json(rename: "type") sorte: str, id: Option<str>, date: Option<str>, deck: Option<str>,
+    session: Option<str>, ecran: Option<str>, precochee: Option<bool>, carte: Option<str>, sens: Option<str>, action: Option<str>,
+}
+
+/// Journal de l'ancien projet, et son nombre de séances. Une ligne qu'on ne comprend pas refuse tout.
+pub fn lire_ancien(texte: str) -> (Vec<Decision>, u64) fails { Refus } {
+    let out: Vec<Decision> = []
+    let seances: Map<str, (str, str)> = Map.new()
+    let rangs: Map<str, i64> = Map.new()
+    let n: u64 = 0
+    for l in texte.lines() {
+        n += 1
+        if l.trim().is_empty() { continue }
+        let refus = Refus { raison: "Journal des choix, ligne $n illisible." }
+        let x = std.json.decode<Ancienne>(l) catch { std.json.Bad => fail refus }
+        if x.v != 1 { fail refus }
+        if x.sorte == "session" && x.id is .Some(id) && x.date is .Some(date) { seances.insert(id.clone(), (date.clone(), x.deck.clone() ?? "")); continue }
+        let .Some(s) = x.session else { fail refus }
+        let .Some((date, deck)) = seances.lookup(s) else { fail refus }
+        if x.sorte != "choix" || x.carte is .None || x.action is .None { fail refus }
+        let rang = rangs.lookup(s) ?? 0
+        rangs.insert(s.clone(), rang + 1)
+        out.push(Decision {
+            seance: s.clone(), rang, date, deck, ecran: x.ecran.clone() ?? "", sens: x.sens.clone() ?? "",
+            carte: x.carte.clone() ?? "", action: x.action.clone() ?? "", precochee: x.precochee ?? false,
+        })
+    }
+    (out, seances.len())
+}
+
+/// Une décision déjà notée n'est pas doublée : l'importation peut être refaite. À appeler dans une transaction.
+pub fn ajouter(ds: Vec<Decision>) needs { sql.Db } fails { sql.Error } {
+    for d in ds { let _ = sql"INSERT OR IGNORE INTO journal VALUES(${d.seance}, ${d.rang}, ${d.date}, ${d.deck}, ${d.ecran}, ${d.sens}, ${d.carte}, ${d.action}, ${d.precochee})".exec()? }
+}
+
+/// Note une séance de cette version. `choix` : carte, sens, cochée ou non. Rien si rien n'y est coché : l'utilisateur
+/// s'occupait d'autre chose, il n'a pas refusé ces propositions.
+pub fn noter(deck: str, ecran: str, date: str, choix: Vec<(str, str, bool)>) needs { sql.Db } fails { sql.Error } {
+    let coche = for (_, _, c) in choix { if c { break true } } else { false }
+    if !coche { return }
+    let n = sql"SELECT coalesce(max(CAST(substr(seance, 5) AS INTEGER)), 0) + 1 FROM journal WHERE seance GLOB 'mtg-*'".scalar<i64>()?
+    let ds: Vec<Decision> = []
+    for i in 0..choix.len() {
+        let (carte, sens, c) = choix[i].clone()
+        ds.push(Decision { seance: "mtg-$n", rang: i.to_i64(), date: date.clone(), deck: deck.clone(), ecran: ecran.clone(), sens, carte, action: if c { "cochee" } else { "ignoree" }, precochee: false })
+    }
+    ajouter(ds)?
+}
+
+/// Décisions d'un deck, la séance la plus récente d'abord.
+pub fn du_deck(deck: str) -> Vec<Decision> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT seance, rang, date, deck, ecran, sens, carte, action, precochee FROM journal WHERE deck = $deck ORDER BY date DESC, length(seance) DESC, seance DESC, rang".query_as<Decision>()?
+}

@@ -160,6 +160,9 @@ priv fn choix(deck: str) -> Vec<Choix> needs { sql.Db } fails { sql.Error } {
 struct Tirage { edition: str, numero: str, annee: str, image: str, notes: Vec<str> }
 
 @derive(std.Json)
+struct Journal { decisions: Vec<mtg.journal.Decision> }
+
+@derive(std.Json)
 struct Tirages { tirages: Vec<Tirage> }
 
 priv fn tirages(carte: str) -> Tirages needs { sql.Db } fails { sql.Error } {
@@ -227,7 +230,7 @@ enum Saisie {
     ImporterListe { deck: str, texte: str, remplacer: bool },
     Ajouter { deck: str, carte: str, nombre: u64, impression: Option<mtg.liste.Impression> },
     Changer { deck: str, carte: str, de: mtg.liste.Impression, nombre: u64, vers: Option<mtg.liste.Impression> },
-    Appliquer { deck: str, empreinte: str, retenues: mtg.saisie.Retenues },
+    Appliquer { deck: str, empreinte: str, retenues: mtg.saisie.Retenues, ecartees: mtg.saisie.Retenues },
     Presenter { deck: str, texte: str },
     /// `texte` : une carte au format de `custom/_modele.txt`
     AjouterCarte { texte: str },
@@ -261,7 +264,7 @@ priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.sais
         .ImporterListe { deck, texte, remplacer } => .ImporterListes { listes: [entree(deck, texte)?], remplacer },
         .Ajouter { deck, carte, nombre, impression } => .Ajouter { deck: deck.clone(), carte: carte.clone(), nombre, impression: impression.clone() },
         .Changer { deck, carte, de, nombre, vers } => .Changer { deck: deck.clone(), carte: carte.clone(), de: .Some(de.clone()), nombre: .Some(nombre), vers: vers.clone() },
-        .Appliquer { deck, empreinte, retenues } => .Appliquer { deck: deck.clone(), empreinte: empreinte.clone(), retenues: retenues.clone() },
+        .Appliquer { deck, empreinte, retenues, ecartees } => .Appliquer { deck: deck.clone(), empreinte: empreinte.clone(), retenues: retenues.clone(), ecartees: ecartees.clone() },
         .Presenter { deck, texte } => .Presenter { deck: deck.clone(), texte: texte.clone() },
         .AjouterCarte { texte } => .AjouterCarte {
             carte: mtg.maison.lire(texte) catch { mtg.maison.Refus { raison } => fail mtg.saisie.Refus { raison: "Carte refusée, $raison." } },
@@ -387,6 +390,7 @@ pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock
         b.add_endpoint(http.post_route("/api/apercu"), APERCU)?
         b.add_endpoint(http.get_route("/api/cartes"), 9)?
         b.add_endpoint(http.get_route("/api/tirages"), 10)?
+        b.add_endpoint(http.get_route("/api/journal"), 12)?
         b.add_endpoint(http.post_route("/api/chaine"), CHAINE)?
         b.add_endpoint(http.get_route("/"), 6)?
         b.add_endpoint(http.get_route("/{fichier}"), 7)?
@@ -437,6 +441,11 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
                 http.Response.json(200, mtg.conseil.chercher(nom, parametre(req, "nom")?)?)
             },
             CHAINE => chaine(o.sortie)?,
+            12u32 => {
+                let nom = parametre(req, "deck")?
+                mtg.saisie.deck_connu(nom)?
+                http.Response.json(200, Journal { decisions: mtg.journal.du_deck(nom)? })
+            },
             10u32 => http.Response.json(200, tirages(parametre(req, "carte")?)?),
             6u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),
             _ => http.serve_file(std.path.OsPath.from_str(o.pages), req.param(0) ?? "", req),

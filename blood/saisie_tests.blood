@@ -19,7 +19,7 @@ fn donnees() -> Importation {
     decks.insert("Neuf", mtg.reglages.Reglages { commandant: [], buts: [], options: [] })
     Importation {
         gouts: mtg.gout.Gouts.new(), jetons: Map.new(), choix, commentaires: Map.new(), presentations: Map.new(),
-        cartes: [], decks, adresses: [],
+        cartes: [], decks, adresses: [], journal: [],
     }
 }
 
@@ -283,6 +283,7 @@ test "supprimer un deck : rien n'en reste, les autres decks et la sauvegarde son
             let _ = sql"INSERT INTO presentations VALUES($d, 'plan')".exec()?
             let _ = sql"INSERT INTO adresses VALUES($d, '', 'dos', 'https://exemple.org/a.png')".exec()?
             let _ = sql"INSERT INTO lignes VALUES($d, 0, 1, 'Forest', '', '')".exec()?
+            mtg.journal.noter(d, "terrains", "2026-12-30", [("Forest", "ajout", true)])?
         }
         let _ = sql.exec("INSERT INTO choix VALUES('', 'coeur', 'forest')", [])?
         // toute table qui a une colonne `deck`, même ajoutée après ce test
@@ -400,7 +401,7 @@ fn retenues(echanges: Vec<(str, str)>, ajouts: Vec<str>, retraits: Vec<str>, imp
 }
 
 /// Avec l'empreinte de la liste du moment.
-fn appliquer_a(r: Retenues) -> Action needs { sql.Db } fails { sql.Error } { .Appliquer { deck: "D", empreinte: mtg.liste.empreinte(mtg.liste.lire("D")?), retenues: r.clone() } }
+fn appliquer_a(r: Retenues) -> Action needs { sql.Db } fails { sql.Error } { .Appliquer { deck: "D", empreinte: mtg.liste.empreinte(mtg.liste.lire("D")?), retenues: r.clone(), ecartees: retenues([], ["Refusée"], [], []) } }
 
 test "propositions cochées : toutes ou aucune, et seulement sur la liste qui a servi au calcul" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
@@ -425,5 +426,9 @@ test "propositions cochées : toutes ou aucune, et seulement sur la liste qui a 
         ok(appliquer_a(retenues([("Forest", "Swamp"), ("Forest", "Swamp")], ["Neuve"], ["Tour"], ["Forest", "Chef"]))?)?
         assert mtg.liste.texte("D")? == "1 Chef (AAA) 1\n1 Forest (AAA) 1\n3 Swamp\n1 Neuve\n"
         assert refus(ancien)?.contains("a changé depuis")
+        // les refus d'avant n'ont rien noté
+        let notes = ""
+        for x in mtg.journal.du_deck("D")? { notes.push("${x.seance} ${x.ecran} ${x.sens} ${x.carte} ${x.action};") }
+        assert notes == "mtg-2 suggestions ajout Neuve cochee;mtg-2 suggestions retrait Tour cochee;mtg-2 suggestions ajout Refusée ignoree;mtg-1 terrains retrait Forest cochee;mtg-1 terrains ajout Swamp cochee;mtg-1 terrains retrait Forest cochee;mtg-1 terrains ajout Swamp cochee;"
     }
 }

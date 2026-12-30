@@ -92,6 +92,11 @@ CREATE TABLE lignes(deck TEXT NOT NULL REFERENCES decks(nom), rang INTEGER NOT N
 """ },
         // donjons et cartes d'aide à relier aux cartes déjà chargées
         sql.Migration { version: 13, name: "cartes_d_aide", up: "DELETE FROM versions WHERE source = 'default-cards';" },
+        // sans lien avec `decks` : l'ancien journal cite des decks qui n'existent plus
+        sql.Migration { version: 14, name: "journal", up: """
+CREATE TABLE journal(seance TEXT NOT NULL, rang INTEGER NOT NULL, date TEXT NOT NULL, deck TEXT NOT NULL, ecran TEXT NOT NULL,
+    sens TEXT NOT NULL, carte TEXT NOT NULL, action TEXT NOT NULL, precochee INTEGER NOT NULL, PRIMARY KEY(seance, rang)) WITHOUT ROWID;
+""" },
     ])?
 }
 
