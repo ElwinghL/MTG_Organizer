@@ -9,7 +9,7 @@ import shlex
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import fiche
 import sets_config as sc
@@ -40,7 +40,8 @@ def known_set_codes() -> set[str] | None:
     """Codes de set de l'index Scryfall partagé, sans le construire (une édition de sets ne doit pas lancer
     l'indexation). Index absent ou périmé : None, après une ligne qui dit que les codes ne sont pas vérifiés.
     Index Scryfall seul, lu sans message : les cartes maison et le complément n'ont pas de set."""
-    index = donnees.load_index("shared", donnees.shared_signature(), lecture_seule=True)
+    # données écrites par save_index sous la même signature
+    index = cast("donnees.Index | None", donnees.load_index("shared", donnees.shared_signature(), lecture_seule=True))
     if index is None:
         vm.ecrire("Codes non vérifiés : index Scryfall absent ou périmé (lanceur.py scryfall).")
         return None

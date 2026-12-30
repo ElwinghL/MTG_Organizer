@@ -1040,7 +1040,7 @@ class Chaine(unittest.TestCase):
             for nom, seq in (("choose_categories", seq0), ("choose", seq1), ("choose_deck", seq2)):
                 self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
                 setattr(vterm, nom, lambda *a, _s=seq, **k: next(_s))
-        return ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, interactive)
+        return ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, interactive=interactive)
 
     def test_courbe_de_la_session(self):
         # sorts de la liste (ni commandant ni terrain) et MV des cartes proposées, pour la courbe de l'écran
@@ -1074,7 +1074,7 @@ class Chaine(unittest.TestCase):
         ):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        ctrl.equilibrer(self.liste, "Mon_Deck", [self.cmd], self.oracle, {}, opts(), 2, True)
+        ctrl.equilibrer(self.liste, "Mon_Deck", [self.cmd], self.oracle, {}, opts(), 2, interactive=True)
         self.assertEqual(vus, ["Équilibrage · Mon Deck", "Mon Deck"])
 
     def test_trop_long_deux_fois_tri_sur_le_deck_complet(self):
@@ -1163,7 +1163,7 @@ class Chaine(unittest.TestCase):
         ):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        self.assertIsNone(ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, True))
+        self.assertIsNone(ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, interactive=True))
         self.assertEqual(len(vus), 2)
         self.assertNotIn("Ours", cf.load_choix()["coeur"].get("X", []))
 
@@ -1177,7 +1177,7 @@ class Chaine(unittest.TestCase):
         ):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 3, True)
+        ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 3, interactive=True)
         self.assertEqual(sorted(k for k, p in vues if p["name"] == "Pioche Verte"), ["coeur", "pioche"])
 
     def test_compte_faux_l_ecran_revient_avec_de_nouvelles_propositions(self):
@@ -1189,7 +1189,7 @@ class Chaine(unittest.TestCase):
         ):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
-        new = ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, True)
+        new = ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, interactive=True)
         self.assertEqual(len(vus), 2)
         self.assertIn("Pioche Verte", vus[1][0])
         self.assertIn("au lieu de 2", vus[1][1])

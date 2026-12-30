@@ -111,6 +111,7 @@ def planifier(a: argparse.Namespace) -> Plan:
     extra = shlex.split(a.opts)
     plan: Plan = []
     for d in decks:
+        opts: list[str] | None
         if d.stem in fiches:
             opts, tag = fiche.options(fiches[d.stem]), ""
         else:  # deck arrivé après la migration : son dernier lancement vaut mieux que rien

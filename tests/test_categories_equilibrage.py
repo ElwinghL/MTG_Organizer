@@ -118,7 +118,7 @@ class Session(unittest.TestCase):
             self.addCleanup(setattr, vterm, nom, getattr(vterm, nom))
             setattr(vterm, nom, fn)
         with mock.patch.object(ctrl.donnees, "reports_dir", return_value=self.tmp), redirect_stdout(io.StringIO()):
-            ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, True)
+            ctrl.equilibrer(self.liste, "X", [self.cmd], self.oracle, {}, opts(), 2, interactive=True)
         self.assertIn("(désactivée)", (self.tmp / "X.equilibrage.txt").read_text(encoding="utf-8"))
 
 

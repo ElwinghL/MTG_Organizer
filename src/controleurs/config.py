@@ -7,6 +7,9 @@ Un JSON invalide arrête les scripts : repartir des valeurs par défaut écraser
 
 import json
 import sys
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any, TypeGuard
 
 import choix_cartes as cc
 import commentaires as cm
@@ -20,8 +23,11 @@ COMMANDERS_FILE = ROOT / "config" / "commandants.json"
 DECKS_FILE = ROOT / "config" / "decks.json"
 JOURNAL_FILE = "journal_choix.jsonl"  # dans config/, à côté de sets_config.json
 
+# [carte, set, numéro] de l'impression d'un commandant
+type Impression = list[str]
 
-def _read(path):
+
+def _read(path: Path) -> dict[str, Any]:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:  # seulement absent : une erreur de lecture rendrait des défauts, réécrits ensuite
@@ -30,7 +36,7 @@ def _read(path):
         sys.exit(f"{path} invalide ({e}) : corrige le fichier puis relance.")
 
 
-def _write(path, data):
+def _write(path: Path, data: object) -> None:
     ecrire_texte(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
@@ -39,7 +45,7 @@ def _write(path, data):
 # ---------------------------------------------------------------------------
 
 
-def load_config():
+def load_config() -> sc.Config:
     """Réglages des sets (sets_config.normalise) ; valeurs par défaut si le fichier est absent."""
     migrate()  # choix de cartes d'avant (terrains_bannis...) : partis avant toute sauvegarde
     data = _read(CONFIG_FILE)
@@ -49,7 +55,7 @@ def load_config():
         sys.exit(f"{CONFIG_FILE} invalide ({e}) : corrige le fichier puis relance.")
 
 
-def save_config(cfg):
+def save_config(cfg: sc.Config) -> None:
     _write(CONFIG_FILE, cfg)
 
 
@@ -58,28 +64,28 @@ def save_config(cfg):
 # ---------------------------------------------------------------------------
 
 
-def _raw_commanders():
+def _raw_commanders() -> dict[str, Any]:
     return _read(COMMANDERS_FILE)
 
 
-def _double(v):
+def _double(v: object) -> TypeGuard[list[list[Any]]]:
     """Forme des partenaires : [[carte, set, numéro, image?], [carte, set, numéro, image?]]."""
     return isinstance(v, list) and len(v) == 2 and all(isinstance(e, list) for e in v)
 
 
-def _entries(v):
+def _entries(v: object) -> list[list[Any]]:
     """Les entrées [carte, set, numéro, image?] d'un deck, forme plate ou double."""
     return [e for e in (v if _double(v) else [v]) if isinstance(e, list) and len(e) >= 3]
 
 
-def load_commanders():
+def load_commanders() -> dict[str, list[Impression]]:
     """{deck : [[carte, set, numéro]]} : impression de chaque commandant (un, ou deux partenaires), gardée hors de
     decklist/ (bulk edit Moxfield). Écrit par l'homogénéisation (chaîne avec --commander) et par la page d'aperçu.
     Un 4e élément (image, voir commander_image) est ignoré ici."""
     return {str(k): [[str(x) for x in e[:3]] for e in _entries(v)] for k, v in _raw_commanders().items() if _entries(v)}
 
 
-def commander_image(stem, name):
+def commander_image(stem: str, name: str) -> Path | None:
     """Chemin de l'image du commandant name du deck (4e élément, relatif à la racine du projet), ou None.
     Sert aux commandants maison, qui n'ont pas d'image Scryfall."""
     norm = lambda n: str(n).strip().lower().replace(" // ", " / ")
@@ -87,7 +93,7 @@ def commander_image(stem, name):
     return ROOT / e[3] if e and len(e) >= 4 and e[3] else None
 
 
-def set_commander(stem, prints):
+def set_commander(stem: str, prints: Iterable[tuple[str, str | None, str | None]]) -> None:
     """prints : [(carte, set, numéro)], un commandant (forme plate) ou deux partenaires (forme double). L'image
     (4e élément, notée à la main) reste sur sa carte, même quand on passe d'une forme à l'autre."""
     data = _raw_commanders()
@@ -105,18 +111,18 @@ def set_commander(stem, prints):
 # ---------------------------------------------------------------------------
 
 
-def load_decks():
+def load_decks() -> dict[str, dict[str, Any]]:
     """{deck sans .txt : fiche} ; vide si le fichier est absent (JSON invalide : arrêt, comme les autres). Anciens
     buts landfall / gain-vie / perte-vie lus comme des styles (fiche.a_jour), réécrits ainsi au prochain
     enregistrement."""
     return {k: fiche.a_jour(f) for k, f in _read(DECKS_FILE).items()}
 
 
-def save_decks(decks):
+def save_decks(decks: dict[str, dict[str, Any]]) -> None:
     _write(DECKS_FILE, decks)
 
 
-def memo_decks():
+def memo_decks() -> dict[str, dict[str, str]]:
     """Options mémorisées par le menu pour chaque deck (config/lanceur.json, clé memo_decks), lues pour la
     migration vers decks.json : {"<deck>.txt": {entrée : ligne d'options}}."""
     return _read(ROOT / "config" / "lanceur.json").get("memo_decks", {})
@@ -127,11 +133,11 @@ def memo_decks():
 # ---------------------------------------------------------------------------
 
 
-def commentaires_file():
+def commentaires_file() -> Path:
     return CONFIG_FILE.with_name("commentaires.json")
 
 
-def load_commentaires():
+def load_commentaires() -> cm.Commentaires:
     """{deck : {carte : [commentaires]}} ; vide si le fichier est absent ; structure invalide : arrêt."""
     data = _read(commentaires_file())
     try:
@@ -141,7 +147,7 @@ def load_commentaires():
     return data
 
 
-def commenter(deck, carte, texte, *, retirer=False):
+def commenter(deck: str, carte: str, texte: str, *, retirer: bool = False) -> cm.Commentaires:
     """Ajoute (ou retire) un commentaire, relu juste avant pour ne pas écraser une modification faite à la main ;
     rend la nouvelle structure. ValueError (commentaire vide, trop long, introuvable) : rien n'est écrit."""
     data = (cm.retirer if retirer else cm.ajouter)(load_commentaires(), deck, carte, texte)
@@ -154,12 +160,12 @@ def commenter(deck, carte, texte, *, retirer=False):
 # ---------------------------------------------------------------------------
 
 
-def choix_file():
+def choix_file() -> Path:
     """config/choix_cartes.json, à côté de sets_config.json : un test qui déplace l'un déplace l'autre."""
     return CONFIG_FILE.with_name("choix_cartes.json")
 
 
-def migrate():
+def migrate() -> None:
     """Déplace une fois les choix rangés autrefois dans sets_config.json vers choix_cartes.json. Une même clé
     dans les deux fichiers : arrêt, sans rien toucher (à trancher à la main)."""
     old = _read(CONFIG_FILE)
@@ -178,7 +184,7 @@ def migrate():
     vm.ecrire(f"Choix de cartes ({', '.join(moved)}) déplacés de {CONFIG_FILE.name} vers {choix_file().name}.")
 
 
-def load_choix():
+def load_choix() -> cc.Choix:
     """{clé : valeur} pour toutes les clés de choix_cartes.KEYS (choix_cartes.normalise)."""
     migrate()
     data = _read(choix_file())
@@ -188,58 +194,58 @@ def load_choix():
         sys.exit(f"{choix_file()} invalide ({e}) : corrige le fichier puis relance.")
 
 
-def save_choix(c):
+def save_choix(c: cc.Choix) -> None:
     _write(choix_file(), c)
 
 
-def _modifier(change, *args):
+def _modifier(change: Callable[..., bool], *args: object) -> None:
     """Lecture, modification par le modèle, écriture seulement si les choix ont changé."""
     c = load_choix()
     if change(c, *args):
         save_choix(c)
 
 
-def ban_land(name):
+def ban_land(name: str) -> None:
     """Terrain banni de la manabase, pour tous les decks (touche b de l'écran des terrains)."""
     _modifier(cc.ajouter_partout, "terrains_bannis", name)
 
 
-def ban_suggestion_all(name):
+def ban_suggestion_all(name: str) -> None:
     """Carte bannie des suggestions de l'équilibrage, pour tous les decks (touche b)."""
     _modifier(cc.ajouter_partout, "suggestions_bannies_partout", name)
 
 
-def ban_suggestion(deck, name):
+def ban_suggestion(deck: str, name: str) -> None:
     """Carte bannie des suggestions de l'équilibrage, pour ce deck seulement (touche e)."""
     _modifier(cc.ajouter_au_deck, "suggestions_bannies", deck, name)
 
 
-def exclude_land(deck, name):
+def exclude_land(deck: str, name: str) -> None:
     """Terrain plus jamais proposé en ajout pour ce deck, sans être banni des autres (touche e)."""
     _modifier(cc.ajouter_au_deck, "terrains_exclus", deck, name)
 
 
-def unlock_land(deck, name):
+def unlock_land(deck: str, name: str) -> None:
     """Terrain du deck verrouillé (règle de prudence) rendu remplaçable pour ce deck (touche d)."""
     _modifier(cc.ajouter_au_deck, "terrains_deverrouilles", deck, name)
 
 
-def retire_land(deck, name):
+def retire_land(deck: str, name: str) -> None:
     """Terrain imposé (Urborg, Gond Gate..., ou plancher d'un basique) retiré de ce deck (touche r)."""
     _modifier(cc.ajouter_au_deck, "terrains_retires", deck, name)
 
 
-def mark_core(deck, name):
+def mark_core(deck: str, name: str) -> None:
     """Carte du cœur de ce deck : jamais proposée au retrait par l'équilibrage (touche c)."""
     _modifier(cc.ajouter_au_deck, "coeur", deck, name)
 
 
-def unmark_core(deck, name):
+def unmark_core(deck: str, name: str) -> None:
     """Retire une carte du cœur de ce deck (touche c de l'écran « deck complet »)."""
     _modifier(cc.retirer_du_coeur, deck, name)
 
 
-def set_floor(deck, name, n):
+def set_floor(deck: str, name: str, n: int) -> None:
     """Plancher d'un basique fixé à la main pour ce deck (touche p de l'écran des terrains)."""
     _modifier(cc.fixer_plancher, deck, name, n)
 
@@ -249,18 +255,18 @@ def set_floor(deck, name, n):
 # ---------------------------------------------------------------------------
 
 
-def ecrire_journal(lines):
+def ecrire_journal(lines: Iterable[object]) -> None:
     """Ajoute des lignes au journal, jamais réécrit."""
     with (CONFIG_FILE.parent / JOURNAL_FILE).open("a", encoding="utf-8") as f:
         f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in lines)
 
 
-def lire_journal():
+def lire_journal() -> list[dict[str, Any]]:
     """Lignes du journal (dicts), [] s'il n'existe pas encore ; une ligne illisible arrête avec son numéro."""
     path = CONFIG_FILE.parent / JOURNAL_FILE
     if not path.exists():
         return []
-    out = []
+    out: list[dict[str, Any]] = []
     with path.open(encoding="utf-8") as f:
         for i, line in enumerate(f, 1):
             try:

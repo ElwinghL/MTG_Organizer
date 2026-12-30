@@ -35,7 +35,9 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
+from typing import Any
 
 import equilibrage as eq
 import fiche
@@ -50,8 +52,15 @@ from erreurs import EntreeInvalideError
 from ordre import Ordre
 from vues.messages import lien
 
+type Carte = dict[str, Any]
+type Cartes = dict[str, Carte]
+type Alias = dict[str, str]
+type Chemin = str | Path
+# résultat de manabase.run : rapport, liste proposée, commandants...
+type Resultat = dict[str, Any]
 
-def chaine_parser():
+
+def chaine_parser() -> argparse.ArgumentParser:
     # allow_abbrev=False : une option de manabase (--sans-degats...) ne doit jamais passer pour l'abréviation
     # d'une option d'ici (--sans-equilibrage)
     ap = argparse.ArgumentParser(
@@ -128,7 +137,7 @@ def chaine_parser():
     return ap
 
 
-def manabase_args(a, rest):
+def manabase_args(a: argparse.Namespace, rest: list[str]) -> list[str]:
     """Options passées à la manabase : les partagées, puis toutes celles que la chaîne ne connaît pas."""
     out = (["--commander", a.commander] if a.commander else []) + (["--taille", str(a.taille)] if a.taille else [])
     out += [x for t in a.tribal for x in ("--tribal", t)] + [x for m in a.mot_cle for x in ("--mot-cle", m)]
@@ -136,12 +145,12 @@ def manabase_args(a, rest):
     return out + rest + (["--interactif"] if a.interactif else [])
 
 
-def read_entries(path):
+def read_entries(path: Chemin) -> list[dict[str, Any]]:
     """Entrées d'une decklist : le contrôleur lit, le modèle analyse le texte."""
     return mb.parse_lines(Path(path).read_text(encoding="utf-8"))
 
 
-def commander_from_list(path, cards, alias):
+def commander_from_list(path: Chemin, cards: Cartes, alias: Alias) -> str | None:
     """Commandant écrit dans la liste (dernier bloc, même après SIDEBOARD:), utilisé faute de --commander ; None
     sinon. Annoncé : c'est une déduction, --commander la remplace."""
     name = mb.commander_in_list(read_entries(path), cards, alias)
@@ -150,19 +159,19 @@ def commander_from_list(path, cards, alias):
     return name
 
 
-def deck_count(path, cmds, cards, alias):
+def deck_count(path: Chemin, cmds: Sequence[Carte], cards: Cartes, alias: Alias) -> int:
     """Cartes de la liste, commandants exclus."""
     named = [e for e in read_entries(path) if e["name"]]
     found = {id(mb.find_card(cards, alias, e["name"])) for e in named}
     return sum(e["qty"] for e in named) - sum(id(m) in found for m in cmds)
 
 
-def deck_size(path, cmds, cards, alias):
+def deck_size(path: Chemin, cmds: Sequence[Carte], cards: Cartes, alias: Alias) -> int:
     """Taille visée, comme la manabase : 99, ou la taille de la liste (sans commandants) à partir de 150."""
     return mb.default_size(deck_count(path, cmds, cards, alias))
 
 
-def commanders(cards, alias, text):
+def commanders(cards: Cartes, alias: Alias, text: str | None) -> list[Carte]:
     """Commandants de --commander (liste de cartes, vide sans option) ; arrêt sur un nom introuvable ou un couple
     de partenaires non permis."""
     try:
@@ -171,7 +180,7 @@ def commanders(cards, alias, text):
         sys.exit(str(e))
 
 
-def commandants_de_la_chaine(path, argv):
+def commandants_de_la_chaine(path: Chemin, argv: Sequence[str]) -> list[Carte]:
     """Commandants d'un deck comme la chaîne les lit (relance) : --commander des options, sinon celui de la liste."""
     a, _ = chaine_parser().parse_known_args([str(path), *argv])
     oracle, alias = donnees.get_shared_index()
@@ -179,12 +188,12 @@ def commandants_de_la_chaine(path, argv):
     return commanders(cards, alias, a.commander or commander_from_list(path, cards, alias))
 
 
-def commander_option(cmds):
+def commander_option(cmds: Sequence[Carte]) -> list[str]:
     """Valeur de --commandant (homogénéisation) : « A », ou « A ; B » pour des partenaires."""
     return ["--commandant", " ; ".join(m["name"] for m in cmds)] if cmds else []
 
 
-def avec_faces_avant(oracle):
+def avec_faces_avant(oracle: Cartes) -> Cartes:
     """Index de la manabase : face avant des cartes doubles en plus."""
     cards = dict(oracle)
     for ci in oracle.values():
@@ -193,7 +202,7 @@ def avec_faces_avant(oracle):
     return cards
 
 
-def unexpected_error(what, exc):
+def unexpected_error(what: str, exc: BaseException) -> str:
     """Erreur que le code ne prévoit pas (KeyError...) : diagnostic lisible, puis la trace complète à joindre au
     signalement ; l'appelant reprend (menu, deck suivant). Les erreurs prévues arrêtent par sys.exit(message)."""
     import traceback
@@ -205,7 +214,7 @@ def unexpected_error(what, exc):
     return f"ÉCHEC ({type(exc).__name__} : {exc})"
 
 
-def annoncer_validation(path, deck_name):
+def annoncer_validation(path: Chemin, deck_name: str) -> None:
     """Manabase ou équilibrage seuls : la liste choisie reste dans rapports/ ; une seule porte l'écrit comme deck
     final (impressions, decklist/, vault), l'homogénéisation (touche v de l'atelier, qui prend cette liste si elle
     est plus récente que decklist/), au terminal comme dans le navigateur."""
@@ -215,7 +224,7 @@ def annoncer_validation(path, deck_name):
     )
 
 
-def afficher_manabase(res):
+def afficher_manabase(res: Resultat) -> None:
     """Rapport de la manabase dans la console (après chaque passage, relances de l'écran des terrains comprises)."""
     vm.ecrire()  # sépare le rapport des messages de progression
     for s, colr, ou in vt.manabase_lignes(res["report_json"]["rapport"]):
@@ -236,16 +245,16 @@ class LandStore:
     afficher = staticmethod(afficher_manabase)
     dire = staticmethod(vm.dire)  # messages des relances de la manabase
 
-    def __init__(self, stem, cmds, args) -> None:
+    def __init__(self, stem: str, cmds: list[Carte], args: argparse.Namespace) -> None:
         from journal_choix import Journal
 
         self._journal = Journal("terrains", stem, cmds, args, config.ecrire_journal)
 
-    def journal(self, lignes):
+    def journal(self, lignes: list[dict[str, Any]]) -> None:
         self._journal.choix("terrains", lignes)
 
 
-def write_manabase(stem, res):
+def write_manabase(stem: str, res: Resultat) -> tuple[Path, Path]:
     """Rapport (texte, JSON) et liste proposée du dernier passage de la manabase dans rapports/ ; rend
     (rapport, liste proposée)."""
     rep_dir = donnees.reports_dir()
@@ -273,16 +282,16 @@ class EqStore:
     prefs = staticmethod(config.load_choix)
     historique = staticmethod(config.lire_journal)
 
-    def __init__(self, stem, cmds, opts) -> None:
+    def __init__(self, stem: str, cmds: list[Carte], opts: argparse.Namespace) -> None:
         from journal_choix import Journal
 
         self._journal = Journal("equilibrage", stem, cmds, opts, config.ecrire_journal)
 
-    def journal(self, ecran, lignes):
+    def journal(self, ecran: str, lignes: list[dict[str, Any]]) -> None:
         self._journal.choix(ecran, lignes)
 
     @staticmethod
-    def memoriser_categories(stem, sans) -> str | None:
+    def memoriser_categories(stem: str, sans: list[str]) -> str | None:
         """Catégories désactivées à l'écran : écrites dans la fiche du deck (config/decks.json), relues par
         l'atelier et la relance ; rend un message si le deck n'a pas de fiche."""
         decks = config.load_decks()
@@ -293,7 +302,17 @@ class EqStore:
         return None
 
 
-def equilibrer(path, stem, cmds, cards, alias, opts, target, interactive):
+def equilibrer(
+    path: Chemin,
+    stem: str,
+    cmds: list[Carte],
+    cards: Cartes,
+    alias: Alias,
+    opts: argparse.Namespace,
+    target: int,
+    *,
+    interactive: bool,
+) -> Path | None:
     """Étape d'équilibrage (entrée equilibrage et chaîne) : si interactive, écran des catégories ; rapport dans
     rapports/, puis, si interactive, les deux écrans de cartes. Rend rapports/<deck>.equilibrage_propose.txt s'il y a eu des changements, sinon None. Ne relance rien :
     la relance de la manabase est l'affaire de la chaîne."""
@@ -324,7 +343,7 @@ def equilibrer(path, stem, cmds, cards, alias, opts, target, interactive):
     return new
 
 
-def manabase(argv):
+def manabase(argv: list[str]) -> None:
     """Manabase seule (ou un passage de la chaîne, --chaine : la chaîne valide elle-même)."""
     args = mb.parser().parse_args(argv)
     deck_path = Path(args.deck).resolve()
@@ -361,7 +380,7 @@ def manabase(argv):
         annoncer_validation(prop, deck_name)
 
 
-def equilibrage(argv):
+def equilibrage(argv: list[str]) -> int:
     """Équilibrage seul : rien n'est relancé ; la liste cochée reste dans rapports/, decklist/ seulement si elle
     est validée."""
     a = eq.parser().parse_args(argv)
@@ -373,7 +392,7 @@ def equilibrage(argv):
     if not a.commander:
         a.commander = commander_from_list(deck_path, oracle, alias)
     cmds = commanders(avec_faces_avant(oracle), alias, a.commander)
-    new = equilibrer(deck_path, deck_path.stem, cmds, oracle, alias, a, a.taille, a.interactif)
+    new = equilibrer(deck_path, deck_path.stem, cmds, oracle, alias, a, a.taille, interactive=a.interactif)
     vm.ecrire((donnees.reports_dir() / f"{deck_path.stem}.equilibrage.txt").read_text(encoding="utf-8"))
     if new:
         vm.ecrire(f"Liste modifiée : {lien(new)} (decklist/ inchangé)")
@@ -386,7 +405,7 @@ def equilibrage(argv):
     return 0
 
 
-def _rapports_homogeneisation(rep_dir, stem, res):
+def _rapports_homogeneisation(rep_dir: Path, stem: str, res: Resultat) -> list[tuple[str, Path]]:
     """Écrit les rapports de l'homogénéisation dans rapports/ ; renvoie (libellé, chemin) de ceux à annoncer."""
     sets_path = rep_dir / f"{stem}.sets_choisis.txt"
     report_path = rep_dir / f"{stem}.rapport.txt"
@@ -403,7 +422,7 @@ def _rapports_homogeneisation(rep_dir, stem, res):
     return out
 
 
-def _copier_decklist(text, lignes, path, dire):
+def _copier_decklist(text: str, lignes: int, path: Path, dire: Callable[[str, str], object]) -> None:
     """Copie la decklist à jour pour la coller dans Moxfield, ou dit où la prendre."""
     how = presse_papier.copier(text)
     if how:
@@ -419,7 +438,7 @@ def _copier_decklist(text, lignes, path, dire):
         )
 
 
-def homogeneisation(argv):
+def homogeneisation(argv: list[str]) -> None:
     """Impressions harmonisées (homogeneise_sets) : rapports/, decklist/, impression du commandant
     (config/commandants.json), presse-papier, puis le vault (sauf --no-vault)."""
     a = hs.parser().parse_args(argv)
@@ -480,7 +499,7 @@ def homogeneisation(argv):
             dire("warn", f"Vault Obsidian : échec ({e.code}).")
 
 
-def chaine(argv):
+def chaine(argv: list[str]) -> int:
     """Chaîne complète sur un deck."""
     a, rest = chaine_parser().parse_known_args(argv)
     deck = Path(a.deck).resolve()
@@ -498,7 +517,7 @@ def chaine(argv):
     if not a.sans_equilibrage:
         vm.ecrire("\nÉquilibrage du deck ...\n")
         target = a.taille or deck_size(prop, cmds, cards, alias)
-        new = equilibrer(prop, deck.stem, cmds, cards, alias, a, target, a.interactif)
+        new = equilibrer(prop, deck.stem, cmds, cards, alias, a, target, interactive=a.interactif)
         # Échap dans l'équilibrage avec des cartes en trop : la manabase (écran des terrains, case « Garder ces
         # terrains ») est seule à proposer des retraits de terrains ; une liste trop courte reste à combler
         n = deck_count(new or prop, cmds, cards, alias)
@@ -514,7 +533,7 @@ def chaine(argv):
                     f"{(new or prop).name} ...\n"
                 )
                 manabase(["--chaine", str(new or prop), *fwd, "--nom", deck.name])
-            else:
+            elif new is not None:  # why vide : pas de liste trop longue, donc une liste équilibrée
                 vm.ecrire(
                     f"\nCourbe presque inchangée (MV moyenne {avant['avg_mv']:.2f} → {apres['avg_mv']:.2f}, "
                     f"{apres['terrains']} terrains conseillés) : manabase gardée.\n"
@@ -527,7 +546,9 @@ def chaine(argv):
     return 0
 
 
-def impressions(source, nom, cmds, *, no_clipboard, no_vault, ecraser=False):
+def impressions(
+    source: Chemin, nom: str, cmds: Sequence[Carte], *, no_clipboard: bool, no_vault: bool, ecraser: bool = False
+) -> None:
     """Dernière étape de la chaîne (et de la relance) : impressions de source vers decklist/<nom>, puis le vault sauf
     no_vault. ecraser : source est decklist/<nom> elle-même (relance --impressions), réécrite sur place."""
     vm.ecrire(f"\nHomogénéisation des impressions ({Path(source).name}) ...\n")
@@ -554,13 +575,13 @@ DROP = {
 _DECK_ENTRIES = ("chaine", "manabase", "chaine.py", "manabase.py")
 
 
-def load_history():
+def load_history() -> list[dict[str, Any]]:
     """Lancements historisés (vault/.historique.jsonl) : donnees.lire_historique (absent : vide ; ligne illisible :
     arrêt, sinon la relance reprendrait sans bruit des options plus anciennes pour ce deck)."""
     return donnees.lire_historique(HISTORY_FILE)
 
 
-def last_manabase(hist, deck):
+def last_manabase(hist: Sequence[dict[str, Any]], deck: Path) -> list[str] | None:
     """Options (liste) du dernier lancement de la chaîne ou de la manabase pour ce deck, ou None."""
     for e in reversed(hist):
         cmd = e.get("cmd", [])
@@ -574,13 +595,13 @@ def last_manabase(hist, deck):
     return None
 
 
-def merge_options(hist, extra):
+def merge_options(hist: list[str], extra: list[str]) -> list[str]:
     """Options de l'historique complétées par --opts de la relance : chaque option est prise avec ses valeurs (mots
     suivants sans --), et une option donnée dans --opts remplace celle de l'historique (sinon « --taille 100 » et
     « --taille 99 » donnaient « --taille 100 99 »)."""
 
-    def groups(words):
-        out = []
+    def groups(words: list[str]) -> list[list[str]]:
+        out: list[list[str]] = []
         for w in words:
             if w.startswith("--") or not out:
                 out.append([w])
@@ -593,7 +614,7 @@ def merge_options(hist, extra):
     return [w for g in groups(hist) if g[0].split("=", 1)[0] not in given for w in g] + [w for g in extra_g for w in g]
 
 
-def log(cmd):
+def log(cmd: Iterable[object]) -> None:
     """Historise un lancement dans vault/.historique.jsonl (lu par le vault et par la relance)."""
     import datetime as dt
 

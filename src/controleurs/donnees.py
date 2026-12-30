@@ -29,6 +29,7 @@ Depuis le 20 juillet 2026 Scryfall ne fournit plus que du JSONL compressé
 """
 
 import argparse
+import functools
 import gzip
 import http.client
 import json
@@ -39,8 +40,10 @@ import re
 import sys
 import time
 import zlib
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any, Literal, cast, overload
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
@@ -61,27 +64,32 @@ DECKLIST_DIRNAME = "decklist"  # listes finales (celles copiées dans le presse-
 
 ROOT = Path(__file__).resolve().parents[2]
 
+type Index = tuple[sb.Oracle, sb.Alias]
+# (liens, impressions) des jetons : scryfall_bulk.build_tokens
+type Jetons = tuple[dict[tuple[str, str], list[tuple[str, str, str]]], dict[str, dict[str, Any]]]
+type Rulings = dict[str, list[dict[str, str]]]
 
-def reports_dir():
+
+def reports_dir() -> Path:
     """<racine>/rapports (créé au besoin)."""
     d = ROOT / REPORTS_DIRNAME
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
-def decklist_dir():
+def decklist_dir() -> Path:
     """<racine>/decklist (créé au besoin)."""
     d = ROOT / DECKLIST_DIRNAME
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
-def deck_files():
+def deck_files() -> list[Path]:
     """Decklists de decklist/ (les rapports sont dans rapports/)."""
     return sorted(decklist_dir().glob("*.txt"))
 
 
-def find_deck(arg, files=None):
+def find_deck(arg: str, files: Sequence[Path] | None = None) -> Path:
     """Deck d'après un chemin existant, sinon un nom exact puis un début de nom (sans casse) dans
     decklist/. ValueError si aucun ou plusieurs."""
     if Path(arg).is_file():
@@ -100,7 +108,7 @@ CACHE_FILE = ROOT / DATA_DIRNAME / CACHE_NAME
 META_FILE = CACHE_FILE.with_name(CACHE_FILE.name + ".meta.json")
 
 
-def get_bulk_info():
+def get_bulk_info() -> dict[str, Any]:
     """Renvoie {'url', 'size', 'updated_at'} du fichier 'default_cards'."""
     req = Request(BULK_INFO_URL, headers=HEADERS)
     with urlopen(req, timeout=20) as resp:
@@ -120,14 +128,14 @@ def get_bulk_info():
     raise RuntimeError("'default_cards' introuvable dans bulk-data.")
 
 
-def _read_meta():
+def _read_meta() -> dict[str, Any]:
     try:
         return json.loads(META_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):  # méta absente ou abîmée : traitée comme inconnue, le bulk est retéléchargé
         return {}
 
 
-def download_bulk_file(*, force_refresh=False, force=False):
+def download_bulk_file(*, force_refresh: bool = False, force: bool = False) -> None:
     """Télécharge le bulk si absent.
     - cache présent, sans option : réutilisé tel quel ;
     - force_refresh : retélécharge seulement si Scryfall a une version plus récente ;
@@ -191,7 +199,7 @@ RULINGS_META = RULINGS_FILE.with_name(RULINGS_FILE.name + ".meta.json")
 ART_CACHE_FILE = CACHE_FILE.with_name("illustrations.json")
 
 
-def art_search(word, *, refresh=False):
+def art_search(word: str, *, refresh: bool = False) -> tuple[str, set[tuple[str, str]]]:
     """(date, {(set, numéro)}) des impressions dont l'illustration porte l'étiquette Scryfall art:<mot>
     (Tagger : uniquement via l'API en ligne). Gardé dans illustrations.json : un mot déjà cherché ne
     repart pas en ligne, sauf refresh."""
@@ -203,11 +211,11 @@ def art_search(word, *, refresh=False):
     except ValueError as e:  # ne jamais écraser un cache mal édité
         sys.exit(f"{ART_CACHE_FILE} invalide ({e}) : corrige ou supprime le fichier puis relance.")
     if key in cache and not refresh:
-        e = cache[key]
-        return e["date"], {(st, num) for _, st, num in e["prints"]}
+        entree = cache[key]
+        return entree["date"], {(st, num) for _, st, num in entree["prints"]}
     vm.dire("info", f"Recherche Scryfall des illustrations « art:{key} »...")
-    url = "https://api.scryfall.com/cards/search?" + urlencode({"q": f'art:"{key}"', "unique": "prints"})
-    prints = []
+    url: str | None = "https://api.scryfall.com/cards/search?" + urlencode({"q": f'art:"{key}"', "unique": "prints"})
+    prints: list[list[str]] = []
     try:
         while url:
             try:
@@ -233,7 +241,7 @@ def art_search(word, *, refresh=False):
     return cache[key]["date"], {(st, num) for _, st, num in prints}
 
 
-def scryfall_fuzzy_name(card_name):
+def scryfall_fuzzy_name(card_name: str) -> str | None:
     """Dernier recours : demande à l'API Scryfall (1 requête, uniquement pour
     les cartes introuvables) quel est le nom officiel le plus proche."""
     try:
@@ -252,7 +260,7 @@ COMP_RULES_FILE = CACHE_FILE.with_name("MagicCompRules.txt")
 COMP_RULES_META = COMP_RULES_FILE.with_name(COMP_RULES_FILE.name + ".meta.json")
 
 
-def download_comp_rules():
+def download_comp_rules() -> str | None:
     """Texte des Comprehensive Rules (fichier TXT de Wizards), en cache dans scryfall_data/.
     Retéléchargé quand la page des règles publie un nouveau fichier (le nom porte la date).
     Sans réseau : le cache, avec un avertissement ; sans cache non plus : None."""
@@ -283,7 +291,7 @@ def download_comp_rules():
     return COMP_RULES_FILE.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
 
 
-def download_rulings(*, force=False):
+def download_rulings(*, force: bool = False) -> Rulings | None:
     """Télécharge le bulk « rulings » de Scryfall (UN seul fichier pour toutes les cartes)
     et le met en cache. Retélécharge seulement si Scryfall a une version plus récente.
     Renvoie {oracle_id: [{"date", "text"}]} ou None en cas d'échec."""
@@ -334,7 +342,7 @@ def download_rulings(*, force=False):
             )
             return None
     try:
-        out = {}
+        out: Rulings = {}
         txt = RULINGS_FILE.read_text(encoding="utf-8").strip()
         # fichier JSON classique ([...]) ou JSON Lines (un objet par ligne)
         rows = (
@@ -362,37 +370,38 @@ def download_rulings(*, force=False):
 # ---------------------------------------------------------------------------
 
 
-def lire_historique(path):
+def lire_historique(chemin: str | Path) -> list[dict[str, Any]]:
     """Lancements historisés d'un fichier .historique.jsonl (un objet JSON par ligne), lus par la chaîne et le vault.
     Fichier absent : historique vide. Ligne illisible : arrêt avec fichier et numéro, sinon on reprendrait sans
     bruit des options plus anciennes."""
-    path = Path(path)
+    path = Path(chemin)
     if not path.exists():
         return []
     try:
         lignes = path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError) as e:
         sys.exit(f"Historique illisible : {path} ({e}).")
-    out = []
+    out: list[dict[str, Any]] = []
     for n, ln in enumerate(lignes, 1):
         if not ln.strip():
             continue
+        why: object
         try:
-            e = json.loads(ln)
+            entree = json.loads(ln)
         except ValueError as err:
-            e, why = None, err
+            entree, why = None, err
         else:
             why = "objet attendu"
-        if not isinstance(e, dict):
+        if not isinstance(entree, dict):
             sys.exit(f"{path}, ligne {n} illisible ({why}) : corrige ou supprime cette ligne, puis relance.")
-        out.append(e)
+        out.append(entree)
     return out
 
 
-def ecrire_texte(path, text):
+def ecrire_texte(chemin: str | Path, text: str) -> None:
     """Écrit text (UTF-8) dans path sans jamais laisser un fichier vide ou coupé (Ctrl+C, plantage, disque plein) :
     fichier temporaire dans le même dossier, écrit jusqu'au disque, puis os.replace, qui remplace d'un coup."""
-    path = Path(path)
+    path = Path(chemin)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.part")
     try:
@@ -406,16 +415,16 @@ def ecrire_texte(path, text):
         raise
 
 
-def _bulk_fingerprint():
+def _bulk_fingerprint() -> tuple[int, int]:
     st = CACHE_FILE.stat()
     return (st.st_mtime_ns, st.st_size)
 
 
-def _index_path(name):
+def _index_path(name: str) -> Path:
     return CACHE_FILE.with_name(f"{CACHE_FILE.name}.{name}.idx")
 
 
-def load_index(name, signature, *, lecture_seule=False):
+def load_index(name: str, signature: str, *, lecture_seule: bool = False) -> object:
     """Renvoie l'index mis en cache, ou None s'il est absent / périmé (bulk modifié, ou code/réglages différents).
     Illisible (fichier coupé, abîmé) : message puis None, l'appelant le reconstruit ; en lecture seule, RuntimeError
     (un test sur l'index réel doit échouer, pas être ignoré comme si l'index manquait)."""
@@ -436,7 +445,7 @@ def load_index(name, signature, *, lecture_seule=False):
         return None
 
 
-def save_index(name, signature, data):
+def save_index(name: str, signature: str, data: object) -> None:
     path = _index_path(name)
     tmp = path.with_suffix(path.suffix + ".part")
     try:
@@ -449,7 +458,7 @@ def save_index(name, signature, data):
         vm.dire("warn", f"(cache d'index non écrit : {e})")
 
 
-def bulk_cards(path=None):
+def bulk_cards(path: Path | None = None) -> Iterator[sb.Carte]:
     """Impressions du bulk (dict Scryfall), une par ligne du fichier JSONL gzippé (ou d'un tableau JSON écrit
     une impression par ligne) ; les lignes illisibles sont sautées."""
     with gzip.open(path or CACHE_FILE, "rt", encoding="utf-8") as f:
@@ -468,7 +477,7 @@ def bulk_cards(path=None):
 # ---------------------------------------------------------------------------
 
 
-def _shared_raw():
+def _shared_raw() -> Index:
     vm.dire("info", f"Indexation de {CACHE_FILE} (une seule fois pour tous les scripts, 10-30 s)...")
     t0 = time.time()
     oracle, alias = sb.build_shared(bulk_cards())
@@ -480,11 +489,12 @@ def _shared_raw():
     return oracle, alias
 
 
-def load_custom_cards(folder=None):
+def load_custom_cards(dossier: str | Path | None = None) -> tuple[dict[str, sb.Carte], list[str]]:
     """({clé: info}, [erreurs]) des cartes maison : tous les .txt du dossier (hors _*.txt), relus à chaque
     lancement (l'index Scryfall n'a pas à être reconstruit quand on les modifie)."""
-    cards, errors = {}, []
-    folder = Path(folder or ROOT / CUSTOM_DIRNAME)
+    cards: dict[str, sb.Carte] = {}
+    errors: list[str] = []
+    folder = Path(dossier or ROOT / CUSTOM_DIRNAME)
     if not folder.is_dir():
         return cards, errors
     for p in sorted(folder.glob("*.txt")):
@@ -498,7 +508,7 @@ def load_custom_cards(folder=None):
     return cards, errors
 
 
-def shared_signature():
+def shared_signature() -> str:
     """Signature de l'index partagé : le code qui le construit (un changement de ce code le rend périmé)."""
     return sb.make_signature(sb.build_shared, sb.front_type, sb.SKIP_LAYOUTS)
 
@@ -506,10 +516,10 @@ def shared_signature():
 # index déjà chargé dans ce processus : une chaîne le demandait 5 fois (0,4 s chaque), une relance 5 fois par deck
 # shortcut: copie superficielle, une entrée de carte modifiée en place toucherait le cache ; passer à une copie
 # profonde si un appelant le fait un jour
-_INDEX = {}
+_INDEX: dict[tuple[object, ...], Index] = {}
 
 
-def _index_key(sig):
+def _index_key(sig: str) -> tuple[object, ...]:
     """Tout ce dont dépend l'index rendu : bulk, code, complément MTGJSON et fichiers de custom/."""
     custom = ROOT / CUSTOM_DIRNAME
     return (
@@ -521,7 +531,11 @@ def _index_key(sig):
     )
 
 
-def get_shared_index(*, force=False, lecture_seule=False):
+@overload
+def get_shared_index(*, force: bool = False, lecture_seule: Literal[False] = False) -> Index: ...
+@overload
+def get_shared_index(*, force: bool = False, lecture_seule: bool) -> Index | None: ...
+def get_shared_index(*, force: bool = False, lecture_seule: bool = False) -> Index | None:
     """Renvoie (oracle, alias) + complément MTGJSON + cartes personnalisées. Reconstruit seulement si le bulk a
     changé (ou si force=True). Télécharge le bulk s'il est absent.
     lecture_seule : None plutôt que télécharger ou reconstruire (les tests sur l'index réel ne doivent jamais
@@ -538,7 +552,8 @@ def get_shared_index(*, force=False, lecture_seule=False):
     if key in _INDEX and not force:
         oracle, alias = _INDEX[key]
         return dict(oracle), dict(alias)
-    data = None if force else load_index("shared", sig, lecture_seule=lecture_seule)
+    # données écrites par save_index sous la même signature
+    data = None if force else cast("Index | None", load_index("shared", sig, lecture_seule=lecture_seule))
     if data is None and lecture_seule:
         return None
     if data is not None:
@@ -571,12 +586,12 @@ def get_shared_index(*, force=False, lecture_seule=False):
     return dict(oracle), dict(alias)
 
 
-def get_token_index():
+def get_token_index() -> Jetons:
     """(links, prints) des jetons, voir scryfall_bulk.build_tokens. Reconstruit seulement si le bulk a changé."""
     if not CACHE_FILE.exists():
         download_bulk_file()
     sig = sb.make_signature(sb.build_tokens, sb.TOKEN_LAYOUTS)
-    data = load_index("tokens", sig)
+    data = cast("Jetons | None", load_index("tokens", sig))
     if data is None:
         vm.dire("info", "Indexation des jetons (une seule fois par fichier Scryfall)...")
         data = sb.build_tokens(bulk_cards())
@@ -584,12 +599,12 @@ def get_token_index():
     return data
 
 
-def get_print_index():
+def get_print_index() -> dict[tuple[str, str], tuple[Any, ...]]:
     """Index de scryfall_bulk.build_prints. Reconstruit seulement si le bulk a changé."""
     if not CACHE_FILE.exists():
         download_bulk_file()
     sig = sb.make_signature(sb.build_prints, sb.SKIP_LAYOUTS)
-    data = load_index("prints", sig)
+    data = cast("dict[tuple[str, str], tuple[Any, ...]] | None", load_index("prints", sig))
     if data is None:
         vm.dire("info", "Indexation des images (une seule fois par fichier Scryfall)...")
         data = sb.build_prints(bulk_cards())
@@ -607,7 +622,7 @@ COMPLEMENT_FILE = CACHE_FILE.with_name("mtgjson_complement.json")
 DECK_TYPE = "Commander Deck"
 
 
-def _mtgjson_get(path):
+def _mtgjson_get(path: str) -> bytes:
     try:
         with urlopen(Request(MTGJSON_API + path, headers=MTGJSON_HEADERS), timeout=60) as r:
             return r.read()
@@ -615,12 +630,12 @@ def _mtgjson_get(path):
         sys.exit(f"MTGJSON injoignable ({MTGJSON_API + path}) : {e}")
 
 
-def _mtgjson_get_json(path):
+def _mtgjson_get_json(path: str) -> dict[str, Any]:
     raw = _mtgjson_get(path)
     return json.loads(lzma.decompress(raw) if path.endswith(".xz") else raw)
 
 
-def load_complement():
+def load_complement() -> dict[str, Any] | None:
     """Le complément {"version", "cartes"}, ou None s'il n'a jamais été construit."""
     if not COMPLEMENT_FILE.exists():
         return None
@@ -631,7 +646,7 @@ def load_complement():
     return data
 
 
-def ensure_complement(*, refresh=False, force=False):
+def ensure_complement(*, refresh: bool = False, force: bool = False) -> None:
     """Construit le complément s'il est absent ; avec refresh, le reconstruit si MTGJSON a une nouvelle version ;
     avec force, sans condition. AtomicCards (26 Mo compressé) n'est gardé que le temps de la construction."""
     current = load_complement()
@@ -659,12 +674,12 @@ def ensure_complement(*, refresh=False, force=False):
 # ---------------------------------------------------------------------------
 
 
-def diagnostic():
+def diagnostic() -> bool:
     """Vérifie, sans rien télécharger, que tout ce que le projet utilise chez Scryfall répond.
     Renvoie True si tout est OK."""
     ok = True
 
-    def check(label, fn):
+    def check(label: str, fn: Callable[[], str | None]) -> bool:
         nonlocal ok
         t0 = time.time()
         try:
@@ -683,20 +698,20 @@ def diagnostic():
         finally:
             time.sleep(0.1)  # courtoisie envers l'API (limite ~10 req/s)
 
-    def get_json(url):
+    def get_json(url: str) -> dict[str, Any]:
         with urlopen(Request(url, headers=HEADERS), timeout=20) as r:
             return json.loads(r.read().decode("utf-8"))
 
-    def head(url):
+    def head(url: str | None) -> str:
         if not url:
             raise RuntimeError("pas d'URL de téléchargement")
         with urlopen(Request(url, headers=HEADERS, method="HEAD"), timeout=20) as r:
             return f"HTTP {r.status}, {int(r.headers.get('Content-Length') or 0) / 1e6:.0f} Mo"
 
     vm.dire("info", "Diagnostic Scryfall")
-    bulk = {}
+    bulk: dict[str, dict[str, Any]] = {}
 
-    def bulk_list():
+    def bulk_list() -> str:
         for e in get_json(BULK_INFO_URL)["data"]:
             bulk[e["type"]] = e
         miss = [t for t in ("default_cards", "rulings") if t not in bulk]
@@ -707,7 +722,7 @@ def diagnostic():
     if check("Liste des fichiers bulk (api.scryfall.com/bulk-data)", bulk_list):
         for t in ("default_cards", "rulings"):
             uri = bulk[t].get("jsonl_download_uri") or bulk[t].get("download_uri")
-            check(f"Fichier bulk « {t} » (sans le télécharger)", lambda u=uri: head(u))
+            check(f"Fichier bulk « {t} » (sans le télécharger)", functools.partial(head, uri))
         local = _read_meta().get("updated_at")
         if not CACHE_FILE.exists():
             vm.ecrire(vm.couleur("33", "  INFO  ") + "pas de cache local : lance « Données Scryfall »")
@@ -716,16 +731,16 @@ def diagnostic():
                 vm.couleur("33", "  INFO  ") + f"cache local du {local} : une version plus récente existe (--refresh)"
             )
 
-    card = {}
+    card: dict[str, Any] = {}
 
-    def card_format():
+    def card_format() -> str:
         card.update(get_json("https://api.scryfall.com/cards/named?exact=Sol%20Ring"))
         miss = sb.missing_fields(card)
         if miss:
             raise RuntimeError("champs disparus : " + ", ".join(miss))
         return f"{len(sb.REQUIRED_FIELDS)} champs attendus présents"
 
-    def card_rulings():
+    def card_rulings() -> str:
         url = f"https://api.scryfall.com/cards/{card['set']}/{card['collector_number']}/rulings"
         return f"{len(get_json(url)['data'])} ruling(s)"
 
@@ -740,7 +755,7 @@ def diagnostic():
     return ok
 
 
-def scryfall_parser():
+def scryfall_parser() -> argparse.ArgumentParser:
     """Options de l'entrée « scryfall » (leur aide est aussi celle du menu du lanceur)."""
     ap = argparse.ArgumentParser(
         prog="lanceur.py scryfall",
@@ -762,7 +777,7 @@ def scryfall_parser():
     return ap
 
 
-def main(argv):
+def main(argv: list[str] | None) -> None:
     """Entrée « Données Scryfall » du lanceur : téléchargement (--refresh, --force), --info, --diagnostic."""
     a = scryfall_parser().parse_args(argv)
     if a.diagnostic:
