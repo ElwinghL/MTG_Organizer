@@ -2006,7 +2006,21 @@ def simulation_report(args, lands, cur, rocks, identity, groups, commander, dema
     return sim
 
 
-def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozenset(), trim=None, basics=None, *, dire):
+def run(
+    args,
+    entries,
+    deck_name,
+    cards,
+    alias,
+    prefs,
+    keep=None,
+    refuse=frozenset(),
+    trim=None,
+    basics=None,
+    *,
+    dire,
+    workers=None,
+):
     """Analyse + optimisation de la manabase d'une liste (entries : parse_lines) ; rend le rapport (texte et
     JSON) et la liste proposée, que le contrôleur écrit. prefs : choix de cartes (controleurs/config.load_choix).
     dire(niveau, texte) : messages de progression et avertissements, affichés par la vue (vues/messages.py).
@@ -2370,6 +2384,7 @@ def run(args, entries, deck_name, cards, alias, prefs, keep=None, refuse=frozens
             "cmd_src": cmd_src,
         },
         range(args.seed, args.seed + args.restarts),
+        workers,
     )
     contrib = {o["name"]: dict.fromkeys(o["colors"], mo.STATUS_WEIGHT[o["status"]] * o["mult"]) for o in opts}
 

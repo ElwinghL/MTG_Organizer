@@ -11,7 +11,7 @@ from unittest import mock
 
 import aide
 
-from controleurs import config, deck, donnees, relance, vault
+from controleurs import config, deck, donnees, memoire, relance, vault
 
 GO = 1024**3
 
@@ -165,6 +165,14 @@ class Parallelisme(unittest.TestCase):
         self.assertEqual(relance.degre(3, 8, 20 * GO), 3)
         self.assertEqual(relance.degre(8, 8, GO // 2), 1)  # toujours au moins un
         self.assertEqual(relance.degre(8, 8, None), 1)  # mémoire inconnue (hors Linux)
+
+    def test_processus_de_l_optimiseur_bornes_par_la_memoire(self):
+        mo = memoire.PROCESSUS
+        self.assertEqual(memoire.processus(8, GO + 3 * mo, 8), 3)  # 1 Go laissé, un processus par 235 Mo
+        self.assertEqual(memoire.processus(2, 20 * GO, 8), 2)  # processeurs
+        self.assertEqual(memoire.processus(8, 20 * GO, 4), 4)  # essais
+        self.assertEqual(memoire.processus(8, GO // 2, 8), 1)  # toujours au moins un
+        self.assertEqual(memoire.processus(8, None, 8), 8)  # mémoire inconnue : comme avant
 
     def test_memoire_lue_dans_proc_meminfo(self):
         m = relance.memoire_disponible()

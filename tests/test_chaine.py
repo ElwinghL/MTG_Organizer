@@ -15,7 +15,7 @@ import aide
 from aide import carte
 
 from controleurs import deck as chaine
-from controleurs import donnees
+from controleurs import donnees, memoire
 from erreurs import EntreeInvalideError
 
 
@@ -210,9 +210,20 @@ class ErreursDesModeles(unittest.TestCase):
             with (
                 mock.patch.object(donnees, "download_bulk_file"),
                 mock.patch.object(donnees, "get_shared_index", return_value=({}, {})),
-                mock.patch.object(chaine.mb, "run", side_effect=erreur),
+                mock.patch.object(chaine.mb, "run", side_effect=erreur) as self.run,
             ):
                 chaine.manabase([str(deck), "--commander", "Chef"])
+
+    def test_manabase_lance_autant_de_processus_que_la_memoire_permet(self):
+        # 1 Go laissé au PC, 235 Mo par processus de l'optimiseur : 2 processus, pas un par processeur
+        dispo = memoire.GO + 2 * memoire.PROCESSUS + 1
+        with (
+            mock.patch.object(memoire, "memoire_disponible", return_value=dispo),
+            mock.patch.object(chaine.os, "cpu_count", return_value=8),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.manabase(KeyboardInterrupt())
+        self.assertEqual(self.run.call_args.kwargs["workers"], 2)
 
     def test_manabase_refusee_message_en_erreur_et_code_1(self):
         with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit) as e:

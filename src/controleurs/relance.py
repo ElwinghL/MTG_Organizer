@@ -19,6 +19,7 @@ from pathlib import Path
 import fiche
 import vues.messages as vm
 from controleurs import config, deck, donnees, vault
+from controleurs.memoire import GO, memoire_disponible
 
 DOC = """Relance la chaîne complète (manabase -> équilibrage -> impressions -> vault Obsidian) sur TOUS les
 decks de decklist/.
@@ -41,7 +42,6 @@ vault suivent, un deck après l'autre.
   --impressions          impressions seules : chaque liste de decklist/ réharmonisée sur place, puis le vault
 Le presse-papier n'est jamais touché ; l'historique est complété à chaque relance.
 """
-GO = 1024**3
 LANCEUR = Path(__file__).resolve().parents[2] / "lanceur.py"
 
 
@@ -79,18 +79,6 @@ def deck_command(path, full, *, interactif, sans_equilibrage):
         *(["--sans-equilibrage"] if sans_equilibrage else []),
         *(["--interactif"] if interactif else []),
     ]
-
-
-def memoire_disponible():
-    """Mémoire disponible (octets) d'après /proc/meminfo ; None hors Linux."""
-    try:
-        lignes = Path("/proc/meminfo").read_text(encoding="ascii").splitlines()
-    except OSError:
-        return None
-    for ligne in lignes:
-        if ligne.startswith("MemAvailable:"):
-            return int(ligne.split()[1]) * 1024
-    return None
 
 
 def degre(n, cpus, memoire):

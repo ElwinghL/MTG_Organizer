@@ -33,6 +33,7 @@ Options partagées avec la manabase (aussi lues par l'équilibrage) :
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -44,7 +45,7 @@ import styles
 import synergie as syn
 import vues.messages as vm
 import vues.texte as vt
-from controleurs import config, donnees, ecrans, presse_papier, vault
+from controleurs import config, donnees, ecrans, memoire, presse_papier, vault
 from erreurs import EntreeInvalideError
 from ordre import Ordre
 from vues.messages import lien
@@ -337,7 +338,10 @@ def manabase(argv):
     if not args.commander:
         args.commander = commander_from_list(deck_path, cards, alias)
     try:
-        res = mb.run(args, read_entries(deck_path), deck_name, cards, alias, config.load_choix(), dire=vm.dire)
+        workers = memoire.processus(os.cpu_count() or 1, memoire.memoire_disponible(), args.restarts)
+        res = mb.run(
+            args, read_entries(deck_path), deck_name, cards, alias, config.load_choix(), dire=vm.dire, workers=workers
+        )
     except EntreeInvalideError as e:  # commandant introuvable, identité vide : message en rouge, comme avant
         vm.dire("error", str(e))
         sys.exit(1)
