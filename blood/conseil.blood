@@ -41,7 +41,7 @@ pub struct Conseils {
     pub empreinte: str,
     pub terrains: Terrains,
     pub fonctions: Vec<Fonction>, pub retraits: Vec<Proposition>, pub plan: u64, pub themes: Vec<Compte>,
-    pub editions: Vec<Compte>, pub changements: Vec<Habit>, pub gardees: u64,
+    pub editions: Vec<Compte>, pub motif: str, pub changements: Vec<Habit>, pub gardees: u64,
 }
 
 /// Colonne vide après la migration 3 : sans rang, les propositions seraient prises au hasard des noms.
@@ -49,12 +49,20 @@ pub fn rangs_presents() -> bool needs { sql.Db } fails { sql.Error } { sql"SELEC
 
 pub fn impressions_presentes() -> bool needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM impressions".scalar<i64>()? > 0 }
 
-pub fn habiller(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, l: mtg.deck.Liste) -> mtg.habillage.Resultat
+pub fn habiller(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, l: mtg.deck.Liste, options: Vec<str>) -> mtg.habillage.Resultat
     needs { sql.Db } fails { sql.Error } {
     let g = mtg.gout.enregistres()?
     let offre: Vec<Vec<mtg.tirage.Tirage>> = []
-    for x in c.cartes { offre.push(mtg.tirage.de(x.nom)?) }
-    mtg.habillage.habiller(c, d, l, offre, g)
+    let mot = mtg.motif.du_deck(options)
+    let motif = mtg.motif.lire(mot)?
+    for x in c.cartes { offre.push(mtg.motif.reduire(x, mtg.tirage.de(x.nom)?, g, motif)) }
+    let r = mtg.habillage.habiller(c, d, l, offre, g)
+    if mot.is_empty() { return r }
+    let n: u64 = 0
+    for h in r.habits { if motif.contains(mtg.motif.cle(h.edition, h.numero)) { n += 1 } }
+    r.motif = if mtg.motif.cherche(mot)? { "Illustration « $mot » : $n carte(s) sur ${r.habits.len()}." }
+        else { "Illustration « $mot » : pas encore cherchée, lancer « mtg telecharger »." }
+    r
 }
 
 priv fn vignette(nom: str, edition: str, numero: str) -> Vignette needs { sql.Db } fails { sql.Error } {
@@ -105,7 +113,7 @@ pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
     let k = Conseils {
         empreinte: mtg.liste.empreinte(l.lignes),
         terrains: terrains(c, l, t)?, fonctions: [], retraits: propositions(e.retraits)?, plan: e.plan, themes: [],
-        editions: [], changements: [], gardees: 0,
+        editions: [], motif: "", changements: [], gardees: 0,
     }
     for i in 0..mtg.fonction.NOMBRE {
         let s: view mtg.equilibre.Etat = e.etats[i]
@@ -115,7 +123,7 @@ pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
         })
     }
     for (theme, n) in e.themes { if n > 0 || theme != mtg.theme.AU_CHOIX { k.themes.push(Compte { nom: theme.clone(), n }) } }
-    impressions(mut k, c, l, habiller(c, d, l)?)?
+    impressions(mut k, c, l, habiller(c, d, l, r.options)?)?
     k
 }
 
@@ -153,6 +161,7 @@ priv fn actuelle(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, nom: str) -> (st
 }
 
 priv fn impressions(mut k: Conseils, c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, r: mtg.habillage.Resultat) needs { sql.Db } fails { sql.Error } {
+    k.motif = r.motif.clone()
     for (nom, n) in r.editions() { k.editions.push(Compte { nom: nom.clone(), n }) }
     for h in r.habits {
         let (edition, numero) = actuelle(c, l, h.nom)
@@ -184,7 +193,7 @@ pub fn generer(chefs: Vec<mtg.carte.Carte>, voulues: Vec<mtg.carte.Carte>, r: mt
     let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, k, ECHANGES)
     let l = mtg.chaine.echanger(c, x.liste(chefs), t.echanges)
     let (cf, df) = charger(l, r.commandant)?
-    let h = habiller(cf, df, l)?
+    let h = habiller(cf, df, l, r.options)?
     let b = mtg.analyse.analyser(cf, df, taille)
     let e = mtg.equilibre.equilibrer(cf, df, [], p)
     let bilan = "${std.text.join(r.commandant, " ; ")} : ${chefs.len()} commandant(s), ${x.sorts.len()} sorts, ${b.terrains} terrains, valeur de mana moyenne ${mtg.analyse.deux_decimales(b.moyenne())}\n${x.texte()}\n${e.texte()}\nCouleurs à temps (moyenne des sorts, terrains seuls) : ${(t.apres * 100.0).round().to_u64()} %\n"

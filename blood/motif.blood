@@ -1,0 +1,98 @@
+/// Impressions dont l'illustration montre un motif (« cat »), d'après les étiquettes de Scryfall. Elles ne sont dans
+/// aucun fichier en vrac : une recherche par mot, faite par `mtg telecharger` seulement, puis gardée en base.
+namespace mtg.motif
+
+@derive(std.Json)
+struct Trouvee { set: str, collector_number: str }
+@derive(std.Json)
+struct Page { data: Vec<Trouvee>, has_more: bool, next_page: Option<str> }
+
+const RECHERCHE: str = "https://api.scryfall.com/cards/search?"
+pub const OPTION: str = "--illustration"
+
+/// Mot écrit comme dans la base ; vide s'il est refusé. Il entre tel quel dans l'adresse de la recherche.
+pub fn mot(valeur: str) -> str {
+    let m = std.text.lower(valeur.trim())
+    if m.len() > 40 || m.starts_with("-") { return "" }
+    for i in 0..m.len() {
+        let b = m.byte(i)
+        if !((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 32 || b == 45) { return "" }
+    }
+    m
+}
+
+/// Mot des options d'un deck ; vide s'il n'y en a pas.
+pub fn du_deck(options: Vec<str>) -> str {
+    for i in 1..options.len() { if options[i - 1] == OPTION { return options[i].clone() } }
+    ""
+}
+
+@derive(sql.Row)
+struct Mot { mot: str }
+
+/// Cherche les mots choisis dans les decks, sauf ceux cherchés depuis le dernier changement des cartes.
+/// Rend chaque mot cherché et son nombre d'impressions.
+pub fn telecharger() -> Vec<(str, u64)>
+    needs { std.sys.Process, std.sys.Clock, sql.Db } fails { mtg.scryfall.Refus, std.sys.IoError, sql.Error } {
+    let out: Vec<(str, u64)> = []
+    let version = mtg.scryfall.date(mtg.scryfall.CARTES)?
+    for l in sql"SELECT DISTINCT v.option AS mot FROM deck_options o JOIN deck_options v ON v.deck = o.deck AND v.rang = o.rang + 1 WHERE o.option = $OPTION ORDER BY 1".query_as<Mot>()? {
+        if cherche(l.mot)? && mtg.scryfall.date(source(l.mot))? == version { continue }
+        let trouvees = chercher(l.mot)?
+        sql.tx_write(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } {
+            let _ = sql"DELETE FROM motifs WHERE mot = ${l.mot}".exec()?
+            for t in trouvees { let _ = sql"INSERT OR IGNORE INTO motifs VALUES(${l.mot}, ${t.set}, ${t.collector_number})".exec()? }
+            mtg.scryfall.dater(source(l.mot), version)?
+        } })?
+        out.push((l.mot.clone(), trouvees.len()))
+    }
+    out
+}
+
+priv fn source(mot: str) -> str { "art:$mot" }
+
+/// Vrai même si la recherche n'a rien trouvé.
+pub fn cherche(mot: str) -> bool needs { sql.Db } fails { sql.Error } {
+    sql"SELECT count(*) FROM versions WHERE source = ${source(mot)}".scalar<i64>()? > 0
+}
+
+priv fn chercher(mot: str) -> Vec<Trouvee> needs { std.sys.Process, std.sys.Clock } fails { mtg.scryfall.Refus, std.sys.IoError } {
+    let out: Vec<Trouvee> = []
+    let url = "${RECHERCHE}q=art%3A%22${mot.replace(" ", "%20")}%22&unique=prints"
+    loop {
+        let brut = try { mtg.scryfall.curl(url, [])? } catch {
+            // réponse de Scryfall à une recherche sans résultat
+            mtg.scryfall.Refus { raison } => { if raison.contains("error: 404") { return out }; fail mtg.scryfall.Refus { raison: raison.clone() } }
+            _ => ?
+        }
+        let p = std.json.decode<Page>(brut) catch { std.json.Bad { .. } => fail mtg.scryfall.Refus { raison: "Recherche de Scryfall illisible." } }
+        for t in p.data { out.push(Trouvee { set: t.set.clone(), collector_number: t.collector_number.clone() }) }
+        if !p.has_more { return out }
+        url = p.next_page.clone() ?? ""
+        if !url.starts_with(RECHERCHE) { fail mtg.scryfall.Refus { raison: "Adresse inattendue : $url." } }
+        // Scryfall accepte deux recherches par seconde
+        std.sys.Clock.sleep(std.time.millis(600))
+    }
+}
+
+@derive(sql.Row)
+struct Place { edition: str, numero: str }
+
+/// Impressions au motif, clés `edition/numero`.
+pub fn lire(mot: str) -> Map<str, bool> needs { sql.Db } fails { sql.Error } {
+    let out: Map<str, bool> = Map.new()
+    for p in sql"SELECT edition, numero FROM motifs WHERE mot = $mot".query_as<Place>()? { out.insert(cle(p.edition, p.numero), true) }
+    out
+}
+
+pub fn cle(edition: str, numero: str) -> str { "$edition/$numero" }
+
+/// Seulement les impressions au motif, si la carte en a une que les goûts retiennent ; sinon l'offre entière.
+/// Une impression imposée passe avant le motif.
+pub fn reduire(c: mtg.carte.Carte, offre: Vec<mtg.tirage.Tirage>, g: mtg.gout.Gouts, motif: Map<str, bool>) -> Vec<mtg.tirage.Tirage> {
+    if g.imposees.contains(mtg.catalogue.cle(c.nom)) { return offre.clone() }
+    let f = mtg.gout.famille(c)
+    let out: Vec<mtg.tirage.Tirage> = []
+    for t in offre { if motif.contains(cle(t.edition, t.numero)) && g.niveau(t, f).0 == mtg.gout.RETENU { out.push(t.clone()) } }
+    if out.is_empty() { offre.clone() } else { out }
+}

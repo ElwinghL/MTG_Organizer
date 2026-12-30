@@ -3,7 +3,8 @@ namespace mtg.habillage
 
 pub struct Habit { pub nom: str, pub qte: u64, pub edition: str, pub numero: str, pub niveau: u64 }
 
-pub struct Resultat { pub habits: Vec<Habit> }
+/// `motif` : ce que l'option « illustration » a donné, vide sans elle.
+pub struct Resultat { pub habits: Vec<Habit>, pub motif: str }
 
 /// Au-delà des niveaux de `mtg.gout` : carte sans impression utilisable, écrite sans édition.
 pub const RAISONS: [str; 6] = ["", "second choix", "édition bannie", "style écarté", "dernier recours", "aucune impression utilisable"]
@@ -153,7 +154,7 @@ pub fn habiller(
     couvrir(mut ps)
     alleger(mut ps)
     revenir(mut ps)
-    let r = Resultat { habits: [] }
+    let r = Resultat { habits: [], motif: "" }
     for p in ps {
         let (edition, numero) = if p.pris is .Some(i) { (p.choix[i].0.clone(), p.choix[i].1.clone()) } else { ("", "") }
         r.habits.push(Habit { nom: p.nom.clone(), qte: p.qte, edition, numero, niveau: p.niveau })
@@ -185,6 +186,7 @@ pub fn Resultat.bilan(r: Resultat) -> str {
     let noms: Vec<str> = []
     for (e, n) in r.editions() { noms.push("${std.text.upper(e)} $n") }
     let out = "${noms.len()} éditions : ${std.text.join(noms, ", ")}"
+    if !r.motif.is_empty() { out.push("\n${r.motif}") }
     for h in r.habits {
         if h.niveau != mtg.gout.RETENU { out.push("\n  ${h.nom} : ${RAISONS[h.niveau]}") }
     }

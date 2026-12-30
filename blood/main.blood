@@ -252,7 +252,7 @@ fn cartes(bulk: str) -> u8
 }
 
 fn telecharger(base: str) -> u8
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, sql.Db }
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Process, sql.Db }
     fails { mtg.scryfall.Refus, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
     let n = mtg.scryfall.telecharger(base)?
     std.sys.Stdio.write_out(if n.cartes is .Some(b) { "${b.cartes} cartes et ${b.impressions} impressions dans la base\n" }
@@ -261,6 +261,7 @@ fn telecharger(base: str) -> u8
         else { "Rulings déjà à jour (${mtg.scryfall.date(mtg.scryfall.RULINGS)?})\n" })?
     std.sys.Stdio.write_out(if mtg.mtgjson.telecharger(base)? is .Some(n) { "Noms français et saltiness de $n cartes dans la base\n" }
         else { "Noms français déjà à jour\n" })?
+    for (mot, n) in mtg.motif.telecharger()? { std.sys.Stdio.write_out("$n impressions avec « $mot » dans l'illustration\n")? }
     0
 }
 
@@ -689,7 +690,7 @@ fn impressions(liste: str, commandant: Option<str>) -> u8
     fails { std.sys.IoError, sql.Error } {
     let .Some(p) = preparer(liste, commandant)? else { return 1 }
     if !impressions_presentes()? { return 1 }
-    let r = mtg.conseil.habiller(p.c, p.d, p.l)?
+    let r = mtg.conseil.habiller(p.c, p.d, p.l, p.r.options)?
     std.sys.Stdio.write_out(r.liste())?
     std.sys.Stdio.eprintln(r.bilan())
     0

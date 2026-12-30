@@ -97,6 +97,9 @@ CREATE TABLE lignes(deck TEXT NOT NULL REFERENCES decks(nom), rang INTEGER NOT N
 CREATE TABLE journal(seance TEXT NOT NULL, rang INTEGER NOT NULL, date TEXT NOT NULL, deck TEXT NOT NULL, ecran TEXT NOT NULL,
     sens TEXT NOT NULL, carte TEXT NOT NULL, action TEXT NOT NULL, precochee INTEGER NOT NULL, PRIMARY KEY(seance, rang)) WITHOUT ROWID;
 """ },
+        sql.Migration { version: 15, name: "motifs", up: """
+CREATE TABLE motifs(mot TEXT NOT NULL, edition TEXT NOT NULL, numero TEXT NOT NULL, PRIMARY KEY(mot, edition, numero)) WITHOUT ROWID;
+""" },
     ])?
 }
 

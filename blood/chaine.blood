@@ -55,7 +55,7 @@ pub fn passer(sortie: str, max: u64) -> Passage
         let t = mtg.terrains.optimiser(p.c, p.d, tous, mtg.choix.contraintes(nom, p.r.options)?, max)
         let l = echanger(p.c, p.l, t.echanges)
         let (c, d) = mtg.conseil.charger(l, p.r.commandant) catch { mtg.generation.Refus { raison } => fail mtg.conseil.Refus { raison: "$nom : $raison" }, _ => ? }
-        let h = mtg.conseil.habiller(c, d, l)?
+        let h = mtg.conseil.habiller(c, d, l, p.r.options)?
         let taille: u64 = 0
         for x in d.cartes { taille += x.qte }
         let e = mtg.equilibre.equilibrer(c, d, sorts, mtg.choix.preferences(nom, p.r)?)

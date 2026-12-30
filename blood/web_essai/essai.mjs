@@ -188,7 +188,7 @@ async function essayer(adresse, p) {
   await clic(".reglages .etiquette button[aria-label*=Moxfield]");
   await voir("lien Moxfield retiré", `document.querySelector(".moxfield").hidden && ${absent(".reglages .etiquette", "Moxfield")}`);
 
-  for (const o of ["bracket 9", "sans-fonction pioche"]) {
+  for (const o of ["bracket 9", "sans-fonction pioche", "illustration black cat"]) {
     await ecrire(".option [name=option]", o);
     await clic(".option button");
     await voir(`option « ${o} »`, o === "bracket 9" ? `etat.textContent.includes("Option refusée")` : present(".reglages .etiquette", o));

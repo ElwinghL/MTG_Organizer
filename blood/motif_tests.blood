@@ -1,0 +1,80 @@
+namespace mtg.motif
+
+/// Faux curl, sans réseau : « cat » a deux pages, « rien » aucune, « panne » échoue. Chaque appel est compté.
+layer FauxCurl: std.sys.Process needs { std.sys.Fs } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        let url = cmd.args[cmd.args.len() - 1].clone()
+        let n = try { std.sys.Fs.read_text("/appels")? } catch { std.Malformed { .. } => fail std.sys.io(std.sys.IoKind.Invalid, "/appels"), _ => ? }
+        std.sys.Fs.write_atomic("/appels", "$n.")?
+        let (code, stdout, stderr) = if url == "${RECHERCHE}q=art%3A%22black%20cat%22&unique=prints" {
+            (0u8, r#"{"has_more":true,"next_page":"https://api.scryfall.com/cards/search?page=2","data":[{"set":"aaa","collector_number":"1","name":"x"}]}"#, "")
+        } else if url == "${RECHERCHE}page=2" {
+            (0u8, r#"{"has_more":false,"data":[{"set":"bbb","collector_number":"2★"}]}"#, "")
+        } else if url.contains("rien") { (22u8, "", "curl: (22) The requested URL returned error: 404") }
+        else { (6u8, "", "curl: (6) Could not resolve host: api.scryfall.com") }
+        std.sys.Output { status: std.sys.Exit.Code { code }, stdout, stderr }
+    }
+    fn self_path() -> str fails { std.sys.IoError } { fail std.sys.io(std.sys.IoKind.NotFound, "") }
+    fn pid() -> u32 { 1 }
+    fn kill(_pid: u64, _sig: i32) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ESRCH } }
+    fn ignore_sigpipe() {}
+    fn exit(_code: u8) {}
+}
+
+fn choisir(deck: str, m: str) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT OR IGNORE INTO decks VALUES($deck)".exec()?
+    mtg.reglages.ecrire(deck, mtg.reglages.Reglages { commandant: [], buts: [], options: ["--sans-basiques", OPTION, m.clone()] })?
+}
+
+test "un mot cherché une fois par version des cartes" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } { provide { FauxCurl } {
+        mtg.base.migrer()?
+        std.sys.Fs.write_atomic("/appels", "")?
+        mtg.scryfall.dater(mtg.scryfall.CARTES, "v1")?
+        assert telecharger()?.is_empty() && !cherche("rien")?
+        choisir("A", "black cat")?
+        choisir("B", "black cat")?
+        choisir("C", "rien")?
+        assert telecharger()? == [("black cat", 2), ("rien", 0)]
+        assert std.sys.Fs.read_text("/appels")? == "..."
+        assert telecharger()?.is_empty() && cherche("rien")? && std.sys.Fs.read_text("/appels")? == "..."
+        assert lire("black cat")?.contains("bbb/2★") && lire("rien")?.is_empty()
+        mtg.scryfall.dater(mtg.scryfall.CARTES, "v2")?
+        assert telecharger()?.len() == 2 && lire("black cat")?.len() == 2
+        choisir("C", "panne")?
+        assert try { let _ = telecharger()?; false } catch { mtg.scryfall.Refus { raison } => raison.contains("resolve host"), _ => ? }
+        assert !cherche("panne")?
+    } }
+}
+
+test "mots acceptés" {
+    assert mot(" Black Cat ") == "black cat" && mot("t-rex") == "t-rex"
+    for m in ["", "cat\" or t:elf", "chat é", "a&b", "--x"] { assert mot(m) == "" }
+    assert du_deck(["--gate", OPTION, "cat"]) == "cat" && du_deck(["--gate"]) == "" && du_deck([]) == ""
+}
+
+fn tirage(edition: str, numero: str) -> mtg.tirage.Tirage {
+    mtg.tirage.Tirage {
+        edition: edition.clone(), numero: numero.clone(), date: "2025-01-01", bordure: "black", cadre: "2015",
+        effets: "", promos: "", type_edition: "expansion", full_art: false, textless: false, numerique: false, foil_seul: false, scryfall_id: "",
+    }
+}
+
+test "le motif d'abord, sauf goût contraire ou impression imposée" {
+    let c = mtg.carte.Carte {
+        nom: "Sort", alias: [], cout: "", mv: 0.0, types: "Instant", texte: "", identite: "", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+    }
+    let g = mtg.gout.Gouts.new()
+    g.bannis = ["non"]
+    let offre: Vec<mtg.tirage.Tirage> = [tirage("aaa", "1"), tirage("aaa", "2"), tirage("non", "3")]
+    let motif: Map<str, bool> = Map.new()
+    assert reduire(c, offre, g, motif).len() == 3
+    motif.insert("non/3", true)
+    assert reduire(c, offre, g, motif).len() == 3
+    motif.insert("aaa/2", true)
+    let r = reduire(c, offre, g, motif)
+    assert r.len() == 1 && r[0].numero == "2"
+    g.imposees.insert("sort", ("aaa", "1"))
+    assert reduire(c, offre, g, motif).len() == 3
+}

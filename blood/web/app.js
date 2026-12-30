@@ -522,7 +522,7 @@ function vuePropositions(k) {
   );
 
   const changees = k.changements.filter((h) => !pareille(h)).length;
-  a.querySelector(".bilan").textContent = `Impressions à changer : ${changees} ; à garder : ${k.gardees}. Éditions du résultat : ${k.editions.map((e) => `${e.nom.toUpperCase()} ${e.n}`).join(", ")}.`;
+  a.querySelector(".bilan").textContent = `Impressions à changer : ${changees} ; à garder : ${k.gardees}. Éditions du résultat : ${k.editions.map((e) => `${e.nom.toUpperCase()} ${e.n}`).join(", ")}. ${k.motif}`;
   a.querySelector(".impressions .echanges").append(...k.changements.map(impression));
   appliquer(k, a);
   return a;
