@@ -553,7 +553,9 @@ def get_shared_index(*, force=False, lecture_seule=False):
             "Complément MTGJSON absent : saltiness et decks officiels non affichés (--refresh pour le construire).",
         )
     else:
-        mtgjson.merge(data[0], complement)
+        if complement.get("format") != mtgjson.FORMAT:
+            vm.dire("warn", "Complément MTGJSON ancien : noms français absents (--refresh pour le reconstruire).")
+        mtgjson.merge(data[0], complement, data[1])
     cards, errors = load_custom_cards()
     for e in errors:
         vm.dire("warn", f"  Carte personnalisée ignorée : {e}")
@@ -636,7 +638,7 @@ def ensure_complement(*, refresh=False, force=False):
     if current is not None and not refresh and not force:
         return
     version = _mtgjson_get_json("Meta.json")["data"]["version"]
-    if current is not None and current["version"] == version and not force:
+    if current is not None and current["version"] == version and current.get("format") == mtgjson.FORMAT and not force:
         vm.dire("success", f"MTGJSON déjà à jour ({version}).")
         return
     vm.dire("info", f"MTGJSON {version} : téléchargement d'AtomicCards et des decks Commander officiels...")
@@ -647,7 +649,7 @@ def ensure_complement(*, refresh=False, force=False):
     cartes = mtgjson.build_complement(atomic, decks)
     tmp = COMPLEMENT_FILE.with_suffix(".json.part")
     with tmp.open("w", encoding="utf-8") as f:
-        json.dump({"version": version, "cartes": cartes}, f, ensure_ascii=False)
+        json.dump({"version": version, "format": mtgjson.FORMAT, "cartes": cartes}, f, ensure_ascii=False)
     tmp.replace(COMPLEMENT_FILE)
     vm.dire("success", f"Complément MTGJSON écrit : {len(cartes)} cartes, {len(decks)} decks officiels.")
 

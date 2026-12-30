@@ -32,6 +32,18 @@ class MotsDuTexte(unittest.TestCase):
             ],
         )
 
+    def test_types_francais_de_l_index(self):
+        # « baleine » : absent de MOTS, appris des lignes de type imprimées (mtgjson.types_fr) ; MOTS l'emporte
+        types_fr = {"baleine": "Whale", "ours": "Wolf", "chien de chasse": "Dog"}
+        self.assertEqual(
+            gen.mots_du_texte("des baleines, des chiens de chasse et des ours", TYPES, MOTS_CLES, types_fr),
+            [
+                {"sorte": "tribal", "nom": "Whale"},
+                {"sorte": "tribal", "nom": "Dog"},
+                {"sorte": "tribal", "nom": "Bear"},
+            ],
+        )
+
     def test_blink_et_etb(self):
         # le style etb (doubleurs d'effets d'entrée) n'absorbe pas « blink » : le joueur qui le nomme garde ce style
         self.assertEqual(buts("blink"), [{"sorte": "style", "nom": "blink"}])

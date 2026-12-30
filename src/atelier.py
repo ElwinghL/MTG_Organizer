@@ -5,6 +5,7 @@ les touches."""
 import argparse
 import re
 import shlex
+import unicodedata
 
 import equilibrage as eq
 import fiche as fi
@@ -82,13 +83,24 @@ def completions_but(texte, ctypes, keywords):
     return hits[:60]
 
 
+def _sans_accents(t):
+    return "".join(ch for ch in unicodedata.normalize("NFKD", t.lower()) if not unicodedata.combining(ch))
+
+
+def _en_francais(words, n, c):
+    """True si les mots tapés désignent la carte par son nom français (c["nom_fr"]) et pas par son nom anglais."""
+    fr = _sans_accents(c.get("nom_fr", ""))
+    return bool(fr) and not all(w in _sans_accents(n) for w in words) and all(w in fr for w in words)
+
+
 def commander_completions(text, cards):
     """[(texte inséré, texte affiché)] après --commander « text » ; cards : {nom : carte} des commandants possibles.
     Un Background n'est proposé qu'en second ; « A ; » seulement après un A qui permet un second commandant, puis
-    les seuls seconds permis avec A (décision de l'utilisateur)."""
+    les seuls seconds permis avec A (décision de l'utilisateur). Les mots tapés (sans accents) cherchent aussi le nom
+    français ; le texte inséré reste le nom anglais, celui de l'index, des fiches et de config/decks.json."""
     first, sep, rest = text.partition(";")
     key = rest if sep else text
-    words = key.lower().split()
+    words = _sans_accents(key).split()
     if sep:
         a = cards.get(first.strip())
         if a is None or not rs.allows_second(a):
@@ -96,17 +108,26 @@ def commander_completions(text, cards):
         hits = [
             n
             for n, c in cards.items()
-            if n != first.strip() and all(w in n.lower() for w in words) and rs.pair_problem(a, c) is None
+            if n != first.strip()
+            and (all(w in _sans_accents(n) for w in words) or _en_francais(words, n, c))
+            and rs.pair_problem(a, c) is None
         ]
     else:
-        hits = [n for n, c in cards.items() if "Background" not in c["type"] and all(w in n.lower() for w in words)]
-    hits.sort(key=lambda n: (not n.lower().startswith(key.strip().lower()), n))
+        hits = [
+            n
+            for n, c in cards.items()
+            if "Background" not in c["type"]
+            and (all(w in _sans_accents(n) for w in words) or _en_francais(words, n, c))
+        ]
+    debut = _sans_accents(key.strip())
+    hits.sort(key=lambda n: (not _sans_accents(n).startswith(debut), n))
     out = []
     for n in hits[:60]:
+        vu = f"{n} ({cards[n]['nom_fr']})" if _en_francais(words, n, cards[n]) else n
         if sep:
-            out.append((f'"{first.strip()} ; {n}"', n))
+            out.append((f'"{first.strip()} ; {n}"', vu))
         else:
-            out.append((f'"{n}"', n))
+            out.append((f'"{n}"', vu))
             if rs.allows_second(cards[n]):
                 out.append((f'"{n} ; ', f"{n} ; (second commandant)"))
     return out

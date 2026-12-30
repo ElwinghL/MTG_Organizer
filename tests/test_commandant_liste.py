@@ -116,6 +116,16 @@ class AutocompletionDuLanceur(unittest.TestCase):
         self.assertEqual([s for _, s in cc("Chef ; ")], ["Passé"])
         self.assertEqual(cc("Winota, Joiner of Forces ; "), [])
 
+    def test_nom_francais_insere_en_anglais(self):
+        cards = {**self.cards, "Winota, Joiner of Forces": {**WINOTA, "nom_fr": "Winota, rassembleuse des forces"}}
+        cc = lambda t: self.la.commander_completions(t, cards)
+        vu = "Winota, Joiner of Forces (Winota, rassembleuse des forces)"
+        self.assertEqual(cc("rassembleuse"), [('"Winota, Joiner of Forces"', vu)])
+        self.assertEqual(cc("rassembleûse"), cc("rassembleuse"))  # sans accents
+        self.assertEqual(
+            cc("Winota"), [('"Winota, Joiner of Forces"', "Winota, Joiner of Forces")]
+        )  # anglais : tel quel
+
 
 if __name__ == "__main__":
     unittest.main()

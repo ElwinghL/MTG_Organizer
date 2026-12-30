@@ -205,9 +205,10 @@ def _cle(texte):
     return tuple(w[:-1] if len(w) >= 5 and w[-1] in "sx" else w for w in _MOT_RE.findall(t))
 
 
-def _table(ctypes, keywords):
-    """{mots : but} : les noms anglais de l'index d'abord, MOTS ensuite (il l'emporte sur un même mot)."""
-    t = {}
+def _table(ctypes, keywords, types_fr=None):
+    """{mots : but} : les types français de l'index d'abord, puis ses noms anglais, MOTS ensuite (il l'emporte sur
+    un même mot)."""
+    t = {_cle(fr): _tribal(en) for fr, en in (types_fr or {}).items()}
     for k in keywords:
         t[_cle(k)] = _mot_cle(k)
     for c in ctypes:
@@ -220,11 +221,12 @@ def _table(ctypes, keywords):
     return {k: b for k, b in t.items() if k and b is not None}
 
 
-def mots_du_texte(texte, ctypes, keywords):
+def mots_du_texte(texte, ctypes, keywords, types_fr=None):
     """Buts proposés pour la mécanique décrite (dans l'ordre du texte, sans doublon) : expressions les plus longues
     d'abord ; un mot inconnu est ignoré, le joueur ajoute ce qui manque. ctypes : types de créature de l'index ;
-    keywords : mots-clés officiels (champ « kw » de l'oracle)."""
-    table = _table(ctypes, keywords)
+    keywords : mots-clés officiels (champ « kw » de l'oracle) ; types_fr : {type français : anglais}
+    (mtgjson.types_fr)."""
+    table = _table(ctypes, keywords, types_fr)
     long_max = max(map(len, table))
     mots, i, out = _cle(texte), 0, []
     while i < len(mots):

@@ -11,6 +11,7 @@ import equilibrage as eq
 import fiche as fi
 import generation as gen
 import manabase as mb
+import mtgjson as mj
 import regles_speciales as rs
 import vault_obsidian as vo
 import vues.messages as vm
@@ -145,7 +146,7 @@ def generer(nom, f, texte, essentielles, oracle, alias, find, aides):
     """(fiche, cartes) d'un deck généré (generation.py) : buts tirés de texte, cartes essentielles (« A ; B »),
     cœur par synergie et complément des sorts ; rien n'est écrit (le joueur valide d'abord). ValueError (raison)
     pour une carte essentielle refusée. aides : controleurs.atelier.aides (types de créature, mots-clés)."""
-    f = {**f, "buts": gen.mots_du_texte(texte, aides["types"], aides["mots"])}
+    f = {**f, "buts": gen.mots_du_texte(texte, aides["types"], aides["mots"], mj.types_fr(oracle))}
     cmds = [find(n) for n in f["commandant"]]
     noms = [n.strip().strip("\"'") for n in essentielles.split(";") if n.strip().strip("\"'")]
     cartes = gen.cartes_essentielles(noms, find, rs.identity(cmds) & set("WUBRG"))
