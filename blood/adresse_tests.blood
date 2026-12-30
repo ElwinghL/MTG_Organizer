@@ -1,0 +1,100 @@
+namespace mtg.adresse
+
+fn a(deck: str, identite: str, sorte: str, url: str) -> Adresse {
+    Adresse { deck: deck.clone(), identite: identite.clone(), sorte: sorte.clone(), url: url.clone() }
+}
+
+fn urls(xs: Vec<Adresse>) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in xs { out.push(x.url.clone()) }
+    out
+}
+
+test "titres des sortes, nom brut pour une sorte inconnue" {
+    assert titre("dos") == "Dos de carte"
+    assert titre("moxfield") == "Moxfield"
+    assert titre("autre") == "autre"
+}
+
+test "identité : ordre WUBRG, sans casse ni doublon, C pour incolore" {
+    assert identite("gw") == "WG"
+    assert identite(" rUg ") == "URG"
+    assert identite("GGW") == "WG"
+    assert identite("") == "C"
+    assert identite(" c ") == "C"
+    assert identite("WX") == ""
+    assert identite("WC") == ""
+}
+
+test "identité avec une lettre accentuée : refusée, sans arrêt du programme" {
+    assert identite("É") == ""
+    assert identite("WÉ") == ""
+}
+
+test "adresses refusées avec leur raison" {
+    assert defaut(a("D", "", "poster", "https://x.fr/a")).contains("Sorte d'adresse inconnue")
+    assert defaut(a("D", "WG", "dos", "https://x.fr/a")).contains("deck, ou une identité")
+    assert defaut(a("", "", "dos", "https://x.fr/a")).contains("deck, ou une identité")
+    assert defaut(a("", "GW", "dos", "https://x.fr/a")).contains("Identité de couleurs inconnue")
+    assert defaut(a("", "WG", "moxfield", "https://moxfield.com/decks/abc")).contains("un seul deck")
+}
+
+test "lien Moxfield : celui d'un deck, identifiant simple" {
+    assert defaut(a("D", "", "moxfield", "https://moxfield.com/decks/aB3-x_9")) == ""
+    assert defaut(a("D", "", "moxfield", "https://moxfield.com/decks/")) != ""
+    assert defaut(a("D", "", "moxfield", "https://moxfield.com/decks/abc/primer")) != ""
+    assert defaut(a("D", "", "moxfield", "https://moxfield.com/decks/abc?x=1")) != ""
+    assert defaut(a("D", "", "moxfield", "http://moxfield.com/decks/abc")) != ""
+    assert defaut(a("D", "", "moxfield", "https://www.moxfield.com/decks/abc")) != ""
+    assert defaut(a("D", "", "moxfield", "https://moxfield.com/decks/é")) != ""
+}
+
+test "autres adresses : https, sans espace, accent ni caractère qui fermerait un lien" {
+    assert defaut(a("D", "", "dos", "https://i.imgur.com/dos.png")) == ""
+    assert defaut(a("", "C", "playmat", "https://x.fr/tapis.jpg?taille=2")) == ""
+    assert defaut(a("D", "", "dos", "https://")) != ""
+    assert defaut(a("D", "", "dos", "http://x.fr/a")) != ""
+    assert defaut(a("D", "", "dos", "https://x.fr/a b")) != ""
+    assert defaut(a("D", "", "dos", "https://x.fr/é")) != ""
+    for s in ["(", ")", "[", "]", "<", ">", "|", "`", "\"", "\\"] { assert defaut(a("D", "", "dos", "https://x.fr/a${s}b")) != "" }
+    let long = "https://x.fr/"
+    while long.len() < 500 { long.push("a") }
+    assert defaut(a("D", "", "dos", long)) == ""
+    long.push("a")
+    assert defaut(a("D", "", "dos", long)) != ""
+}
+
+test "écrire remplace la même cible et sorte, retirer dit s'il y en avait" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let _ = sql"INSERT INTO decks VALUES('D')".exec()?
+        ecrire(a("D", "", "dos", "https://x.fr/1"))?
+        ecrire(a("D", "", "dos", "https://x.fr/2"))?
+        assert urls(du_deck("D", .None)?) == ["https://x.fr/2"]
+        assert retirer(a("D", "", "dos", ""))?
+        assert !retirer(a("D", "", "dos", ""))?
+        assert du_deck("D", .None)?.is_empty()
+    }
+}
+
+test "adresses d'un deck : la sienne passe avant celle de son identité, dans l'ordre des sortes" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let _ = sql"INSERT INTO decks VALUES('D'), ('E')".exec()?
+        remplacer([
+            a("", "WG", "playmat", "https://x.fr/tapis-wg"),
+            a("", "WG", "dos", "https://x.fr/dos-wg"),
+            a("D", "", "dos", "https://x.fr/dos-d"),
+            a("D", "", "moxfield", "https://moxfield.com/decks/d"),
+            a("", "C", "dos", "https://x.fr/dos-c"),
+            a("E", "", "playmat", "https://x.fr/tapis-e"),
+        ])?
+        assert urls(du_deck("D", .Some("gw"))?) == ["https://moxfield.com/decks/d", "https://x.fr/dos-d", "https://x.fr/tapis-wg"]
+        // commandants inconnus : seulement les adresses du deck
+        assert urls(du_deck("D", .None)?) == ["https://moxfield.com/decks/d", "https://x.fr/dos-d"]
+        assert urls(du_deck("Nouveau", .Some(""))?) == ["https://x.fr/dos-c"]
+        assert urls(des_identites()?) == ["https://x.fr/dos-c", "https://x.fr/dos-wg", "https://x.fr/tapis-wg"]
+        remplacer([])?
+        assert des_identites()?.is_empty()
+    }
+}

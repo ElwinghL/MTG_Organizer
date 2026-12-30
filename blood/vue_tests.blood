@@ -1,0 +1,91 @@
+namespace mtg.vue
+
+fn regler(nom: str, chefs: Vec<str>, buts: Vec<mtg.reglages.But>, options: Vec<str>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO decks VALUES($nom)".exec()?
+    mtg.reglages.ecrire(nom, mtg.reglages.Reglages { commandant: chefs.clone(), buts: buts.clone(), options: options.clone() })?
+}
+
+fn ligne(qte: u64, nom: str, edition: str, numero: str) -> mtg.deck.Ligne {
+    mtg.deck.Ligne { qte, nom: nom.clone(), edition: edition.clone(), numero: numero.clone() }
+}
+
+test "deck inconnu : refusé avec les decks de la base" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        regler("Chats", [], [], [])?
+        let raison = try { let _ = deck("Chiens")?; "" } catch { mtg.saisie.Refus { raison } => raison.clone(), _ => ? }
+        assert raison.contains("Chiens") && raison.contains("Chats")
+    }
+}
+
+test "deck sans rien d'autre que son nom : pas de section vide" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        regler("Vide", [], [], [])?
+        let v = deck("Vide")?
+        assert v == "Vide\n  Commandant : \n\nListe : aucune dans la base\n"
+    }
+}
+
+test "deck complet : réglages, choix, liste, adresses, commentaires et présentation" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        regler("Éowyn", ["Éowyn, Fearless Knight", "Faramir"], [mtg.reglages.But { sorte: "tribal", nom: "Human" }], ["--gate", "--bilands-engages"])?
+        let _ = sql"INSERT INTO planchers VALUES('Éowyn', 'plains', 5)".exec()?
+        let _ = sql"INSERT INTO choix VALUES('Éowyn', 'coeur', 'sol ring'), ('Éowyn', 'terrain_banni', 'ancient tomb'), ('', 'coeur', 'partout')".exec()?
+        mtg.liste.ecrire("Éowyn", [ligne(1, "Fire // Ice", "apc", "128"), ligne(10, "Plains", "", "")])?
+        let _ = sql"INSERT INTO adresses VALUES('Éowyn', '', 'moxfield', 'https://moxfield.com/decks/e')".exec()?
+        let _ = sql"INSERT INTO commentaires VALUES('Éowyn', 'Sol Ring', 1, 'second'), ('Éowyn', 'Sol Ring', 0, 'premier')".exec()?
+        let _ = sql"INSERT INTO presentations VALUES('Éowyn', 'Une dame du Rohan.')".exec()?
+        let v = deck("Éowyn")?
+        assert v.starts_with("Éowyn\n  Commandant : Éowyn, Fearless Knight ; Faramir\n  But : tribal Human\n  Options : gate bilands-engages\n")
+        assert v.contains("\nMinimum par terrain de base\n  plains : 5\n")
+        assert v.contains("\nChoix coeur\n  sol ring\n")
+        assert v.contains("\nChoix terrain-banni\n  ancient tomb\n")
+        // les choix pour tous les decks n'y sont pas
+        assert !v.contains("partout")
+        assert v.contains("\nListe, 11 cartes\n  1 Fire / Ice (APC) 128\n  10 Plains\n")
+        assert v.contains("\nAdresses\n  moxfield : https://moxfield.com/decks/e\n")
+        assert v.contains("\nCommentaires\n  Sol Ring : premier\n  Sol Ring : second\n")
+        assert v.ends_with("\nPrésentation\nUne dame du Rohan.\n")
+    }
+}
+
+test "liste qui n'a que les commandants : dite absente" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        regler("Chef seul", ["Faramir"], [], [])?
+        mtg.liste.ecrire("Chef seul", [ligne(1, "Faramir", "ltr", "1")])?
+        let v = deck("Chef seul")?
+        assert v.contains("\nListe : aucune dans la base\n  1 Faramir (LTR) 1\n")
+    }
+}
+
+test "données communes : decks, choix pour tous, éditions dans l'ordre, impressions, identités, cartes maison" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        assert commun()? == "Données communes à tous les decks\n"
+        regler("B", [], [], [])?
+        regler("A", [], [], [])?
+        let _ = sql"INSERT INTO choix VALUES('', 'suggestion_bannie', 'rhystic study'), ('A', 'coeur', 'du deck')".exec()?
+        let _ = sql"INSERT INTO editions VALUES('favori', 1, 'sos'), ('favori', 0, 'sta'), ('banni', 0, 'lea')".exec()?
+        let _ = sql"INSERT INTO impressions_imposees VALUES('sol ring', 'sld', '1494', ''), ('ours', 'tcmm', '3', 'oracle-ours')".exec()?
+        let _ = sql"INSERT INTO adresses VALUES('', 'WUBRG', 'dos', 'https://x.fr/5'), ('', 'C', 'dos', 'https://x.fr/c'), ('A', '', 'dos', 'https://x.fr/a')".exec()?
+        mtg.base.ajouter_maison(mtg.carte.Carte {
+            nom: "Chat Pelle", alias: [], cout: "", mv: 0.0, types: "Creature — Cat", texte: "", identite: "", produit: "",
+            legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+        })?
+        let v = commun()?
+        assert v.contains("\nDecks\n  A\n  B\n")
+        assert v.contains("\nChoix suggestion-bannie\n  rhystic study\n")
+        assert !v.contains("du deck")
+        assert v.contains("\nÉditions favori\n  sta\n  sos\n")
+        assert v.contains("\nÉditions banni\n  lea\n")
+        assert !v.contains("Éditions deconseille")
+        // les jetons imposés ne sont pas des impressions de cartes
+        assert v.contains("\nImpressions imposées\n  sol ring : sld 1494\n") && !v.contains("tcmm")
+        assert v.contains("\nAdresses par identité de couleurs\n  C dos : https://x.fr/c\n  WUBRG dos : https://x.fr/5\n")
+        assert !v.contains("https://x.fr/a")
+        assert v.ends_with("\nCartes maison\n  Chat Pelle : Creature — Cat\n")
+    }
+}

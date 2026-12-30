@@ -1,0 +1,88 @@
+namespace mtg.ruling
+
+fn fiche(nom: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "", mv: 0.0, types: "Sorcery", texte: "", identite: "", produit: "",
+        legale: true, game_changer: false, rang: .Some(1), prix: .None, mots_cles: [],
+    }
+}
+
+fn r(oracle: str, date: str, texte: str) -> str {
+    "{\"object\":\"ruling\",\"oracle_id\":\"$oracle\",\"source\":\"wotc\",\"published_at\":\"$date\",\"comment\":\"$texte\"}"
+}
+
+fn textes(xs: Vec<Ruling>) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in xs { out.push(x.texte.clone()) }
+    out
+}
+
+test "fichier en vrac : lignes vides sautées, tout remplacé au passage suivant" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        assert !presents()?
+        assert remplacer(std.compress.gzip.compress(std.text.join([r("a", "2020-01-01", "un"), "", r("b", "2021-01-01", "deux"), ""], "\n")))? == 2
+        assert presents()?
+        assert remplacer(std.compress.gzip.compress(r("c", "2022-01-01", "trois")))? == 1
+        assert remplacer(std.compress.gzip.compress(""))? == 0
+        assert !presents()?
+    }
+}
+
+test "fichier abîmé : refusé" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let pas_gzip: Option<u64> = try remplacer([1u8, 2, 3])
+        assert pas_gzip is .None
+        let pas_json: Option<u64> = try remplacer(std.compress.gzip.compress("{pas du json"))
+        assert pas_json is .None
+    }
+}
+
+test "rulings d'une carte par son nom, du plus ancien au plus récent, accents et guillemets gardés" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [fiche("Fire // Ice"), fiche("Sans ruling")])?
+        let _ = sql"INSERT INTO oracles VALUES(0, 'feu'), (1, 'rien')".exec()?
+        let _ = remplacer(std.compress.gzip.compress(std.text.join([
+            r("feu", "2021-01-01", "récent"),
+            r("feu", "2004-10-04", "ancien \\\"cité\\\""),
+            r("feu", "2021-01-01", "récent, second dans le fichier"),
+            r("autre", "2001-01-01", "pas à elle"),
+        ], "\n")))?
+        let out: Map<str, Vec<Ruling>> = Map.new()
+        ajouter(mut out, mtg.base.charger(["fire / ice", "Sans ruling", "Inconnue"])?)?
+        assert textes(out.lookup("Fire // Ice") ?? []) == ["ancien \"cité\"", "récent", "récent, second dans le fichier"]
+        assert (out.lookup("Fire // Ice") ?? [])[0].date == "2004-10-04"
+        assert out.contains("Sans ruling") && (out.lookup("Sans ruling") ?? [r_vide()]).is_empty()
+        assert !out.contains("Inconnue")
+    }
+}
+
+fn r_vide() -> Ruling { Ruling { date: "x", texte: "x" } }
+
+test "une carte déjà notée n'est pas relue" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [fiche("Ponder")])?
+        let _ = sql"INSERT INTO oracles VALUES(0, 'p')".exec()?
+        let _ = remplacer(std.compress.gzip.compress(r("p", "2020-01-01", "vrai")))?
+        let out: Map<str, Vec<Ruling>> = Map.new()
+        out.insert("Ponder", [Ruling { date: "1999-01-01", texte: "déjà là" }])
+        ajouter(mut out, mtg.base.charger(["Ponder"])?)?
+        assert textes(out.lookup("Ponder") ?? []) == ["déjà là"]
+    }
+}
+
+test "carte maison au nom d'une vraie carte : pas de ruling" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [fiche("Ponder")])?
+        let _ = sql"INSERT INTO oracles VALUES(0, 'p')".exec()?
+        let _ = remplacer(std.compress.gzip.compress(r("p", "2020-01-01", "vrai")))?
+        mtg.base.ajouter_maison(fiche("Ponder"))?
+        let out: Map<str, Vec<Ruling>> = Map.new()
+        ajouter(mut out, mtg.base.charger(["Ponder"])?)?
+        assert (out.lookup("Ponder") ?? [r_vide()]).is_empty()
+    }
+}

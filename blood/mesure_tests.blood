@@ -1,0 +1,76 @@
+namespace mtg.mesure
+
+fn fiche(nom: str, types: str, mv: f64, texte: str, mots_cles: Vec<str>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "", mv, types: types.clone(), texte: texte.clone(), identite: "G", produit: "",
+        legale: true, game_changer: false, rang: .Some(1), prix: .None, mots_cles: mots_cles.clone(),
+    }
+}
+
+fn chiffres(terrains: u64, mv: f64, noms: Vec<str>) -> Chiffres {
+    Chiffres { fonctions: [1, 2, 3, 4], theme: 5, changelins: 6, terrains, mv, noms: noms.clone() }
+}
+
+test "chiffres d'une liste : terrains et commandants à part, par exemplaire" {
+    let c = mtg.catalogue.Catalogue.new([
+        fiche("Forest", "Basic Land — Forest", 0.0, "({T}: Add {G}.)", []),
+        fiche("Sol Ring", "Artifact", 1.0, "{T}: Add {C}{C}.", []),
+        fiche("Divination", "Sorcery", 3.0, "Draw two cards.", []),
+        fiche("Grizzly Bears", "Creature — Bear", 2.0, "", []),
+        fiche("Mirror Entity", "Creature — Shapeshifter", 3.0, "Changeling", ["Changeling"]),
+        fiche("Ayula, Queen Among Bears", "Legendary Creature — Bear", 2.0, "", []),
+        fiche("Dryad Arbor", "Land Creature — Forest Dryad", 0.0, "", []),
+    ])
+    let d = mtg.analyse.Deck {
+        cartes: [
+            mtg.analyse.Place { carte: 0, qte: 30 }, mtg.analyse.Place { carte: 1, qte: 1 }, mtg.analyse.Place { carte: 2, qte: 1 },
+            mtg.analyse.Place { carte: 3, qte: 2 }, mtg.analyse.Place { carte: 4, qte: 1 }, mtg.analyse.Place { carte: 6, qte: 1 },
+        ],
+        commandants: [5],
+    }
+    let r = mtg.reglages.Reglages { commandant: ["Ayula, Queen Among Bears"], buts: [mtg.reglages.But { sorte: "tribal", nom: "Bear" }], options: [] }
+    let x = compter(c, d, r)
+    assert x.terrains == 31
+    // 1 + 3 + 2 × 2 + 3, sur cinq sorts
+    assert x.mv == 11.0 / 5.0
+    assert x.changelins == 1
+    assert x.fonctions[0] == 1 && x.fonctions[1] == 1
+    assert x.theme >= 2
+    assert x.noms.contains("Grizzly Bears") && !x.noms.contains("Forest") && !x.noms.contains("Ayula, Queen Among Bears")
+}
+
+test "liste sans sort : valeur de mana nulle, pas de division par zéro" {
+    let c = mtg.catalogue.Catalogue.new([fiche("Forest", "Basic Land — Forest", 0.0, "", [])])
+    let d = mtg.analyse.Deck { cartes: [mtg.analyse.Place { carte: 0, qte: 99 }], commandants: [] }
+    let x = compter(c, d, mtg.reglages.Reglages { commandant: [], buts: [], options: [] })
+    assert x.terrains == 99 && x.mv == 0.0 && x.theme == 0 && x.noms.is_empty()
+}
+
+test "deux lignes du tableau : la liste, puis le deck généré avec les sorts communs" {
+    let t = lignes("Ayula", chiffres(37, 2.5, ["A", "B", "C"]), chiffres(38, 3.126, ["B", "C", "D"]))
+    assert t == "| Ayula | liste | 37 | 2,50 | 1 | 2 | 3 | 4 | 5 | 6 |  |\n| Ayula | généré | 38 | 3,13 | 1 | 2 | 3 | 4 | 5 | 6 | 2 |\n"
+    // autant de colonnes que de titres
+    let titres = TITRES.split("\n")[0].split("|").len()
+    for l in t.split("\n") { if !l.is_empty() { assert l.split("|").len() == titres } }
+}
+
+fn place(theme: bool, place: u64, rang: u64) -> Place { Place { nom: "x", theme, place, rang } }
+
+test "tableau de la recherche : médiane et cartes montrées, thème puis autres" {
+    let xs: Vec<Place> = [place(true, 1, 10), place(true, 50, 40), place(true, 3, 31), place(false, 7, 7)]
+    let t = lignes_recherche("Ayula", xs)
+    assert t == "| Ayula | du thème | 3 | 3 | 31 | 2 | 1 |\n| Ayula | autres | 1 | 7 | 7 | 1 | 1 |\n"
+    let titres = TITRES_RECHERCHE.split("\n")[0].split("|").len()
+    for l in t.split("\n") { if !l.is_empty() { assert l.split("|").len() == titres } }
+}
+
+test "tableau de la recherche : une sorte sans carte n'a pas de ligne" {
+    assert lignes_recherche("A", [place(false, 2, 2)]) == "| A | autres | 1 | 2 | 2 | 1 | 1 |\n"
+    assert lignes_recherche("A", []) == ""
+}
+
+test "médiane : valeur du milieu, quel que soit l'ordre" {
+    assert mediane([5, 1, 3]) == 3
+    assert mediane([7]) == 7
+    assert montrees([1, 30, 31, 100]) == 2
+}

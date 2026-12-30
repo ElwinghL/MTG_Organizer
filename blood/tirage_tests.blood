@@ -1,0 +1,81 @@
+namespace mtg.tirage
+
+fn imp(edition: str, numero: str, date: str, numerique: bool, id: str) -> Tirage {
+    Tirage {
+        edition: edition.clone(), numero: numero.clone(), date: date.clone(), bordure: "black", cadre: "2015", effets: "", promos: "",
+        type_edition: "expansion", full_art: false, textless: false, numerique, foil_seul: false, scryfall_id: id.clone(),
+    }
+}
+
+fn fiche(nom: str, alias: Vec<str>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: alias.clone(), cout: "", mv: 0.0, types: "Artifact", texte: "", identite: "", produit: "C",
+        legale: true, game_changer: false, rang: .Some(1), prix: .None, mots_cles: [],
+    }
+}
+
+fn editions(ts: Vec<Tirage>) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in ts { out.push("${t.edition} ${t.numero}") }
+    out
+}
+
+test "impressions d'une carte, la plus récente d'abord, numéros dans l'ordre naturel" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [fiche("Sol Ring", []), fiche("Fire // Ice", ["Fire", "Ice"])])?
+        remplacer([
+            (0, imp("lea", "270", "1993-08-05", false, "a")),
+            (0, imp("cmm", "10", "2023-08-04", false, "b")),
+            (0, imp("cmm", "9", "2023-08-04", false, "c")),
+            (0, imp("sld", "1", "2023-08-04", false, "d")),
+            (1, imp("apc", "128", "2001-06-04", false, "e")),
+        ])?
+        assert editions(de("SOL RING")?) == ["cmm 9", "cmm 10", "sld 1", "lea 270"]
+        // par le nom double, une face, ou la barre simple d'une liste
+        assert editions(de("Fire // Ice")?) == ["apc 128"]
+        assert editions(de("Fire / Ice")?) == ["apc 128"]
+        assert editions(de("Ice")?) == ["apc 128"]
+        assert de("Inconnue")?.is_empty()
+    }
+}
+
+test "remplacer ne garde aucune impression d'avant" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [fiche("Sol Ring", [])])?
+        remplacer([(0, imp("lea", "270", "1993-08-05", false, "a"))])?
+        remplacer([(0, imp("cmm", "1", "2023-08-04", false, "b"))])?
+        assert editions(de("Sol Ring")?) == ["cmm 1"]
+        remplacer([])?
+        assert de("Sol Ring")?.is_empty()
+    }
+}
+
+test "image : l'impression demandée, sinon la plus récente sur papier" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [fiche("Sol Ring", []), fiche("Sans impression", [])])?
+        remplacer([
+            (0, imp("lea", "270", "1993-08-05", false, "vieille")),
+            (0, imp("cmm", "1", "2023-08-04", false, "papier")),
+            (0, imp("prm", "5", "2025-01-01", true, "ecran")),
+        ])?
+        assert image("Sol Ring", "lea", "270")? == "vieille"
+        assert image("Sol Ring", "prm", "5")? == "ecran"
+        assert image("Sol Ring", "", "")? == "papier"
+        assert image("Sol Ring", "lea", "999")? == "papier"
+        assert image("Sans impression", "", "")? == ""
+        assert image("Inconnue", "", "")? == ""
+    }
+}
+
+test "image d'une carte maison : rangée dans la base, sous son nom" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.ajouter_maison(fiche("Chat Pelle", []))?
+        assert image("Chat Pelle", "", "")? == ""
+        mtg.maison.ranger_image(mtg.catalogue.cle("Chat Pelle"), [137u8, 80, 78, 71])?
+        assert image("CHAT PELLE", "", "")? == "maison/chat pelle"
+    }
+}
