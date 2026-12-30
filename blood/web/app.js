@@ -520,6 +520,9 @@ function vuePropositions(k) {
   a.querySelector(".chances").textContent = t.echanges.length
     ? `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)} aujourd'hui, ${pourcent(t.apres)} avec ces échanges.`
     : `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)}. Aucun échange utile.`;
+  a.querySelector(".chefs").append(...t.chefs.map((x) => el("li", `${x.nom}, au tour ${x.tour} : ${pourcent(x.avant, 0)} d'avoir ses couleurs${t.echanges.length ? `, ${pourcent(x.apres, 0)} avec ces échanges` : ""} ; ${pourcent(x.terrains, 0)} d'avoir un terrain par tour, sans compter le ramp${x.mana ? ` ; ${x.mana}` : ""}.`)));
+  a.querySelector(".ecartes").hidden = !t.ecartes.length;
+  a.querySelector(".ecartes ul").append(...t.ecartes.map((x) => el("li", `${x.n} ${x.raison} : ${x.noms.join(", ")}`)));
   a.querySelector(".terrains .echanges").append(...t.echanges.map((e) => prendre(echange(e.retire, e.ajoute, effetTerrain(e)), "Échanger", `${e.retire.nom} contre ${e.ajoute.nom}`, (r) => r.echanges.push({ retire: e.retire.nom, ajoute: e.ajoute.nom }))));
   a.querySelector(".nombre").textContent = t.conseilles ? `${t.n} terrains, ${t.conseilles} conseillés pour les sorts de ce deck.` : "Aucun sort : rien ne dit combien de terrains il faut.";
   a.querySelector(".manque").append(...poses("Terrains à ajouter", t.ajouts, "terrains_ajoutes"), ...poses("Terrains à retirer", t.retraits, "terrains_retires"));

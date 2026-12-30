@@ -12,6 +12,12 @@ pub struct Vignette { pub nom: str, pub edition: str, pub numero: str, pub image
 @derive(std.Json)
 pub struct Echange { pub retire: Vignette, pub ajoute: Vignette, pub gain: f64, pub banni: bool, pub plus_rapide: bool, pub type_perdu: bool, pub atout: bool, pub impose: str }
 
+/// Comme `mtg.terrains.Chef` et `mtg.terrains.Ecartes`.
+@derive(std.Json)
+pub struct Chef { pub nom: str, pub tour: u64, pub terrains: f64, pub avant: f64, pub apres: f64, pub mana: str }
+@derive(std.Json)
+pub struct Ecartes { pub raison: str, pub n: u64, pub noms: Vec<str> }
+
 /// Terrain à choisir soi-même, et pourquoi.
 @derive(std.Json)
 pub struct Utile { pub carte: Vignette, pub raison: str }
@@ -24,7 +30,8 @@ pub struct Couleur { pub nom: str, pub avant: u64, pub apres: u64 }
 pub struct Terrains { pub avant: f64, pub apres: f64, pub echanges: Vec<Echange>, pub couleurs: Vec<Couleur>,
     pub n: u64, pub conseilles: u64, pub ajouts: Vec<Vignette>, pub retraits: Vec<Vignette>, pub utiles: Vec<Utile>,
     /// Terrains imposés qui n'ont pas pu être proposés : « nom : raison ».
-    pub sans_place: Vec<str>, pub remarque: str }
+    pub sans_place: Vec<str>, pub remarque: str,
+    pub chefs: Vec<Chef>, pub ecartes: Vec<Ecartes> }
 
 @derive(std.Json)
 pub struct Proposition { pub carte: Vignette, pub fonctions: Vec<str>, pub themes: Vec<str> }
@@ -144,7 +151,9 @@ pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
 }
 
 priv fn terrains(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, t: mtg.terrains.Resultat) -> Terrains needs { sql.Db } fails { sql.Error } {
-    let out = Terrains { avant: t.avant, apres: t.apres, echanges: [], couleurs: [], n: t.terrains, conseilles: t.conseilles, ajouts: [], retraits: [], utiles: [], sans_place: [], remarque: t.remarque.clone() }
+    let out = Terrains { avant: t.avant, apres: t.apres, echanges: [], couleurs: [], n: t.terrains, conseilles: t.conseilles, ajouts: [], retraits: [], utiles: [], sans_place: [], remarque: t.remarque.clone(), chefs: [], ecartes: [] }
+    for x in t.chefs { out.chefs.push(Chef { nom: x.nom.clone(), tour: x.tour, terrains: x.terrains, avant: x.avant, apres: x.apres, mana: x.mana.clone() }) }
+    for x in t.ecartes { out.ecartes.push(Ecartes { raison: x.raison.clone(), n: x.n, noms: x.noms.clone() }) }
     for m in t.sans_place { out.sans_place.push("${m.nom} : ${m.raison}") }
     for u in t.utiles { out.utiles.push(Utile { carte: vignette(u.nom, "", "")?, raison: u.raison.clone() }) }
     for nom in t.ajouts { out.ajouts.push(vignette(nom, "", "")?) }

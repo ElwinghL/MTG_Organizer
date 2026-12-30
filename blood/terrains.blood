@@ -40,7 +40,17 @@ pub struct Echange { pub retire: str, pub ajoute: str, pub gain: f64, pub banni:
     /// Pourquoi le terrain ajouté est imposé ; vide s'il ne l'est pas.
     pub impose: str }
 
+/// `n` terrains écartés pour la même raison ; `noms` : les plus joués.
+pub struct Ecartes { pub raison: str, pub n: u64, pub noms: Vec<str> }
+priv const CITES: u64 = 5
+
+/// Un commandant au tour que dit son coût : chance d'avoir autant de terrains, puis d'avoir ses couleurs, avant et après les
+/// échanges. `mana` : si le sien compte, et sinon pourquoi ; vide s'il n'en
+/// donne pas.
+pub struct Chef { pub nom: str, pub tour: u64, pub terrains: f64, pub avant: f64, pub apres: f64, pub mana: str }
+
 pub struct Resultat {
+    pub chefs: Vec<Chef>,
     pub avant: f64,
     pub apres: f64,
     pub sources_avant: [u64; 5],
@@ -57,6 +67,7 @@ pub struct Resultat {
     pub sans_place: Vec<mtg.impose.Impose>,
     /// Règle appliquée sans avoir été demandée ; vide sinon.
     pub remarque: str,
+    pub ecartes: Vec<Ecartes>,
 }
 
 /// Terrains de plus que le conseil avant d'en proposer au retrait : les decks réels mesurés en jouent jusque-là de plus
@@ -105,15 +116,57 @@ struct Demande { types: [bool; 5], poids: f64 }
 
 struct Sort { poids: f64, tables: Vec<Vec<f64>>, rangs: Vec<u64> }
 
+/// Commandant qui produit du mana : une source de plus pour les sorts lancés après lui, avec la chance qu'il soit en jeu.
+@derive(Copy)
+struct Aide { donne: [bool; 5], tour: u64, chance: f64 }
+
+priv fn tour(c: mtg.carte.Carte) -> u64 { std.num.max(c.mv.to_u64(), 1) }
+
+/// Chance d'avoir au moins un terrain par tour jusqu'à celui du commandant.
+priv fn assez(c: mtg.carte.Carte, taille: u64, terrains: u64) -> f64 { mtg.analyse.au_moins(taille, terrains, std.num.min(7 + tour(c), taille), tour(c)) }
+
+const MANA_AIDE: str = "son mana aide les sorts plus chers que lui"
+const MANA_RESERVE: str = "son mana est réservé à certains sorts, donc pas compté"
+const MANA_UNIQUE: str = "son mana ne sert qu'une fois, donc pas compté"
+
+/// Ce que vaut le mana d'un commandant ; vide s'il n'en donne pas. Un Treasure, un Black Lotus ou un mana reçu à l'arrivée ne
+/// sert qu'une fois : le compter comme une source durable ferait retirer des terrains nécessaires.
+priv fn mana(c: mtg.carte.Carte) -> str {
+    if c.couleurs().is_empty() { return "" }
+    if c.texte.contains("Spend this mana only") { return MANA_RESERVE.clone() }
+    // le mana d'un jeton n'est dit que dans son rappel entre parenthèses
+    for l in mtg.theme.sans_rappels(std.text.lower(c.texte)).lines() {
+        let parts = l.split("add ")
+        if parts.len() > 1 && !l.starts_with("when ") && !parts[0].contains("sacrifice") { return MANA_AIDE.clone() }
+    }
+    MANA_UNIQUE.clone()
+}
+
+/// `sources` : celles du deck tel qu'il est ; la chance du commandant n'est pas refaite à chaque échange essayé.
+priv fn aides(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, sources: [u64; 5], taille: u64, terrains: u64) -> Vec<Aide> {
+    let out: Vec<Aide> = []
+    for i in d.commandants {
+        let x: view mtg.carte.Carte = c.cartes[i]
+        if mana(x) != MANA_AIDE { continue }
+        let couleurs = chance([sort(x, 1.0, taille, terrains, [])], sources)
+        out.push(Aide { donne: donne(x.couleurs()), tour: tour(x), chance: std.num.min(assez(x, taille, terrains), couleurs) })
+    }
+    out
+}
+
 /// Chances de chaque couleur demandée, pour 0 à `max` sources.
-priv fn sort(c: mtg.carte.Carte, poids: f64, taille: u64, max: u64) -> Sort {
+priv fn sort(c: mtg.carte.Carte, poids: f64, taille: u64, max: u64, aides: Vec<Aide>) -> Sort {
     let s = Sort { poids, tables: [], rangs: [] }
     let vues = std.num.min(7 + std.num.max(c.mv.to_u64(), 1), taille)
     for w in 0..5u64 {
         let k = mtg.carte.symboles(c.cout, mtg.analyse.COULEURS[w])
         if k == 0 { continue }
         let t: Vec<f64> = []
-        for n in 0..=max { t.push(mtg.analyse.au_moins(taille, n, vues, k)) }
+        for n in 0..=max {
+            let p = mtg.analyse.au_moins(taille, n, vues, k)
+            for a in aides { if a.donne[w] && a.tour < tour(c) { p = a.chance * mtg.analyse.au_moins(taille, n, vues, k - 1) + (1.0 - a.chance) * p } }
+            t.push(p)
+        }
         s.tables.push(t)
         s.rangs.push(w)
     }
@@ -272,30 +325,65 @@ priv fn a_deja(deck: Vec<Terrain>, cle: str) -> bool {
     false
 }
 
+/// Pourquoi l'optimiseur ne propose pas ce terrain, vide s'il le peut ; puis ce qu'il en lit et les couleurs qui servent.
+priv fn juger(x: mtg.carte.Carte, identite: str, k: Contraintes, tr: [[bool; 5]; 2]) -> (str, mtg.terrain.Profil, [bool; 5]) {
+    let cle = mtg.catalogue.cle(x.nom)
+    let base = est_basique(x)
+    let f = mtg.terrain.lire(x)
+    let d = donne(f.couleurs)
+    limiter(mut d, f.cherche, tr)
+    let utiles: u64 = 0
+    for w in 0..5u64 {
+        if !identite.contains(mtg.analyse.COULEURS[w]) { d[w] = false }
+        if d[w] { utiles += 1 }
+    }
+    let cher = if k.prix_max is .Some(max) { utiles >= 2 && f.entree == .Degage && (x.prix ?? 0.0) >= max } else { false }
+    let raison = if k.bannis.contains(cle) { "bannis par tes choix" }
+        else if k.jamais.contains(cle) { "à ne pas proposer dans ce deck, par tes choix" }
+        else if x.game_changer { "Game Changers" }
+        else if base && k.sans_basiques { "terrains de base, dont ce deck se passe" }
+        else if k.sans_degats && mtg.terrain.fait_mal(x) { "font payer leur mana en points de vie (option sans-degats)" }
+        else if !k.famille.is_empty() && !base && !x.types.contains(k.famille) { "hors de la famille ${k.famille}" }
+        else if !f.fiable { "mana réservé ou incertain, ou terrain perdu après usage" }
+        else if !f.simple { "ont un effet, que le calcul des couleurs ne voit pas" }
+        else if utiles == 0 { "ne donnent aucune couleur à ce deck" }
+        else if cher { "trop chers (option bilands-engages)" }
+        else { "" }
+    (raison, f, d)
+}
+
+/// Terrains que le deck pourrait jouer et qui ne sont ni au deck ni proposés, réunis par raison, la plus fréquente d'abord.
+priv fn ecarter(tous: Vec<mtg.carte.Carte>, identite: str, presents: Vec<str>, r: Resultat, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<Ecartes> {
+    let classes: Vec<(i64, str, str)> = []
+    for x in tous {
+        if !x.legale || !x.est_terrain() || est_basique(x) || !mtg.analyse.permise(x.identite, identite) { continue }
+        if presents.contains(mtg.catalogue.cle(x.nom)) || r.ajouts.contains(x.nom) { continue }
+        let pris = false
+        for e in r.echanges { if e.ajoute == x.nom { pris = true } }
+        if pris { continue }
+        let raison = juger(x, identite, k, tr).0
+        classes.push((x.rang ?? std.i64.MAX, x.nom.clone(), if raison.is_empty() { "moins utiles que les terrains proposés ou gardés" } else { raison.clone() }))
+    }
+    classes.sort_by { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else { a.1.cmp(b.1) } }
+    let out: Vec<Ecartes> = []
+    for (_, nom, raison) in classes {
+        let connue = false
+        for e in mut out { if e.raison == raison { connue = true; e.n += 1; if e.noms.len() < CITES { e.noms.push(nom.clone()) } } }
+        if !connue { out.push(Ecartes { raison: raison.clone(), n: 1, noms: [nom.clone()] }) }
+    }
+    out.sort_by { a, b => if a.n != b.n { b.n.cmp(a.n) } else { a.raison.cmp(b.raison) } }
+    out
+}
+
 /// Terrains proposables, les plus joués d'abord : à couleurs et vitesse égales, le premier gagne.
 priv fn proposables(tous: Vec<mtg.carte.Carte>, identite: str, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<Terrain> {
     let retenus: Vec<(i64, Terrain)> = []
     for x in tous {
-        if !x.legale || !x.est_terrain() || x.game_changer { continue }
-        let hors = !mtg.analyse.permise(x.identite, identite)
+        if !x.legale || !x.est_terrain() || !mtg.analyse.permise(x.identite, identite) { continue }
+        let (refus, f, d) = juger(x, identite, k, tr)
+        if !refus.is_empty() { continue }
         let cle = mtg.catalogue.cle(x.nom)
-        if hors || k.bannis.contains(cle) || k.jamais.contains(cle) { continue }
         let base = est_basique(x)
-        if (base && k.sans_basiques) || (k.sans_degats && mtg.terrain.fait_mal(x)) { continue }
-        if !k.famille.is_empty() && !base && !x.types.contains(k.famille) { continue }
-        let f = mtg.terrain.lire(x)
-        if !f.simple || !f.fiable { continue }
-        let d = donne(f.couleurs)
-        limiter(mut d, f.cherche, tr)
-        let utiles: u64 = 0
-        for w in 0..5u64 {
-            if !identite.contains(mtg.analyse.COULEURS[w]) { d[w] = false }
-            if d[w] { utiles += 1 }
-        }
-        if utiles == 0 { continue }
-        if k.prix_max is .Some(max) {
-            if utiles >= 2 && f.entree == .Degage && (x.prix ?? 0.0) >= max { continue }
-        }
         // jamais classé : après tous les autres
         retenus.push((x.rang ?? std.i64.MAX, Terrain {
             cle, nom: x.nom.clone(), qte: if base { 999 } else { 1 }, donne: d, lent: lenteur(f.entree),
@@ -387,12 +475,13 @@ priv fn essayer(
         for w in 0..5u64 { if t.donne[w] { sources[w] += t.qte } }
     }
     let sorts: Vec<Sort> = []
-    for i in d.commandants { sorts.push(sort(c.cartes[i], POIDS_COMMANDANT, taille, terrains)) }
+    let aides_deck = aides(c, d, sources, taille, terrains)
+    for i in d.commandants { sorts.push(sort(c.cartes[i], POIDS_COMMANDANT, taille, terrains, [])) }
     for p in d.cartes {
-        if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, terrains)) }
+        if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, terrains, aides_deck)) }
     }
     let actuelle = chance(sorts, sources)
-    let r = Resultat { avant: actuelle, apres: actuelle, sources_avant: sources, sources_apres: sources, echanges: [], terrains, conseilles: 0, ajouts: [], retraits: [], utiles: [], sans_place: [], remarque: "" }
+    let r = Resultat { chefs: [], ecartes: [], avant: actuelle, apres: actuelle, sources_avant: sources, sources_apres: sources, echanges: [], terrains, conseilles: 0, ajouts: [], retraits: [], utiles: [], sans_place: [], remarque: "" }
     // les imposés d'abord, chacun contre le terrain qui manquera le moins, même à perte
     let reste: Vec<(Terrain, str)> = []
     let noms_imposes: Vec<str> = []
@@ -447,6 +536,15 @@ priv fn essayer(
     let permis = k.bracket > 0 && mtg.analyse.game_changers(c, d).len() < mtg.analyse.permis(k.bracket)
     r.utiles = mtg.utile.choisir(tous, identite, presents, permis, k)
     nombre(mut r, c, d, mut deck, mut offre, k, demandes, bases, reste)
+    r.ecartes = ecarter(tous, identite, presents, r, k, tr)
+    for i in d.commandants {
+        let x: view mtg.carte.Carte = c.cartes[i]
+        let seul: Vec<Sort> = [sort(x, 1.0, taille, terrains, [])]
+        r.chefs.push(Chef {
+            nom: x.nom.clone(), tour: tour(x), terrains: assez(x, taille, terrains), avant: chance(seul, r.sources_avant),
+            apres: chance(seul, r.sources_apres), mana: mana(x),
+        })
+    }
     r
 }
 
@@ -495,8 +593,9 @@ priv fn nombre(
     let taille = std.num.max(presentes, visee)
     let max = std.num.max(r.terrains, r.conseilles)
     let sorts: Vec<Sort> = []
-    for i in d.commandants { sorts.push(sort(c.cartes[i], POIDS_COMMANDANT, taille, max)) }
-    for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, max)) } }
+    let aides_deck = aides(c, d, r.sources_avant, taille, r.terrains)
+    for i in d.commandants { sorts.push(sort(c.cartes[i], POIDS_COMMANDANT, taille, max, [])) }
+    for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, max, aides_deck)) } }
     let rien = Terrain { cle: "", nom: "", qte: 0, donne: [false; 5], lent: 0.0, banni: false, fixe: true, mini: 0, de_base: false, basique: false, types: [false; 5], atout: false }
     let sources = r.sources_apres
     let chercheurs: u64 = 0
@@ -637,14 +736,25 @@ fn Resultat.texte_nombre(r: Resultat) -> str {
     out
 }
 
+priv fn Resultat.texte_ecartes(r: Resultat) -> str {
+    if r.ecartes.is_empty() { return "" }
+    let out = "\nTerrains de ces couleurs qui ne sont pas proposés, et pourquoi (les plus joués)\n"
+    for e in r.ecartes { out.push("  ${e.n} ${e.raison} : ${std.text.join(e.noms, " ; ")}\n") }
+    out
+}
+
 pub fn Resultat.texte(r: Resultat) -> str {
     let out = "Couleurs à temps (moyenne des sorts, terrains seuls) : ${points(r.avant)} % -> ${points(r.apres)} %\n"
+    for x in r.chefs {
+        let mana = if x.mana.is_empty() { "" } else { " ; ${x.mana}" }
+        out.push("  ${x.nom}, tour ${x.tour} : ses couleurs ${points(x.avant)} % -> ${points(x.apres)} %, un terrain par tour ${points(x.terrains)} % (sans compter le ramp)$mana\n")
+    }
     out.push(r.texte_nombre())
     if !r.remarque.is_empty() { out.push("${r.remarque}\n") }
     for m in r.sans_place { out.push("Terrain imposé pas proposé : ${m.nom} (${m.raison})\n") }
     if !r.utiles.is_empty() { out.push("Terrains à effet utile pour ce deck, à choisir soi-même\n") }
     for u in r.utiles { out.push("  ? ${u.nom} (${u.raison})\n") }
-    if r.echanges.is_empty() { out.push("Aucun échange utile.\n"); return out }
+    if r.echanges.is_empty() { out.push("Aucun échange utile.\n"); out.push(r.texte_ecartes()); return out }
     out.push("\nÉchanges, du plus utile au moins utile\n")
     for e in r.echanges {
         let impose = if e.impose.is_empty() { "" } else { " (imposé : ${e.impose})" }
@@ -658,5 +768,6 @@ pub fn Resultat.texte(r: Resultat) -> str {
         if r.sources_avant[w] + r.sources_apres[w] == 0 { continue }
         out.push("  ${mtg.analyse.NOMS[w]} : ${r.sources_avant[w]} -> ${r.sources_apres[w]}\n")
     }
+    out.push(r.texte_ecartes())
     out
 }

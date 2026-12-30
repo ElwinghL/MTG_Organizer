@@ -367,3 +367,56 @@ test "sans basiques tout seul : aucun au deck, et des sorts qui cherchent par ty
     assert mode("1 Forest\n20 Double\n2 Farseek\n70 Sort\n", libre(), 0).remarque.is_empty()
     assert mode("20 Double\n2 Farseek\n2 Moisson\n70 Sort\n", libre(), 0).remarque.is_empty()
 }
+
+test "terrains écartés : réunis par raison, les plus joués nommés" {
+    let k = libre()
+    k.bannis = ["laiton"]
+    k.sans_degats = true
+    let r = mode("19 Forest\n20 Island\n60 Sort\n", k, 0)
+    let vus: Vec<str> = []
+    for e in r.ecartes { vus.push("${e.n} ${e.raison} : ${std.text.join(e.noms, " ; ")}") }
+    assert vus.contains("1 bannis par tes choix : Laiton")
+    assert vus.contains("1 font payer leur mana en points de vie (option sans-degats) : Confluence")
+    assert vus.contains("2 ont un effet, que le calcul des couleurs ne voit pas : Reliquary Tower ; Tour")
+    assert vus.contains("1 mana réservé ou incertain, ou terrain perdu après usage : Temple of the False God")
+    assert vus.contains("1 moins utiles que les terrains proposés ou gardés : Double") && vus.len() == 5
+    // proposé ou déjà au deck : pas écarté
+    for e in mode("3 Forest\n35 Island\n1 Tour\n60 Sort\n", k, 10).ecartes { for n in e.noms { assert n != "Double" && n != "Tour" } }
+    assert r.texte().contains("pas proposés, et pourquoi")
+}
+
+/// Un commandant vert à deux manas et des sorts bleus à cinq, dans un deck presque sans bleu.
+fn avec_chef(texte: str, produit: str) -> Resultat {
+    let chef = carte("Chef", "{1}{G}", 2.0, "Legendary Creature", "GU", texte, 1)
+    chef.produit = produit.clone()
+    let cartes: Vec<mtg.carte.Carte> = [
+        chef, carte("Forest", "", 0.0, "Basic Land — Forest", "G", "({T}: Add {G}.)", 1), carte("Island", "", 0.0, "Basic Land — Island", "U", "({T}: Add {U}.)", 1),
+        carte("Sort", "{4}{U}", 5.0, "Instant", "U", "", 5),
+    ]
+    let c = mtg.catalogue.Catalogue.new(cartes.clone())
+    let d = mtg.analyse.relier(c, mtg.deck.lire("37 Forest\n3 Island\n59 Sort\n"), ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    optimiser(c, d, cartes, libre(), 0)
+}
+
+test "commandant : jouable à temps, et son mana aide les sorts plus chers" {
+    let sans = avec_chef("", "")
+    assert sans.chefs.len() == 1 && sans.chefs[0].tour == 2 && sans.chefs[0].mana.is_empty()
+    // au tour 2, neuf cartes vues : deux terrains sur 40, une source verte sur 37
+    assert sans.chefs[0].terrains == mtg.analyse.au_moins(99, 40, 9, 2) && sans.chefs[0].avant == mtg.analyse.au_moins(99, 37, 9, 1)
+    let bleu = avec_chef("{T}: Add {U}.", "U")
+    assert bleu.chefs[0].mana == MANA_AIDE && bleu.avant > sans.avant + 0.2 && bleu.texte().contains("son mana aide")
+    // du vert n'aide pas des sorts bleus ; un mana réservé n'aide personne
+    assert avec_chef("{T}: Add {G}.", "G").avant == sans.avant
+    let reserve = avec_chef("{T}: Add {U}. Spend this mana only to cast creature spells.", "U")
+    assert reserve.avant == sans.avant && reserve.chefs[0].mana == MANA_RESERVE
+    // Treasure, Black Lotus d'Arzakon, sacrifice, mana d'arrivée : une seule fois
+    for texte in [
+        "Whenever Chef attacks, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+        "−3: Create a Black Lotus token. (It's a {0} artifact with \"{T}, Sacrifice this token: Add three mana of any one color.\")",
+        "Sacrifice Chef: Add {U}{U}{U}.", "When Chef enters, add {U}{U}.",
+    ] {
+        let r = avec_chef(texte, "WUBRG")
+        assert r.avant == sans.avant && r.chefs[0].mana == MANA_UNIQUE && r.texte().contains("ne sert qu'une fois")
+    }
+    assert avec_chef("Whenever you cast a spell, add {U}.", "U").chefs[0].mana == MANA_AIDE
+}

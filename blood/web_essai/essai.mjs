@@ -233,6 +233,8 @@ async function essayer(adresse, p) {
   await voir("fonction ignorée", present(".fonctions tbody tr", "ignorée"));
   await voir("propositions calculées", `document.querySelectorAll(".fonctions tbody tr").length > 3 && document.querySelector(".chances").textContent.includes("%")`);
   await voir("terrain imposé, avec la raison", present(".terrains .effet", "imposé : tout deck avec du vert"));
+  await voir("commandant jouable à temps", `/Ourse d'essai, au tour \\d+ : \\d+ % d'avoir ses couleurs.*sans compter le ramp/.test(document.querySelector(".chefs").textContent)`);
+  await voir("terrains écartés, avec la raison", present(".ecartes li", "Caverne d'essai"));
   await voir("terrain utile proposé avec sa raison", present(".utiles .impression", "type de créature au choix"));
   await voir("autres fonctions comptées", `!document.querySelector(".autres").hidden && document.querySelector(".autres li").textContent === "Protection (1) : Élan d'essai"`);
   await clic(".ajouts .modifier", "");
