@@ -52,7 +52,7 @@ struct Colonne { name: str }
 test "aucune table ni colonne oubliée" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         mtg.base.migrer()?
-        let retelechargees: Vec<str> = ["impressions", "oracles", "rulings", "versions", "schema_migrations"]
+        let retelechargees: Vec<str> = ["impressions", "oracles", "rulings", "jetons", "cree", "versions", "schema_migrations"]
         for t in sql"SELECT name AS nom FROM sqlite_master WHERE type = 'table'".query_as<Nom>()? {
             if retelechargees.contains(t.nom) || t.nom.starts_with("sqlite_") { continue }
             let trouvees = ""

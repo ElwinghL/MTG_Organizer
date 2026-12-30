@@ -29,19 +29,28 @@ pub struct Lecteur { priv bulk: Bulk, priv par_id: Map<str, u64>, priv attente: 
 
 /// Les cartes, et leurs impressions avec le rang de la carte dans `cartes`.
 /// `oracles` : identifiant Oracle de chaque carte, dans le même ordre.
-pub struct Bulk { pub cartes: Vec<mtg.carte.Carte>, pub oracles: Vec<str>, pub tirages: Vec<(u64, mtg.tirage.Tirage)> }
+/// `crees` : rang d'une carte et identifiant d'un jeton qu'elle crée.
+pub struct Bulk {
+    pub cartes: Vec<mtg.carte.Carte>, pub oracles: Vec<str>, pub tirages: Vec<(u64, mtg.tirage.Tirage)>,
+    pub jetons: Vec<mtg.jeton.Jeton>, pub crees: Vec<(u64, str)>,
+}
 
-pub fn Lecteur.new() -> Lecteur { Lecteur { bulk: Bulk { cartes: [], oracles: [], tirages: [] }, par_id: Map.new(), attente: [], lignes: 0 } }
+pub fn Lecteur.new() -> Lecteur { Lecteur { bulk: Bulk { cartes: [], oracles: [], tirages: [], jetons: [], crees: [] }, par_id: Map.new(), attente: [], lignes: 0 } }
 
 pub fn Lecteur.ligne(mut l: Lecteur, ligne: [u8]) fails { std.json.Bad, Malformed } {
     if ligne.len() == 0 { return }
     l.lignes += 1
-    let .Some(lue) = mtg.carte.lire(ligne)? else { return }
-    let mtg.carte.Lue { id, carte, tirage, anglaise, collection } = lue
+    let mtg.carte.Lue { id, carte, tirage, anglaise, collection, jetons } = match mtg.carte.lire(ligne)? {
+        .Carte { lue } => lue,
+        .Jeton { jeton } => { l.bulk.jetons.push(jeton); return },
+        .Autre => return,
+    }
     // jamais une carte : Bounty Hunter existe aussi comme carte de thème ; l'impression attend la vraie carte
     if collection { if anglaise { l.attente.push((id, tirage)) }; return }
     // une carte dans une autre langue n'est jamais proposée
-    if anglaise { l.bulk.tirages.push((l.par_id.lookup(id) ?? l.bulk.cartes.len(), tirage)) }
+    let rang = l.par_id.lookup(id) ?? l.bulk.cartes.len()
+    if anglaise { l.bulk.tirages.push((rang, tirage)) }
+    for j in jetons { l.bulk.crees.push((rang, j.clone())) }
     if l.par_id.lookup(id) is .Some(i) {
         if carte.prix is .Some(p) { l.bulk.cartes[i].prix = .Some(std.num.min(p, l.bulk.cartes[i].prix ?? p)) }
         for a in carte.alias { if !l.bulk.cartes[i].alias.contains(a) { l.bulk.cartes[i].alias.push(a.clone()) } }

@@ -32,6 +32,10 @@ struct Face {
     flavor_name: Option<str>,
 }
 
+/// Autre carte liée à celle-ci.
+@derive(std.Json)
+struct Partie { id: str, component: str, type_line: Option<str> }
+
 @derive(std.Json)
 struct Legalites { commander: str }
 
@@ -58,6 +62,10 @@ struct Impression {
     edhrec_rank: Option<i64>,
     prices: Option<Prix>,
     card_faces: Option<Vec<Face>>,
+    all_parts: Option<Vec<Partie>>,
+    colors: Option<Vec<str>>,
+    power: Option<str>,
+    toughness: Option<str>,
     set: str,
     collector_number: str,
     lang: str,
@@ -74,15 +82,41 @@ struct Impression {
 
 /// Une ligne du bulk : l'identifiant Oracle, la carte et cette impression.
 /// `collection` : produit de collection (30A, cartes de thème) qui peut porter le nom d'une autre carte.
-pub struct Lue { pub id: str, pub carte: Carte, pub tirage: mtg.tirage.Tirage, pub anglaise: bool, pub collection: bool }
+/// `jetons` : identifiants, chez Scryfall, des jetons et emblèmes qu'elle crée.
+pub struct Lue { pub id: str, pub carte: Carte, pub tirage: mtg.tirage.Tirage, pub anglaise: bool, pub collection: bool, pub jetons: Vec<str> }
 
-/// `.None` pour ce qui ne se met pas dans un deck (jetons, emblèmes, art).
-pub fn lire(ligne: [u8]) -> Option<Lue> fails { std.json.Bad, Malformed } {
+pub enum Ligne {
+    Carte { lue: Lue },
+    Jeton { jeton: mtg.jeton.Jeton },
+    /// Art, plans, schèmes...
+    Autre,
+}
+
+priv fn jeton(i: Impression, oracle: str) -> mtg.jeton.Jeton {
+    let textes: Vec<str> = []
+    if i.oracle_text is .Some(t) { textes.push(t.clone()) }
+    for f in i.card_faces.clone() ?? [] { textes.push(f.oracle_text.clone() ?? "") }
+    let force = if i.power is .Some(p) && i.toughness is .Some(e) { "$p/$e" } else { "" }
+    mtg.jeton.Jeton {
+        id: i.id.clone(), oracle: oracle.clone(), nom: i.name.clone(), types: i.type_line.clone() ?? "", couleurs: std.text.join(i.colors.clone() ?? [], ""),
+        force, texte: std.text.join(textes, " // "), edition: i.set.clone(), numero: i.collector_number.clone(), date: i.released_at.clone(), numerique: i.digital,
+    }
+}
+
+pub fn lire(ligne: [u8]) -> Ligne fails { std.json.Bad, Malformed } {
     let i = std.json.decode_bytes<Impression>(ligne)?
-    let hors_jeu: Vec<str> = ["token", "double_faced_token", "emblem", "art_series", "vanguard", "scheme", "planar"]
-    if hors_jeu.contains(i.layout) { return .None }
     // reversible_card : l'identifiant est sur les faces ; la carte existe aussi en impression normale
-    let .Some(oracle) = i.oracle_id else { return .None }
+    let .Some(oracle) = i.oracle_id.clone() else { return .Autre }
+    let formes: Vec<str> = ["token", "double_faced_token", "emblem"]
+    // les jetons Rôle à deux moitiés (Wicked // Cursed) ont la forme d'une carte ordinaire
+    if formes.contains(i.layout) || (i.type_line ?? "").starts_with("Token ") { return .Jeton { jeton: jeton(i, oracle) } }
+    let hors_jeu: Vec<str> = ["art_series", "vanguard", "scheme", "planar"]
+    if hors_jeu.contains(i.layout) { return .Autre }
+    let jetons: Vec<str> = []
+    for p in i.all_parts.clone() ?? [] {
+        // un emblème est noté comme une carte associée, pas comme un jeton
+        if p.component == "token" || (p.type_line.clone() ?? "").starts_with("Emblem") { jetons.push(p.id.clone()) }
+    }
     let c = Carte {
         nom: i.name.clone(),
         alias: [],
@@ -117,7 +151,7 @@ pub fn lire(ligne: [u8]) -> Option<Lue> fails { std.json.Bad, Malformed } {
         cadre: i.frame, effets: std.text.join(i.frame_effects ?? [], " "), promos: std.text.join(i.promo_types ?? [], " "),
         type_edition: i.set_type.clone(), full_art: i.full_art, textless: i.textless, numerique: i.digital, foil_seul: !i.finishes.contains("nonfoil"), scryfall_id: i.id,
     }
-    .Some(Lue { id: oracle, carte: c, tirage, anglaise: i.lang == "en", collection: i.set_type == "memorabilia" })
+    .Carte { lue: Lue { id: oracle, carte: c, tirage, anglaise: i.lang == "en", collection: i.set_type == "memorabilia", jetons } }
 }
 
 /// Terrain : seule la face avant compte, une carte sort / terrain se joue d'abord comme un sort.

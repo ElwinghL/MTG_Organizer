@@ -476,7 +476,9 @@ fn chaine(listes: str, sortie: str, max: u64) -> u8
         bilans.push("${p.nom} : $compte, ${t.echanges.len()} échange(s) de terrains\n")
         let propos = mtg.propos.lire(p.nom)?
         let Prepare { nom, c, d, r, .. } = q
-        fiches.push(mtg.vault.Fiche { nom, l: mtg.deck.lire(h.liste()), c, d, r, propos })
+        let finale = mtg.deck.lire(h.liste())
+        let jetons = jetons(c, d, finale)?
+        fiches.push(mtg.vault.Fiche { nom, l: finale, c, d, r, propos, jetons })
     }
     if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
     for x in mtg.vault.notes(fiches, rulings(fiches)?) { fichiers.push(mtg.ecriture.Note { chemin: "Vault/${x.chemin}", texte: x.texte.clone() }) }
@@ -485,9 +487,20 @@ fn chaine(listes: str, sortie: str, max: u64) -> u8
     0
 }
 
-/// Rulings des cartes des decks ; signale une base qui n'en a aucun.
+/// Jetons des cartes d'un deck, assortis aux éditions de sa liste.
+fn jetons(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, l: mtg.deck.Liste) -> Vec<mtg.jeton.Prevu> needs { sql.Db } fails { sql.Error } {
+    let noms: Vec<str> = []
+    for i in d.commandants { noms.push(c.cartes[i].nom.clone()) }
+    for p in d.cartes { noms.push(c.cartes[p.carte].nom.clone()) }
+    let editions: Vec<str> = []
+    for x in l.lignes { editions.push(x.edition.clone()) }
+    mtg.jeton.prevoir(noms, editions)?
+}
+
+/// Rulings des cartes des decks ; signale une base sans rulings ou sans jetons.
 fn rulings(fiches: Vec<mtg.vault.Fiche>) -> Map<str, Vec<mtg.ruling.Ruling>> needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
     let out: Map<str, Vec<mtg.ruling.Ruling>> = Map.new()
+    if !mtg.jeton.presents()? { std.sys.Stdio.eprintln("Jetons absents de la base : lancer « mtg telecharger » pour les avoir dans le vault.") }
     if !mtg.ruling.presents()? {
         std.sys.Stdio.eprintln("Rulings absents de la base : lancer « mtg telecharger » pour les avoir dans le vault.")
         return out
@@ -508,7 +521,8 @@ fn vault(listes: str, sortie: str) -> u8
         let .Some(p) = preparer(std.path.join(listes, n), .None)? else { refus = true; continue }
         let Prepare { nom, l, c, d, r } = p
         let propos = mtg.propos.lire(nom)?
-        decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos })
+        let jetons = jetons(c, d, l)?
+        decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos, jetons })
     }
     if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
     let r = mtg.ecriture.ecrire(sortie, mtg.ecriture.VAULT, mtg.vault.notes(decks, rulings(decks)?))?

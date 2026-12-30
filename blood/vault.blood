@@ -8,6 +8,7 @@ pub struct Fiche {
     pub d: mtg.analyse.Deck,
     pub r: mtg.reglages.Reglages,
     pub propos: mtg.propos.Propos,
+    pub jetons: Vec<mtg.jeton.Prevu>,
 }
 
 /// Le premier type trouvé range la carte : une créature-artefact est une créature.
@@ -222,6 +223,7 @@ priv fn note_deck(f: Fiche) -> str {
     }
     for a in b.alertes { out.push("- Attention : $a\n") }
     commenter(mut out, f)
+    prevoir(mut out, f.jetons)
     out.push("\n## Liste\n")
     for g in 0..TYPES.len() {
         let n: u64 = 0
@@ -241,6 +243,22 @@ priv fn note_deck(f: Fiche) -> str {
         for (_, l) in lignes { out.push("$l\n") }
     }
     out
+}
+
+priv fn prevoir(mut out: str, jetons: Vec<mtg.jeton.Prevu>) {
+    if jetons.is_empty() { return }
+    out.push("\n## Jetons à prévoir (${jetons.len()})\n\n")
+    for p in jetons {
+        let j: view mtg.jeton.Jeton = p.jeton
+        out.push("- **${j.nom}**")
+        if !j.force.is_empty() { out.push(" ${j.force}") }
+        for i in 0..j.couleurs.len() { out.push(" {${j.couleurs[i..i + 1]}}") }
+        out.push(" · *${j.types}* · ${lien_edition(j.edition, j.numero)}")
+        if !j.texte.is_empty() { out.push(" · ${une_ligne(j.texte)}") }
+        let liens: Vec<str> = []
+        for n in p.par { liens.push(lien("Cartes", n)) }
+        out.push("\n  - Créé par ${std.text.join(liens, ", ")}\n")
+    }
 }
 
 /// Commentaires des cartes du deck, puis de celles qui en sont sorties : ils sont gardés.

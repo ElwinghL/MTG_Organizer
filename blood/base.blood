@@ -65,6 +65,14 @@ CREATE INDEX rulings_oracle ON rulings(oracle);
 DROP TABLE scryfall;
 CREATE TABLE versions(source TEXT NOT NULL PRIMARY KEY, date TEXT NOT NULL) WITHOUT ROWID;
 """ },
+        sql.Migration { version: 9, name: "jetons", up: """
+CREATE TABLE jetons(id TEXT NOT NULL PRIMARY KEY, oracle TEXT NOT NULL, nom TEXT NOT NULL, types TEXT NOT NULL,
+    couleurs TEXT NOT NULL, force TEXT NOT NULL, texte TEXT NOT NULL, edition TEXT NOT NULL, numero TEXT NOT NULL,
+    date TEXT NOT NULL, numerique INTEGER NOT NULL);
+CREATE INDEX jetons_oracle ON jetons(oracle);
+CREATE TABLE cree(carte INTEGER NOT NULL, jeton TEXT NOT NULL, PRIMARY KEY(carte, jeton)) WITHOUT ROWID;
+DELETE FROM versions WHERE source = 'default-cards';
+""" },
     ])?
 }
 

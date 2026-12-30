@@ -25,6 +25,13 @@ fn fiche(nom: str, liste: str) -> Fiche {
             ],
             presentation: "Mon plan.",
         },
+        jetons: [mtg.jeton.Prevu {
+            jeton: mtg.jeton.Jeton {
+                id: "", oracle: "", nom: "Bear", types: "Token Creature — Bear", couleurs: "WG", force: "2/2", texte: "Vigilance\nHaste",
+                edition: "tcmm", numero: "5", date: "", numerique: false,
+            },
+            par: ["Chef", "Roche"],
+        }],
     }
 }
 
@@ -44,6 +51,7 @@ test "notes reliées entre decks, cartes, types et mots-clés" {
     assert deck.contains("### Terrains (3)\n\n- 3 [[Cartes/Forest|Forest]]")
     assert deck.contains("- 1 [[Cartes/Roche|Roche]] · [CMM 703](https://scryfall.com/card/cmm/703)")
     assert deck.contains("[[Cartes/Roche|Roche]] : à garder vraiment")
+    assert deck.contains("## Jetons à prévoir (1)\n\n- **Bear** 2/2 {W} {G} · *Token Creature — Bear* · [TCMM 5](https://scryfall.com/card/tcmm/5) · Vigilance Haste\n  - Créé par [[Cartes/Chef|Chef]], [[Cartes/Roche|Roche]]\n")
     // la carte est sortie du deck, le commentaire reste
     assert deck.contains("- Partie (plus dans le deck) : souvenir")
     let roche = note(ns, "Cartes/Roche.md")

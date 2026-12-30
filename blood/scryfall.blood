@@ -91,6 +91,7 @@ pub fn remplir(octets: Vec<u8>, date: str) -> Bilan
     sql.tx_write(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } {
         mtg.base.remplacer(.Scryfall, b.cartes)?
         mtg.tirage.remplacer(b.tirages)?
+        mtg.jeton.remplacer(b.jetons, b.crees)?
         let _ = sql"DELETE FROM oracles".exec()?
         for i in 0..b.oracles.len() { let _ = sql"INSERT INTO oracles VALUES(${i.to_i64()}, ${b.oracles[i]})".exec()? }
         dater(CARTES, date)?

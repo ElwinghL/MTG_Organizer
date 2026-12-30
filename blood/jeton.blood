@@ -1,0 +1,86 @@
+/// Jetons et emblèmes que les cartes d'un deck peuvent créer, avec une impression à prendre pour chacun.
+namespace mtg.jeton
+
+/// Une impression d'un jeton. Le même jeton garde le même identifiant Oracle d'une édition à l'autre.
+@derive(sql.Row)
+pub struct Jeton {
+    pub id: str,
+    pub oracle: str,
+    pub nom: str,
+    pub types: str,
+    /// Parmi `WUBRG`.
+    pub couleurs: str,
+    /// « 2/2 », vide si ce n'est pas une créature.
+    pub force: str,
+    pub texte: str,
+    pub edition: str,
+    pub numero: str,
+    pub date: str,
+    pub numerique: bool,
+}
+
+/// Jeton à prévoir pour un deck. `par` : cartes qui le créent.
+pub struct Prevu { pub jeton: Jeton, pub par: Vec<str> }
+
+/// Remplace les jetons et leurs liens avec les cartes, par rang de carte ; à appeler dans une transaction.
+pub fn remplacer(jetons: Vec<Jeton>, liens: Vec<(u64, str)>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM jetons".exec()?
+    let _ = sql"DELETE FROM cree".exec()?
+    for j in jetons {
+        let _ = sql"INSERT INTO jetons VALUES(${j.id}, ${j.oracle}, ${j.nom}, ${j.types}, ${j.couleurs}, ${j.force}, ${j.texte}, ${j.edition}, ${j.numero}, ${j.date}, ${j.numerique})".exec()?
+    }
+    // chaque impression d'une carte peut répéter le même lien
+    for i in 0..liens.len() { let _ = sql"INSERT OR IGNORE INTO cree VALUES(${liens[i].0.to_i64()}, ${liens[i].1})".exec()? }
+}
+
+pub fn presents() -> bool needs { sql.Db } fails { sql.Error } {
+    sql"SELECT EXISTS(SELECT 1 FROM jetons)".scalar<i64>()? > 0
+}
+
+@derive(sql.Row)
+struct Oracle { oracle: str }
+@derive(sql.Row)
+struct Imposee { edition: str, numero: str }
+@derive(sql.Row)
+struct Code { code: str }
+
+/// Jetons des cartes, par nom. `editions` : édition de chaque carte de la liste, pour prendre des jetons assortis.
+pub fn prevoir(cartes: Vec<str>, editions: Vec<str>) -> Vec<Prevu> needs { sql.Db } fails { sql.Error } {
+    let bannies: Vec<str> = []
+    for c in sql"SELECT code FROM editions WHERE sorte = 'banni'".query_as<Code>()? { bannies.push(c.code.clone()) }
+    let rang: Map<str, u64> = Map.new()
+    let par: Vec<(str, Vec<str>)> = []
+    for nom in cartes {
+        let k = mtg.catalogue.cle(nom)
+        for o in sql"SELECT DISTINCT j.oracle FROM noms n JOIN cree c ON c.carte = n.carte JOIN jetons j ON j.id = c.jeton WHERE n.cle = $k".query_as<Oracle>()? {
+            let i = rang.lookup(o.oracle) ?? par.len()
+            if i == par.len() { rang.insert(o.oracle.clone(), i); par.push((o.oracle.clone(), [])) }
+            if !par[i].1.contains(nom) { par[i].1.push(nom.clone()) }
+        }
+    }
+    let out: Vec<Prevu> = []
+    for (oracle, noms) in par { out.push(Prevu { jeton: choisir(oracle, editions, bannies)?, par: noms.clone() }) }
+    out.sort_by { a, b => "${a.jeton.nom} ${a.jeton.force} ${a.jeton.oracle}".cmp("${b.jeton.nom} ${b.jeton.force} ${b.jeton.oracle}") }
+    out
+}
+
+/// Impression imposée par l'utilisateur ; sinon la mieux notée, la plus récente à égalité.
+priv fn choisir(oracle: str, editions: Vec<str>, bannies: Vec<str>) -> Jeton needs { sql.Db } fails { sql.Error } {
+    let imposees = sql"SELECT edition, numero FROM impressions_imposees WHERE cle = $oracle AND jeton != ''".query_as<Imposee>()?
+    let tous = sql"SELECT id, oracle, nom, types, couleurs, force, texte, edition, numero, date, numerique FROM jetons WHERE oracle = $oracle ORDER BY date DESC, edition, length(numero), numero".query_as<Jeton>()?
+    let meilleur: u64 = 0
+    let note: u64 = 0
+    for i in 0..tous.len() {
+        let j: view Jeton = tous[i]
+        for x in imposees { if x.edition == j.edition && x.numero == j.numero { return tous[i].clone() } }
+        // les jetons de CMM sont dans l'édition TCMM
+        let mere = if j.edition.len() > 3 && j.edition.starts_with("t") { j.edition[1..j.edition.len()].clone() } else { j.edition.clone() }
+        let n: u64 = 1
+        for e in editions { if e == mere { n += 1 } }
+        // une liste n'a jamais autant de lignes : ces deux critères passent avant l'édition
+        if !j.numerique { n += 100000 }
+        if !bannies.contains(mere) && !bannies.contains(j.edition) { n += 200000 }
+        if n > note { note = n; meilleur = i }
+    }
+    tous[meilleur].clone()
+}
