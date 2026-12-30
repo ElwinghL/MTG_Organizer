@@ -844,12 +844,12 @@ class Ecran(unittest.TestCase):
             "fav": ["creature"],
         }
         for cols in (50, 80, 200):
-            line = vterm._row_line(p, False, cols, 48)
+            line = vterm._row_line(p, cols, 48, checked=False)
             self.assertLessEqual(len(line.rstrip("\n")), cols)
             self.assertTrue(line.rstrip().endswith("#12345"))
-        self.assertIn("…", vterm._row_line(p, False, 50, 48))
-        self.assertIn(p["name"] + " ", vterm._row_line(p, True, 200, 48))  # assez large : rien coupé
-        self.assertIn("Pioche, Removal ciblé · creature", vterm._row_line(p, True, 200, 48))
+        self.assertIn("…", vterm._row_line(p, 50, 48, checked=False))
+        self.assertIn(p["name"] + " ", vterm._row_line(p, 200, 48, checked=True))  # assez large : rien coupé
+        self.assertIn("Pioche, Removal ciblé · creature", vterm._row_line(p, 200, 48, checked=True))
 
     def test_aucune_proposition_pas_d_ecran(self):
         self.assertEqual(vterm.choose(eq.bilan([], [], []), [], [], 99, 99, print), ([], []))
@@ -1003,7 +1003,7 @@ class EcranDeck(unittest.TestCase):
         self.assertIn("naviguer", fin)
 
     def test_texte_des_lignes(self):
-        self.assertIn("X", vterm._row_line(self.ROWS[0][1], True, 80, 10))
+        self.assertIn("X", vterm._row_line(self.ROWS[0][1], 80, 10, checked=True))
 
 
 class Chaine(unittest.TestCase):
