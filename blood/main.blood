@@ -8,11 +8,11 @@ enum Commande {
     Telecharger { @cli.Command(positional: true) base: str },
     /// Remplit la base de cartes depuis le bulk Scryfall (jsonl.gz)
     Cartes { @cli.Command(positional: true) base: str, @cli.Command(positional: true) bulk: str },
-    /// Importe les cartes maison (custom/), les réglages des decks et les choix de cartes (config/), sans modifier ces fichiers
+    /// Reprise de l'ancien projet, une seule fois : importe les cartes maison (custom/), les réglages des decks et les choix de cartes (config/), sans modifier ces fichiers
     Importer {
         @cli.Command(positional: true) base: str,
         @cli.Command(positional: true) projet: str,
-        /// Accepte de remplacer les données déjà dans la base ; elles sont sauvegardées avant
+        /// Accepte de remplacer toutes les données déjà dans la base, listes des decks comprises ; elles sont sauvegardées avant
         @cli.Command(long: "remplacer") remplacer: bool,
     },
     /// Affiche les commentaires d'une carte dans un deck, en ajoute un ou en retire un
@@ -28,6 +28,7 @@ enum Commande {
     /// Propose des échanges de terrains pour mieux lancer les sorts à temps
     Terrains {
         @cli.Command(positional: true) base: str,
+        /// Fichier .txt, ou nom d'un deck de la base
         @cli.Command(positional: true) liste: str,
         /// Nom du commandant ; par défaut, celui des réglages importés
         @cli.Command(long: "commandant") commandant: Option<str>,
@@ -37,6 +38,7 @@ enum Commande {
     /// Compte ramp, pioche, removal et balayages, et propose de quoi rééquilibrer
     Equilibre {
         @cli.Command(positional: true) base: str,
+        /// Fichier .txt, ou nom d'un deck de la base
         @cli.Command(positional: true) liste: str,
         /// Nom du commandant ; par défaut, celui des réglages importés
         @cli.Command(long: "commandant") commandant: Option<str>,
@@ -69,24 +71,19 @@ enum Commande {
         /// Un seul deck ; par défaut, tous
         @cli.Command(long: "deck") deck: Option<str>,
     },
-    /// Compare chaque liste à un deck généré avec le même commandant et les mêmes buts ; tableau sur la sortie standard
-    Mesurer {
-        @cli.Command(positional: true) base: str,
-        /// Dossier des listes, une par deck ; celles de plus de 100 cartes sont passées
-        @cli.Command(positional: true) listes: str,
-    },
+    /// Compare chaque deck de la base, de 100 cartes au plus, à un deck généré avec le même commandant et les mêmes buts ; tableau sur la sortie standard
+    Mesurer { @cli.Command(positional: true) base: str },
     /// Écrit la liste avec une impression par carte et le moins d'éditions possible ; le bilan va sur la sortie d'erreur
     Impressions {
         @cli.Command(positional: true) base: str,
+        /// Fichier .txt, ou nom d'un deck de la base
         @cli.Command(positional: true) liste: str,
         /// Nom du commandant ; par défaut, celui des réglages importés
         @cli.Command(long: "commandant") commandant: Option<str>,
     },
-    /// Écrit un vault Obsidian (decks, cartes, types, mots-clés) ; n'écrase jamais un fichier qu'il n'a pas créé
+    /// Écrit un vault Obsidian des decks de la base (decks, cartes, types, mots-clés) ; n'écrase jamais un fichier qu'il n'a pas créé
     Vault {
         @cli.Command(positional: true) base: str,
-        /// Dossier des listes, une par deck
-        @cli.Command(positional: true) listes: str,
         /// Dossier du vault, créé s'il manque
         @cli.Command(positional: true) sortie: str,
     },
@@ -119,7 +116,7 @@ enum Commande {
     Regler {
         @cli.Command(positional: true) base: str,
         @cli.Command(positional: true) deck: str,
-        /// Crée le deck ; son nom est celui du fichier de liste, sans .txt
+        /// Crée le deck
         @cli.Command(long: "nouveau") nouveau: bool,
         /// Remplace les commandants : "A ; B" ; "" pour n'en avoir aucun
         @cli.Command(long: "commandant") commandant: Option<str>,
@@ -147,8 +144,6 @@ enum Commande {
         @cli.Command(positional: true) fichier: Option<str>,
         /// Nom de la carte maison à retirer
         @cli.Command(long: "retirer") retirer: Option<str>,
-        /// Avec --retirer : dossier des listes, pour nommer celles qui citent encore la carte
-        @cli.Command(long: "listes") listes: Option<str>,
     },
     /// Adresse d'un deck (moxfield, dos ou playmat), ou d'une identité de couleurs (dos ou playmat)
     Lier {
@@ -177,12 +172,10 @@ enum Commande {
         @cli.Command(positional: true) numero: Option<str>,
         @cli.Command(long: "retirer") retirer: bool,
     },
-    /// Pour chaque liste d'un dossier : applique les échanges de terrains, choisit les impressions, écrit la liste, un
-    /// rapport et le vault. Les listes de départ ne changent pas.
+    /// Pour chaque liste de la base : applique les échanges de terrains, choisit les impressions, écrit la liste, un
+    /// rapport et le vault. La base ne change pas.
     Chaine {
         @cli.Command(positional: true) base: str,
-        /// Dossier des listes, une par deck
-        @cli.Command(positional: true) listes: str,
         /// Dossier écrit : Listes, Rapports et Vault
         @cli.Command(positional: true) sortie: str,
         /// Échanges de terrains au plus par deck ; 0 pour garder les terrains
@@ -191,8 +184,6 @@ enum Commande {
     /// Ouvre l'interface dans le navigateur, sur ce PC seulement ; Ctrl+C l'arrête
     Web {
         @cli.Command(positional: true) base: str,
-        /// Dossier des listes, une par deck ; il n'est jamais modifié
-        @cli.Command(positional: true) listes: str,
         @cli.Command(long: "port") port: u16 = 8790,
         /// Dossier des pages
         @cli.Command(long: "pages") pages: str = "web",
@@ -200,6 +191,7 @@ enum Commande {
     /// Analyse une liste au format Moxfield
     Deck {
         @cli.Command(positional: true) base: str,
+        /// Fichier .txt, ou nom d'un deck de la base
         @cli.Command(positional: true) liste: str,
         /// Nom du commandant ; deux partenaires : "A ; B" ; par défaut, celui des réglages importés
         @cli.Command(long: "commandant") commandant: Option<str>,
@@ -371,8 +363,7 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
             if !retirer && texte.trim().is_empty() { fail refus("Le fichier est vide.") }
             .Presenter { deck: deck.clone(), texte }
         },
-        .CarteMaison { fichier, retirer, listes, .. } => {
-            if listes is .Some(_) && retirer is .None { fail refus("--listes ne sert qu'avec --retirer.") }
+        .CarteMaison { fichier, retirer, .. } => {
             if (retirer is .Some(_)) == (fichier is .Some(_)) { fail refus("Donner un fichier, ou --retirer et un nom.") }
             if retirer is .Some(nom) { return .RetirerCarte { nom: nom.clone() } }
             let texte = std.sys.Fs.read_text(fichier ?? "")?
@@ -395,19 +386,14 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
 }
 
 /// Ce que la modification ne change pas, et que l'utilisateur doit savoir.
-fn apres(c: Commande) -> str needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } {
+fn apres(c: Commande) -> str needs { sql.Db } fails { sql.Error } {
     match c {
         .SupprimerDeck { .. } => "Un fichier .txt du deck, s'il existe, n'est pas touché.\n",
-        .CarteMaison { retirer: .Some(nom), listes, .. } => {
-            let vues = if listes is .Some(d) { mtg.web.lues(d)? } else { mtg.web.Lues { listes: [], illisibles: [] } }
-            let .Some(decks) = mtg.citation.decks([nom.clone()], vues.listes)?.lookup(mtg.catalogue.cle(nom)) else {
+        .CarteMaison { retirer: .Some(nom), .. } => {
+            let .Some(decks) = mtg.citation.decks([nom.clone()])?.lookup(mtg.catalogue.cle(nom)) else {
                 return "La carte de Scryfall du même nom reprend sa place.\n"
             }
-            let out = if decks.is_empty() { "" } else { "Encore citée par : ${std.text.join(decks, ", ")}.\n" }
-            if listes is .None { out.push("Les listes n'ont pas été regardées (--listes <dossier>) : l'une d'elles peut encore citer la carte.\n") }
-                else if !vues.illisibles.is_empty() { out.push("Listes non regardées, car mal écrites (UTF-8 attendu) : ${std.text.join(vues.illisibles, ", ")}.\n") }
-                else if decks.is_empty() { out.push("Aucun deck ne la cite.\n") }
-            out
+            if decks.is_empty() { "Aucun deck ne la cite.\n" } else { "Encore citée par : ${std.text.join(decks, ", ")}.\n" }
         },
         _ => "",
     }
@@ -417,7 +403,7 @@ fn saisir(base: str, c: Commande) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db }
     fails { mtg.saisie.Refus, mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
     let a = action(c)?
-    // avant la modification : un dossier de listes illisible arrête tout
+    // avant la modification, qui change ce que la base cite
     let suite = apres(c)?
     mtg.saisie.modifier(base, a)?
     std.sys.Stdio.write_out("Enregistré\n$suite")?
@@ -455,7 +441,7 @@ fn importer_liste(base: str, source: str, remplacer: bool) -> u8
     if !prises.is_empty() {
         let n = prises.len()
         mtg.saisie.modifier(base, .ImporterListes { listes: prises, remplacer })?
-        std.sys.Stdio.write_out("${bilan}Enregistré : $n liste(s). Les calculs lisent encore les fichiers .txt.\n")?
+        std.sys.Stdio.write_out("${bilan}Enregistré : $n liste(s).\n")?
     }
     if refusees.is_empty() { return 0 }
     std.sys.Stdio.eprintln("Refusées, sans rien en enregistrer :\n  ${std.text.join(refusees, "\n  ")}")
@@ -478,12 +464,15 @@ fn exporter(dossier: str, deck: Option<str>) -> u8
     0
 }
 
-/// Liste reliée à la base, avec ses réglages ; `.None` après avoir signalé les cartes inconnues.
-struct Prepare { nom: str, l: mtg.deck.Liste, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, r: mtg.reglages.Reglages }
-
-fn preparer(liste: str, commandant: Option<str>) -> Option<Prepare>
-    needs { std.sys.Fs, std.sys.Stdio, sql.Db }
-    fails { std.sys.IoError, sql.Error } {
+/// Un fichier s'il finit par .txt, sinon un deck de la base : jamais l'un à la place de l'autre, et la source est dite.
+fn trouver_liste(liste: str) -> Option<(str, mtg.deck.Liste)>
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db } fails { std.sys.IoError, sql.Error } {
+    if !liste.ends_with(".txt") {
+        let lignes = mtg.liste.lire(liste)?
+        if lignes.is_empty() { std.sys.Stdio.eprintln("$liste n'a pas de liste dans la base : « mtg importer-liste », ou donner un fichier .txt."); return .None }
+        std.sys.Stdio.eprintln("Liste : base, deck $liste")
+        return .Some((liste.clone(), mtg.deck.Liste { lignes, ignorees: [] }))
+    }
     let l = mtg.deck.lire(std.sys.Fs.read_text(liste) catch {
         std.Malformed { .. } => {
             std.sys.Stdio.eprintln("Liste mal écrite, à enregistrer en UTF-8 : $liste")
@@ -491,13 +480,23 @@ fn preparer(liste: str, commandant: Option<str>) -> Option<Prepare>
         },
         _ => ?
     })
+    std.sys.Stdio.eprintln("Liste : fichier $liste, non enregistrée")
     for x in l.ignorees { std.sys.Stdio.eprintln("Ignoré dans la liste : $x") }
+    .Some(((std.path.file_name(liste) ?? "").strip_suffix(".txt") ?? "", l))
+}
+
+/// Liste reliée à la base, avec ses réglages ; `.None` après avoir signalé les cartes inconnues.
+struct Prepare { nom: str, l: mtg.deck.Liste, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, r: mtg.reglages.Reglages }
+
+fn preparer(liste: str, commandant: Option<str>) -> Option<Prepare>
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db }
+    fails { std.sys.IoError, sql.Error } {
+    let .Some((nom, l)) = trouver_liste(liste)? else { return .None }
+    // sur la sortie d'erreur : « mtg impressions » écrit une liste seule sur la sortie standard
     let noms: Vec<str> = []
     for n in (commandant ?? "").split(";") { if !n.trim().is_empty() { noms.push(n.trim()) } }
-    let nom = (std.path.file_name(liste) ?? "").replace(".txt", "")
     let r = mtg.reglages.lire(nom)?
     if noms.is_empty() { noms = r.commandant.clone() }
-    // sur la sortie d'erreur : « mtg impressions » écrit une liste seule sur la sortie standard
     if noms.len() > 0 { std.sys.Stdio.eprintln("Commandant : ${std.text.join(noms, " ; ")}") }
     relier(nom, l, r, noms)?
 }
@@ -561,11 +560,11 @@ fn generer(x: mtg.conseil.Voeu) -> u8
     0
 }
 
-fn mesurer(listes: str) -> u8
+fn mesurer() -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db } fails { mtg.generation.Refus, std.sys.IoError, sql.Error } {
     let out = mtg.mesure.TITRES.clone()
-    for n in listes_de(listes)? {
-        let .Some(p) = preparer_choix(std.path.join(listes, n), .None)? else { return 1 }
+    for n in decks_de_la_base()? {
+        let .Some(p) = preparer_choix(n, .None)? else { return 1 }
         let taille: u64 = p.d.commandants.len()
         for x in p.d.cartes { taille += x.qte }
         if taille > 100 { std.sys.Stdio.eprintln("Passée, $taille cartes : $n"); continue }
@@ -603,19 +602,28 @@ fn impressions(liste: str, commandant: Option<str>) -> u8
     0
 }
 
+/// Decks qui ont une liste ; nomme les autres, qui ne seront pas traités.
+fn decks_de_la_base() -> Vec<str> needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
+    let noms = mtg.liste.decks()?
+    let sans = mtg.liste.decks_sans_liste()?
+    if !sans.is_empty() { std.sys.Stdio.eprintln("Sans liste dans la base, donc passés (mtg importer-liste) : ${std.text.join(sans, ", ")}") }
+    if noms.is_empty() { std.sys.Stdio.eprintln("Aucune liste dans la base : rien n'a été écrit.") }
+    noms
+}
+
 /// Fichiers `.txt` d'un dossier, par ordre de nom ; vide après l'avoir signalé.
 fn listes_de(dossier: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let noms: Vec<str> = []
     for f in std.sys.Fs.list(dossier)? { if f.name.ends_with(".txt") { noms.push(f.name.clone()) } }
     noms.sort()
-    if noms.is_empty() { std.sys.Stdio.eprintln("Aucune liste dans $dossier : rien n'a été écrit.") }
+    if noms.is_empty() { std.sys.Stdio.eprintln("Aucun fichier .txt dans $dossier : rien n'a été enregistré.") }
     noms
 }
 
-fn chaine(listes: str, sortie: str, max: u64) -> u8
+fn chaine(sortie: str, max: u64) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
-    let noms = listes_de(listes)?
+    let noms = decks_de_la_base()?
     if noms.is_empty() || !impressions_presentes()? { return 1 }
     let tous = mtg.base.terrains()?
     let sorts = mtg.base.sorts()?
@@ -625,7 +633,7 @@ fn chaine(listes: str, sortie: str, max: u64) -> u8
     let refus = false
     for n in noms {
         // un deck refusé n'arrête pas la lecture des autres : toutes les erreurs d'un coup, puis rien n'est écrit
-        let .Some(p) = preparer_choix(std.path.join(listes, n), .None)? else { refus = true; continue }
+        let .Some(p) = preparer_choix(n, .None)? else { refus = true; continue }
         let t = mtg.terrains.optimiser(p.c, p.d, tous, mtg.choix.contraintes(p.nom, p.r.options)?, max)
         let .Some(q) = relier(p.nom, mtg.chaine.echanger(p.c, p.l, t.echanges), p.r, p.r.commandant)? else { refus = true; continue }
         let h = mtg.conseil.habiller(q.c, q.d, q.l)?
@@ -689,16 +697,16 @@ fn annexes(fiches: Vec<mtg.vault.Fiche>) -> mtg.vault.Annexes needs { std.sys.St
     out
 }
 
-fn vault(listes: str, sortie: str) -> u8
+fn vault(sortie: str) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
-    let noms = listes_de(listes)?
+    let noms = decks_de_la_base()?
     if noms.is_empty() { return 1 }
     let decks: Vec<mtg.vault.Fiche> = []
     let refus = false
     for n in noms {
         // écrire sans ce deck retirerait ses notes du vault, comme s'il n'existait plus
-        let .Some(p) = preparer(std.path.join(listes, n), .None)? else { refus = true; continue }
+        let .Some(p) = preparer(n, .None)? else { refus = true; continue }
         let Prepare { nom, l, c, d, r } = p
         let propos = mtg.propos.lire(nom)?
         let jetons = jetons(c, d, l)?
@@ -720,14 +728,13 @@ fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
     0
 }
 
-fn web(base: str, listes: str, port: u16, pages: str) -> u8
+fn web(base: str, port: u16, pages: str) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Poll, sql.Db }
     fails { std.sys.IoError, std.os.Errno, http.RouteConflict } {
     if !std.sys.Fs.exists(std.path.join(pages, "index.html"))? {
         std.sys.Stdio.eprintln("Pages absentes de $pages : donner leur dossier avec --pages.")
         return 1
     }
-    let _ = std.sys.Fs.list(listes)?
     // 127.0.0.1 écrit ici, pas laissé au défaut du paquet : l'interface ne doit jamais être visible du réseau
     let prise = try { http.listen_on(http.LOOPBACK, port)? } catch {
         std.sys.IoError { kind, .. } => {
@@ -737,7 +744,7 @@ fn web(base: str, listes: str, port: u16, pages: str) -> u8
     }
     defer { std.sys.Net.close(move prise) ?? () }
     std.sys.Stdio.eprintln("Interface ouverte sur http://127.0.0.1:$port (Ctrl+C pour arrêter)")
-    provide { mtg.web.Service(mtg.web.Ouverture { port, jeton: mtg.web.jeton()?, base: base.clone(), listes: listes.clone(), pages: pages.clone() }) } {
+    provide { mtg.web.Service(mtg.web.Ouverture { port, jeton: mtg.web.jeton()?, base: base.clone(), pages: pages.clone() }) } {
         http.serve_on(prise, http.ServeOptions {}, |_ms: u64| -> http.TickAction { http.TickAction.Continue })?
     }
     0
@@ -836,11 +843,11 @@ fn lancer(c: Commande) -> u8
                 exporter(dossier, deck)?
             }
         },
-        .Mesurer { base, listes } => {
+        .Mesurer { base } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
-                mesurer(listes)?
+                mesurer()?
             }
         },
         .Impressions { base, liste, commandant } => {
@@ -850,25 +857,25 @@ fn lancer(c: Commande) -> u8
                 impressions(liste, commandant)?
             }
         },
-        .Vault { base, listes, sortie } => {
+        .Vault { base, sortie } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
-                vault(listes, sortie)?
+                vault(sortie)?
             }
         },
-        .Chaine { base, listes, sortie, max } => {
+        .Chaine { base, sortie, max } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
-                chaine(listes, sortie, max)?
+                chaine(sortie, max)?
             }
         },
-        .Web { base, listes, port, pages } => {
+        .Web { base, port, pages } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
-                web(base, listes, port, pages)?
+                web(base, port, pages)?
             }
         },
         .Terrains { base, liste, commandant, max } => {

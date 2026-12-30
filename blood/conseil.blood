@@ -59,11 +59,9 @@ priv fn vignette(nom: str, edition: str, numero: str) -> Vignette needs { sql.Db
     Vignette { nom: nom.clone(), edition: edition.clone(), numero: numero.clone(), image: mtg.tirage.image(nom, edition, numero)? }
 }
 
-pub fn deck(dossier: str, nom: str) -> Conseils
-    needs { std.sys.Fs, sql.Db } fails { Refus, std.sys.IoError, std.Malformed, sql.Error } {
-    // le nom vient de la page : il doit être celui d'une liste du dossier avant de servir de chemin
-    if !mtg.web.listes_de(dossier)?.contains(nom) { fail Refus { raison: "Aucune liste pour ce deck : rien à proposer." } }
-    let l = mtg.web.liste(dossier, nom)?
+pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
+    let l = mtg.deck.Liste { lignes: mtg.liste.lire(nom)?, ignorees: [] }
+    if l.lignes.is_empty() { fail Refus { raison: "Aucune liste pour ce deck : rien à proposer." } }
     let r = mtg.reglages.lire(nom)?
     if r.commandant.is_empty() { fail Refus { raison: "Commandant inconnu : l'enregistrer avec « mtg regler », il fixe les couleurs permises." } }
     if !rangs_presents()? || !impressions_presentes()? { fail Refus { raison: "Base incomplète : lancer « mtg telecharger »." } }

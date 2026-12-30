@@ -8,8 +8,7 @@ struct Cite { deck: str, carte: str }
 struct Nom { nom: str }
 
 /// Decks par clé de carte. Une carte dont Scryfall reprendra le nom n'y est pas : ce qui la cite reste valable.
-/// Les données de la base sont toujours regardées ; `listes` : celles de `mtg.web.lues`.
-pub fn decks(cartes: Vec<str>, listes: Vec<(str, mtg.deck.Liste)>) -> Map<str, Vec<str>> needs { sql.Db } fails { sql.Error } {
+pub fn decks(cartes: Vec<str>) -> Map<str, Vec<str>> needs { sql.Db } fails { sql.Error } {
     let out: Map<str, Vec<str>> = Map.new()
     if cartes.is_empty() { return out }
     let reprises: Vec<str> = []
@@ -20,8 +19,7 @@ pub fn decks(cartes: Vec<str>, listes: Vec<(str, mtg.deck.Liste)>) -> Map<str, V
         if cles.contains(k) { reprises.push(k) }
     }
     for k in cles { if !reprises.contains(k) { out.insert(k.clone(), []) } }
-    let cites = sql"SELECT deck, nom AS carte FROM deck_commandants UNION SELECT deck, carte FROM choix UNION SELECT deck, terrain FROM planchers UNION SELECT deck, carte FROM commentaires".query_as<Cite>()?
-    for (d, l) in listes { for x in l.lignes { cites.push(Cite { deck: d.clone(), carte: x.nom.clone() }) } }
+    let cites = sql"SELECT deck, nom AS carte FROM deck_commandants UNION SELECT deck, carte FROM choix UNION SELECT deck, terrain FROM planchers UNION SELECT deck, carte FROM commentaires UNION SELECT deck, carte FROM lignes".query_as<Cite>()?
     for x in cites {
         let k = mtg.catalogue.cle(x.carte)
         if out.lookup(k) is .Some(deja) {

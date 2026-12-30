@@ -12,7 +12,7 @@ pub struct Ligne {
 
 pub struct Liste {
     pub lignes: Vec<Ligne>,
-    /// Lignes sans quantité (titres) et réserve : signalées, jamais perdues en silence.
+    /// Lignes sans quantité (titres), réserve et marques foil : signalées, jamais perdues en silence.
     pub ignorees: Vec<str>,
 }
 
@@ -58,6 +58,7 @@ pub fn lire(texte: str) -> Liste {
         }
         if i > 0 && i < l.len() && l.byte(i) == 'x' { i += 1 }
         if qte == 0 || i >= l.len() || l.byte(i) != ' ' { out.ignorees.push(l); continue }
+        if l.contains(" *") { out.ignorees.push("marque de « $l » (foil)") }
         let (nom, edition, numero) = couper(l[i..l.len()])
         out.lignes.push(Ligne { qte, nom, edition, numero })
     }

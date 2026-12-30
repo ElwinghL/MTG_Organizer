@@ -3,7 +3,7 @@ namespace mtg.liste
 
 /// Liste prête à enregistrer : chaque carte est connue, sous son nom complet.
 pub struct Entree { pub deck: str, pub lignes: Vec<mtg.deck.Ligne>,
-    /// Lignes du texte non reprises : titres et réserve.
+    /// Ce qui n'est pas repris du texte : titres, réserve et marques foil.
     pub ignorees: Vec<str>,
 }
 
@@ -17,6 +17,12 @@ struct Nom { nom: str }
 pub fn decks() -> Vec<str> needs { sql.Db } fails { sql.Error } {
     let out: Vec<str> = []
     for l in sql"SELECT DISTINCT deck AS nom FROM lignes ORDER BY deck".query_as<Nom>()? { out.push(l.nom.clone()) }
+    out
+}
+
+pub fn decks_sans_liste() -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<str> = []
+    for l in sql"SELECT nom FROM decks WHERE nom NOT IN (SELECT deck FROM lignes) ORDER BY nom".query_as<Nom>()? { out.push(l.nom.clone()) }
     out
 }
 

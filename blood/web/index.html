@@ -87,7 +87,7 @@
         <label>Lien <input name="url" type="url" size="40" required placeholder="https://..."></label>
         <button>Enregistrer l'adresse</button>
       </form>
-      <button class="supprimer" type="button">Supprimer les données de ce deck</button>
+      <button class="supprimer" type="button">Supprimer ce deck</button>
     </details>
     <div class="rayons"></div>
     <section class="remarques" hidden><h3>Commentaires sur des cartes hors de la liste</h3><ul></ul></section>
@@ -131,7 +131,6 @@
   <div>
     <h2>Tous les decks</h2>
     <p class="note">Ces réglages valent pour tous les decks. Une sauvegarde est faite avant chaque changement ; « mtg restaurer » permet d'y revenir.</p>
-    <div class="alertes" role="status"><p class="illisibles" hidden></p></div>
     <section class="choix">
       <h3>Choix de cartes</h3>
       <dl></dl>
@@ -200,7 +199,7 @@
       <label>Nom du nouveau deck <input name="nom" size="30" required placeholder="Mes_ours"></label>
       <button>Créer ce deck</button>
     </form>
-    <p class="cree" role="status" hidden><a></a> est créé, avec son commandant et ses buts. Pour y voir les cartes, enregistre la liste ci-dessous dans ton dossier de listes, sous le nom <strong></strong>.</p>
+    <p class="cree" role="status" hidden><a></a> est créé, avec son commandant et ses buts. Pour y voir les cartes, enregistre la liste ci-dessous dans un fichier <strong></strong>, puis lance « mtg importer-liste » dessus.</p>
     <label>Liste <textarea class="liste" rows="8" readonly></textarea></label>
     <p><button class="copier" type="button">Copier la liste</button></p>
     <details class="bilan"><summary>Bilan</summary><pre></pre></details>

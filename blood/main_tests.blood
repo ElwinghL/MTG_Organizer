@@ -17,7 +17,7 @@ fn carte(nom: str, types: str) -> mtg.carte.Carte {
     }
 }
 
-test "chaine et vault : une liste mal encodée est nommée, et rien n'est écrit" {
+test "chaine et vault lisent la base : deck sans liste nommé, carte inconnue qui arrête tout" {
     let vu: std.sync.Shared<std.sync.Mutex<str>> = std.sync.Shared.new_mutex<str>("")
     defer { std.sync.Shared.release_mutex<str>(move vu) }
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory, Journal(vu) } {
@@ -26,22 +26,45 @@ test "chaine et vault : une liste mal encodée est nommée, et rien n'est écrit
         for i in 0..2 {
             let _ = sql"INSERT INTO impressions VALUES($i, 'ess', $i, '2025', '', '', '', '', '', 0, 0, 0, 0, '')".exec()?
         }
-        for d in ["Bon", "Latin", "Zut"] {
+        assert chaine("/rien", 1)? == 1 && vault("/rien")? == 1 && !std.sys.Fs.exists("/rien")?
+        for d in ["Bon", "Nu"] {
             let _ = sql"INSERT INTO decks VALUES($d)".exec()?
             let _ = sql"INSERT INTO deck_commandants VALUES($d, 0, 'Chef')".exec()?
         }
-        std.sys.Fs.make_dir_all("/listes")?
-        std.sys.Fs.write_atomic("/listes/Bon.txt", "1 Ours\n")?
-        // sans la liste fautive, les deux écrivent : c'est bien elle qui les arrête
-        assert chaine("/listes", "/temoin", 1)? == 0 && vault("/listes", "/vault")? == 0
-        assert std.sys.Fs.exists("/temoin")?
+        let _ = sql.exec("INSERT INTO lignes VALUES('Bon', 0, 1, 'Ours', '', '')", [])?
+        assert chaine("/temoin", 1)? == 0 && vault("/vault")? == 0
+        assert std.sys.Fs.exists("/temoin/Listes/Bon.txt")? && !std.sys.Fs.exists("/temoin/Listes/Nu.txt")?
         let avant = std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")?
-        // « è » en Latin-1
-        for d in ["Latin", "Zut"] { std.sys.Fs.write("/listes/$d.txt", [49, 32, 77, 121, 115, 116, 232, 114, 101])? }
-        assert chaine("/listes", "/sortie", 1)? == 1 && !std.sys.Fs.exists("/sortie")?
-        assert vault("/listes", "/vault")? == 1 && std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")? == avant
+        let _ = sql.exec("INSERT INTO lignes VALUES('Nu', 0, 1, 'Retirée', '', '')", [])?
+        assert chaine("/sortie", 1)? == 1 && !std.sys.Fs.exists("/sortie")?
+        assert vault("/vault")? == 1 && std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")? == avant
         let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
-        for m in ["UTF-8 : /listes/Latin.txt\n", "UTF-8 : /listes/Zut.txt\n", "Rien n'a été écrit.\n"] { assert dit.split(m).len() == 3 }
+        for m in ["(mtg importer-liste) : Nu\n", "Nu, cartes inconnues de la base : Retirée\n"] { assert dit.split(m).len() == 3 }
+    }
+}
+
+test "une liste vient du fichier ou de la base, jamais de l'un pour l'autre, et la source est dite" {
+    let vu: std.sync.Shared<std.sync.Mutex<str>> = std.sync.Shared.new_mutex<str>("")
+    defer { std.sync.Shared.release_mutex<str>(move vu) }
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory, Journal(vu) } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [carte("Ours", "Creature")])?
+        let _ = sql.exec("INSERT INTO decks VALUES('A'), ('B')", [])?
+        let _ = sql.exec("INSERT INTO lignes VALUES('A', 0, 7, 'Ours', '', '')", [])?
+        std.sys.Fs.write_atomic("A.txt", "2 Ours *F*\nTitre\n")?
+        std.sys.Fs.write_atomic("B.txt", "3 Ours\n")?
+        for (source, qte) in [("A", 7u64), ("A.txt", 2)] {
+            let trouvee = trouver_liste(source)?
+            assert trouvee is .Some(_)
+            if trouvee is .Some(x) { assert x.0 == "A" && x.1.lignes[0].qte == qte }
+        }
+        // B.txt existe, mais c'est le deck B qui est demandé
+        assert trouver_liste("B")? is .None
+        // « è » en Latin-1
+        std.sys.Fs.write("Latin.txt", [49, 32, 232])?
+        assert trouver_liste("Latin.txt")? is .None
+        let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
+        for m in ["Liste : base, deck A\n", "Liste : fichier A.txt, non enregistrée\n", "(foil)", "Titre", "B n'a pas de liste", "UTF-8 : Latin.txt"] { assert dit.contains(m) }
     }
 }
 

@@ -25,7 +25,7 @@ pub enum Action {
     /// `deck` vide : tous les decks
     Choisir { sorte: str, carte: str, deck: str, retirer: bool },
     Regler { deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage> },
-    /// Retire de la base tout ce qui concerne ce deck ; son fichier de liste n'est pas touché
+    /// Retire de la base tout ce qui concerne ce deck, liste comprise
     SupprimerDeck { deck: str },
     /// Enregistre des listes ; un deck absent de la base est créé
     ImporterListes { listes: Vec<mtg.liste.Entree>, remplacer: bool },
@@ -255,7 +255,8 @@ pub const DEJA: str = "ce deck a déjà une liste dans la base ; ajouter --rempl
 
 /// Le nom d'un deck devient celui de fichiers.
 priv fn nommable(deck: str) fails { Refus } {
-    if deck.trim().is_empty() || deck.contains("/") { fail Refus { raison: "Nom de deck impossible : « $deck »." } }
+    // en .txt, il serait pris pour un fichier par les commandes qui acceptent les deux
+    if deck.trim().is_empty() || deck.contains("/") || deck.ends_with(".txt") { fail Refus { raison: "Nom de deck impossible : « $deck »." } }
 }
 
 priv fn regler(deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage>) needs { sql.Db } fails { Refus, sql.Error } {

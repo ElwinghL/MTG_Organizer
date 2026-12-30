@@ -29,10 +29,8 @@ struct Remarque { carte: str, texte: str }
 @derive(std.Json)
 struct Fiche {
     nom: str, liste: bool, total: u64, cartes: Vec<Carte>,
-    /// Faux si le deck n'a qu'une liste : il faut l'enregistrer avant de le régler.
-    connu: bool,
-    /// Lignes de la liste non comprises, et cartes absentes de la base : montrées, jamais perdues en silence.
-    ignorees: Vec<str>, inconnues: Vec<str>,
+    /// Cartes de la liste que la base n'a plus (carte maison retirée).
+    inconnues: Vec<str>,
     commandants: Vec<str>, buts: Vec<str>, options: Vec<str>, planchers: Vec<Plancher>, choix: Vec<Choix>,
     presentation: str,
     /// Commentaires sur des cartes sorties de la liste.
@@ -50,71 +48,38 @@ priv fn noms(q: sql.Query) -> Vec<str> needs { sql.Db } fails { sql.Error } {
     out
 }
 
-/// Decks qui ont une liste dans le dossier.
-pub fn listes_de(dossier: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
-    let out: Vec<str> = []
-    for f in std.sys.Fs.list(dossier)? { if f.name.ends_with(".txt") { out.push(f.name[0..f.name.len() - 4].clone()) } }
-    out
-}
-
-pub fn liste(dossier: str, deck: str) -> mtg.deck.Liste needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    mtg.deck.lire(std.sys.Fs.read_text(std.path.join(dossier, "$deck.txt"))?)
-}
-
-/// Listes d'un dossier. Un fichier qui n'est pas en UTF-8 est nommé dans `illisibles`, sans cacher les autres.
-pub struct Lues { pub listes: Vec<(str, mtg.deck.Liste)>, pub illisibles: Vec<str> }
-
-pub fn lues(dossier: str) -> Lues needs { std.sys.Fs } fails { std.sys.IoError } {
-    let out = Lues { listes: [], illisibles: [] }
-    for n in listes_de(dossier)? {
-        let l = liste(dossier, n) catch { std.Malformed { .. } => { out.illisibles.push(n.clone()); continue }, _ => ? }
-        out.listes.push((n.clone(), l))
-    }
-    out.illisibles.sort()
-    out
-}
-
-priv fn decks(dossier: str, jeton: str) -> Decks needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } {
-    let Lues { listes, illisibles } = lues(dossier)?
-    let tous = illisibles.clone()
-    for (n, _) in listes { tous.push(n.clone()) }
-    for n in noms(sql"SELECT nom FROM decks")? { if !tous.contains(n) { tous.push(n.clone()) } }
-    tous.sort()
+priv fn decks(jeton: str) -> Decks needs { sql.Db } fails { sql.Error } {
     let out: Vec<Resume> = []
-    for n in tous {
+    for n in noms(sql"SELECT nom FROM decks ORDER BY nom")? {
         let commandants = mtg.reglages.lire(n)?.commandant
-        let present = illisibles.contains(n)
-        let total: u64 = 0
-        for (nom, l) in listes { if nom == n { present = true; total = compter(commandants, l)? } }
-        out.push(Resume { nom: n.clone(), commandants, total, liste: present })
+        let lignes = mtg.liste.lire(n)?
+        let total = if lignes.is_empty() { 0 } else { compter(commandants, lignes)? }
+        out.push(Resume { nom: n.clone(), commandants, total, liste: !lignes.is_empty() })
     }
     Decks { decks: out, images: sql"SELECT count(*) FROM impressions WHERE scryfall_id != ''".scalar<i64>()? > 0, jeton: jeton.clone() }
 }
 
 /// Cartes du deck, commandants compris ; une liste peut les contenir ou non.
-priv fn compter(commandants: Vec<str>, l: mtg.deck.Liste) -> u64 needs { sql.Db } fails { sql.Error } {
+priv fn compter(commandants: Vec<str>, lignes: Vec<mtg.deck.Ligne>) -> u64 needs { sql.Db } fails { sql.Error } {
     let c = mtg.base.charger(commandants)?
     let total = commandants.len()
-    for x in l.lignes { if c.cherche(x.nom) is .None { total += x.qte } }
+    for x in lignes { if c.cherche(x.nom) is .None { total += x.qte } }
     total
 }
 
-priv fn fiche(dossier: str, deck: str) -> Fiche
-    needs { std.sys.Fs, sql.Db } fails { mtg.saisie.Refus, std.sys.IoError, std.Malformed, sql.Error } {
-    // le nom vient de la page : il doit être celui d'un deck connu avant de servir de chemin
-    let presente = listes_de(dossier)?.contains(deck)
-    if !presente { mtg.saisie.deck_connu(deck)? }
-    let l = if presente { liste(dossier, deck)? } else { mtg.deck.lire("") }
+priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql.Error } {
+    mtg.saisie.deck_connu(deck)?
+    let lignes = mtg.liste.lire(deck)?
+    let presente = !lignes.is_empty()
     let r = mtg.reglages.lire(deck)?
     let propos = mtg.propos.lire(deck)?
     let voulues = r.commandant.clone()
-    for x in l.lignes { voulues.push(x.nom.clone()) }
+    for x in lignes { voulues.push(x.nom.clone()) }
     for x in propos.commentaires { voulues.push(x.carte.clone()) }
     let c = mtg.base.charger(voulues)?
     let f = Fiche {
-        nom: deck.clone(), liste: presente, total: if presente { compter(r.commandant, l)? } else { 0 }, cartes: [],
-        connu: sql"SELECT count(*) FROM decks WHERE nom = $deck".scalar<i64>()? > 0,
-        ignorees: l.ignorees.clone(), inconnues: [], commandants: r.commandant.clone(), buts: [], options: [], choix: [],
+        nom: deck.clone(), liste: presente, total: if presente { compter(r.commandant, lignes)? } else { 0 }, cartes: [],
+        inconnues: [], commandants: r.commandant.clone(), buts: [], options: [], choix: [],
         planchers: sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck ORDER BY terrain".query_as<Plancher>()?,
         presentation: propos.presentation.clone(), remarques: [], adresses: [],
     }
@@ -124,10 +89,10 @@ priv fn fiche(dossier: str, deck: str) -> Fiche
         if c.cherche(n) is .Some(i) { chefs.push(i); couleurs.push(c.cartes[i].identite) }
         let x = mtg.deck.Ligne { qte: 1, nom: n.clone(), edition: "", numero: "" }
         // l'impression choisie dans la liste, si le commandant y est
-        for y in l.lignes { if c.cherche(y.nom) is .Some(i) && c.cherche(n) == .Some(i) { x = mtg.deck.Ligne { qte: 1, nom: n.clone(), edition: y.edition.clone(), numero: y.numero.clone() } } }
+        for y in lignes { if c.cherche(y.nom) is .Some(i) && c.cherche(n) == .Some(i) { x = mtg.deck.Ligne { qte: 1, nom: n.clone(), edition: y.edition.clone(), numero: y.numero.clone() } } }
         f.cartes.push(carte(c, x, "Commandant", propos)?)
     }
-    for x in l.lignes {
+    for x in lignes {
         if c.cherche(x.nom) is .Some(i) && chefs.contains(i) { continue }
         f.cartes.push(carte(c, x, "", propos)?)
     }
@@ -174,13 +139,11 @@ struct Maison { nom: str, types: str, decks: Vec<str> }
 /// Ce qui vaut pour tous les decks.
 @derive(std.Json)
 struct Commun { choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, maison: Vec<Maison>,
-    /// Listes mal écrites, où une carte maison n'a pas pu être cherchée.
-    illisibles: Vec<str>,
     /// Par identité de couleurs.
     adresses: Vec<mtg.adresse.Adresse>,
 }
 
-priv fn commun(dossier: str) -> Commun needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } {
+priv fn commun() -> Commun needs { sql.Db } fails { sql.Error } {
     let editions: Vec<Niveau> = []
     for n in mtg.saisie.NIVEAUX {
         editions.push(Niveau { niveau: n.clone(), codes: noms(sql"SELECT code AS nom FROM editions WHERE sorte = $n ORDER BY rang")? })
@@ -188,14 +151,13 @@ priv fn commun(dossier: str) -> Commun needs { std.sys.Fs, sql.Db } fails { std.
     let ecrites = sql"SELECT nom, types FROM cartes WHERE id < 0 ORDER BY nom".query_as<Ecrite>()?
     let noms: Vec<str> = []
     for m in ecrites { noms.push(m.nom.clone()) }
-    let Lues { listes, illisibles } = lues(dossier)?
-    let citees = mtg.citation.decks(noms, listes)?
+    let citees = mtg.citation.decks(noms)?
     let maison: Vec<Maison> = []
     for m in ecrites { maison.push(Maison { nom: m.nom.clone(), types: m.types.clone(), decks: citees.lookup(mtg.catalogue.cle(m.nom)) ?? [] }) }
     Commun {
         choix: choix("")?, editions,
         imposees: sql"SELECT cle AS carte, edition, numero FROM impressions_imposees WHERE jeton = '' ORDER BY cle".query_as<Imposee>()?,
-        maison, illisibles, adresses: mtg.adresse.des_identites()?,
+        maison, adresses: mtg.adresse.des_identites()?,
     }
 }
 
@@ -317,7 +279,7 @@ priv fn proteger(move r: http.Response) -> http.Response {
 }
 
 /// Une ouverture de l'interface. `base` : chemin de la base, pour ranger les sauvegardes à côté.
-pub struct Ouverture { pub port: u16, pub jeton: str, pub base: str, pub listes: str, pub pages: str }
+pub struct Ouverture { pub port: u16, pub jeton: str, pub base: str, pub pages: str }
 
 pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock, sql.Db } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
@@ -361,10 +323,10 @@ priv fn parametre(req: http.Request, nom: str) -> str fails { std.Malformed } {
 priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { sql.Error } {
     try {
         match req.route_id() {
-            0u32 => http.Response.json(200, decks(o.listes, o.jeton)?),
-            1u32 => http.Response.json(200, fiche(o.listes, parametre(req, "nom")?)?),
-            2u32 => http.Response.json(200, mtg.conseil.deck(o.listes, parametre(req, "nom")?)?),
-            3u32 => http.Response.json(200, commun(o.listes)?),
+            0u32 => http.Response.json(200, decks(o.jeton)?),
+            1u32 => http.Response.json(200, fiche(parametre(req, "nom")?)?),
+            2u32 => http.Response.json(200, mtg.conseil.deck(parametre(req, "nom")?)?),
+            3u32 => http.Response.json(200, commun()?),
             ECRITURE => modifier(o.base, req.body_bytes())?,
             5u32 => http.Response.json(200, mtg.style.page(parametre(req, "famille")?)?),
             APERCU => {
@@ -380,7 +342,7 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
         mtg.conseil.Refus { raison } => http.Response.error_json(422, "conseils", raison),
         mtg.generation.Refus { raison } => http.Response.error_json(422, "generation", raison),
         std.sys.IoError { path, kind } => http.Response.error_json(500, "fichier", "Fichier inaccessible : $path ($kind)"),
-        std.Malformed { .. } => http.Response.error_json(400, "texte", "Adresse ou liste mal écrite (UTF-8 attendu)."),
+        std.Malformed { .. } => http.Response.error_json(400, "texte", "Adresse mal écrite (UTF-8 attendu)."),
         sql.Error.Busy | sql.Error.Timeout => http.Response.error_json(503, "base", "Base occupée par un autre programme : réessayer."),
         _ => ?
     }

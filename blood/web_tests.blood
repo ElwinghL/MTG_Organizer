@@ -19,15 +19,16 @@ fn preparer() needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } 
         "INSERT INTO decks VALUES('Été'), ('SansListe')", "INSERT INTO deck_commandants VALUES('Été', 0, 'Chef')",
         "INSERT INTO deck_buts VALUES('Été', 0, 'tribal', 'Bear')", "INSERT INTO choix VALUES('Été', 'suggestion_bannie', 'ours')",
         "INSERT INTO commentaires VALUES('Été', 'Bojuka Bog', 0, 'garder'), ('Été', 'Partie', 0, 'à revoir')",
+        // Mystère : une carte maison retirée depuis
+        "INSERT INTO lignes VALUES('Été', 0, 1, 'Chef', 'cmd', '9'), ('Été', 1, 2, 'Barrow-Downs', 'ltc', '358'), ('Été', 2, 1, 'Ours', '', ''), ('Été', 3, 1, 'Mystère', '', '')",
     ] { let _ = sql.exec(q, [])? }
-    for d in ["/listes", "/web"] { std.sys.Fs.make_dir_all(d)? }
-    std.sys.Fs.write_atomic("/listes/Été.txt", "1 Chef (CMD) 9\n2 Barrow-Downs (LTC) 358\n1 Ours\n1 Mystère\nTitre\n")?
+    std.sys.Fs.make_dir_all("/web")?
     std.sys.Fs.write_atomic("/secret.txt", "1 Ours\n")?
     std.sys.Fs.write_atomic("/web/index.html", "<!doctype html><title>page</title>")?
     std.sys.Fs.write_atomic("/web/app.js", "\"use strict\"")?
 }
 
-fn ouverture() -> Ouverture { Ouverture { port: 8790, jeton: "secret", base: "/b.db", listes: "/listes", pages: "/web" } }
+fn ouverture() -> Ouverture { Ouverture { port: 8790, jeton: "secret", base: "/b.db", pages: "/web" } }
 
 fn demander(chemin: str) -> http.TestRes needs { http.App } {
     http.call_req(http.TestReq.get(chemin).host("127.0.0.1:8790"))
@@ -47,7 +48,7 @@ test "un deck : impressions, rayons, commentaires, et rien de perdu en silence" 
             // commentaire enregistré sous le vrai nom, carte écrite sous un autre
             assert f.cartes[1].commentaires == ["garder"].to_vec()
             assert f.cartes[2].rayon == "Créatures" && f.cartes[2].image.is_empty()
-            assert f.inconnues == ["Mystère"].to_vec() && f.ignorees == ["Titre"].to_vec()
+            assert f.inconnues == ["Mystère"].to_vec()
             assert f.remarques.len() == 1 && f.remarques[0].carte == "Partie"
             assert f.buts[0] == "tribal Bear" && f.choix[0].sorte == "suggestion-bannie"
             let tous = demander("/api/decks").json<Decks>()?
@@ -68,13 +69,6 @@ test "la page sait quels decks citent une carte maison, listes comprises" {
         provide { Service(ouverture()) } {
             let m = demander("/api/commun").json<Commun>()?.maison
             assert m.len() == 2 && m[0].decks == ["Été"].to_vec() && m[1].decks.is_empty()
-            // « è » en Latin-1 : cette liste est nommée, et le reste s'affiche
-            std.sys.Fs.write("/listes/Latin.txt", [49, 32, 77, 121, 115, 116, 232, 114, 101])?
-            let c = demander("/api/commun").json<Commun>()?
-            assert c.illisibles == ["Latin"].to_vec() && c.maison[0].decks == ["Été"].to_vec()
-            let d = demander("/api/decks").json<Decks>()?.decks
-            assert d.len() == 3 && d[0].nom == "Latin" && d[0].liste && d[2].total == 5
-            assert demander("/api/deck?nom=Latin").status == 400
         }
     }
 }
@@ -116,7 +110,8 @@ test "conseils : les mêmes que les commandes, et un refus clair quand il manque
             assert demander("/api/conseils?nom=SansListe").status == 422
             assert demander("/api/conseils?nom=..%2Fsecret").status == 422
             let _ = sql.exec("INSERT INTO choix VALUES('', 'terrain_banni', 'bojuka bog')", [])?
-            std.sys.Fs.write_atomic("/listes/Été.txt", "2 Barrow-Downs (LTC) 358\n1 Ours\n")?
+            let _ = sql.exec("DELETE FROM lignes WHERE carte IN ('Chef', 'Mystère')", [])?
+            let avant = mtg.sauvegarde.exporter()?
             let r = demander("/api/conseils?nom=%C3%89t%C3%A9")
             assert r.status == 200
             let k = r.json<mtg.conseil.Conseils>()?
@@ -127,8 +122,7 @@ test "conseils : les mêmes que les commandes, et un refus clair quand il manque
             let chef = for h in k.changements { if h.avant.nom == "Chef" { break h.apres.image.clone() } } else { "" }
             assert k.gardees >= 1 && chef == "chef"
             // rien n'a été écrit
-            assert std.sys.Fs.read_text("/listes/Été.txt")?.starts_with("2 Barrow-Downs (LTC) 358")
-            assert std.sys.Fs.list("/listes")?.len() == 1
+            assert mtg.sauvegarde.exporter()? == avant
         }
     }
 }
@@ -201,7 +195,7 @@ test "chaque action : refusée sans jeton ou d'une autre origine, sans rien écr
             }
             let f = demander("/api/deck?nom=%C3%89t%C3%A9").json<Fiche>()?
             assert f.options == ["favoriser-type instant"].to_vec() && f.buts == ["style landfall"].to_vec()
-            assert f.presentation == "Mon plan" && f.connu
+            assert f.presentation == "Mon plan"
             let p = demander("/api/styles?famille=terrains").json<mtg.style.Page>()?
             assert p.exceptions.len() == 1 && p.exceptions[0].edition == "ltc" && p.favoris_acceptent_tout == "non"
             assert demander("/api/styles?famille=autre").status == 404
@@ -242,7 +236,6 @@ test "aperçu d'un nouveau deck : cent cartes, mots expliqués, et rien d'écrit
             }
             assert demander("/api/apercu").status == 405
             assert mtg.sauvegarde.exporter()? == avant && sauvegardes()? == 0
-            assert std.sys.Fs.list("/listes")?.len() == 1
             let _ = sql.exec("UPDATE cartes SET rang = NULL", [])?
             assert poster("/api/apercu", voeu("Chef", "", "", ""), ici, "secret").body_text()?.contains("mtg telecharger")
         }

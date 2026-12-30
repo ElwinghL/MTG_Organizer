@@ -103,7 +103,7 @@ function carte(c) {
   li.querySelector(".commentaires").append(...(c.commentaires ?? []).map((t) => el("li", t)));
   const b = li.querySelector(".modifier");
   b.setAttribute("aria-label", `Modifier ${c.nom}`);
-  if (fiche?.connu) b.addEventListener("click", () => ouvrir(c));
+  if (fiche) b.addEventListener("click", () => ouvrir(c));
   else b.remove();
   return li;
 }
@@ -197,10 +197,11 @@ function reglages(d, zone) {
   brancher(zone.querySelector(".but"), "submit", (v) => regler({ But: { sorte: v.sorte, nom: v.nom.trim() } }));
   brancher(zone.querySelector(".option"), "submit", (v) => regler(option(v.option)));
   brancher(zone.querySelector(".supprimer"), "click", async () => {
-    const suite = d.liste ? "Sa liste .txt reste dans son dossier : le deck s'affichera encore, sans réglages." : "Il n'a pas de liste : il disparaîtra de la page.";
-    if (!confirm(`Supprimer les données du deck ${lisible(d.nom)} ? Commandant, buts, options, choix, minimums, commentaires, présentation et adresses seront retirés. Une sauvegarde est faite avant. ${suite}`)) return;
-    await modifier("SupprimerDeck", { deck: d.nom });
-    if (!d.liste) location.hash = "";
+    if (!confirm(`Supprimer le deck ${lisible(d.nom)} ? Liste, commandant, buts, options, choix, minimums, commentaires, présentation et adresses seront retirés. Une sauvegarde est faite avant.`)) return;
+    // sans modifier(), qui réafficherait le deck qui n'existe plus
+    await envoyer("/api/saisie", { SupprimerDeck: { deck: d.nom } });
+    donnees = null;
+    location.hash = "";
   });
   brancher(zone.querySelector(".plancher"), "submit", (v) => regler({ Plancher: { terrain: v.terrain, minimum: Number(v.minimum) } }));
 }
@@ -254,9 +255,6 @@ function choisirDans(select, noms) {
 
 function commun(k) {
   const a = copie("modele-commun");
-  const illisibles = a.querySelector(".illisibles");
-  illisibles.hidden = !k.illisibles.length;
-  illisibles.textContent = `Listes mal écrites, à enregistrer en UTF-8 : ${k.illisibles.map(lisible).join(", ")}. Elles ne sont pas regardées ici.`;
   a.querySelector(".choix dl").append(...listeChoix(k.choix, ""));
   choisirDans(a.querySelector("[name=sorte]"), CHOIX);
   brancher(a.querySelector(".choix form"), "submit", (v) => modifier("Choisir", { sorte: v.sorte, carte: v.carte, deck: "", retirer: false }));
@@ -279,20 +277,11 @@ function commun(k) {
 
 function alertes(d) {
   const out = [];
-  if (!d.liste) out.push("Ce deck a des réglages, mais aucune liste dans le dossier.");
+  if (!d.liste) out.push("Ce deck n'a pas de liste dans la base : lance « mtg importer-liste » sur son fichier .txt.");
   else if (d.total !== 100) out.push(`${d.total} cartes, commandant compris : un deck Commander en a 100.`);
   if (d.inconnues.length) out.push(`Cartes absentes de la base : ${d.inconnues.join(", ")}.`);
-  if (d.ignorees.length) out.push(`Lignes de la liste non prises en compte : ${d.ignorees.join(" ; ")}.`);
   if (!donnees.images) out.push("Images absentes de la base : lance « mtg telecharger » pour les obtenir.");
-  const p = out.map((t) => el("p", t));
-  if (!d.connu) {
-    const b = el("button", "Créer ses réglages");
-    b.type = "button";
-    brancher(b, "click", () => modifier("Regler", { deck: d.nom, nouveau: true, retirer: false, reglages: [] }));
-    p.push(el("p", "Ce deck n'a qu'une liste : crée ses réglages pour pouvoir le modifier. "));
-    p.at(-1).append(b);
-  }
-  return p;
+  return out.map((t) => el("p", t));
 }
 
 function montrer(section, enfants) {
@@ -303,10 +292,8 @@ function montrer(section, enfants) {
 function vueCartes(d) {
   const a = copie("modele-cartes");
   a.querySelector(".alertes").append(...alertes(d));
-  if (d.connu) {
-    presentation(d, a.querySelector(".presentation"));
-    reglages(d, a.querySelector(".reglages"));
-  } else for (const x of a.querySelectorAll("details")) x.remove();
+  presentation(d, a.querySelector(".presentation"));
+  reglages(d, a.querySelector(".reglages"));
   a.querySelector(".rayons").append(...rayons(d.cartes));
   montrer(a.querySelector(".remarques"), d.remarques.map((r) => etiquette(`${r.carte} : ${r.texte}`, () => modifier("RetirerCommentaire", { deck: d.nom, carte: r.carte, texte: r.texte }))));
   return a;
@@ -584,7 +571,7 @@ function nouveau() {
 
 async function accueil() {
   const contenu = [commun(await lire("/api/commun"))];
-  if (donnees.decks.length === 0) contenu.unshift(el("p", "Aucun deck : ajoute une liste .txt dans le dossier donné à « mtg web »."));
+  if (donnees.decks.length === 0) contenu.unshift(el("p", "Aucun deck : lance « mtg importer-liste » sur tes fichiers .txt, ou crée un nouveau deck."));
   return contenu;
 }
 

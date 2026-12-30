@@ -8,7 +8,7 @@ des choix personnels que rien ne laisse deviner.
 À relancer ainsi (`<listes>` : un dossier de listes dont les decks sont réglés dans la base) :
 
 ```
-mtg mesurer <base> <listes> > tableau.md
+mtg mesurer <base> > tableau.md
 ```
 
 Cartes de Scryfall du 2026-12-21, listes du 2026-12-30.

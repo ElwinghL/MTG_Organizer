@@ -8,22 +8,18 @@ fn carte(nom: str) -> mtg.carte.Carte {
 }
 
 test "les decks qui citent une carte maison, sauf si Scryfall en reprend le nom" {
-    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         mtg.base.migrer()?
         mtg.base.remplacer(.Scryfall, [carte("Ours")])?
         mtg.base.remplacer(.Maison, [carte("Ours"), carte("Chat Pelle"), carte("Seule")])?
         for q in [
-            "INSERT INTO decks VALUES('Chef'), ('Choix'), ('Mot')", "INSERT INTO deck_commandants VALUES('Chef', 0, 'Chat Pelle')",
+            "INSERT INTO decks VALUES('Chef'), ('Choix'), ('Mot'), ('Liste'), ('Autre')", "INSERT INTO deck_commandants VALUES('Chef', 0, 'Chat Pelle')",
             "INSERT INTO choix VALUES('Choix', 'coeur', 'chat pelle'), ('', 'coeur', 'chat pelle'), ('Choix', 'coeur', 'ours')",
             "INSERT INTO commentaires VALUES('Mot', 'Chat Pelle', 0, 'a'), ('Mot', 'Chat Pelle', 1, 'b')",
+            "INSERT INTO lignes VALUES('Liste', 0, 1, 'Chat Pelle', '', ''), ('Liste', 1, 1, 'Ours', '', ''), ('Autre', 0, 1, 'Ours', '', '')",
         ] { let _ = sql.exec(q, [])? }
-        std.sys.Fs.make_dir_all("/listes")?
-        std.sys.Fs.write_atomic("/listes/Liste.txt", "1 chat pelle\n1 Ours\n")?
-        std.sys.Fs.write_atomic("/listes/Autre.txt", "1 Ours\n")?
         let noms = ["Ours", "Chat Pelle", "Seule"].to_vec()
-        let sans = decks(noms, [])?
-        assert sans.lookup("chat pelle") == .Some(["Chef", "Choix", "Mot", "choix communs"].to_vec())
-        let avec = decks(noms, mtg.web.lues("/listes")?.listes)?
+        let avec = decks(noms)?
         assert avec.lookup("chat pelle") == .Some(["Chef", "Choix", "Liste", "Mot", "choix communs"].to_vec())
         assert (avec.lookup("seule") ?? ["absente"].to_vec()).is_empty()
         assert avec.lookup("ours") is .None

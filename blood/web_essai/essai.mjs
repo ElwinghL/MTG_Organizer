@@ -12,7 +12,6 @@ const DELAI = 10_000; // par état attendu
 const ici = import.meta.dirname;
 const mtg = path.resolve(process.argv[2] ?? "mtg");
 const dossier = fs.mkdtempSync(path.join(os.tmpdir(), "mtg-essai-"));
-const listes = path.join(dossier, "listes");
 const base = path.join(dossier, "essai.db");
 const programmes = [];
 const dors = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,18 +61,20 @@ function reserve() {
 }
 
 function preparer() {
-  fs.cpSync(path.join(ici, "listes"), listes, { recursive: true });
-  fs.writeFileSync(path.join(listes, "Latin.txt"), Buffer.from("1 Élan d'essai\n", "latin1"));
   const cartes = path.join(dossier, "cartes.jsonl.gz");
   fs.writeFileSync(cartes, gzipSync([fs.readFileSync(path.join(ici, "cartes.jsonl"), "utf8").trim(), ...reserve()].join("\n")));
   lancer("cartes", base, cartes);
+  const maison = path.join(dossier, "maison.txt");
+  fs.writeFileSync(maison, "Nom: Carte maison d'essai\nType: Creature\nTexte:\nVol");
+  lancer("carte-maison", base, maison);
   lancer("regler", base, "Essai_Ours", "--nouveau", "--commandant", "Ourse d'essai", "--but", "tribal Bear");
+  lancer("importer-liste", base, path.join(ici, "listes"));
 }
 
 async function servir() {
   const port = await portLibre();
   const adresse = `http://127.0.0.1:${port}`;
-  programmes.push(spawn(mtg, ["web", base, listes, "--port", port, "--pages", path.join(ici, "../web")], { stdio: ["ignore", "ignore", "inherit"] }));
+  programmes.push(spawn(mtg, ["web", base, "--port", port, "--pages", path.join(ici, "../web")], { stdio: ["ignore", "ignore", "inherit"] }));
   await attendre("réponse de « mtg web »", () => fetch(adresse).then((r) => r.ok, () => false));
   return adresse;
 }
@@ -196,7 +197,7 @@ async function essayer(adresse, p) {
 
   // --- tous les decks
   await aller("");
-  await voir("réglages communs, et liste mal encodée nommée", `${present(".editions form button")} && !document.querySelector(".illisibles").hidden && ${present(".illisibles", "Latin")}`);
+  await voir("réglages communs", present(".editions form button"));
   await ecrire(".editions [name=code]", "ess");
   await clic(".editions form button");
   await voir("édition ajoutée", present(".editions .etiquette", "ESS"));
@@ -204,16 +205,16 @@ async function essayer(adresse, p) {
   await ecrire(".adresses [name=url]", "https://exemple.org/dos.png");
   await clic(".adresses form button");
   await voir("dos de carte réglé par couleurs, dans l'ordre WUBRG", present(".adresses .etiquette", "WG, Dos de carte"));
-  await ecrire(".maison textarea", "Nom: Carte maison d'essai\nType: Creature\nTexte:\nVol");
+  await ecrire(".maison textarea", "Nom: Autre maison d'essai\nType: Creature\nTexte:\nVol");
   await clic(".maison form button");
-  await voir("carte maison ajoutée", present(".maison .etiquette", "Carte maison d'essai"));
-  await clic(".maison .etiquette button");
+  await voir("carte maison ajoutée", present(".maison .etiquette", "Autre maison d'essai"));
+  await clic(".maison .etiquette button[aria-label*='Carte maison']");
   await confirmer(false, ["Carte maison d'essai", "encore citée par : Sans Reglages"]);
   await voir("carte maison gardée", present(".maison .etiquette", "Carte maison d'essai"));
   p.accepter = true;
-  await clic(".maison .etiquette button");
+  await clic(".maison .etiquette button[aria-label*='Carte maison']");
   await confirmer(true, ["Carte maison d'essai"]);
-  await voir("carte maison retirée", absent(".maison .etiquette"));
+  await voir("carte maison retirée", absent(".maison .etiquette", "Carte maison d'essai"));
 
   // --- styles
   await aller("#/styles/cartes");
@@ -222,19 +223,17 @@ async function essayer(adresse, p) {
   await js(`{ const x = ${bordure}; x.value = "favoriser"; x.dispatchEvent(new Event("change")); }`);
   await voir("style réglé", `${bordure}.classList.contains("propre")`);
 
-  // --- création et suppression d'un deck
+  // --- suppression d'un deck
   await aller("#Sans_Reglages");
   await voir("carte absente de la base signalée", present(".alertes p", "Cartes absentes de la base : Carte maison d'essai"));
-  await clic(".alertes button");
-  await voir("réglages créés", present(".supprimer"));
   p.accepter = false;
   await clic(".supprimer");
-  await confirmer(false, ["Sans Reglages", "sauvegarde", "liste .txt reste"]);
+  await confirmer(false, ["Sans Reglages", "sauvegarde", "Liste"]);
   await voir("deck gardé", present(".supprimer"));
   p.accepter = true;
   await clic(".supprimer");
   await confirmer(true, ["Sans Reglages"]);
-  await voir("deck supprimé, liste toujours affichée", `${present(".alertes button", "Créer ses réglages")} && ${present(".rayon .titre", "Ourson d'essai")}`);
+  await voir("deck supprimé, retour à l'accueil", `${absent("#decks a", "Sans Reglages")} && ${present(".editions form button")}`);
 
   // --- nouveau deck
   await aller("#/nouveau");
@@ -262,15 +261,11 @@ async function essayer(adresse, p) {
   await voir("deck créé, liste toujours là", `!document.querySelector(".cree").hidden && document.querySelector(".creer").hidden && document.querySelector(".liste").value === ${s(liste)} && ${present("#decks a", "Neuf")}`);
   await clic(".cree a");
   await voir("nouveau deck : commandant et but enregistrés", `${present(".rayon .titre", "Ourse d'essai")} && ${present(".reglages .etiquette", "tribal Bear")}`);
-  if (fs.existsSync(path.join(listes, "Neuf.txt"))) throw new Error("la page a écrit une liste");
 
   const dehors = p.requetes.filter((u) => new URL(u).origin !== adresse);
   if (dehors.length) throw new Error(`requêtes hors de ${adresse} : ${dehors.map((u) => u.slice(0, 200)).join(", ")}`);
   if (p.soucis.length) throw new Error(`erreurs dans la console :\n${p.soucis.join("\n")}`);
-  for (const f of fs.readdirSync(path.join(ici, "listes"))) {
-    if (!fs.readFileSync(path.join(ici, "listes", f)).equals(fs.readFileSync(path.join(listes, f)))) throw new Error(`liste modifiée : ${f}`);
-  }
-  console.log(`${p.requetes.length} requêtes, toutes vers ${adresse} ; aucune erreur de console ; listes inchangées`);
+  console.log(`${p.requetes.length} requêtes, toutes vers ${adresse} ; aucune erreur de console`);
 }
 
 async function ranger() {
