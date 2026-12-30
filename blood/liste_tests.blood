@@ -1,0 +1,105 @@
+namespace mtg.liste
+
+fn carte(nom: str, alias: Vec<str>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: alias.clone(), cout: "", mv: 0.0, types: "Instant", texte: "", identite: "U", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+    }
+}
+
+fn ligne(qte: u64, nom: str, edition: str, numero: str) -> mtg.deck.Ligne {
+    mtg.deck.Ligne { qte, nom: nom.clone(), edition: edition.clone(), numero: numero.clone() }
+}
+
+fn preparer() needs { sql.Db } fails { sql.Error } {
+    mtg.base.migrer()?
+    mtg.base.remplacer(.Scryfall, [carte("Fire // Ice", []), carte("Bojuka Bog", ["Barrow-Downs"]), carte("Æther Vial", [])])?
+}
+
+/// Raison du refus, vide si la liste est comprise.
+fn refus(texte: str) -> str needs { sql.Db } fails { sql.Error } {
+    try { let _ = comprendre("D", texte)?; "" } catch { mtg.saisie.Refus { raison } => raison.clone(), _ => ? }
+}
+
+fn chefs(deck: str, noms: Vec<str>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT OR IGNORE INTO decks VALUES($deck)".exec()?
+    mtg.reglages.ecrire(deck, mtg.reglages.Reglages { commandant: noms.clone(), buts: [], options: [] })?
+}
+
+test "base vide : aucun deck, aucune liste" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        assert decks()?.is_empty() && decks_sans_liste()?.is_empty()
+        assert lire("D")?.is_empty() && absente("D")? && texte("D")? == ""
+    }
+}
+
+test "liste comprise : nom complet de la carte, nom double et alias compris, accents gardés" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        preparer()?
+        let e = comprendre("D", "1 Fire / Ice\n2 barrow-downs (LTC) 358\n1 Æther Vial\n")?
+        assert e.deck == "D"
+        assert e.lignes == [ligne(1, "Fire // Ice", "", ""), ligne(2, "Bojuka Bog", "ltc", "358"), ligne(1, "Æther Vial", "", "")].to_vec()
+    }
+}
+
+test "liste refusée : vide, ou une carte inconnue, toutes nommées" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        preparer()?
+        assert refus("")? == "aucune carte dans la liste."
+        assert refus("\n  \n")? == "aucune carte dans la liste."
+        let r = refus("1 Fire / Ice\n1 Inconnue Une\n1 Autre Inconnue\n")?
+        assert r.contains("Inconnue Une") && r.contains("Autre Inconnue")
+        // rien n'est enregistré
+        assert lire("D")?.is_empty()
+    }
+}
+
+test "l'empreinte change avec la quantité, l'édition ou l'ordre, pas pour une liste identique" {
+    let a = [ligne(1, "Fire // Ice", "", ""), ligne(2, "Bojuka Bog", "ltc", "358")].to_vec()
+    assert empreinte(a) == empreinte([ligne(1, "Fire // Ice", "", ""), ligne(2, "Bojuka Bog", "ltc", "358")].to_vec())
+    assert empreinte(a) != empreinte([ligne(1, "Fire // Ice", "", ""), ligne(3, "Bojuka Bog", "ltc", "358")].to_vec())
+    assert empreinte(a) != empreinte([ligne(1, "Fire // Ice", "", ""), ligne(2, "Bojuka Bog", "cmm", "358")].to_vec())
+    assert empreinte(a) != empreinte([ligne(2, "Bojuka Bog", "ltc", "358"), ligne(1, "Fire // Ice", "", "")].to_vec())
+    assert empreinte([]) == empreinte([])
+    assert empreinte([]) != empreinte([ligne(1, "Fire // Ice", "", "")].to_vec())
+}
+
+test "un deck qui n'a que la ligne de son commandant n'a pas de liste" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        preparer()?
+        chefs("D", ["Fire // Ice"])?
+        ecrire("D", [ligne(1, "fire // ice", "mh2", "1")].to_vec())?
+        assert absente("D")? && decks()? == ["D"].to_vec() && decks_sans_liste()?.is_empty()
+        ecrire("D", [ligne(1, "Fire // Ice", "mh2", "1"), ligne(1, "Æther Vial", "", "")].to_vec())?
+        assert !absente("D")?
+    }
+}
+
+test "texte : commandant absent en tête au format Moxfield, nom double écrit « A / B »" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        preparer()?
+        chefs("D", ["Fire // Ice"])?
+        ecrire("D", [ligne(1, "Æther Vial", "", "")].to_vec())?
+        assert texte("D")? == "1 Fire / Ice\n1 Æther Vial\n"
+        // déjà dans la liste, à n'importe quelle casse : pas deux fois
+        ecrire("D", [ligne(1, "Æther Vial", "", ""), ligne(1, "FIRE // ICE", "mh2", "1")].to_vec())?
+        assert texte("D")? == "1 Æther Vial\n1 FIRE / ICE (MH2) 1\n"
+    }
+}
+
+test "reprendre garde l'impression du commandant, seulement s'il en a une et que la nouvelle liste l'omet" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        preparer()?
+        chefs("D", ["Fire // Ice"])?
+        ecrire("D", [ligne(1, "Fire // Ice", "mh2", "1"), ligne(1, "Bojuka Bog", "", "")].to_vec())?
+        reprendre("D", [ligne(1, "Æther Vial", "", "")].to_vec())?
+        assert lire("D")? == [ligne(1, "Fire // Ice", "mh2", "1"), ligne(1, "Æther Vial", "", "")].to_vec()
+        // la nouvelle liste nomme le commandant : la sienne passe
+        reprendre("D", [ligne(1, "fire // ice", "", "")].to_vec())?
+        assert lire("D")? == [ligne(1, "fire // ice", "", "")].to_vec()
+        // sans impression, la ligne du commandant n'a rien à garder
+        reprendre("D", [ligne(1, "Æther Vial", "", "")].to_vec())?
+        assert lire("D")? == [ligne(1, "Æther Vial", "", "")].to_vec()
+    }
+}

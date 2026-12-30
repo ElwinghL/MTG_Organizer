@@ -1,0 +1,38 @@
+namespace mtg.reglages
+
+fn deck(nom: str) needs { sql.Db } fails { sql.Error } { let _ = sql"INSERT INTO decks VALUES($nom)".exec()? }
+
+test "un champ inconnu de decks.json est refusé" {
+    for json in [r#"{"D": {"commandant": [], "buts": [], "options": [], "taille": 99}}"#, r#"{"D": {"commandant": [], "buts": [{"sorte": "style", "nom": "x", "poids": 2}], "options": []}}"#] {
+        let refuse = try { let _ = std.json.decode<Map<str, Reglages>>(json)?; false } catch { std.json.Bad { .. } => true }
+        assert refuse
+    }
+}
+
+test "écrire un deck ne touche pas les autres ; accents et noms doubles gardés tels quels" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        deck("D")?
+        deck("Élan")?
+        let autre = Reglages { commandant: ["Fire // Ice"], buts: [But { sorte: "tribal", nom: "Élan" }], options: ["--gate"] }
+        ecrire("Élan", autre)?
+        ecrire("D", Reglages { commandant: ["Roi", "Reine"], buts: [], options: ["--bracket", "3"] })?
+        ecrire("D", Reglages { commandant: ["Reine"], buts: [], options: [] })?
+        assert lire("D")? == Reglages { commandant: ["Reine"], buts: [], options: [] }
+        assert lire("Élan")? == autre
+        // le nom du deck est comparé tel quel
+        assert lire("élan")?.commandant.is_empty()
+    }
+}
+
+test "remplacer avec aucun deck vide tout" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let d: Map<str, Reglages> = Map.new()
+        d.insert("D", Reglages { commandant: ["Roi"], buts: [], options: ["--libre"] })
+        remplacer(d)?
+        remplacer(Map.new())?
+        assert lire("D")? == Reglages { commandant: [], buts: [], options: [] }
+        assert mtg.liste.decks_sans_liste()?.is_empty()
+    }
+}
