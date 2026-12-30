@@ -3,6 +3,13 @@ où : "tout" (console et fichier rapport), "console" (notes grises), "fichier" (
 équilibrage : lignes de texte simples (fichier seulement) ; homogénéisation : texte des deux fichiers. Aucun
 calcul de règle ici : verdicts, plafonds et totaux viennent du cœur."""
 
+from collections.abc import Callable
+from typing import Any
+
+# rapport du cœur (dict JSON) ou une de ses entrées ; ligne de la manabase : (texte, couleur ANSI, où)
+type Dico = dict[str, Any]
+type Ligne = tuple[str, str | None, str]
+
 VERDICT_COLOR = {"OK": "32", "SOUS-ALIMENTÉE": "31;1", "sur-alimentée": "33"}
 EFFECT_LABELS = {
     "landfall": "Landfall -> fetchlands et karoos favorisés",
@@ -12,7 +19,7 @@ EFFECT_LABELS = {
 MUTED = "90"
 
 
-def candidats_ligne(c):
+def candidats_ligne(c: Dico) -> str:
     """Terrains que l'optimiseur peut ajouter ; pour 0, la raison réelle et la section des terrains utilitaires
     (l'optimiseur ne chiffre que les couleurs : les terrains à effet se cochent dans l'écran)."""
     if c["n"]:
@@ -34,23 +41,23 @@ def candidats_ligne(c):
     return f"Terrains candidats à l'ajout : 0 ({why})"
 
 
-class _Lignes(list):
+class _Lignes(list[Ligne]):
     """Lignes (texte, couleur ANSI, où) du rapport de manabase."""
 
-    def out(self, s="", color=None, ou="tout"):
+    def out(self, s: str = "", color: str | None = None, ou: str = "tout") -> None:
         self.append((s, color, ou))
 
-    def title(self, s):
+    def title(self, s: str) -> None:
         self.out("")
         self.out(s, "1;36")
         self.out("-" * len(s), "36")
 
 
-def _verdict_color(v):
+def _verdict_color(v: str) -> str:
     return VERDICT_COLOR.get(v, "33")
 
 
-def _entete(L, r):
+def _entete(L: _Lignes, r: Dico) -> None:
     """En-tête : deck et identité couleur."""
     cmd = r["commandant_option"]
     L.out(f"Mana base — {r['deck']}", "1;35")
@@ -60,7 +67,7 @@ def _entete(L, r):
     )
 
 
-def _vue(L, r):
+def _vue(L: _Lignes, r: Dico) -> None:
     """Vue d'ensemble : cartes, terrains, utilitaires, terrains conseillés, candidats."""
     v = r["vue"]
     L.title("Vue d'ensemble")
@@ -81,7 +88,7 @@ def _vue(L, r):
         L.out(candidats_ligne(r["candidats"]))
 
 
-def _couleurs(L, r):
+def _couleurs(L: _Lignes, r: Dico) -> None:
     """Besoin et sources par couleur."""
     L.title("Couleurs : besoin vs sources")
     L.out(f"{'Couleur':<8}{'Symboles':>9}{'Idéal':>7}{'Cible*':>8}{'Sources':>9}{'Ratio':>7}  Verdict")
@@ -98,7 +105,7 @@ def _couleurs(L, r):
     )
 
 
-def _synergies(L, r):
+def _synergies(L: _Lignes, r: Dico) -> None:
     """Synergies retenues, terrains retirés ou remplaçables."""
     s = r["synergies"]
     L.title("Synergies retenues pour l'optimisation")
@@ -126,7 +133,7 @@ def _synergies(L, r):
         L.out(f"  déjà dans le deck, remplaçable{why} : {d['nom']}  ({d['raison']})")
 
 
-def _exclus(L, r):
+def _exclus(L: _Lignes, r: Dico) -> None:
     """Terrains exclus de l'optimisation (le détail par raison va au fichier seulement)."""
     if r["exclus"] or r["verrouilles"]:
         L.title("Terrains exclus de l'optimisation")
@@ -143,7 +150,7 @@ def _exclus(L, r):
             L.out(f"  déjà dans le deck, verrouillé : {d['nom']}  ({d['raison']})")
 
 
-def _echanges(L, r):
+def _echanges(L: _Lignes, r: Dico) -> None:
     """Échanges proposés et sources avant / après."""
     x = r["echanges"]
     L.title("Échanges proposés")
@@ -176,7 +183,7 @@ def _echanges(L, r):
         )
 
 
-def _taille(L, r):
+def _taille(L: _Lignes, r: Dico) -> None:
     """Taille du deck : terrains en trop ou manquants, plafond."""
     t = r["taille"]
     L.title(f"Taille du deck : {t['cartes']} / {t['cible']}")
@@ -210,7 +217,7 @@ def _taille(L, r):
         )
 
 
-def _utilitaires(L, r):
+def _utilitaires(L: _Lignes, r: Dico) -> None:
     """Utilitaires de mana ajoutés aux places restantes."""
     u = r["utilitaires"]
     if u:
@@ -225,7 +232,7 @@ def _utilitaires(L, r):
             )
 
 
-def _terrains_utilitaires(L, r):
+def _terrains_utilitaires(L: _Lignes, r: Dico) -> None:
     """Terrains utilitaires à choisir (fichier seulement)."""
     # fichier seulement : jusqu'à 15 lignes, la console garde la ligne des candidats
     util = r.get("terrains_utilitaires")  # absent des rapports JSON écrits avant
@@ -240,14 +247,14 @@ def _terrains_utilitaires(L, r):
             L.out(f"  … et {reste} autre(s), tous à cocher dans l'écran des terrains (--interactif)", MUTED, "fichier")
 
 
-def _basiques_finaux(L, r):
+def _basiques_finaux(L: _Lignes, r: Dico) -> None:
     """Basiques finaux."""
     if r["basiques_finaux"] is not None:
         L.title("Basiques finaux")
         L.out(", ".join(f"{b['nom']} {b['qte']}" for b in r["basiques_finaux"]))
 
 
-def _simulation(L, r):
+def _simulation(L: _Lignes, r: Dico) -> None:
     """Validation par simulation, avant / après."""
     sim = r["simulation"]
     if sim:
@@ -266,7 +273,7 @@ def _simulation(L, r):
         L.out("  Jeu en solitaire, sans interaction. Repère comparatif, pas une prédiction.", MUTED, "console")
 
 
-def manabase_lignes(r):
+def manabase_lignes(r: Dico) -> list[Ligne]:
     """Lignes du rapport de manabase, section par section."""
     L = _Lignes()
     for section in (
@@ -330,7 +337,7 @@ CATEGORIE_LABELS = {
 SALT_SHOWN = 1.0  # saltiness EDHREC (MTGJSON) affichée à partir de là : ~2 % des cartes, médiane 0.13
 
 
-def fonctions(p):
+def fonctions(p: Dico) -> str:
     """Toutes les catégories d'une proposition, puis ses types favorisés (--favoriser-type) ; « desc » si
     donné (écran des terrains de manabase.py : description du terrain)."""
     if "desc" in p:
@@ -352,11 +359,11 @@ def fonctions(p):
     )
 
 
-def ligne_proposition(p):
+def ligne_proposition(p: Dico) -> str:
     return f"  {p['name']:<36} {fonctions(p):<28} {'#' + str(p['rank']) if p['rank'] else 'sans rang'}"
 
 
-def equilibrage_lignes(r):
+def equilibrage_lignes(r: Dico) -> list[str]:
     """Rapport d'équilibrage (equilibrage.report_data) -> lignes du fichier rapports/<deck>.equilibrage.txt."""
     L = [f"Équilibrage — {r['deck']}", f"Cartes : {r['cartes']} (cible {r['cible']})", "", "Catégories", "----------"]
     for c in r["categories"]:
@@ -389,7 +396,7 @@ def equilibrage_lignes(r):
     return L
 
 
-def sets_total(r):
+def sets_total(r: Dico) -> str:
     """Ligne « Total » des sets (fichier sets_choisis.txt et note du vault)."""
     s = r["sets"]
     return (
@@ -398,7 +405,7 @@ def sets_total(r):
     )
 
 
-def sets_choisis_texte(r):
+def sets_choisis_texte(r: Dico) -> str:
     """Rapport d'homogénéisation (homogeneise_sets.report_data) -> texte de rapports/<entrée>.sets_choisis.txt."""
     s, L = r["sets"], []
     if s["nb_preferes"]:
@@ -412,12 +419,12 @@ def sets_choisis_texte(r):
     return "\n".join(L + ["", f"Total : {sets_total(r)}"]) + "\n"
 
 
-def _avant_apres(e):
+def _avant_apres(e: Dico) -> str:
     (a, an), (b, bn) = e["avant"], e["apres"]
     return f"({a}) {an}  -->  ({b}) {bn}" + (" [SET BANNI - aucune alternative]" if e["banni"] else "")
 
 
-HOMOGENEISATION_LIGNE = {
+HOMOGENEISATION_LIGNE: dict[str, Callable[[Dico], str]] = {
     "non_parse": lambda e: f"[IGNORÉ - non parsé] {e['brut']}",
     "personnalisee": lambda e: f"[CARTE PERSONNALISÉE - inchangée] {e['carte']}",
     "basique_absent": lambda e: f"[TERRAIN DE BASE - aucun {e['set']} trouvé, inchangé] {e['carte']}",
@@ -438,7 +445,7 @@ HOMOGENEISATION_LIGNE = {
 }
 
 
-def homogeneisation_texte(r):
+def homogeneisation_texte(r: Dico) -> str:
     """Rapport d'homogénéisation -> texte de rapports/<entrée>.rapport.txt (sans fin de ligne finale, comme avant)."""
     return (
         f"Rapport — {r['changes']} changements, {r['optimales']} déjà optimales, {r['introuvables']} introuvables\n"
