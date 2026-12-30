@@ -309,16 +309,13 @@ priv fn terrains(taille: u64, valeurs: Vec<u64>, ramp: Vec<u64>) -> u64 {
 
 /// Nombre de terrains conseillé pour ces sorts dans un deck de `taille` cartes sans les commandants ; `ramp` : valeurs de
 /// mana de ses sorts de ramp.
-pub fn conseilles_ramp(valeurs: Vec<f64>, ramp: Vec<f64>, taille: u64) -> u64 {
+pub fn conseilles(valeurs: Vec<f64>, ramp: Vec<f64>, taille: u64) -> u64 {
     let tranches: Vec<u64> = []
     for v in valeurs { tranches.push(std.num.min(v.to_u64(), 7)) }
     let aides: Vec<u64> = []
     for v in ramp { aides.push(std.num.min(v.to_u64(), 7)) }
     terrains(taille, tranches, aides)
 }
-
-/// En attendant que terrains.blood donne son ramp.
-pub fn conseilles(valeurs: Vec<f64>, taille: u64) -> u64 { conseilles_ramp(valeurs, [], taille) }
 
 /// Terrains de base selon les symboles des coûts ; les restes vont aux plus grandes fractions, puis dans l'ordre WUBRG.
 priv fn repartir(symboles: [u64; 5], identite: str, n: u64) -> Vec<(str, u64)> {

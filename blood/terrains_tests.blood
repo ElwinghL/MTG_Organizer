@@ -27,6 +27,7 @@ fn avec(liste: str, k: Contraintes, max: u64) -> Resultat {
         carte("Vide", "{1}{C}{C}", 3.0, "Instant", "", "", 11),
         carte("Moisson", "{G}", 1.0, "Sorcery", "G", "Search your library for up to two basic land cards, then shuffle.", 10),
         carte("Volcan", "", 0.0, "Land — Island Mountain", "RU", "({T}: Add {U} or {R}.)", 7),
+        carte("Elfe", "{G}", 1.0, "Creature — Elf", "G", "{T}: Add {G}.", 12),
     ]
     let c = mtg.catalogue.Catalogue.new(cartes.clone())
     let l = mtg.deck.lire(liste)
@@ -154,6 +155,12 @@ test "nombre conseillé : ajouts sous le conseil, retraits au-delà de la marge"
     assert !avec("40 Forest\n10 Island\n1 Utility\n24 Sort\n", k, 0).retraits.contains("Forest")
     // aucun sort : pas de conseil
     assert avec("12 Forest\n", libre(), 0).conseilles == 0
+}
+
+test "nombre conseillé : le ramp moins cher qu'un sort de 3 en enlève, une carte qui cherche vers la main non" {
+    let ramp = avec("16 Forest\n24 Vide\n10 Elfe\n", libre(), 0)
+    let main = avec("16 Forest\n24 Vide\n10 Moisson\n", libre(), 0)
+    assert ramp.conseilles > 0 && ramp.conseilles < main.conseilles
 }
 
 test "un terrain échangé n'est pas ajouté une seconde fois" {

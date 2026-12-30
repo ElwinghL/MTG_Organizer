@@ -261,11 +261,11 @@ test "chance à temps : sans ramp, celle des terrains seuls ; avec, celle du mod
 test "terrains conseillés : seul le ramp à 3 manas ou moins et moins cher que le sort en enlève" {
     let sorts: Vec<f64> = []
     for v in [2.0f64, 3.0, 4.0] { for _ in 0..20u64 { sorts.push(v) } }
-    assert conseilles_ramp(sorts, [], 99) == 43 && conseilles(sorts, 99) == 43
-    assert conseilles_ramp(sorts, ramp(2.0), 99) == 36 && conseilles_ramp(sorts, ramp(1.0), 99) == 36
-    assert conseilles_ramp(sorts, ramp(4.0), 99) == 43
+    assert conseilles(sorts, [], 99) == 43
+    assert conseilles(sorts, ramp(2.0), 99) == 36 && conseilles(sorts, ramp(1.0), 99) == 36
+    assert conseilles(sorts, ramp(4.0), 99) == 43
     let deux: Vec<f64> = []
     for _ in 0..60u64 { deux.push(2.0) }
-    assert conseilles_ramp(deux, ramp(2.0), 99) == 34 && conseilles_ramp(deux, [], 99) == 34
-    assert conseilles_ramp([], ramp(1.0), 99) == 0
+    assert conseilles(deux, ramp(2.0), 99) == 34 && conseilles(deux, [], 99) == 34
+    assert conseilles([], ramp(1.0), 99) == 0
 }

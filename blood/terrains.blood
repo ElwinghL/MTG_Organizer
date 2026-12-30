@@ -941,15 +941,22 @@ priv fn nombre(
     demandes: Vec<Demande>, aides_deck: Vec<Aide>, bases: u64, imposes: Vec<(Terrain, str)>,
 ) {
     let valeurs: Vec<f64> = []
+    let ramp: Vec<f64> = []
     let presentes: u64 = 0
     for p in d.cartes {
         presentes += p.qte
-        if !c.cartes[p.carte].est_terrain() { for _ in 0..p.qte { valeurs.push(c.cartes[p.carte].mv) } }
+        let x = c.cartes[p.carte]
+        if x.est_terrain() { continue }
+        let accelere = mtg.fonction.lire(x)[0]
+        for _ in 0..p.qte {
+            valeurs.push(x.mv)
+            if accelere { ramp.push(x.mv) }
+        }
     }
     // sans sort, rien ne dit combien de terrains il faut
     if valeurs.is_empty() { sans_place(mut r, imposes, 0); return }
     let visee = mtg.analyse.visee(presentes, d.commandants.len())
-    r.conseilles = mtg.generation.conseilles(valeurs, visee)
+    r.conseilles = mtg.generation.conseilles(valeurs, ramp, visee)
     let taille = std.num.max(presentes, visee)
     let max = std.num.max(r.terrains, r.conseilles)
     let sorts: Vec<Sort> = []
