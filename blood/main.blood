@@ -482,8 +482,9 @@ fn equilibre(liste: str, commandant: Option<str>) -> u8
 fn generer(x: mtg.conseil.Voeu) -> u8
     needs { std.sys.Stdio, sql.Db } fails { mtg.saisie.Refus, mtg.generation.Refus, std.sys.IoError, sql.Error } {
     if !rangs_presents()? || !impressions_presentes()? { return 1 }
+    // avant de proposer : si la demande est refusée, on sait quand même ce qui a été compris
+    if !x.description.trim().is_empty() { std.sys.Stdio.eprintln("Description\n${mtg.description.lire(mtg.description.vocabulaire()?, x.description).texte()}") }
     let p = mtg.conseil.proposer(x)?
-    if !x.description.trim().is_empty() { std.sys.Stdio.eprintln("Description\n${p.lu.texte()}") }
     let .Some(g) = p.genere else { std.sys.Stdio.eprintln("Aucun but compris : préciser la description, ou donner --but."); return 1 }
     std.sys.Stdio.write_out(g.liste)?
     std.sys.Stdio.eprintln(g.bilan)
