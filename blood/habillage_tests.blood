@@ -1,0 +1,102 @@
+namespace mtg.habillage
+
+fn tirage(edition: str, numero: str) -> mtg.tirage.Tirage {
+    mtg.tirage.Tirage {
+        edition: edition.clone(), numero: numero.clone(), date: "2025-01-01", bordure: "black", cadre: "2015",
+        effets: "", promos: "", type_edition: "expansion", full_art: false, textless: false, numerique: false, foil_seul: false,
+    }
+}
+
+/// Les réglages historiques, avec des éditions de test.
+fn gouts() -> mtg.gout.Gouts {
+    let sans_jeton: Map<str, Vec<str>> = Map.new()
+    let r = mtg.gout.lire(r#"{"favoris":["fav"],"interdits":["bof"],"bannis":["non"],"terrains":"ter"}"#) catch {
+        std.json.Bad | mtg.gout.Invalide => (mtg.gout.Gouts.new(), sans_jeton)
+    }
+    r.0
+}
+
+fn carte(nom: str, types: str, produit: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "", mv: 0.0, types: types.clone(), texte: "", identite: "", produit: produit.clone(),
+        legale: true, game_changer: false, rang: .None, prix: .None,
+    }
+}
+
+/// Un sort par lettre de la liste, avec ses éditions.
+fn essai(liste: [(str, [str])], g: mtg.gout.Gouts) -> Resultat { avec(liste, "", g) }
+
+/// `actuelle` : impression de toutes les cartes dans la liste de départ, comme ` (BBB) 1`.
+fn avec(liste: [(str, [str])], actuelle: str, g: mtg.gout.Gouts) -> Resultat {
+    let cartes: Vec<mtg.carte.Carte> = []
+    let offre: Vec<Vec<mtg.tirage.Tirage>> = []
+    let texte = ""
+    for (nom, editions) in liste {
+        cartes.push(carte(nom, "Instant", ""))
+        let ts: Vec<mtg.tirage.Tirage> = []
+        for e in editions { ts.push(tirage(e, "1")) }
+        offre.push(ts)
+        texte.push("1 $nom$actuelle\n")
+    }
+    let c = mtg.catalogue.Catalogue.new(cartes)
+    let l = mtg.deck.lire(texte)
+    let d = mtg.analyse.relier(c, l, []) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    habiller(c, d, l, offre, g)
+}
+
+fn vues(r: Resultat) -> str {
+    let e: Vec<str> = []
+    for h in r.habits { e.push(h.edition.clone()) }
+    std.text.join(e, " ")
+}
+
+test "peu d'éditions, favori d'abord, banni en dernier" {
+    // aaa sert trois cartes ; d n'existe que dans une édition bannie
+    let r = essai([("a", ["aaa", "bbb"]), ("b", ["bbb", "aaa"]), ("c", ["ccc", "aaa"]), ("d", ["non"]), ("e", ["aaa", "fav"])], gouts())
+    assert vues(r) == "aaa aaa aaa non fav"
+    assert r.habits[3].niveau == mtg.gout.BANNI
+    assert r.bilan().contains("d : édition bannie")
+}
+
+test "une édition devenue inutile est vidée" {
+    // le glouton prend xxx (3 cartes), puis yyy et zzz pour les autres : xxx ne sert plus à rien
+    let r = essai([
+        ("a", ["xxx", "yyy"]), ("b", ["xxx", "yyy"]), ("c", ["xxx", "zzz"]), ("d", ["yyy"]), ("e", ["zzz"]),
+    ], gouts())
+    assert vues(r) == "yyy yyy zzz yyy zzz"
+}
+
+test "impression imposée, et carte sans impression écrite sans édition" {
+    let g = gouts()
+    g.imposees.insert("a", ("bbb", "1"))
+    let r = essai([("a", ["aaa", "bbb"]), ("b", [])], g)
+    assert r.liste() == "1 a (BBB) 1\n1 b\n"
+}
+
+test "un caillou prend l'impression inversée de l'édition" {
+    let inverse = tirage("cmm", "653")
+    inverse.bordure = "borderless"
+    inverse.effets = "inverted"
+    let p = piece(carte("Signet", "Artifact", "C"), 1, [tirage("cmm", "367"), inverse, tirage("fav", "1")], gouts(), ("", ""))
+    assert p.choix.len() == 1
+    assert p.choix[0].1 == "653"
+    // sans version inversée, le favori
+    let q = piece(carte("Roche", "Artifact", "C"), 1, [tirage("cmm", "367"), tirage("fav", "1")], gouts(), ("", ""))
+    let .Some(i) = q.pris else { assert false; return }
+    assert q.choix[i].0 == "fav"
+}
+
+test "impression de la liste gardée dans l'édition choisie, si elle est retenue" {
+    let laide = tirage("aaa", "9")
+    laide.bordure = "borderless"
+    let offre: Vec<mtg.tirage.Tirage> = [tirage("aaa", "1"), tirage("aaa", "2"), laide]
+    assert piece(carte("Sort", "Instant", ""), 1, offre, gouts(), ("aaa", "2")).choix[0].1 == "2"
+    assert piece(carte("Sort", "Instant", ""), 1, offre, gouts(), ("aaa", "9")).choix[0].1 == "1"
+}
+
+test "à égalité, l'édition de la liste de départ" {
+    assert vues(essai([("a", ["aaa", "bbb"]), ("b", ["aaa", "bbb"])], gouts())) == "aaa aaa"
+    assert vues(avec([("a", ["aaa", "bbb"]), ("b", ["aaa", "bbb"])], " (BBB) 1", gouts())) == "bbb bbb"
+    // bbb sert de toute façon à c : a y reste, sans édition de plus
+    assert vues(avec([("a", ["aaa", "bbb"]), ("b", ["aaa"]), ("d", ["aaa"]), ("c", ["bbb"])], " (BBB) 1", gouts())) == "bbb aaa aaa bbb"
+}

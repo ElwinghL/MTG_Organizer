@@ -1,13 +1,18 @@
 namespace mtg.catalogue
 
-const RECTO_VERSO: str = r#"{"oracle_id":"a","name":"Growing Rites of Itlimoc // Itlimoc, Cradle of the Sun","layout":"transform","set_type":"expansion","cmc":3.0,"type_line":"Legendary Enchantment // Legendary Land","color_identity":["G"],"produced_mana":["G"],"legalities":{"commander":"legal"},"card_faces":[{"name":"Growing Rites of Itlimoc","mana_cost":"{2}{G}","oracle_text":"recto"},{"name":"Itlimoc, Cradle of the Sun","mana_cost":"","oracle_text":"verso"}]}"#
-const JETON: str = r#"{"oracle_id":"b","name":"Bear","layout":"token","set_type":"token","color_identity":["G"],"legalities":{"commander":"not_legal"}}"#
-const SAVEUR: str = r#"{"oracle_id":"c","name":"Bojuka Bog","layout":"normal","set_type":"expansion","type_line":"Land","color_identity":["B"],"legalities":{"commander":"legal"}}"#
-const SAVEUR_2: str = r#"{"oracle_id":"c","name":"Bojuka Bog","flavor_name":"Barrow-Downs","layout":"normal","set_type":"commander","type_line":"Land","color_identity":["B"],"legalities":{"commander":"legal"}}"#
+const RECTO_VERSO: str = r#"{"oracle_id":"a","name":"Growing Rites of Itlimoc // Itlimoc, Cradle of the Sun","layout":"transform","set_type":"expansion","cmc":3.0,"type_line":"Legendary Enchantment // Legendary Land","color_identity":["G"],"produced_mana":["G"],"legalities":{"commander":"legal"},"set":"tst","collector_number":"7","lang":"en","released_at":"2025-01-01","border_color":"black","frame":"2015","full_art":false,"textless":false,"digital":false,"finishes":["nonfoil"],"card_faces":[{"name":"Growing Rites of Itlimoc","mana_cost":"{2}{G}","oracle_text":"recto"},{"name":"Itlimoc, Cradle of the Sun","mana_cost":"","oracle_text":"verso"}]}"#
+const JETON: str = r#"{"oracle_id":"b","name":"Bear","layout":"token","set_type":"token","color_identity":["G"],"legalities":{"commander":"not_legal"},"set":"tst","collector_number":"7","lang":"en","released_at":"2025-01-01","border_color":"black","frame":"2015","full_art":false,"textless":false,"digital":false,"finishes":["nonfoil"]}"#
+const SAVEUR: str = r#"{"oracle_id":"c","name":"Bojuka Bog","layout":"normal","set_type":"expansion","type_line":"Land","color_identity":["B"],"legalities":{"commander":"legal"},"set":"tst","collector_number":"7","lang":"en","released_at":"2025-01-01","border_color":"black","frame":"2015","full_art":false,"textless":false,"digital":false,"finishes":["nonfoil"]}"#
+const SAVEUR_2: str = r#"{"oracle_id":"c","name":"Bojuka Bog","flavor_name":"Barrow-Downs","layout":"normal","set_type":"commander","type_line":"Land","color_identity":["B"],"legalities":{"commander":"legal"},"set":"tst","collector_number":"7","lang":"en","released_at":"2025-01-01","border_color":"black","frame":"2015","full_art":false,"textless":false,"digital":false,"finishes":["nonfoil"]}"#
 
 test "une carte par identifiant, retrouvée par tous ses noms" {
     let texte = std.text.join([RECTO_VERSO, JETON, SAVEUR, SAVEUR_2], "\n")
-    let c = Catalogue.new(construire(std.compress.gzip.compress(texte))?)
+    let b = construire(std.compress.gzip.compress(texte))?
+    // les deux impressions de Bojuka Bog vont à la même carte
+    assert b.tirages.len() == 3
+    assert b.tirages[1].0 == 1 && b.tirages[2].0 == 1
+    assert b.tirages[2].1.numero == "7"
+    let c = Catalogue.new(b.cartes)
     assert c.cartes.len() == 2
     assert c.cherche("growing rites of itlimoc / Itlimoc, Cradle of the Sun") == .Some(0)
     assert c.cherche("Itlimoc, Cradle of the Sun") == .Some(0)
@@ -15,4 +20,16 @@ test "une carte par identifiant, retrouvée par tous ses noms" {
     assert c.cherche("Bear") == .None
     assert c.cartes[0].cout == "{2}{G}"
     assert !c.cartes[0].est_terrain()
+}
+
+/// Carte de thème et réplique, avant la vraie carte dans le fichier.
+const THEME: str = r#"{"oracle_id":"z","name":"Bojuka Bog","layout":"normal","set_type":"memorabilia","type_line":"Card","color_identity":[],"legalities":{"commander":"not_legal"},"set":"ftheme","collector_number":"1","lang":"en","released_at":"2025-01-01","border_color":"black","frame":"2015","full_art":false,"textless":false,"digital":false,"finishes":["nonfoil"]}"#
+const REPLIQUE: str = r#"{"oracle_id":"c","name":"Bojuka Bog","layout":"normal","set_type":"memorabilia","type_line":"Land","color_identity":["B"],"legalities":{"commander":"legal"},"set":"30a","collector_number":"2","lang":"en","released_at":"2025-01-01","border_color":"black","frame":"2015","full_art":false,"textless":false,"digital":false,"finishes":["nonfoil"]}"#
+
+test "un produit de collection donne une impression, jamais une carte" {
+    let b = construire(std.compress.gzip.compress(std.text.join([THEME, REPLIQUE, SAVEUR], "\n")))?
+    assert b.cartes.len() == 1
+    assert b.cartes[0].types == "Land"
+    assert b.tirages.len() == 2
+    assert b.tirages[1].1.edition == "30a"
 }

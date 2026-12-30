@@ -4,8 +4,10 @@ test "impression, marque et nom entre parenthèses" {
     let l = lire("\u{feff}2x Sol Ring (CMM) 400 *F*\r\n1 Arcane Sanctum (PLST) MOC-390\n1 Erase (Not the Urza's Legacy One)\n")
     assert l.ignorees.is_empty()
     assert l.lignes.len() == 3
-    assert l.lignes[0] == Ligne { qte: 2, nom: "Sol Ring" }
+    assert l.lignes[0] == Ligne { qte: 2, nom: "Sol Ring", edition: "cmm", numero: "400" }
     assert l.lignes[1].nom == "Arcane Sanctum"
+    assert l.lignes[1].numero == "MOC-390"
+    assert l.lignes[2].edition.is_empty()
     assert l.lignes[2].nom == "Erase (Not the Urza's Legacy One)"
 }
 

@@ -1,0 +1,188 @@
+/// Choix d'une impression par carte : le goût de l'utilisateur d'abord, puis le moins d'éditions possible.
+namespace mtg.habillage
+
+pub struct Habit { pub nom: str, pub qte: u64, pub edition: str, pub numero: str, pub niveau: u64 }
+
+pub struct Resultat { pub habits: Vec<Habit> }
+
+/// Au-delà des niveaux de `mtg.gout` : carte sans impression utilisable, écrite sans édition.
+priv const RAISONS: [str; 6] = ["", "second choix", "édition bannie", "style écarté", "dernier recours", "aucune impression utilisable"]
+
+/// Carte du deck et ses éditions possibles, avec le meilleur numéro de chacune.
+struct Piece { nom: str, qte: u64, niveau: u64, choix: Vec<(str, str)>, pris: Option<u64>, fige: bool, actuelle: str }
+
+priv fn figer(mut p: Piece, t: mtg.tirage.Tirage) {
+    p.niveau = mtg.gout.RETENU
+    p.choix = [(t.edition.clone(), t.numero.clone())]
+    p.pris = .Some(0)
+    p.fige = true
+}
+
+/// `actuelle` : impression de la liste de départ, gardée si son édition est choisie et si elle est retenue.
+priv fn piece(c: mtg.carte.Carte, qte: u64, offre: Vec<mtg.tirage.Tirage>, g: mtg.gout.Gouts, actuelle: (str, str)) -> Piece {
+    let p = Piece { nom: c.nom.clone(), qte, niveau: mtg.gout.JAMAIS, choix: [], pris: .None, fige: false, actuelle: actuelle.0.clone() }
+    if g.imposees.get_view(mtg.catalogue.cle(c.nom)) is .Some(i) {
+        for t in offre { if t.edition == i.0 && t.numero == i.1 { figer(mut p, t); return p } }
+    }
+    let f = mtg.gout.famille(c)
+    let notes: Vec<(u64, u64)> = []
+    for t in offre { notes.push(g.niveau(t, f)); p.niveau = std.num.min(p.niveau, notes[notes.len() - 1].0) }
+    let lair = f == .Terrains && c.types.contains("Lair")
+    if lair { for t in offre { if g.lairs.contains(t.edition) && !t.foil_seul && !t.numerique { figer(mut p, t); return p } } }
+    if p.niveau < mtg.gout.JAMAIS {
+        let faveurs: Vec<u64> = []
+        for i in 0..offre.len() {
+            let t: view mtg.tirage.Tirage = offre[i]
+            if notes[i].0 != p.niveau { continue }
+            let garde = p.niveau == mtg.gout.RETENU && t.edition == actuelle.0 && t.numero == actuelle.1
+            if place(p, t.edition) is .Some(k) {
+                if garde || notes[i].1 > faveurs[k] {
+                    p.choix[k] = (t.edition.clone(), t.numero.clone())
+                    faveurs[k] = if garde { std.u64.MAX } else { notes[i].1 }
+                }
+            } else {
+                p.choix.push((t.edition.clone(), t.numero.clone()))
+                faveurs.push(if garde { std.u64.MAX } else { notes[i].1 })
+            }
+        }
+    }
+    if f == .Terrains || f == .Basiques { if prendre(mut p, g.terrains) { return p } }
+    for x in g.favoris_de(f) {
+        for e in x.editions {
+            if x.conditions.is_empty() {
+                let pris = if e == "*" { prendre(mut p, g.favoris) } else { prendre(mut p, [e.clone()]) }
+                if pris { return p }
+            } else {
+                for t in offre { if t.edition == e && x.style(t) { figer(mut p, t); return p } }
+            }
+        }
+    }
+    p
+}
+
+/// Fixe la carte dans la première de ces éditions où elle existe.
+priv fn prendre(mut p: Piece, editions: Vec<str>) -> bool {
+    for e in editions { if place(p, e) is .Some(i) { p.pris = .Some(i); p.fige = true; return true } }
+    false
+}
+
+priv fn place(p: Piece, edition: str) -> Option<u64> {
+    for i in 0..p.choix.len() { if p.choix[i].0 == edition { return .Some(i) } }
+    .None
+}
+
+/// Prend l'édition qui sert le plus de cartes restantes ; une édition déjà dans le deck passe avant une nouvelle.
+priv fn couvrir(mut ps: Vec<Piece>) {
+    loop {
+        let sert: Map<str, u64> = Map.new()
+        let dedans: Map<str, bool> = Map.new()
+        for p in ps { if p.pris is .Some(i) { dedans.insert(p.choix[i].0.clone(), true) } }
+        let meilleure = ""
+        let score: u64 = 0
+        for p in ps {
+            if p.pris is .Some(_) { continue }
+            for x in p.choix {
+                let n = (sert.lookup(x.0) ?? (if dedans.contains(x.0) { 1000000000 } else { 0 }))
+                    + 1000 + (if x.0 == p.actuelle { 1 } else { 0 })
+                sert.insert(x.0.clone(), n)
+                // à égalité, celle que la liste de départ emploie déjà
+                if n > score { score = n; meilleure = x.0.clone() }
+            }
+        }
+        if score == 0 { return }
+        for p in mut ps { if p.pris is .None { p.pris = place(p, meilleure) } }
+    }
+}
+
+/// Le choix glouton laisse parfois une édition dont toutes les cartes existent dans les autres : elle est vidée.
+priv fn alleger(mut ps: Vec<Piece>) {
+    loop {
+        let editions: Vec<str> = []
+        for p in ps { if p.pris is .Some(i) { if !editions.contains(p.choix[i].0) { editions.push(p.choix[i].0.clone()) } } }
+        let vide = for e in editions {
+            let ailleurs: Vec<(u64, u64)> = []
+            let possible = for k in 0..ps.len() {
+                let .Some(i) = ps[k].pris else { continue }
+                if ps[k].choix[i].0 != e { continue }
+                let trouve = false
+                if !ps[k].fige {
+                    for j in 0..ps[k].choix.len() {
+                        if j != i && editions.contains(ps[k].choix[j].0) { ailleurs.push((k, j)); trouve = true; break }
+                    }
+                }
+                if !trouve { break false }
+            } else { true }
+            if possible {
+                for (k, j) in ailleurs { ps[k].pris = .Some(j) }
+                break true
+            }
+        } else { false }
+        if !vide { return }
+    }
+}
+
+/// Une carte garde l'édition de la liste de départ si le deck l'emploie de toute façon : pas de changement inutile.
+priv fn revenir(mut ps: Vec<Piece>) {
+    let dedans: Vec<str> = []
+    for p in ps { if p.pris is .Some(i) { dedans.push(p.choix[i].0.clone()) } }
+    for p in mut ps {
+        if p.fige || !dedans.contains(p.actuelle) { continue }
+        if place(p, p.actuelle) is .Some(i) { p.pris = .Some(i) }
+    }
+}
+
+/// `offre` : impressions de chaque carte du catalogue, dans le même ordre ; `l` : la liste de départ, avec ses
+/// impressions. Commandants en tête de liste.
+pub fn habiller(
+    c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, l: mtg.deck.Liste, offre: Vec<Vec<mtg.tirage.Tirage>>,
+    g: mtg.gout.Gouts,
+) -> Resultat {
+    let qtes: Map<u64, u64> = Map.new()
+    let ordre: Vec<u64> = []
+    for i in d.commandants { if !qtes.contains(i) { ordre.push(i); qtes.insert(i, 1) } }
+    for p in d.cartes {
+        if !qtes.contains(p.carte) { ordre.push(p.carte) }
+        qtes.insert(p.carte, (qtes.lookup(p.carte) ?? 0) + p.qte)
+    }
+    let actuelles: Map<u64, (str, str)> = Map.new()
+    for x in l.lignes { if c.cherche(x.nom) is .Some(i) { actuelles.insert(i, (x.edition.clone(), x.numero.clone())) } }
+    let ps: Vec<Piece> = []
+    for i in ordre {
+        ps.push(piece(c.cartes[i], qtes.lookup(i) ?? 0, offre[i], g, actuelles.lookup(i) ?? ("", "")))
+    }
+    couvrir(mut ps)
+    alleger(mut ps)
+    revenir(mut ps)
+    let r = Resultat { habits: [] }
+    for p in ps {
+        let (edition, numero) = if p.pris is .Some(i) { (p.choix[i].0.clone(), p.choix[i].1.clone()) } else { ("", "") }
+        r.habits.push(Habit { nom: p.nom.clone(), qte: p.qte, edition, numero, niveau: p.niveau })
+    }
+    r
+}
+
+/// Format Moxfield : `1 Sol Ring (CMM) 703`.
+pub fn Resultat.liste(r: Resultat) -> str {
+    let out = ""
+    for h in r.habits {
+        out.push("${h.qte} ${h.nom.replace(" // ", " / ")}")
+        if !h.edition.is_empty() { out.push(" (${std.text.upper(h.edition)}) ${h.numero}") }
+        out.push("\n")
+    }
+    out
+}
+
+pub fn Resultat.bilan(r: Resultat) -> str {
+    let compte: Map<str, u64> = Map.new()
+    for h in r.habits { if !h.edition.is_empty() { compte.insert(h.edition.clone(), (compte.lookup(h.edition) ?? 0) + 1) } }
+    let tri: Vec<(u64, str)> = []
+    for e in compte.keys_view() { tri.push((compte.lookup(e) ?? 0, e.clone())) }
+    tri.sort_by { a, b => if a.0 != b.0 { b.0.cmp(a.0) } else { a.1.cmp(b.1) } }
+    let noms: Vec<str> = []
+    for (n, e) in tri { noms.push("${std.text.upper(e)} $n") }
+    let out = "${tri.len()} éditions : ${std.text.join(noms, ", ")}"
+    for h in r.habits {
+        if h.niveau != mtg.gout.RETENU { out.push("\n  ${h.nom} : ${RAISONS[h.niveau]}") }
+    }
+    out
+}

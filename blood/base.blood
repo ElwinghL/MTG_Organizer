@@ -30,6 +30,21 @@ CREATE TABLE choix(deck TEXT NOT NULL, sorte TEXT NOT NULL, carte TEXT NOT NULL,
 CREATE TABLE planchers(deck TEXT NOT NULL, terrain TEXT NOT NULL, minimum INTEGER NOT NULL,
     PRIMARY KEY(deck, terrain)) WITHOUT ROWID;
 """ },
+        sql.Migration { version: 4, name: "impressions", up: """
+CREATE TABLE impressions(carte INTEGER NOT NULL, edition TEXT NOT NULL, numero TEXT NOT NULL,
+    date TEXT NOT NULL, bordure TEXT NOT NULL, cadre TEXT NOT NULL, effets TEXT NOT NULL, promos TEXT NOT NULL,
+    type_edition TEXT NOT NULL, full_art INTEGER NOT NULL, textless INTEGER NOT NULL, numerique INTEGER NOT NULL, foil_seul INTEGER NOT NULL,
+    PRIMARY KEY(carte, edition, numero)) WITHOUT ROWID;
+CREATE TABLE editions(sorte TEXT NOT NULL, rang INTEGER NOT NULL, code TEXT NOT NULL,
+    PRIMARY KEY(sorte, rang)) WITHOUT ROWID;
+CREATE TABLE impressions_imposees(cle TEXT NOT NULL PRIMARY KEY, edition TEXT NOT NULL, numero TEXT NOT NULL,
+    jeton TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE styles(famille TEXT NOT NULL, edition TEXT NOT NULL, critere TEXT NOT NULL, valeur TEXT NOT NULL,
+    niveau INTEGER NOT NULL, faveur INTEGER NOT NULL,
+    PRIMARY KEY(famille, edition, critere, valeur)) WITHOUT ROWID;
+CREATE TABLE favoris_famille(famille TEXT NOT NULL, rang INTEGER NOT NULL, editions TEXT NOT NULL,
+    conditions TEXT NOT NULL, PRIMARY KEY(famille, rang)) WITHOUT ROWID;
+""" },
     ])?
 }
 

@@ -54,13 +54,29 @@ struct Impression {
     edhrec_rank: Option<i64>,
     prices: Option<Prix>,
     card_faces: Option<Vec<Face>>,
+    set: str,
+    collector_number: str,
+    lang: str,
+    released_at: str,
+    border_color: str,
+    frame: str,
+    frame_effects: Option<Vec<str>>,
+    promo_types: Option<Vec<str>>,
+    full_art: bool,
+    textless: bool,
+    digital: bool,
+    finishes: Vec<str>,
 }
 
-/// Identifiant Oracle et carte ; `.None` pour ce qui ne se met pas dans un deck (jetons, emblèmes, art).
-pub fn lire(ligne: [u8]) -> Option<(str, Carte)> fails { std.json.Bad, Malformed } {
+/// Une ligne du bulk : l'identifiant Oracle, la carte et cette impression.
+/// `collection` : produit de collection (30A, cartes de thème) qui peut porter le nom d'une autre carte.
+pub struct Lue { pub id: str, pub carte: Carte, pub tirage: mtg.tirage.Tirage, pub anglaise: bool, pub collection: bool }
+
+/// `.None` pour ce qui ne se met pas dans un deck (jetons, emblèmes, art).
+pub fn lire(ligne: [u8]) -> Option<Lue> fails { std.json.Bad, Malformed } {
     let i = std.json.decode_bytes<Impression>(ligne)?
-    let hors_jeu: Vec<str> = ["token", "double_faced_token", "emblem", "art_series"]
-    if hors_jeu.contains(i.layout) || i.set_type == "memorabilia" { return .None }
+    let hors_jeu: Vec<str> = ["token", "double_faced_token", "emblem", "art_series", "vanguard", "scheme", "planar"]
+    if hors_jeu.contains(i.layout) { return .None }
     // reversible_card : l'identifiant est sur les faces ; la carte existe aussi en impression normale
     let .Some(id) = i.oracle_id else { return .None }
     let c = Carte {
@@ -91,7 +107,12 @@ pub fn lire(ligne: [u8]) -> Option<(str, Carte)> fails { std.json.Bad, Malformed
         if c.cout.is_empty() && faces.len() > 0 { c.cout = faces[0].mana_cost.clone() ?? "" }
         if c.texte.is_empty() { c.texte = std.text.join(textes, "\n//\n") }
     }
-    .Some((id, c))
+    let tirage = mtg.tirage.Tirage {
+        edition: i.set, numero: i.collector_number, date: i.released_at, bordure: i.border_color,
+        cadre: i.frame, effets: std.text.join(i.frame_effects ?? [], " "), promos: std.text.join(i.promo_types ?? [], " "),
+        type_edition: i.set_type.clone(), full_art: i.full_art, textless: i.textless, numerique: i.digital, foil_seul: !i.finishes.contains("nonfoil"),
+    }
+    .Some(Lue { id, carte: c, tirage, anglaise: i.lang == "en", collection: i.set_type == "memorabilia" })
 }
 
 /// Terrain : seule la face avant compte, une carte sort / terrain se joue d'abord comme un sort.

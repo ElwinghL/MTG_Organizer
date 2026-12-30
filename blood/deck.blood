@@ -2,7 +2,13 @@
 namespace mtg.deck
 
 @derive(Eq, Show)
-pub struct Ligne { pub qte: u64, pub nom: str }
+pub struct Ligne {
+    pub qte: u64,
+    pub nom: str,
+    /// Édition en minuscules et numéro ; vides sans impression.
+    pub edition: str,
+    pub numero: str,
+}
 
 pub struct Liste {
     pub lignes: Vec<Ligne>,
@@ -10,8 +16,8 @@ pub struct Liste {
     pub ignorees: Vec<str>,
 }
 
-/// Coupe le nom avant l'impression ` (SET) 123` et les marques ` *F*`.
-priv fn nom_seul(s: str) -> str {
+/// Nom, édition et numéro, sans les marques ` *F*`.
+priv fn couper(s: str) -> (str, str, str) {
     let fin = s.len()
     fin = s.find(" *") catch { NotFound { .. } => fin }
     let debut = s[0..fin]
@@ -21,11 +27,13 @@ priv fn nom_seul(s: str) -> str {
         if debut.byte(i) == ' ' && debut.byte(i + 1) == '(' {
             let j = i + 2
             while j < debut.len() && std.text.is_ascii_alnum(debut.byte(j)) { j += 1 }
-            if j >= i + 4 && j <= i + 8 && j < debut.len() && debut.byte(j) == ')' { return debut[0..i].trim() }
+            if j >= i + 4 && j <= i + 8 && j < debut.len() && debut.byte(j) == ')' {
+                return (debut[0..i].trim(), std.text.lower(debut[i + 2..j]), debut[j + 1..debut.len()].trim())
+            }
         }
         i += 1
     }
-    debut.trim()
+    (debut.trim(), "", "")
 }
 
 pub fn lire(texte: str) -> Liste {
@@ -43,7 +51,8 @@ pub fn lire(texte: str) -> Liste {
         }
         if i > 0 && i < l.len() && l.byte(i) == 'x' { i += 1 }
         if qte == 0 || i >= l.len() || l.byte(i) != ' ' { out.ignorees.push(l); continue }
-        out.lignes.push(Ligne { qte, nom: nom_seul(l[i..l.len()]) })
+        let (nom, edition, numero) = couper(l[i..l.len()])
+        out.lignes.push(Ligne { qte, nom, edition, numero })
     }
     out
 }

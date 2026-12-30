@@ -25,24 +25,35 @@ pub fn Catalogue.new(move cartes: Vec<mtg.carte.Carte>) -> Catalogue {
 pub fn Catalogue.cherche(c: Catalogue, nom: str) -> Option<u64> { c.index.lookup(cle(nom)) }
 
 /// Assemble les cartes ligne à ligne, sans jamais garder le fichier décompressé (650 Mo) en mémoire.
-pub struct Lecteur { priv cartes: Vec<mtg.carte.Carte>, priv par_id: Map<str, u64>, pub lignes: u64 }
+pub struct Lecteur { priv bulk: Bulk, priv par_id: Map<str, u64>, priv attente: Vec<(str, mtg.tirage.Tirage)>, pub lignes: u64 }
 
-pub fn Lecteur.new() -> Lecteur { Lecteur { cartes: [], par_id: Map.new(), lignes: 0 } }
+/// Les cartes, et leurs impressions avec le rang de la carte dans `cartes`.
+pub struct Bulk { pub cartes: Vec<mtg.carte.Carte>, pub tirages: Vec<(u64, mtg.tirage.Tirage)> }
+
+pub fn Lecteur.new() -> Lecteur { Lecteur { bulk: Bulk { cartes: [], tirages: [] }, par_id: Map.new(), attente: [], lignes: 0 } }
 
 pub fn Lecteur.ligne(mut l: Lecteur, ligne: [u8]) fails { std.json.Bad, Malformed } {
     if ligne.len() == 0 { return }
     l.lignes += 1
-    let .Some((id, carte)) = mtg.carte.lire(ligne)? else { return }
+    let .Some(lue) = mtg.carte.lire(ligne)? else { return }
+    let mtg.carte.Lue { id, carte, tirage, anglaise, collection } = lue
+    // jamais une carte : Bounty Hunter existe aussi comme carte de thème ; l'impression attend la vraie carte
+    if collection { if anglaise { l.attente.push((id, tirage)) }; return }
+    // une carte dans une autre langue n'est jamais proposée
+    if anglaise { l.bulk.tirages.push((l.par_id.lookup(id) ?? l.bulk.cartes.len(), tirage)) }
     if l.par_id.lookup(id) is .Some(i) {
-        if carte.prix is .Some(p) { l.cartes[i].prix = .Some(std.num.min(p, l.cartes[i].prix ?? p)) }
-        for a in carte.alias { if !l.cartes[i].alias.contains(a) { l.cartes[i].alias.push(a.clone()) } }
+        if carte.prix is .Some(p) { l.bulk.cartes[i].prix = .Some(std.num.min(p, l.bulk.cartes[i].prix ?? p)) }
+        for a in carte.alias { if !l.bulk.cartes[i].alias.contains(a) { l.bulk.cartes[i].alias.push(a.clone()) } }
     } else {
-        l.par_id.insert(id, l.cartes.len())
-        l.cartes.push(carte)
+        l.par_id.insert(id, l.bulk.cartes.len())
+        l.bulk.cartes.push(carte)
     }
 }
 
-pub fn Lecteur.fin(move l: Lecteur) -> Vec<mtg.carte.Carte> { l.cartes }
+pub fn Lecteur.fin(move l: Lecteur) -> Bulk {
+    for (id, t) in move l.attente { if l.par_id.lookup(id) is .Some(i) { l.bulk.tirages.push((i, t)) } }
+    l.bulk
+}
 
 priv fn vider(mut l: Lecteur, mut tampon: Vec<u8>) fails { std.json.Bad, Malformed } {
     let debut: u64 = 0
@@ -55,8 +66,8 @@ priv fn vider(mut l: Lecteur, mut tampon: Vec<u8>) fails { std.json.Bad, Malform
     tampon = tampon.slice(debut, tampon.len())
 }
 
-/// Cartes du bulk JSONL compressé `brut`.
-pub fn construire(brut: [u8]) -> Vec<mtg.carte.Carte> fails { std.json.Bad, Malformed, std.compress.gzip.Error } {
+/// Contenu du bulk JSONL compressé `brut`.
+pub fn construire(brut: [u8]) -> Bulk fails { std.json.Bad, Malformed, std.compress.gzip.Error } {
     // la limite par défaut (64 Mo) est sous la taille du bulk (650 Mo) ; 4 Gio arrête encore une archive piégée
     let d = std.compress.gzip.Decoder.with_options(.{ max_out: 4294967296 })
     let l = Lecteur.new()

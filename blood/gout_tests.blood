@@ -1,0 +1,97 @@
+namespace mtg.gout
+
+fn tirage(edition: str) -> mtg.tirage.Tirage {
+    mtg.tirage.Tirage {
+        edition: edition.clone(), numero: "1", date: "2025-01-01", bordure: "black", cadre: "2015", effets: "", promos: "",
+        type_edition: "expansion", full_art: false, textless: false, numerique: false, foil_seul: false,
+    }
+}
+
+/// Chemin du réglage refusé, ou `ok`.
+fn refus(texte: str) -> str {
+    let r = lire(texte) catch {
+        Invalide { cle } => { return cle }
+        std.json.Bad => { return "json" }
+    }
+    let _ = r
+    "ok"
+}
+
+test "sans esthetique : réglages historiques pour les clés absentes" {
+    let (g, _) = lire(r#"{"favoris":["FAV"],"impressions":{"Sol Ring":["CMM","703"]}}"#)?
+    assert g.favoris.len() == 1 && g.favoris[0] == "fav"
+    assert g.deconseilles.contains("tmc")
+    assert g.terrains[0] == "sos" && g.lairs[0] == "dmr"
+    // le choix du fichier passe par-dessus, les autres choix historiques restent
+    assert g.imposees.lookup("sol ring") == .Some(("cmm", "703"))
+    assert g.imposees.lookup("arcane signet") == .Some(("sld", "1919"))
+    let t = tirage("abc")
+    assert g.niveau(t, .Cartes).0 == RETENU
+    t.bordure = "white"
+    assert g.niveau(t, .Cartes).0 == SECOND
+    t.edition = "fav"
+    assert g.niveau(t, .Cartes).0 == RETENU
+    // un favori ne prend pas tout pour un terrain
+    assert g.niveau(t, .Terrains).0 == SECOND
+    assert g.niveau(tirage("tmc"), .Cartes).0 == SECOND
+    let plein = tirage("abc")
+    plein.full_art = true
+    assert g.niveau(plein, .Basiques).0 == RETENU
+    assert g.niveau(plein, .Terrains).0 == ECARTE
+    let futur = tirage("abc")
+    futur.cadre = "future"
+    assert g.niveau(futur, .Cartes).0 == JAMAIS
+    // cailloux : cadre ancien accepté dans plst seulement
+    let vieux = tirage("plst")
+    vieux.cadre = "1997"
+    assert g.niveau(vieux, .Cailloux).0 == RETENU
+    assert g.niveau(vieux, .Artefacts).0 == SECOND
+}
+
+test "avec esthetique : ses réglages, sans les historiques" {
+    let (g, _) = lire(r#"{"lairs":"dmr","esthetique":{"cartes":{"bordure":{"favoriser":["white","black"],"ecarter":["*"]}},"terrains":{"favoris":["abc",{"sets":["xyz"],"si":{"bordure":"gold"}}],"sets":{"abc":{"cadre":{"dernier":["1997"]}}}}}}"#)?
+    assert g.imposees.is_empty() && g.favoris.is_empty()
+    let t = tirage("abc")
+    assert g.niveau(t, .Cartes) == (RETENU, 1)
+    t.bordure = "white"
+    assert g.niveau(t, .Cartes) == (RETENU, 2)
+    t.bordure = "gold"
+    assert g.niveau(t, .Basiques).0 == ECARTE
+    t.cadre = "1997"
+    assert g.niveau(t, .Terrains).0 == DERNIER
+    let fs = g.favoris_de(.Terrains)
+    assert fs.len() == 2
+    let or = tirage("xyz")
+    assert !fs[1].style(or)
+    or.bordure = "gold"
+    assert fs[1].style(or)
+}
+
+test "fichier vide, et réglages inconnus refusés avec leur chemin" {
+    let (g, _) = lire("{}")?
+    assert g.imposees.is_empty() && g.terrains.is_empty()
+    assert refus("{}") == "ok"
+    assert refus(r#"{"lairs":"dmr","esthetique":{}}"#) == "ok"
+    assert refus(r#"{"inconnu":1}"#) == "json"
+    assert refus(r#"{"esthetique":{"sorts":{}}}"#) == "esthetique.sorts"
+    assert refus(r#"{"esthetique":{"cartes":{"bordure":{"adorer":["black"]}}}}"#) == "esthetique.cartes.bordure.adorer"
+    assert refus(r#"{"esthetique":{"cartes":{"bordure":{"accepter":["black"],"second":["black"]}}}}"#) == "esthetique.cartes.bordure.second.black"
+    assert refus(r#"{"impressions":{"Sol Ring":["cmm"]}}"#) == "impressions.Sol Ring"
+}
+
+test "goûts relus de la base" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let (g, jetons) = lire(r#"{"favoris":["fav"],"jetons":{"a1":["TOK","3","Bear"]}}"#)?
+        remplacer(g, jetons)?
+        remplacer(g, jetons)?
+        let e = enregistres()?
+        assert e.favoris[0] == "fav" && e.lairs[0] == "dmr"
+        // le jeton n'est pas une impression imposée
+        assert e.imposees.len() == g.imposees.len()
+        assert e.styles.len() == g.styles.len()
+        let c = e.favoris_de(.Cailloux)
+        assert c.len() == 5
+        assert c[0].editions.len() == 4 && c[0].conditions.len() == 2
+    }
+}

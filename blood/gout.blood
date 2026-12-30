@@ -1,0 +1,368 @@
+/// Goûts de l'utilisateur en matière d'impressions, repris de `config/sets_config.json` : éditions favorites ou
+/// écartées, impressions imposées, et la clé `esthetique` (bordure, cadre... par famille de cartes).
+namespace mtg.gout
+
+/// Une clé que ni cet outil ni `src/sets_config.py` ne connaît est refusée : une importation ne perd rien en silence.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Fichier {
+    favoris: Option<Vec<str>>,
+    interdits: Option<Vec<str>>,
+    bannis: Option<Vec<str>>,
+    terrains: Option<str>,
+    lairs: Option<str>,
+    impressions: Option<Map<str, Vec<str>>>,
+    jetons: Option<Map<str, Vec<str>>>,
+    esthetique: Option<std.json.Value>,
+}
+
+/// Réglage mal écrit, avec son chemin dans le fichier.
+@derive(Show)
+pub struct Invalide { pub cle: str }
+
+@derive(Copy, Eq, Show)
+pub enum Famille { Cartes, Artefacts, Cailloux, Terrains, Basiques }
+
+/// Niveaux, du meilleur au pire ; une carte n'y descend que si rien de mieux n'existe.
+pub const RETENU: u64 = 0
+pub const SECOND: u64 = 1
+pub const BANNI: u64 = 2
+pub const ECARTE: u64 = 3
+pub const DERNIER: u64 = 4
+pub const JAMAIS: u64 = 5
+
+priv const NIVEAUX: [(str, u64); 6] = [
+    ("favoriser", 0), ("accepter", 0), ("second", 1), ("ecarter", 3), ("dernier", 4), ("jamais", 5),
+]
+priv const CRITERES: [str; 9] = [
+    "bordure", "cadre", "effets", "promos", "full_art", "textless", "foil_seul", "numerique", "types_de_set",
+]
+priv const FAMILLES: [str; 5] = ["cartes", "artefacts", "cailloux", "terrains", "basiques"]
+/// Critère à part dans la table des styles : une édition favorite est-elle prise quel que soit son style ?
+priv const ACCEPTE_TOUT: str = "favoris_acceptent_tout"
+
+/// Éditions privilégiées d'une famille ; `*` : les favoris de toutes les cartes. Avec des conditions, seules les
+/// impressions qui les remplissent comptent, et elles passent outre les critères.
+pub struct Favori { pub editions: Vec<str>, pub conditions: Vec<(str, str)> }
+
+pub struct Gouts {
+    pub favoris: Vec<str>,
+    pub deconseilles: Vec<str>,
+    pub bannis: Vec<str>,
+    pub terrains: Vec<str>,
+    /// Édition des Lairs, prise avant celle des autres terrains.
+    pub lairs: Vec<str>,
+    /// Impression choisie par l'utilisateur, par nom de carte (`mtg.catalogue.cle`).
+    pub imposees: Map<str, (str, str)>,
+    /// `famille/édition/critère/valeur` : niveau et faveur ; édition vide pour toutes.
+    pub styles: Map<str, (u64, u64)>,
+    pub par_famille: Map<str, Vec<Favori>>,
+}
+
+pub fn Gouts.new() -> Gouts {
+    Gouts {
+        favoris: [], deconseilles: [], bannis: [], terrains: [], lairs: [], imposees: Map.new(), styles: Map.new(),
+        par_famille: Map.new(),
+    }
+}
+
+/// Texte du fichier vers les goûts. Sans `esthetique`, les réglages historiques valent pour toute clé absente
+/// (`src/sets_config.py` fait de même) ; un fichier vide n'impose rien.
+pub fn lire(texte: str) -> (Gouts, Map<str, Vec<str>>) fails { std.json.Bad, Invalide } {
+    let f = std.json.decode<Fichier>(texte)?
+    let vide = f.favoris is .None && f.interdits is .None && f.bannis is .None && f.terrains is .None
+        && f.lairs is .None && f.impressions is .None && f.jetons is .None
+    let base = if f.esthetique is .Some(_) { std.json.decode<Fichier>("{}")? }
+        else if vide { std.json.decode<Fichier>(mtg.historique.DEPART)? }
+        else { std.json.decode<Fichier>(mtg.historique.REGLAGES)? }
+    let Fichier { favoris, interdits, bannis, terrains, lairs, impressions, jetons, esthetique } = f
+    let g = Gouts.new()
+    g.favoris = codes(favoris ?? base.favoris.clone() ?? [])
+    g.deconseilles = codes(interdits ?? base.interdits.clone() ?? [])
+    g.bannis = codes(bannis ?? base.bannis.clone() ?? [])
+    g.terrains = codes([terrains ?? base.terrains.clone() ?? ""])
+    g.lairs = codes([lairs ?? base.lairs.clone() ?? ""])
+    // celles du fichier passent après, donc par-dessus
+    imposer(mut g, base.impressions.clone() ?? Map.new())?
+    imposer(mut g, impressions ?? Map.new())?
+    let j = jetons ?? Map.new()
+    for k in j.keys_view() { if (j.get_view(k) is .Some(v)) && v.len() != 3 { fail Invalide { cle: "jetons.$k" } } }
+    esthetique_de(mut g, esthetique ?? base.esthetique.clone() ?? .Null)?
+    (g, j)
+}
+
+priv fn codes(v: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in v { if !c.is_empty() { out.push(std.text.lower(c)) } }
+    out
+}
+
+priv fn imposer(mut g: Gouts, m: Map<str, Vec<str>>) fails { Invalide } {
+    for k in m.keys_view() {
+        let .Some(v) = m.get_view(k) else { continue }
+        if v.len() != 2 { fail Invalide { cle: "impressions.$k" } }
+        g.imposees.insert(mtg.catalogue.cle(k), (std.text.lower(v[0]), v[1].clone()))
+    }
+}
+
+priv fn esthetique_de(mut g: Gouts, v: std.json.Value) fails { Invalide } {
+    if v == .Null { return }
+    let .Object { keys, values } = v else { fail Invalide { cle: "esthetique" } }
+    for i in 0..keys.len() {
+        if !contient(FAMILLES, keys[i]) { fail Invalide { cle: "esthetique.${keys[i]}" } }
+        famille_de(mut g, keys[i], "", values[i])?
+    }
+}
+
+priv fn contient(mots: [str], m: str) -> bool {
+    for x in mots { if x == m { return true } }
+    false
+}
+
+/// Réglages d'une famille, ou d'une édition dans cette famille.
+priv fn famille_de(mut g: Gouts, fam: str, edition: str, v: std.json.Value) fails { Invalide } {
+    let chemin = if edition.is_empty() { "esthetique.$fam" } else { "esthetique.$fam.sets.$edition" }
+    let .Object { keys, values } = v else { fail Invalide { cle: chemin } }
+    for i in 0..keys.len() {
+        let k: view str = keys[i]
+        let ici = "$chemin.$k"
+        if contient(CRITERES, k) {
+            critere_de(mut g, "$fam/$edition/$k", ici, values[i])?
+        } else if !edition.is_empty() {
+            fail Invalide { cle: ici }
+        } else if k == "sets" {
+            let .Object { keys: eds, values: regles } = values[i] else { fail Invalide { cle: ici } }
+            for j in 0..eds.len() { famille_de(mut g, fam, std.text.lower(eds[j]), regles[j])? }
+        } else if k == "favoris" {
+            let .List { items } = values[i] else { fail Invalide { cle: ici } }
+            let fs: Vec<Favori> = []
+            for j in 0..items.len() { fs.push(favori_de(ici, items[j])?) }
+            g.par_famille.insert(fam.clone(), fs)
+        } else if k == ACCEPTE_TOUT {
+            let .Bool { value } = values[i] else { fail Invalide { cle: ici } }
+            g.styles.insert("$fam//$ACCEPTE_TOUT/", (if value { 1 } else { 0 }, 0))
+        } else { fail Invalide { cle: ici } }
+    }
+}
+
+priv fn critere_de(mut g: Gouts, prefixe: str, chemin: str, v: std.json.Value) fails { Invalide } {
+    let .Object { keys, values } = v else { fail Invalide { cle: chemin.clone() } }
+    let vues: Vec<str> = []
+    for i in 0..keys.len() {
+        let ici = "$chemin.${keys[i]}"
+        let niveau: Option<u64> = .None
+        for (nom, n) in NIVEAUX { if keys[i] == nom { niveau = .Some(n) } }
+        let .Some(n) = niveau else { fail Invalide { cle: ici } }
+        let valeurs = textes(ici, values[i])?
+        for j in 0..valeurs.len() {
+            // une valeur citée à deux niveaux : lequel garder ?
+            if vues.contains(valeurs[j]) { fail Invalide { cle: "$ici.${valeurs[j]}" } }
+            vues.push(valeurs[j].clone())
+            let faveur = if keys[i] == "favoriser" { valeurs.len() - j } else { 0 }
+            g.styles.insert("$prefixe/${valeurs[j]}", (n, faveur))
+        }
+    }
+}
+
+priv fn textes(chemin: str, v: std.json.Value) -> Vec<str> fails { Invalide } {
+    let .List { items } = v else { fail Invalide { cle: chemin.clone() } }
+    let out: Vec<str> = []
+    for i in 0..items.len() {
+        let .Str { value } = items[i] else { fail Invalide { cle: chemin.clone() } }
+        out.push(std.text.lower(value))
+    }
+    out
+}
+
+priv fn favori_de(chemin: str, v: std.json.Value) -> Favori fails { Invalide } {
+    if v is .Str { value } { return Favori { editions: [std.text.lower(value)], conditions: [] } }
+    let .Object { keys, values } = v else { fail Invalide { cle: chemin.clone() } }
+    let f = Favori { editions: [], conditions: [] }
+    for i in 0..keys.len() {
+        if keys[i] == "sets" { f.editions = textes("$chemin.sets", values[i])?; continue }
+        let .Object { keys: cs, values: vs } = values[i] else { fail Invalide { cle: "$chemin.${keys[i]}" } }
+        for j in 0..cs.len() {
+            let .Str { value } = vs[j] else { fail Invalide { cle: "$chemin.si.${cs[j]}" } }
+            if keys[i] != "si" || !contient(CRITERES, cs[j]) { fail Invalide { cle: "$chemin.${keys[i]}.${cs[j]}" } }
+            f.conditions.push((cs[j].clone(), std.text.lower(value)))
+        }
+    }
+    if f.editions.is_empty() || f.conditions.is_empty() { fail Invalide { cle: chemin.clone() } }
+    f
+}
+
+/// Remplace les goûts et les jetons ; à appeler dans une transaction.
+pub fn remplacer(g: Gouts, jetons: Map<str, Vec<str>>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM editions".exec()?
+    let _ = sql"DELETE FROM impressions_imposees".exec()?
+    let _ = sql"DELETE FROM styles".exec()?
+    let _ = sql"DELETE FROM favoris_famille".exec()?
+    ranger("favori", g.favoris)?
+    ranger("deconseille", g.deconseilles)?
+    ranger("banni", g.bannis)?
+    ranger("terrains", g.terrains)?
+    ranger("lairs", g.lairs)?
+    for k in g.imposees.keys_view() {
+        let .Some(v) = g.imposees.get_view(k) else { continue }
+        let _ = sql"INSERT INTO impressions_imposees VALUES($k, ${v.0}, ${v.1}, '')".exec()?
+    }
+    for k in jetons.keys_view() {
+        let .Some(v) = jetons.get_view(k) else { continue }
+        let _ = sql"INSERT INTO impressions_imposees VALUES($k, ${std.text.lower(v[0])}, ${v[1]}, ${v[2]})".exec()?
+    }
+    for k in g.styles.keys_view() {
+        let p = k.split("/")
+        let (n, faveur) = g.styles.lookup(k) ?? (0, 0)
+        let _ = sql"INSERT INTO styles VALUES(${p[0]}, ${p[1]}, ${p[2]}, ${p[3]}, ${n.to_i64()}, ${faveur.to_i64()})".exec()?
+    }
+    for k in g.par_famille.keys_view() {
+        let .Some(fs) = g.par_famille.get_view(k) else { continue }
+        for i in 0..fs.len() {
+            let c: Vec<str> = []
+            for (a, b) in fs[i].conditions { c.push("$a=$b") }
+            let _ = sql"INSERT INTO favoris_famille VALUES($k, ${i.to_i64()}, ${std.text.join(fs[i].editions, " ")}, ${std.text.join(c, " ")})".exec()?
+        }
+    }
+}
+
+priv fn ranger(sorte: str, codes: Vec<str>) needs { sql.Db } fails { sql.Error } {
+    for i in 0..codes.len() { let _ = sql"INSERT INTO editions VALUES($sorte, ${i.to_i64()}, ${codes[i]})".exec()? }
+}
+
+@derive(sql.Row)
+struct Edition { code: str }
+@derive(sql.Row)
+struct Imposee { cle: str, edition: str, numero: str }
+@derive(sql.Row)
+struct Style { famille: str, edition: str, critere: str, valeur: str, niveau: i64, faveur: i64 }
+@derive(sql.Row)
+struct LigneFavori { editions: str, conditions: str }
+
+priv fn editions(sorte: str) -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<str> = []
+    for l in sql"SELECT code FROM editions WHERE sorte = $sorte ORDER BY rang".query_as<Edition>()? { out.push(l.code.clone()) }
+    out
+}
+
+/// Goûts enregistrés dans la base.
+pub fn enregistres() -> Gouts needs { sql.Db } fails { sql.Error } {
+    let g = Gouts.new()
+    g.favoris = editions("favori")?
+    g.deconseilles = editions("deconseille")?
+    g.bannis = editions("banni")?
+    g.terrains = editions("terrains")?
+    g.lairs = editions("lairs")?
+    for l in sql"SELECT cle, edition, numero FROM impressions_imposees WHERE jeton = ''".query_as<Imposee>()? {
+        g.imposees.insert(l.cle.clone(), (l.edition.clone(), l.numero.clone()))
+    }
+    for l in sql"SELECT * FROM styles".query_as<Style>()? {
+        g.styles.insert("${l.famille}/${l.edition}/${l.critere}/${l.valeur}", (l.niveau.to_u64(), l.faveur.to_u64()))
+    }
+    for nom in FAMILLES {
+        let fs = favoris_enregistres(nom)?
+        if !fs.is_empty() { g.par_famille.insert(nom.clone(), fs) }
+    }
+    g
+}
+
+priv fn favoris_enregistres(nom: str) -> Vec<Favori> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<Favori> = []
+    for l in sql"SELECT editions, conditions FROM favoris_famille WHERE famille = $nom ORDER BY rang".query_as<LigneFavori>()? {
+        let f = Favori { editions: [], conditions: [] }
+        for e in l.editions.split(" ") { f.editions.push(e.clone()) }
+        for c in l.conditions.split(" ") {
+            let p = c.split("=")
+            if p.len() == 2 { f.conditions.push((p[0].clone(), p[1].clone())) }
+        }
+        out.push(f)
+    }
+    out
+}
+
+pub fn famille(c: mtg.carte.Carte) -> Famille {
+    let faces = c.types.split(" // ")
+    let t: view str = faces[0]
+    if t.contains("Land") { return if t.contains("Basic") { .Basiques } else { .Terrains } }
+    if t.contains("Creature") { return .Cartes }
+    if t.contains("Artifact") && !c.produit.is_empty() { return .Cailloux }
+    if t.contains("Artifact") || t.contains("Enchantment") { .Artefacts } else { .Cartes }
+}
+
+/// La famille puis ses parentes : un réglage plus précis l'emporte, valeur par valeur.
+priv fn chaine(f: Famille) -> Vec<str> {
+    match f {
+        .Cartes => ["cartes"],
+        .Artefacts => ["artefacts", "cartes"],
+        .Cailloux => ["cailloux", "artefacts", "cartes"],
+        .Terrains => ["terrains", "cartes"],
+        .Basiques => ["basiques", "terrains", "cartes"],
+    }
+}
+
+priv fn oui(b: bool) -> str { if b { "oui" } else { "non" } }
+
+priv fn valeurs(t: mtg.tirage.Tirage) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [
+        ("bordure", t.bordure.clone()), ("cadre", t.cadre.clone()), ("full_art", oui(t.full_art)),
+        ("textless", oui(t.textless)), ("foil_seul", oui(t.foil_seul)), ("numerique", oui(t.numerique)),
+        ("types_de_set", t.type_edition.clone()),
+    ]
+    for e in t.effets.split(" ") { if !e.is_empty() { out.push(("effets", e.clone())) } }
+    for e in t.promos.split(" ") { if !e.is_empty() { out.push(("promos", e.clone())) } }
+    out
+}
+
+priv fn reglage(g: Gouts, familles: Vec<str>, edition: str, critere: str, valeur: str) -> Option<(u64, u64)> {
+    for f in familles { if g.styles.lookup("$f/$edition/$critere/$valeur") is .Some(r) { return .Some(r) } }
+    for f in familles { if g.styles.lookup("$f//$critere/$valeur") is .Some(r) { return .Some(r) } }
+    .None
+}
+
+/// Niveau (le pire des critères) et faveur (pour départager) d'une impression.
+pub fn Gouts.niveau(g: Gouts, t: mtg.tirage.Tirage, f: Famille) -> (u64, u64) {
+    let familles = chaine(f)
+    let n = RETENU
+    let faveur: u64 = 0
+    for (critere, valeur) in valeurs(t) {
+        let (r, plus) = reglage(g, familles, t.edition, critere, valeur) ?? reglage(g, familles, t.edition, critere, "*") ?? (0, 0)
+        n = std.num.max(n, r)
+        faveur += plus
+    }
+    let accepte_tout = (reglage(g, familles, "", ACCEPTE_TOUT, "") ?? (1, 0)).0 == 1
+    if g.favoris.contains(t.edition) && accepte_tout && n < DERNIER { n = RETENU }
+        else if g.deconseilles.contains(t.edition) && n < SECOND && !g.cite(f, t.edition) { n = SECOND }
+    if g.bannis.contains(t.edition) && n < BANNI { n = BANNI }
+    (n, faveur)
+}
+
+/// Édition nommée sans condition dans les favoris de la famille.
+priv fn Gouts.cite(g: Gouts, f: Famille, edition: str) -> bool {
+    for x in g.favoris_de(f) { if x.conditions.is_empty() && x.editions.contains(edition) { return true } }
+    false
+}
+
+/// Favoris de la famille, sans héritage : la liste d'une famille est entière.
+pub fn Gouts.favoris_de(g: Gouts, f: Famille) -> Vec<Favori> {
+    let noms = chaine(f)
+    let out: Vec<Favori> = []
+    if g.par_famille.get_view(noms[0]) is .Some(fs) {
+        for x in fs {
+            let c: Vec<(str, str)> = []
+            for (a, b) in x.conditions { c.push((a.clone(), b.clone())) }
+            out.push(Favori { editions: x.editions.clone(), conditions: c })
+        }
+    } else { out.push(Favori { editions: ["*"], conditions: [] }) }
+    out
+}
+
+/// L'impression remplit toutes les conditions ; jamais un foil seul ni une carte numérique.
+pub fn Favori.style(f: Favori, t: mtg.tirage.Tirage) -> bool {
+    if f.conditions.is_empty() || t.foil_seul || t.numerique || !f.editions.contains(t.edition) { return false }
+    let vs = valeurs(t)
+    for (a, b) in f.conditions {
+        let trouve = false
+        for (c, v) in vs { if c == a && v == b { trouve = true } }
+        if !trouve { return false }
+    }
+    true
+}
