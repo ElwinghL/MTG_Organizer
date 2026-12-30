@@ -41,9 +41,9 @@ fn avec(liste: str, k: Contraintes, max: u64) -> Resultat {
 test "le terrain double d'abord, puis le basique manquant" {
     let r = essai(libre(), 20)
     assert r.echanges[0].retire == "Forest"
-    // Cherche, plus joué, donne ici les mêmes couleurs que Dual
-    assert r.echanges[0].ajoute == "Cherche"
-    assert r.echanges[1].ajoute == "Dual"
+    // Cherche, plus joué, ne fixe qu'une des deux couleurs du commandant
+    assert r.echanges[0].ajoute == "Dual"
+    assert r.echanges[1].ajoute == "Island"
     assert r.apres > r.avant
     // plancher : 3 Forest restent ; ni Utility (pas que du mana) ni Volcan (hors identité)
     assert r.echanges.len() == 9
@@ -442,4 +442,86 @@ test "commandant qui permet d'autres couleurs : ses terrains de base proposés, 
         ajoutes.push(noms)
     }
     assert std.text.join(ajoutes, "|") == "Island Island Island |"
+}
+
+/// Deck à cinq couleurs, avec ces terrains en plus de ceux de la liste.
+fn cinq(liste: str, cout: str, offre: Vec<mtg.carte.Carte>, k: Contraintes, max: u64) -> Resultat {
+    let cartes: Vec<mtg.carte.Carte> = [carte("Chef", cout, 5.0, "Legendary Creature", "WUBRG", "", 1), carte("Sort", "{2}", 2.0, "Instant", "", "", 5)]
+    for w in 0..5u64 {
+        let type_ = mtg.terrain.TYPES[w].clone()
+        cartes.push(carte(type_, "", 0.0, "Basic Land — $type_", mtg.analyse.COULEURS[w], "({T}: Add {${mtg.analyse.COULEURS[w]}}.)", 1))
+    }
+    for x in offre { cartes.push(x.clone()) }
+    let c = mtg.catalogue.Catalogue.new(cartes.clone())
+    let d = mtg.analyse.relier(c, mtg.deck.lire(liste), ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    assert d.cartes.len() > 0
+    optimiser(c, d, cartes, k, max)
+}
+
+fn fetch(nom: str, a: str, b: str) -> mtg.carte.Carte {
+    carte(nom, "", 0.0, "Land", "", "{T}, Pay 1 life, Sacrifice this land: Search your library for a $a or $b card, put it onto the battlefield, then shuffle.", 9)
+}
+
+fn wilds() -> mtg.carte.Carte {
+    carte("Wilds", "", 0.0, "Land", "", "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.", 0)
+}
+
+const BASES: str = "6 Plains\n6 Island\n6 Swamp\n6 Mountain\n6 Forest\n"
+
+test "un terrain qui fixe une seule couleur se partage entre celles du sort" {
+    let triple = carte("Triple", "", 0.0, "Land", "", "This land enters tapped.\n{T}: Add {W}, {U}, or {B}.", 3)
+    // un sort de cinq couleurs : le terrain triple en sert trois, l'autre une seule
+    for e in cinq("5 Plains\n5 Island\n5 Swamp\n6 Mountain\n6 Forest\n1 Triple\n60 Sort\n", "{W}{U}{B}{R}{G}", [triple, wilds()], libre(), 9).echanges { assert e.retire != "Triple" }
+    // deux couleurs : la moitié d'une source chacune ; une seule : une source entière
+    let t = Terrain { cle: "", nom: "", qte: 1, donne: [true; 5], sur: [false; 5], choix: 1, cible: [false; 5], permis: [true; 5], lent: 0.0, banni: false, fixe: false, mini: 0, de_base: true, basique: false, types: [false; 5], atout: false }
+    let blanc: [bool; 5] = [true, false, false, false, false]
+    let deux: [bool; 5] = [true, true, false, false, false]
+    assert part(t, Mesure { sort: blanc, une: blanc }) == 1.0
+    assert part(t, Mesure { sort: deux, une: blanc }) == 0.5
+    assert part(t, Mesure { sort: deux, une: deux }) == 1.0
+    // Thriving Heath : toujours du blanc, l'autre couleur choisie
+    t.sur = blanc
+    assert part(t, Mesure { sort: deux, une: blanc }) == 1.0
+}
+
+test "symboles hybrides : l'une ou l'autre couleur, en plus de ce qu'elles demandent déjà" {
+    let vert_blanc: [bool; 5] = [true, false, false, false, true]
+    assert exigences("{1}{G/W}{G/W}") == [(vert_blanc, 2u64)].to_vec()
+    let e = exigences("{G}{G/W}")
+    assert e.len() == 2 && e[1].0 == vert_blanc && e[1].1 == 2
+    // payables par deux manas ou deux points de vie
+    assert exigences("{2/W}{G/P}{3}").is_empty()
+    // six Plains et six Forest : douze sources pour un hybride
+    let r = cinq("${BASES}60 Sort\n", "{G/W}", [], libre(), 0)
+    assert r.chefs[0].avant == mtg.analyse.au_moins(90, 12, 12, 1)
+}
+
+/// Fetchs proposées, sur trois possibles, à un deck qui a `n` Plains pour toutes cibles.
+fn fetchs_prises(n: u64) -> u64 {
+    let offre: Vec<mtg.carte.Carte> = [fetch("Heath", "Forest", "Plains"), fetch("Autre", "Forest", "Plains"), fetch("Encore", "Plains", "Forest"), carte("Vide", "", 0.0, "Land", "", "{T}: Add {C}.", 9)]
+    let k = libre()
+    k.sans_basiques = true
+    let prises: u64 = 0
+    for e in cinq("$n Plains\n9 Vide\n60 Sort\n", "{W}{W}", offre, k, 9).echanges { if e.ajoute != "Vide" { prises += 1 } }
+    prises
+}
+
+test "fetch : atteint les couleurs des terrains doubles du type cherché, et chacune a sa cible" {
+    let heath = fetch("Heath", "Forest", "Plains")
+    let scrub = carte("Scrubland", "", 0.0, "Land — Plains Swamp", "WB", "({T}: Add {W} or {B}.)", 3)
+    // le noir de Scrubland passe par Heath
+    assert cinq("6 Plains\n6 Forest\n1 Heath\n1 Scrubland\n60 Sort\n", "{B}", [heath.clone(), scrub.clone()], libre(), 0).sources_avant[2] == 2
+    assert cinq("6 Plains\n6 Forest\n1 Heath\n60 Sort\n", "{B}", [heath, scrub], libre(), 0).sources_avant[2] == 0
+    // autant de fetchs que de cibles, pas une de plus
+    assert fetchs_prises(1) == 1 && fetchs_prises(2) == 2 && fetchs_prises(3) == 3
+}
+
+test "sans terrains de base, un terrain qui en veut deux arrive toujours engagé" {
+    let vista = carte("Vista", "", 0.0, "Land — Forest Plains", "GW", "({T}: Add {G} or {W}.)\nThis land enters tapped unless you control two or more basic lands.", 1)
+    let lent = carte("Lent", "", 0.0, "Land — Forest Plains", "GW", "({T}: Add {G} or {W}.)\nThis land enters tapped.", 2)
+    let k = libre()
+    k.sans_basiques = true
+    assert cinq("9 Lent\n60 Sort\n", "{G}{W}", [vista.clone(), lent.clone()], k, 1).echanges.is_empty()
+    let r = cinq("9 Lent\n2 Plains\n60 Sort\n", "{G}{W}", [vista, lent], k, 1)
+    assert r.echanges.len() == 1 && r.echanges[0].ajoute == "Vista" && r.echanges[0].plus_rapide
 }

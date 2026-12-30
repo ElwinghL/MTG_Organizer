@@ -22,7 +22,9 @@ test "mana réservé, sacrifice et effets repérés" {
     assert !profil("When this land enters, sacrifice it unless you return an untapped Island.\n{T}: Add {U}.").fiable
     assert !profil("{T}: Add {C}.\n{2}, {T}: Draw a card.").simple
     assert !profil("{T}: Add one mana of any color. An opponent gains control of this land at end of turn.").fiable
-    assert !profil("This land enters tapped. As it enters, choose a color other than white.\n{T}: Add {W} or one mana of the chosen color.").simple
+    // Thriving Heath : le blanc, et une couleur choisie à l'arrivée
+    let h = profil("This land enters tapped. As it enters, choose a color other than white.\n{T}: Add {W} or one mana of the chosen color.")
+    assert h.simple && h.fiable && h.au_choix && h.couleurs == "W" && h.entree == .Engage
     assert !profil("When this land enters, exile target player's graveyard.\n{T}: Add {B}.").simple
     // Azorius Chancery
     assert !profil("This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {W}{U}.").simple

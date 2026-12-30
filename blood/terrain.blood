@@ -10,6 +10,8 @@ pub enum Cherche { Rien, DeBase, ParType }
 
 pub struct Profil {
     pub couleurs: str,
+    /// Une couleur de plus, choisie quand il arrive en jeu (Thriving Heath).
+    pub au_choix: bool,
     pub entree: Entree,
     pub cherche: Cherche,
     /// Rien d'autre que du mana : remplaçable par un autre terrain sans perdre d'effet.
@@ -18,10 +20,10 @@ pub struct Profil {
     pub fiable: bool,
 }
 
-/// Mana réservé, incertain, fixé à l'arrivée (Thriving Heath), ou terrain perdu après usage (Rainbow Vale, Undiscovered Paradise).
-priv const RESERVES: [str; 10] = [
+/// Mana réservé, incertain, ou terrain perdu après usage (Rainbow Vale, Undiscovered Paradise).
+priv const RESERVES: [str; 9] = [
     "Spend this mana only", "could produce", "Activate only", "for each", "counter", "instead", "among",
-    "gains control", "return this land", "chosen color",
+    "gains control", "return this land",
 ]
 /// Effets d'arrivée trop petits pour retenir un terrain ; tout autre effet le garde dans le deck : Bojuka Bog,
 /// ou Azorius Chancery, dont le deuxième mana n'est pas dans le calcul des couleurs.
@@ -99,13 +101,14 @@ pub fn demandes(c: mtg.carte.Carte) -> [bool; 5] {
 }
 
 pub fn lire(c: mtg.carte.Carte) -> Profil {
-    let p = Profil { couleurs: "", entree: .Degage, cherche: .Rien, simple: true, fiable: true }
+    let p = Profil { couleurs: "", au_choix: false, entree: .Degage, cherche: .Rien, simple: true, fiable: true }
     for brute in c.texte.lines() {
         let l = brute.trim()
         if l.is_empty() { continue }
         if l.starts_with("(") { l = l[1..l.len()].clone() }
         if l.starts_with("{T}: Add ") || l.starts_with("{T}, Pay 1 life: Add ") {
             if contient(l, RESERVES) { p.simple = false; p.fiable = false; continue }
+            if l.contains("chosen color") { p.au_choix = true }
             if l.contains("any color") { p.couleurs = "WUBRG" } else {
                 union(mut p.couleurs, std.text.join(mtg.maison.accolades(l), ""))
             }
