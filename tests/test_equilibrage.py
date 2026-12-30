@@ -1102,7 +1102,7 @@ class Chaine(unittest.TestCase):
         proposes = [p["name"] for p in sc["adds"]]
         self.assertGreater(len(proposes), 1)
         s.submit(([], ["Pioche Verte"]))
-        s.set_core("Pioche Verte", True)
+        s.set_core("Pioche Verte", on=True)
         s.submit_deck([])
         session, *choix = self.journal()
         self.assertEqual(

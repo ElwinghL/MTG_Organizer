@@ -339,11 +339,11 @@ def equilibrer(
     if not interactive:
         return None
     ecrans.equilibrage(s)
-    lines = s.result()
-    if lines is None:
+    propose = s.result()
+    if propose is None:
         return None
     new = rep_dir / f"{stem}.equilibrage_propose.txt"
-    new.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    new.write_text("\n".join(propose) + "\n", encoding="utf-8")
     vm.ecrire(f"Équilibrage : liste modifiée ({s.total} cartes pour {target}) -> {lien(new)}")
     return new
 

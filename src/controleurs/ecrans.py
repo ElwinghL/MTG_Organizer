@@ -82,7 +82,7 @@ def equilibrage(s: eq.EquilibrageSession) -> None:
                 vterm.choose_deck(
                     sc["rows"],
                     sc["core"],
-                    s.set_core,
+                    lambda nom, on: s.set_core(nom, on=on),
                     curve=s.curve(),
                     count=(sc["total"], sc["target"]),
                     deck=_deck_title(s.stem),
