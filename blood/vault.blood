@@ -41,6 +41,9 @@ priv fn genre(c: mtg.carte.Carte) -> u64 {
     TYPES.len() - 1
 }
 
+/// Rayon d'une carte : « Créatures », « Terrains »...
+pub fn rayon(c: mtg.carte.Carte) -> str { TYPES[genre(c)].1.clone() }
+
 /// Types de créature de la face avant.
 priv fn creatures(c: mtg.carte.Carte) -> Vec<str> {
     let out: Vec<str> = []

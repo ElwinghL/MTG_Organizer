@@ -52,6 +52,11 @@ CREATE TABLE commentaires(deck TEXT NOT NULL, carte TEXT NOT NULL, rang INTEGER 
 CREATE TABLE presentations(deck TEXT NOT NULL PRIMARY KEY, texte TEXT NOT NULL) WITHOUT ROWID;
 """ },
         sql.Migration { version: 6, name: "version_scryfall", up: "CREATE TABLE scryfall(date TEXT NOT NULL);" },
+        // version oubliée : sans cela, « déjà à jour » laisserait les identifiants vides
+        sql.Migration { version: 7, name: "images", up: """
+ALTER TABLE impressions ADD COLUMN scryfall_id TEXT NOT NULL DEFAULT '';
+DELETE FROM scryfall;
+""" },
     ])?
 }
 

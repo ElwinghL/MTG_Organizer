@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>MTG Organizer</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1><a href="#">MTG Organizer</a></h1>
+  <nav id="decks" aria-label="Decks"></nav>
+</header>
+<main id="page" tabindex="-1"></main>
+
+<template id="modele-deck">
+  <article>
+    <h2 class="nom"></h2>
+    <p class="resume"></p>
+    <div class="alertes" role="status"></div>
+    <details class="presentation" hidden><summary>Présentation</summary><div></div></details>
+    <details class="reglages" hidden><summary>Réglages</summary><dl></dl></details>
+    <div class="rayons"></div>
+    <section class="remarques" hidden><h3>Commentaires sur des cartes hors de la liste</h3><ul></ul></section>
+  </article>
+</template>
+
+<template id="modele-rayon">
+  <section class="rayon"><h3></h3><ul class="cartes"></ul></section>
+</template>
+
+<template id="modele-carte">
+  <li class="carte">
+    <div class="image"><span class="sans-image"></span></div>
+    <p class="legende"><span class="qte"></span> <span class="titre"></span></p>
+    <p class="impression"></p>
+    <ul class="commentaires"></ul>
+  </li>
+</template>
+</body>
+</html>

@@ -16,6 +16,8 @@ pub struct Tirage {
     pub textless: bool,
     pub numerique: bool,
     pub foil_seul: bool,
+    /// Identifiant de l'impression chez Scryfall : il donne l'adresse de son image.
+    pub scryfall_id: str,
 }
 
 /// Remplace toutes les impressions ; à appeler dans une transaction, après les cartes.
@@ -23,12 +25,12 @@ pub fn remplacer(ts: Vec<(u64, Tirage)>) needs { sql.Db } fails { sql.Error } {
     let _ = sql"DELETE FROM impressions".exec()?
     for i in 0..ts.len() {
         let t: view Tirage = ts[i].1
-        let _ = sql"INSERT INTO impressions VALUES(${ts[i].0.to_i64()}, ${t.edition}, ${t.numero}, ${t.date}, ${t.bordure}, ${t.cadre}, ${t.effets}, ${t.promos}, ${t.type_edition}, ${t.full_art}, ${t.textless}, ${t.numerique}, ${t.foil_seul})".exec()?
+        let _ = sql"INSERT INTO impressions VALUES(${ts[i].0.to_i64()}, ${t.edition}, ${t.numero}, ${t.date}, ${t.bordure}, ${t.cadre}, ${t.effets}, ${t.promos}, ${t.type_edition}, ${t.full_art}, ${t.textless}, ${t.numerique}, ${t.foil_seul}, ${t.scryfall_id})".exec()?
     }
 }
 
 /// Impressions d'une carte, la plus récente d'abord.
 pub fn de(nom: str) -> Vec<Tirage> needs { sql.Db } fails { sql.Error } {
     let k = mtg.catalogue.cle(nom)
-    sql"SELECT i.edition, i.numero, i.date, i.bordure, i.cadre, i.effets, i.promos, i.type_edition, i.full_art, i.textless, i.numerique, i.foil_seul FROM noms n JOIN impressions i ON i.carte = n.carte WHERE n.cle = $k ORDER BY i.date DESC, i.edition, length(i.numero), i.numero".query_as<Tirage>()?
+    sql"SELECT i.edition, i.numero, i.date, i.bordure, i.cadre, i.effets, i.promos, i.type_edition, i.full_art, i.textless, i.numerique, i.foil_seul, i.scryfall_id FROM noms n JOIN impressions i ON i.carte = n.carte WHERE n.cle = $k ORDER BY i.date DESC, i.edition, length(i.numero), i.numero".query_as<Tirage>()?
 }

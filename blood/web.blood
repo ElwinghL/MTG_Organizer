@@ -1,0 +1,196 @@
+/// Interface locale : des pages servies telles quelles et leurs données en JSON. Rien n'est modifié ici.
+namespace mtg.web
+
+@derive(std.Json)
+struct Decks { decks: Vec<Resume>, images: bool }
+
+@derive(std.Json)
+struct Resume { nom: str, commandants: Vec<str>, total: u64, liste: bool }
+
+/// `image` : identifiant de l'impression chez Scryfall, vide si la carte n'en a pas.
+@derive(std.Json)
+struct Carte { nom: str, qte: u64, rayon: str, types: str, edition: str, numero: str, image: str, commentaires: Vec<str> }
+
+@derive(std.Json)
+struct Choix { sorte: str, cartes: Vec<str> }
+
+@derive(std.Json, sql.Row)
+struct Plancher { terrain: str, minimum: i64 }
+
+@derive(std.Json)
+struct Remarque { carte: str, texte: str }
+
+@derive(std.Json)
+struct Fiche {
+    nom: str, liste: bool, total: u64, cartes: Vec<Carte>,
+    /// Lignes de la liste non comprises, et cartes absentes de la base : montrées, jamais perdues en silence.
+    ignorees: Vec<str>, inconnues: Vec<str>,
+    buts: Vec<str>, options: Vec<str>, planchers: Vec<Plancher>, choix: Vec<Choix>,
+    presentation: str,
+    /// Commentaires sur des cartes sorties de la liste.
+    remarques: Vec<Remarque>,
+}
+
+@derive(sql.Row)
+struct Nom { nom: str }
+
+priv fn noms(q: sql.Query) -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<str> = []
+    for l in q.query_as<Nom>()? { out.push(l.nom.clone()) }
+    out
+}
+
+/// Decks qui ont une liste dans le dossier.
+priv fn listes_de(dossier: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<str> = []
+    for f in std.sys.Fs.list(dossier)? { if f.name.ends_with(".txt") { out.push(f.name[0..f.name.len() - 4].clone()) } }
+    out
+}
+
+priv fn liste(dossier: str, deck: str) -> mtg.deck.Liste needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    mtg.deck.lire(std.sys.Fs.read_text(std.path.join(dossier, "$deck.txt"))?)
+}
+
+priv fn decks(dossier: str) -> Decks needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
+    let listes = listes_de(dossier)?
+    let tous = listes.clone()
+    for n in noms(sql"SELECT nom FROM decks")? { if !tous.contains(n) { tous.push(n.clone()) } }
+    tous.sort()
+    let out: Vec<Resume> = []
+    for n in tous {
+        let commandants = mtg.reglages.lire(n)?.commandant
+        let present = listes.contains(n)
+        let total: u64 = 0
+        if present { total = compter(commandants, liste(dossier, n)?)? }
+        out.push(Resume { nom: n.clone(), commandants, total, liste: present })
+    }
+    Decks { decks: out, images: sql"SELECT count(*) FROM impressions WHERE scryfall_id != ''".scalar<i64>()? > 0 }
+}
+
+/// Cartes du deck, commandants compris ; une liste peut les contenir ou non.
+priv fn compter(commandants: Vec<str>, l: mtg.deck.Liste) -> u64 needs { sql.Db } fails { sql.Error } {
+    let c = mtg.base.charger(commandants)?
+    let total = commandants.len()
+    for x in l.lignes { if c.cherche(x.nom) is .None { total += x.qte } }
+    total
+}
+
+/// Image de l'impression demandée ; sinon celle de la plus récente, papier d'abord.
+priv fn image(nom: str, edition: str, numero: str) -> str needs { sql.Db } fails { sql.Error } {
+    let k = mtg.catalogue.cle(nom)
+    let r = noms(sql"SELECT i.scryfall_id AS nom FROM noms n JOIN impressions i ON i.carte = n.carte WHERE n.cle = $k ORDER BY (i.edition = $edition AND i.numero = $numero) DESC, i.numerique, i.date DESC, i.edition, i.numero LIMIT 1")?
+    if r.is_empty() { "" } else { r[0].clone() }
+}
+
+priv fn fiche(dossier: str, deck: str) -> Fiche
+    needs { std.sys.Fs, sql.Db } fails { mtg.saisie.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    // le nom vient de la page : il doit être celui d'un deck connu avant de servir de chemin
+    let presente = listes_de(dossier)?.contains(deck)
+    if !presente { mtg.saisie.deck_connu(deck)? }
+    let l = if presente { liste(dossier, deck)? } else { mtg.deck.lire("") }
+    let r = mtg.reglages.lire(deck)?
+    let propos = mtg.propos.lire(deck)?
+    let voulues = r.commandant.clone()
+    for x in l.lignes { voulues.push(x.nom.clone()) }
+    for x in propos.commentaires { voulues.push(x.carte.clone()) }
+    let c = mtg.base.charger(voulues)?
+    let f = Fiche {
+        nom: deck.clone(), liste: presente, total: if presente { compter(r.commandant, l)? } else { 0 }, cartes: [],
+        ignorees: l.ignorees.clone(), inconnues: [], buts: [], options: [], choix: [],
+        planchers: sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck ORDER BY terrain".query_as<Plancher>()?,
+        presentation: propos.presentation.clone(), remarques: [],
+    }
+    let chefs: Vec<u64> = []
+    for n in r.commandant {
+        if c.cherche(n) is .Some(i) { chefs.push(i) }
+        let x = mtg.deck.Ligne { qte: 1, nom: n.clone(), edition: "", numero: "" }
+        // l'impression choisie dans la liste, si le commandant y est
+        for y in l.lignes { if c.cherche(y.nom) is .Some(i) && c.cherche(n) == .Some(i) { x = mtg.deck.Ligne { qte: 1, nom: n.clone(), edition: y.edition.clone(), numero: y.numero.clone() } } }
+        f.cartes.push(carte(c, x, "Commandant", propos)?)
+    }
+    for x in l.lignes {
+        if c.cherche(x.nom) is .Some(i) && chefs.contains(i) { continue }
+        f.cartes.push(carte(c, x, "", propos)?)
+    }
+    for x in f.cartes { if x.types.is_empty() { f.inconnues.push(x.nom.clone()) } }
+    for m in propos.commentaires {
+        let i = c.cherche(m.carte)
+        let ici = for x in f.cartes { if x.nom == m.carte || (i is .Some(_) && c.cherche(x.nom) == i) { break true } } else { false }
+        if !ici { f.remarques.push(Remarque { carte: m.carte.clone(), texte: m.texte.clone() }) }
+    }
+    for b in r.buts { f.buts.push("${b.sorte} ${b.nom}") }
+    for o in r.options { f.options.push(o.replace("--", "")) }
+    for (ecrit, sorte) in mtg.saisie.SORTES {
+        let cartes = noms(sql"SELECT carte AS nom FROM choix WHERE deck = $deck AND sorte = $sorte ORDER BY carte")?
+        if !cartes.is_empty() { f.choix.push(Choix { sorte: ecrit.clone(), cartes }) }
+    }
+    f
+}
+
+priv fn carte(c: mtg.catalogue.Catalogue, x: mtg.deck.Ligne, rayon: str, propos: mtg.propos.Propos) -> Carte
+    needs { sql.Db } fails { sql.Error } {
+    let out = Carte {
+        nom: x.nom.clone(), qte: x.qte, rayon: if rayon.is_empty() { "Inconnues" } else { rayon.clone() }, types: "",
+        edition: x.edition.clone(), numero: x.numero.clone(), image: image(x.nom, x.edition, x.numero)?, commentaires: [],
+    }
+    let i = c.cherche(x.nom)
+    if i is .Some(k) {
+        out.types = c.cartes[k].types.clone()
+        if rayon.is_empty() { out.rayon = mtg.vault.rayon(c.cartes[k]) }
+    }
+    for m in propos.commentaires {
+        if m.carte == x.nom || (i is .Some(_) && c.cherche(m.carte) == i) { out.commentaires.push(m.texte.clone()) }
+    }
+    out
+}
+
+/// Seules les images viennent d'ailleurs, et Scryfall ne sait pas quelle page les demande.
+priv const REGLES: str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src https://cards.scryfall.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+priv fn proteger(move r: http.Response) -> http.Response {
+    r.with_header("Content-Security-Policy", REGLES).with_header("Referrer-Policy", "no-referrer").with_header("Cache-Control", "no-cache")
+}
+
+pub layer Service(port: u16, move listes: str, move pages: str): http.App needs { std.sys.Fs, sql.Db } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add_endpoint(http.get_route("/api/decks"), 0)?
+        b.add_endpoint(http.get_route("/api/deck"), 1)?
+        b.add_endpoint(http.get_route("/"), 2)?
+        b.add_endpoint(http.get_route("/{fichier}"), 3)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        // un site qui fait pointer son nom vers 127.0.0.1 (DNS rebinding) lirait les réponses ; son nom reste dans Host
+        let hote = req.header("Host") ?? ""
+        if hote != "127.0.0.1:$port" && hote != "localhost:$port" {
+            return proteger(http.Response.error_json(403, "hote", "Adresse refusée."))
+        }
+        if http.unmatched_response(req) is .Some(r) { return proteger(r) }
+        proteger(repondre(listes, pages, req))
+    }
+}
+
+priv fn repondre(listes: str, pages: str, req: http.Request) -> http.Response needs { std.sys.Fs, sql.Db } {
+    try { choisir(listes, pages, req)? } catch { e => http.Response.error_json(500, "base", "Base illisible : ${std.text.show(e)}") }
+}
+
+priv fn choisir(listes: str, pages: str, req: http.Request) -> http.Response needs { std.sys.Fs, sql.Db } fails { sql.Error } {
+    try {
+        match req.route_id() {
+            0u32 => http.Response.json(200, decks(listes)?),
+            1u32 => {
+                let demande = std.bytes.to_str(req.query())?
+                let nom = std.url.query_param(demande, "nom") catch { NotFound { .. } => return http.Response.error_json(404, "deck", "Aucun deck demandé."), _ => ? }
+                http.Response.json(200, fiche(listes, nom)?)
+            },
+            2u32 => http.serve_file(std.path.OsPath.from_str(pages), "index.html", req),
+            _ => http.serve_file(std.path.OsPath.from_str(pages), req.param(0) ?? "", req),
+        }
+    } catch {
+        mtg.saisie.Refus { raison } => http.Response.error_json(404, "deck", raison),
+        std.sys.IoError { path, kind } => http.Response.error_json(500, "fichier", "Fichier inaccessible : $path ($kind)"),
+        std.Malformed { .. } => http.Response.error_json(400, "texte", "Adresse ou liste mal écrite (UTF-8 attendu)."),
+        sql.Error.Busy | sql.Error.Timeout => http.Response.error_json(503, "base", "Base occupée par un autre programme : réessayer."),
+        _ => ?
+    }
+}

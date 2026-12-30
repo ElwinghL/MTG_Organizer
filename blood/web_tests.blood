@@ -1,0 +1,86 @@
+namespace mtg.web
+
+fn carte_de(nom: str, types: str, alias: Vec<str>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: alias.clone(), cout: "", mv: 0.0, types: types.clone(), texte: "", identite: "B", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+    }
+}
+
+fn preparer() needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } {
+    mtg.base.migrer()?
+    mtg.base.remplacer(.Scryfall, [carte_de("Bojuka Bog", "Land", ["Barrow-Downs"]), carte_de("Ours", "Artifact Creature — Bear", []), carte_de("Chef", "Creature", [])])?
+    for (c, e, n, date, numerique, id) in [
+        (0i64, "ltc", "358", "2023", 0i64, "vieille"), (0, "new", "1", "2025", 0, "neuve"), (0, "vma", "1", "2026", 1, "ecran"), (2, "cmd", "9", "2020", 0, "chef"),
+    ] {
+        let _ = sql"INSERT INTO impressions VALUES($c, $e, $n, $date, '', '', '', '', '', 0, 0, $numerique, 0, $id)".exec()?
+    }
+    for q in [
+        "INSERT INTO decks VALUES('Été'), ('SansListe')", "INSERT INTO deck_commandants VALUES('Été', 0, 'Chef')",
+        "INSERT INTO deck_buts VALUES('Été', 0, 'tribal', 'Bear')", "INSERT INTO choix VALUES('Été', 'suggestion_bannie', 'Ours')",
+        "INSERT INTO commentaires VALUES('Été', 'Bojuka Bog', 0, 'garder'), ('Été', 'Partie', 0, 'à revoir')",
+    ] { let _ = sql.exec(q, [])? }
+    for d in ["/listes", "/web"] { std.sys.Fs.make_dir_all(d)? }
+    std.sys.Fs.write_atomic("/listes/Été.txt", "1 Chef (CMD) 9\n2 Barrow-Downs (LTC) 358\n1 Ours\n1 Mystère\nTitre\n")?
+    std.sys.Fs.write_atomic("/secret.txt", "1 Ours\n")?
+    std.sys.Fs.write_atomic("/web/index.html", "<!doctype html><title>page</title>")?
+    std.sys.Fs.write_atomic("/web/app.js", "\"use strict\"")?
+}
+
+fn demander(chemin: str) -> http.TestRes needs { http.App } {
+    http.call_req(http.TestReq.get(chemin).host("127.0.0.1:8790"))
+}
+
+test "un deck : impressions, rayons, commentaires, et rien de perdu en silence" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        provide { Service(8790, move "/listes", move "/web") } {
+            let r = demander("/api/deck?nom=%C3%89t%C3%A9")
+            assert r.status == 200
+            let f = r.json<Fiche>()?
+            // le commandant est aussi dans la liste : compté une fois
+            assert f.total == 5 && f.cartes.len() == 4
+            assert f.cartes[0].rayon == "Commandant" && f.cartes[0].image == "chef"
+            assert f.cartes[1].qte == 2 && f.cartes[1].rayon == "Terrains" && f.cartes[1].image == "vieille"
+            // commentaire enregistré sous le vrai nom, carte écrite sous un autre
+            assert f.cartes[1].commentaires == ["garder"].to_vec()
+            assert f.cartes[2].rayon == "Créatures" && f.cartes[2].image.is_empty()
+            assert f.inconnues == ["Mystère"].to_vec() && f.ignorees == ["Titre"].to_vec()
+            assert f.remarques.len() == 1 && f.remarques[0].carte == "Partie"
+            assert f.buts[0] == "tribal Bear" && f.choix[0].sorte == "suggestion-bannie"
+            let tous = demander("/api/decks").json<Decks>()?
+            assert tous.images && tous.decks.len() == 2
+            assert tous.decks[0].nom == "SansListe" && !tous.decks[0].liste
+            assert tous.decks[1].total == 5
+            assert demander("/api/deck?nom=SansListe").json<Fiche>()?.cartes.is_empty()
+        }
+        // sans l'impression demandée : la plus récente en papier
+        assert image("Barrow-Downs", "", "")? == "neuve"
+    }
+}
+
+test "adresse étrangère, deck inconnu et chemin piégé refusés" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        provide { Service(8790, move "/listes", move "/web") } {
+            for h in ["exemple.org", "exemple.org:8790", "127.0.0.1", "127.0.0.1:8791", "localhost.exemple.org:8790"] {
+                for chemin in ["/", "/api/decks"] { assert http.call_req(http.TestReq.get(chemin).host(h)).status == 403 }
+            }
+            assert http.call_req(http.TestReq.get("/").host("localhost:8790")).status == 200
+            assert demander("/api/deck?nom=..%2Fsecret").status == 404
+            assert demander("/api/deck").status == 404
+            // 400 : refusé dès la lecture de l'adresse
+            for chemin in ["/..%2Fsecret.txt", "/%2e%2e/secret.txt", "/../secret.txt"] {
+                let s = demander(chemin).status
+                assert s == 400 || s == 404
+            }
+            assert http.call_req(http.TestReq.post("/api/decks").host("127.0.0.1:8790")).status == 405
+            let r = demander("/app.js")
+            assert r.status == 200 && r.body_text()? == "\"use strict\""
+            for chemin in ["/", "/app.js", "/api/decks", "/absent"] {
+                let regles = demander(chemin).header("Content-Security-Policy") ?? ""
+                assert regles.contains("default-src 'none'") && !regles.contains("unsafe")
+            }
+        }
+    }
+}

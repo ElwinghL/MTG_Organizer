@@ -3,7 +3,7 @@ namespace mtg.gout
 fn tirage(edition: str) -> mtg.tirage.Tirage {
     mtg.tirage.Tirage {
         edition: edition.clone(), numero: "1", date: "2025-01-01", bordure: "black", cadre: "2015", effets: "", promos: "",
-        type_edition: "expansion", full_art: false, textless: false, numerique: false, foil_seul: false,
+        type_edition: "expansion", full_art: false, textless: false, numerique: false, foil_seul: false, scryfall_id: "",
     }
 }
 

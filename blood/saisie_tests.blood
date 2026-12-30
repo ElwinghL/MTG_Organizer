@@ -125,7 +125,7 @@ fn sort() -> mtg.carte.Carte {
 fn preparer_editions() needs { sql.Db } fails { sql.Error } {
     preparer()?
     for (c, e, n) in [(0i64, "ltc", "358"), (1, "tst", "7"), (1, "sld", "1a")] {
-        let _ = sql"INSERT INTO impressions VALUES($c, $e, $n, '', '', '', '', '', '', 0, 0, 0, 0)".exec()?
+        let _ = sql"INSERT INTO impressions VALUES($c, $e, $n, '', '', '', '', '', '', 0, 0, 0, 0, '')".exec()?
     }
 }
 
