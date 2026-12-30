@@ -242,6 +242,9 @@ function choisirDans(select, noms) {
 
 function commun(k) {
   const a = copie("modele-commun");
+  const illisibles = a.querySelector(".illisibles");
+  illisibles.hidden = !k.illisibles.length;
+  illisibles.textContent = `Listes mal écrites, à enregistrer en UTF-8 : ${k.illisibles.map(lisible).join(", ")}. Elles ne sont pas regardées ici.`;
   a.querySelector(".choix dl").append(...listeChoix(k.choix, ""));
   choisirDans(a.querySelector("[name=sorte]"), CHOIX);
   brancher(a.querySelector(".choix form"), "submit", (v) => modifier("Choisir", { sorte: v.sorte, carte: v.carte, deck: "", retirer: false }));

@@ -316,15 +316,17 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
 }
 
 /// Ce que la modification ne change pas, et que l'utilisateur doit savoir.
-fn apres(c: Commande) -> str needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
+fn apres(c: Commande) -> str needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } {
     match c {
         .SupprimerDeck { .. } => "La liste .txt du deck n'est pas touchée.\n",
         .CarteMaison { retirer: .Some(nom), listes, .. } => {
-            let .Some(decks) = mtg.citation.decks([nom.clone()], listes)?.lookup(mtg.catalogue.cle(nom)) else {
+            let vues = if listes is .Some(d) { mtg.web.lues(d)? } else { mtg.web.Lues { listes: [], illisibles: [] } }
+            let .Some(decks) = mtg.citation.decks([nom.clone()], vues.listes)?.lookup(mtg.catalogue.cle(nom)) else {
                 return "La carte de Scryfall du même nom reprend sa place.\n"
             }
             let out = if decks.is_empty() { "" } else { "Encore citée par : ${std.text.join(decks, ", ")}.\n" }
             if listes is .None { out.push("Les listes n'ont pas été regardées (--listes <dossier>) : l'une d'elles peut encore citer la carte.\n") }
+                else if !vues.illisibles.is_empty() { out.push("Listes non regardées, car mal écrites (UTF-8 attendu) : ${std.text.join(vues.illisibles, ", ")}.\n") }
                 else if decks.is_empty() { out.push("Aucun deck ne la cite.\n") }
             out
         },

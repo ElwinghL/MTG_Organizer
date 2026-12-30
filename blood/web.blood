@@ -59,17 +59,31 @@ pub fn liste(dossier: str, deck: str) -> mtg.deck.Liste needs { std.sys.Fs } fai
     mtg.deck.lire(std.sys.Fs.read_text(std.path.join(dossier, "$deck.txt"))?)
 }
 
-priv fn decks(dossier: str, jeton: str) -> Decks needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
-    let listes = listes_de(dossier)?
-    let tous = listes.clone()
+/// Listes d'un dossier. Un fichier qui n'est pas en UTF-8 est nommé dans `illisibles`, sans cacher les autres.
+pub struct Lues { pub listes: Vec<(str, mtg.deck.Liste)>, pub illisibles: Vec<str> }
+
+pub fn lues(dossier: str) -> Lues needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = Lues { listes: [], illisibles: [] }
+    for n in listes_de(dossier)? {
+        let l = liste(dossier, n) catch { std.Malformed { .. } => { out.illisibles.push(n.clone()); continue }, _ => ? }
+        out.listes.push((n.clone(), l))
+    }
+    out.illisibles.sort()
+    out
+}
+
+priv fn decks(dossier: str, jeton: str) -> Decks needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } {
+    let Lues { listes, illisibles } = lues(dossier)?
+    let tous = illisibles.clone()
+    for (n, _) in listes { tous.push(n.clone()) }
     for n in noms(sql"SELECT nom FROM decks")? { if !tous.contains(n) { tous.push(n.clone()) } }
     tous.sort()
     let out: Vec<Resume> = []
     for n in tous {
         let commandants = mtg.reglages.lire(n)?.commandant
-        let present = listes.contains(n)
+        let present = illisibles.contains(n)
         let total: u64 = 0
-        if present { total = compter(commandants, liste(dossier, n)?)? }
+        for (nom, l) in listes { if nom == n { present = true; total = compter(commandants, l)? } }
         out.push(Resume { nom: n.clone(), commandants, total, liste: present })
     }
     Decks { decks: out, images: sql"SELECT count(*) FROM impressions WHERE scryfall_id != ''".scalar<i64>()? > 0, jeton: jeton.clone() }
@@ -155,9 +169,12 @@ struct Maison { nom: str, types: str, decks: Vec<str> }
 
 /// Ce qui vaut pour tous les decks.
 @derive(std.Json)
-struct Commun { choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, maison: Vec<Maison> }
+struct Commun { choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, maison: Vec<Maison>,
+    /// Listes mal écrites, où une carte maison n'a pas pu être cherchée.
+    illisibles: Vec<str>,
+}
 
-priv fn commun(listes: str) -> Commun needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
+priv fn commun(dossier: str) -> Commun needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } {
     let editions: Vec<Niveau> = []
     for n in mtg.saisie.NIVEAUX {
         editions.push(Niveau { niveau: n.clone(), codes: noms(sql"SELECT code AS nom FROM editions WHERE sorte = $n ORDER BY rang")? })
@@ -165,13 +182,14 @@ priv fn commun(listes: str) -> Commun needs { std.sys.Fs, sql.Db } fails { std.s
     let ecrites = sql"SELECT nom, types FROM cartes WHERE id < 0 ORDER BY nom".query_as<Ecrite>()?
     let noms: Vec<str> = []
     for m in ecrites { noms.push(m.nom.clone()) }
-    let citees = mtg.citation.decks(noms, .Some(listes.clone()))?
+    let Lues { listes, illisibles } = lues(dossier)?
+    let citees = mtg.citation.decks(noms, listes)?
     let maison: Vec<Maison> = []
     for m in ecrites { maison.push(Maison { nom: m.nom.clone(), types: m.types.clone(), decks: citees.lookup(mtg.catalogue.cle(m.nom)) ?? [] }) }
     Commun {
         choix: choix("")?, editions,
         imposees: sql"SELECT cle AS carte, edition, numero FROM impressions_imposees WHERE jeton = '' ORDER BY cle".query_as<Imposee>()?,
-        maison,
+        maison, illisibles,
     }
 }
 

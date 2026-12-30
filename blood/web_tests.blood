@@ -68,6 +68,13 @@ test "la page sait quels decks citent une carte maison, listes comprises" {
         provide { Service(ouverture()) } {
             let m = demander("/api/commun").json<Commun>()?.maison
             assert m.len() == 2 && m[0].decks == ["Été"].to_vec() && m[1].decks.is_empty()
+            // « è » en Latin-1 : cette liste est nommée, et le reste s'affiche
+            std.sys.Fs.write("/listes/Latin.txt", [49, 32, 77, 121, 115, 116, 232, 114, 101])?
+            let c = demander("/api/commun").json<Commun>()?
+            assert c.illisibles == ["Latin"].to_vec() && c.maison[0].decks == ["Été"].to_vec()
+            let d = demander("/api/decks").json<Decks>()?.decks
+            assert d.len() == 3 && d[0].nom == "Latin" && d[0].liste && d[2].total == 5
+            assert demander("/api/deck?nom=Latin").status == 400
         }
     }
 }

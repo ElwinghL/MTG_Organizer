@@ -8,9 +8,8 @@ struct Cite { deck: str, carte: str }
 struct Nom { nom: str }
 
 /// Decks par clé de carte. Une carte dont Scryfall reprendra le nom n'y est pas : ce qui la cite reste valable.
-/// Sans dossier de listes, seules les données de la base sont regardées.
-pub fn decks(cartes: Vec<str>, listes: Option<str>) -> Map<str, Vec<str>>
-    needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
+/// Les données de la base sont toujours regardées ; `listes` : celles de `mtg.web.lues`.
+pub fn decks(cartes: Vec<str>, listes: Vec<(str, mtg.deck.Liste)>) -> Map<str, Vec<str>> needs { sql.Db } fails { sql.Error } {
     let out: Map<str, Vec<str>> = Map.new()
     if cartes.is_empty() { return out }
     let reprises: Vec<str> = []
@@ -22,11 +21,7 @@ pub fn decks(cartes: Vec<str>, listes: Option<str>) -> Map<str, Vec<str>>
     }
     for k in cles { if !reprises.contains(k) { out.insert(k.clone(), []) } }
     let cites = sql"SELECT deck, nom AS carte FROM deck_commandants UNION SELECT deck, carte FROM choix UNION SELECT deck, terrain FROM planchers UNION SELECT deck, carte FROM commentaires".query_as<Cite>()?
-    if listes is .Some(dossier) {
-        for d in mtg.web.listes_de(dossier)? {
-            for x in mtg.web.liste(dossier, d)?.lignes { cites.push(Cite { deck: d.clone(), carte: x.nom.clone() }) }
-        }
-    }
+    for (d, l) in listes { for x in l.lignes { cites.push(Cite { deck: d.clone(), carte: x.nom.clone() }) } }
     for x in cites {
         let k = mtg.catalogue.cle(x.carte)
         if out.lookup(k) is .Some(deja) {
