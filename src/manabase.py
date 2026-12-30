@@ -369,6 +369,7 @@ def build_proposed_lines(entries, resolve, to_cut, add_total):
 
 
 def find_card(cards, alias, name):
+    """Carte de l'index pour un nom de decklist (minuscules, alias, face avant d'une carte double) ; None si absente."""
     for n in (name, name.replace(" / ", " // "), name.split(" / ")[0], name.split(" // ")[0]):
         k = n.lower()
         if k in cards:
@@ -384,22 +385,27 @@ def find_card(cards, alias, name):
 
 
 def is_land(c):
+    """Vrai si le type de la carte contient Land."""
     return "Land" in c["type"]
 
 
 def is_basic(c):
+    """Vrai pour un terrain de base, enneigé compris."""
     return c["name"].lower() in BASIC_NAMES or c["name"].lower().startswith("snow-covered ")
 
 
 def basic_color(c):
+    """Couleur produite par un terrain de base (W, U, B, R, G), None pour Wastes ou un autre terrain."""
     return BASIC_NAMES.get(c["name"].lower().replace("snow-covered ", ""))
 
 
 def is_snow(c):
+    """Vrai pour une carte de type Snow."""
     return bool(re.search(r"\bSnow\b", c["type"]))
 
 
 def pips(cost):
+    """{couleur : symboles} d'un coût de mana ; un symbole hybride compte pour une fraction dans chacune de ses couleurs."""
     res = dict.fromkeys(COLORS, 0.0)
     for tok in re.findall(r"\{([^}]+)\}", cost or ""):
         if tok in COLORS:
@@ -413,6 +419,7 @@ def pips(cost):
 
 
 def hard_pips(cost, identity):
+    """Symboles monocolores du coût dans l'identité (les hybrides, plus faciles à payer, n'y sont pas)."""
     return [tok for tok in re.findall(r"\{([^}]+)\}", cost or "") if tok in COLORS and tok in identity]
 
 
@@ -452,6 +459,7 @@ def karsten_need(p, cmc, factor):
 
 
 def tapped_status(c):
+    """« tapped », « conditional » (engagé sauf si...) ou « untapped » d'après le texte de la carte."""
     status = "untapped"
     for s in re.split(r"(?<=[.\n])\s*", c["text"]):
         if re.search(r"enters?( the battlefield)? tapped", s, re.IGNORECASE):
@@ -463,6 +471,7 @@ def tapped_status(c):
 
 
 def make_basic_card(col):
+    """Carte de l'index pour le terrain de base de la couleur col (ajout de basiques aux propositions)."""
     # sous-type comme la vraie carte : une fetch typée (Flooded Strand) cherche le type Plains, pas le nom
     return {
         "name": BASIC_FOR_COLOR[col],
@@ -479,10 +488,12 @@ def make_basic_card(col):
 
 
 def is_vanilla_colorless(c):
+    """Vrai pour une carte dont tout le texte est « {T}: Add {C} »."""
     return bool(re.fullmatch(r"\{T\}: Add \{C\}\.?", c["text"].strip()))
 
 
 def is_mana_rock(c):
+    """Vrai pour un caillou : artefact ou créature à 4 ou moins qui s'engage pour produire du mana."""
     if is_land(c) or not c["produced"]:
         return False
     return (
@@ -498,6 +509,7 @@ _COLOR_WORD = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"
 
 
 def is_leyline_guildpact(c):
+    """Vrai pour Leyline of the Guildpact (tous les terrains non basiques de toutes les couleurs)."""
     return c["name"].lower() == "leyline of the guildpact"
 
 
@@ -510,6 +522,7 @@ def medallion_color(c):
 
 
 def is_cheap_ramp_or_draw(c):
+    """Vrai pour un sort à 3 ou moins qui accélère (caillou, médaillon, terrain cherché ou posé) ou pioche."""
     if is_land(c) or c["cmc"] > 3:
         return False
     if is_mana_rock(c) or medallion_color(c):
@@ -569,6 +582,7 @@ def produced_colors(c, identity):
 
 
 def land_colors(c, identity):
+    """Couleurs de l'identité qu'un terrain apporte, couleurs atteintes par une fetch comprises."""
     if is_basic(c):
         col = basic_color(c)
         return {col} & set(COLORS) & identity if col else set()
@@ -583,6 +597,7 @@ def land_colors(c, identity):
 
 
 def land_status(c):
+    """Statut d'entrée d'un terrain (« tapped », « conditional », « untapped ») ; une fetch n'est jamais untapped."""
     st = tapped_status(c)
     # Sans basiques, « engagé sauf si vous contrôlez deux terrains de base » (Canopy Vista,
     # Prairie Stream...) entre toujours engagé.
@@ -612,6 +627,7 @@ def source_mult(c):
 
 
 def is_bounce(c):
+    """Vrai pour un terrain rebond (renvoie un terrain que l'on contrôle dans la main)."""
     return bool(
         re.search(
             r"return (?:a|an|another) (?:non-\w+ )?land you control to its owner's hand", c["text"], re.IGNORECASE
@@ -620,6 +636,7 @@ def is_bounce(c):
 
 
 def loses_life(c):
+    """Vrai si la carte fait perdre des PV à son contrôleur (blessures, paiement de PV)."""
     return bool(
         re.search(
             r"deals? \d+ damage to you|pay \d+ life|(?:you )?lose \d+ life", _strip_reminder(c["text"]), re.IGNORECASE
@@ -628,6 +645,7 @@ def loses_life(c):
 
 
 def gains_life(c):
+    """Vrai si la carte fait gagner des PV."""
     return bool(re.search(r"you gain \d+ life", _strip_reminder(c["text"]), re.IGNORECASE))
 
 
@@ -729,10 +747,12 @@ def is_pure_fixing(c):
 
 
 def is_fixing(c):
+    """Vrai pour un terrain qui corrige les couleurs : fetch ou terrain de pure correction."""
     return bool(fetch_spec(c)) or is_pure_fixing(c)
 
 
 def source_amount(c):
+    """Mana produit par activation (2 pour « Add {C}{C} »), 1 par défaut."""
     m = re.search(r"Add ((?:\{[WUBRGC]\})+)", c["text"])
     if m:
         syms = re.findall(r"\{([WUBRGC])\}", m.group(1))
@@ -742,6 +762,7 @@ def source_amount(c):
 
 
 def type_dependent(c):
+    """Vrai pour un terrain dont l'effet dépend des terrains de base ou de leurs types (check lands, Canopy Vista)."""
     t = c["text"]
     return bool(
         re.search(r"basic land|\b(Plains|Island|Swamp|Mountain|Forest)\b", t)
@@ -750,6 +771,7 @@ def type_dependent(c):
 
 
 def off_identity_mana(c):
+    """Vrai pour une carte qui produit du mana coloré, mais d'aucune couleur de l'identité."""
     return bool(c["produced"] & set(COLORS)) and not land_colors(c, IDENTITY)
 
 
@@ -759,6 +781,7 @@ def off_identity_mana(c):
 
 
 def count_sources(lands, rocks, mdfcs, identity):
+    """Sources par couleur : terrains, cailloux, et cartes doubles face terrain pour moitié."""
     src = dict.fromkeys(COLORS, 0.0)
     for c, q in lands.values():
         for col in land_colors(c, identity):
@@ -793,6 +816,7 @@ def ideal_sources(needs):
 
 
 def targets(needs, src):
+    """(sources idéales, sources visées) par couleur ; les visées sont réduites quand le budget de sources ne suffit pas."""
     ideal = ideal_sources(needs)
     budget = sum(src.values())
     total = sum(ideal.values())
@@ -851,6 +875,7 @@ def needs_change(before, after):
 
 
 def build_library(lands_dict, rocks, identity, size):
+    """Bibliothèque de size cartes pour simulate : terrains, cailloux, puis autres cartes (format : docstring de simulate)."""
     lib = []
     for c, q in lands_dict.values():
         for _ in range(q):
@@ -881,6 +906,7 @@ def build_library(lands_dict, rocks, identity, size):
 
 
 def pays_mana_to_produce(c):
+    """Vrai pour une carte dont une capacité de mana coûte du mana (terrain filtre)."""
     for line in c["text"].splitlines():
         if ":" not in line:
             continue
@@ -891,6 +917,7 @@ def pays_mana_to_produce(c):
 
 
 def count_matching(word, deck_spells):
+    """Exemplaires des sorts qui répondent à word : multicolore, incolore, historique, type de carte, ou mot du texte."""
     n = 0
     for c, q in deck_spells:
         t, typ, cost = c["text"], c["type"], c["cost"]
@@ -1107,11 +1134,13 @@ def proposal_rejection(c, ctx):
 
 
 def count_refs(spells, pattern, flags=0):
+    """Exemplaires des sorts dont le type ou le texte (sans rappels) répond à pattern."""
     rx = re.compile(pattern, flags)
     return sum(q for c, q in spells if not is_land(c) and rx.search(c["type"] + "\n" + _strip_reminder(c["text"])))
 
 
 def detect_synergies(args, lands, spells, scale):
+    """Synergies du deck : familles de terrains, landfall, perte et gain de PV, forcées par les options ou détectées."""
     syn = {"fam": {}, "landfall": None, "lifeloss": None, "lifegain": None}
     for k, f in FAMILIES.items():
         forced = getattr(args, k)
@@ -1177,6 +1206,7 @@ def searches_basic_only(c):
 
 
 def land_basic_types(c):
+    """Types de base écrits sur un terrain (Plains, Island...)."""
     if "—" not in c["type"]:
         return set()
     return set(re.findall(_TYPE_ALT, c["type"].split("—", 1)[1]))
@@ -1246,6 +1276,7 @@ def typed_fetch_limits(opts, card_of, locked, weight_of):
 
 
 def land_bonus(c, syn):
+    """Bonus de score d'un terrain pour le deck : famille, mot-clé, synergies, ramp par type, nombre de couleurs."""
     b = 0.0
     # [[Cartes/Path of Ancestry]] : bonus avec un commandant changelin (tous les types de créature)
     if CMD_CHANGELING[0] and c["name"].lower() == "path of ancestry":
@@ -1299,6 +1330,7 @@ def land_bonus(c, syn):
 
 
 def land_tags(c, syn):
+    """Étiquettes d'un terrain pour les rapports : famille, mots-clés, fetch ou rebond, PV."""
     tags = []
     fam = family_of(c)
     if fam and fam in syn["fam"]:
@@ -1316,6 +1348,7 @@ def land_tags(c, syn):
 
 
 def describe(c, syn):
+    """Description courte d'un terrain pour les rapports : couleurs, statut d'entrée, étiquettes."""
     rel = "".join(sorted(land_colors(c, IDENTITY), key=COLORS.index)) or "incolore"
     kind = (
         "basique"
@@ -1334,6 +1367,7 @@ def describe(c, syn):
 
 
 def utility_label(c, identity):
+    """Libellé d'une carte de mana non terrain : Leyline of the Guildpact, médaillon ou caillou de ses couleurs."""
     if is_leyline_guildpact(c):
         return "toutes les couleurs pour les terrains non basiques"
     mc = medallion_color(c)
@@ -2571,6 +2605,7 @@ class LandSession:
     res["proposal"] = liste choisie (lignes)."""
 
     def __init__(self, args, deck_name, cards, alias, res, store) -> None:
+        """args : options de la manabase ; cards, alias : index ; res : résultat du premier run ; store : voir la classe."""
         self.args, self.deck_name, self.cards, self.alias, self.res = args, deck_name, cards, alias, res
         self.store = store
         self.stem = Path(deck_name).stem
@@ -2639,22 +2674,27 @@ class LandSession:
         }
 
     def ban(self, n):
+        """Bannit le terrain n de la manabase pour tous les decks (touche b) ; renvoie le message à afficher."""
         self.store.ban_land(n)
         self.banned.append(n)
         return f"{n} : banni de la manabase, pour tous les decks (config/choix_cartes.json)."
 
     def exclude(self, n):
+        """Le terrain n n'est plus proposé en ajout pour ce deck (touche e)."""
         self.store.exclude_land(self.stem, n)
         self.excluded.append(n)
 
     def unlock(self, n):
+        """Rend remplaçable pour ce deck le terrain n, verrouillé par prudence (touche d)."""
         self.store.unlock_land(self.stem, n)
         self.unlocked.append(n)
 
     def floor(self, n, q):
+        """Fixe à q le plancher du basique n pour ce deck (touche p)."""
         self.store.set_floor(self.stem, n, q)
 
     def retire(self, n):
+        """Retire de ce deck le terrain imposé n (touche r)."""
         self.store.retire_land(self.stem, n)
         self.retired.append(n)
 
