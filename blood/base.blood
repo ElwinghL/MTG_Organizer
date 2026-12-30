@@ -57,6 +57,14 @@ CREATE TABLE presentations(deck TEXT NOT NULL PRIMARY KEY, texte TEXT NOT NULL) 
 ALTER TABLE impressions ADD COLUMN scryfall_id TEXT NOT NULL DEFAULT '';
 DELETE FROM scryfall;
 """ },
+        // cartes à recharger pour avoir leur identifiant Oracle, d'où la version oubliée
+        sql.Migration { version: 8, name: "rulings", up: """
+CREATE TABLE oracles(carte INTEGER PRIMARY KEY, id TEXT NOT NULL);
+CREATE TABLE rulings(rang INTEGER PRIMARY KEY, oracle TEXT NOT NULL, date TEXT NOT NULL, texte TEXT NOT NULL);
+CREATE INDEX rulings_oracle ON rulings(oracle);
+DROP TABLE scryfall;
+CREATE TABLE versions(source TEXT NOT NULL PRIMARY KEY, date TEXT NOT NULL) WITHOUT ROWID;
+""" },
     ])?
 }
 

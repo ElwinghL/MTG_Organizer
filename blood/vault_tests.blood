@@ -34,7 +34,9 @@ fn note(ns: Vec<mtg.ecriture.Note>, chemin: str) -> str {
 }
 
 test "notes reliées entre decks, cartes, types et mots-clés" {
-    let ns = notes([fiche("Un", "3 Forest\n1 Roche (CMM) 703\n1 Growing Rites / Itlimoc\n"), fiche("Deux", "1 Roche\n")])
+    let rulings: Map<str, Vec<mtg.ruling.Ruling>> = Map.new()
+    rulings.insert("Roche", [mtg.ruling.Ruling { date: "2020-01-02", texte: "Un.\nDeux." }].to_vec())
+    let ns = notes([fiche("Un", "3 Forest\n1 Roche (CMM) 703\n1 Growing Rites / Itlimoc\n"), fiche("Deux", "1 Roche\n")], rulings)
     let deck = note(ns, "Decks/Un.md")
     assert deck.contains("**Commandant** : [[Cartes/Chef|Chef]]")
     assert deck.contains("Mon plan.")
@@ -48,6 +50,8 @@ test "notes reliées entre decks, cartes, types et mots-clés" {
     assert roche.contains("[[Decks/Un|Un]] · [CMM 703]")
     assert roche.contains("- [[Decks/Deux|Deux]]\n")
     assert roche.contains("## Commentaires")
+    assert roche.contains("## Rulings\n\n- 2020-01-02 : Un. Deux.\n")
+    assert !note(ns, "Cartes/Forest.md").contains("Rulings")
     assert note(ns, "Cartes/Growing Rites -- Itlimoc.md").contains("[[Mots-cles/Transform|Transform]]")
     assert note(ns, "Types/Enchantements.md").contains("[[Cartes/Growing Rites -- Itlimoc|Growing Rites // Itlimoc]]")
     assert note(ns, "Types-creatures/Bear.md").contains("[[Cartes/Chef|Chef]]")

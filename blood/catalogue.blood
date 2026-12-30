@@ -28,9 +28,10 @@ pub fn Catalogue.cherche(c: Catalogue, nom: str) -> Option<u64> { c.index.lookup
 pub struct Lecteur { priv bulk: Bulk, priv par_id: Map<str, u64>, priv attente: Vec<(str, mtg.tirage.Tirage)>, pub lignes: u64 }
 
 /// Les cartes, et leurs impressions avec le rang de la carte dans `cartes`.
-pub struct Bulk { pub cartes: Vec<mtg.carte.Carte>, pub tirages: Vec<(u64, mtg.tirage.Tirage)> }
+/// `oracles` : identifiant Oracle de chaque carte, dans le même ordre.
+pub struct Bulk { pub cartes: Vec<mtg.carte.Carte>, pub oracles: Vec<str>, pub tirages: Vec<(u64, mtg.tirage.Tirage)> }
 
-pub fn Lecteur.new() -> Lecteur { Lecteur { bulk: Bulk { cartes: [], tirages: [] }, par_id: Map.new(), attente: [], lignes: 0 } }
+pub fn Lecteur.new() -> Lecteur { Lecteur { bulk: Bulk { cartes: [], oracles: [], tirages: [] }, par_id: Map.new(), attente: [], lignes: 0 } }
 
 pub fn Lecteur.ligne(mut l: Lecteur, ligne: [u8]) fails { std.json.Bad, Malformed } {
     if ligne.len() == 0 { return }
@@ -45,6 +46,7 @@ pub fn Lecteur.ligne(mut l: Lecteur, ligne: [u8]) fails { std.json.Bad, Malforme
         if carte.prix is .Some(p) { l.bulk.cartes[i].prix = .Some(std.num.min(p, l.bulk.cartes[i].prix ?? p)) }
         for a in carte.alias { if !l.bulk.cartes[i].alias.contains(a) { l.bulk.cartes[i].alias.push(a.clone()) } }
     } else {
+        l.bulk.oracles.push(id.clone())
         l.par_id.insert(id, l.bulk.cartes.len())
         l.bulk.cartes.push(carte)
     }

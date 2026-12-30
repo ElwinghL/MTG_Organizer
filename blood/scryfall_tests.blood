@@ -2,22 +2,26 @@ namespace mtg.scryfall
 
 const CARTE: str = r#"{"id":"i","oracle_id":"c","name":"Bojuka Bog","layout":"normal","set_type":"expansion","type_line":"Land","color_identity":["B"],"legalities":{"commander":"legal"},"set":"tst","collector_number":"7","lang":"en","released_at":"2025-01-01","border_color":"black","frame":"2015","full_art":false,"textless":false,"digital":false,"finishes":["nonfoil"]}"#
 
+const RULING: str = r#"{"object":"ruling","oracle_id":"c","source":"wotc","published_at":"2020-01-02","comment":"Précision."}"#
+
 /// Faux curl, sans réseau : la fiche vient de /fiche, le fichier de /vrac ; sans /vrac, il échoue après un début d'écriture.
+/// Mêmes fichiers sous /rulings pour les rulings.
 layer FauxCurl: std.sys.Process needs { std.sys.Fs } {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
         let n = cmd.args.len()
         assert cmd.program == "curl" && cmd.args[0] == "-q" && cmd.args.contains("mtg-blood/0.1")
         let ok = std.sys.Exit.Code { code: 0 }
-        if cmd.args[n - 1] == FICHE {
-            let texte = try { std.sys.Fs.read_text("/fiche")? } catch { std.Malformed { .. } => fail std.sys.io(std.sys.IoKind.Invalid, "/fiche"), _ => ? }
+        let ou = if cmd.args[n - 1].contains("rulings") { "/rulings" } else { "" }
+        if cmd.args[n - 1] == "$FICHES$CARTES" || cmd.args[n - 1] == "$FICHES$RULINGS" {
+            let texte = try { std.sys.Fs.read_text("$ou/fiche")? } catch { std.Malformed { .. } => fail std.sys.io(std.sys.IoKind.Invalid, "/fiche"), _ => ? }
             return std.sys.Output { status: ok, stdout: texte, stderr: "" }
         }
         assert cmd.args[n - 1].starts_with(FICHIERS) && cmd.args[n - 3] == "-o"
-        if !std.sys.Fs.exists("/vrac")? {
+        if !std.sys.Fs.exists("$ou/vrac")? {
             std.sys.Fs.write_atomic(cmd.args[n - 2], "début")?
             return std.sys.Output { status: std.sys.Exit.Code { code: 22 }, stdout: "", stderr: "curl: (22) 503" }
         }
-        std.sys.Fs.write_atomic(cmd.args[n - 2], std.sys.Fs.read("/vrac")?)?
+        std.sys.Fs.write_atomic(cmd.args[n - 2], std.sys.Fs.read("$ou/vrac")?)?
         std.sys.Output { status: ok, stdout: "", stderr: "" }
     }
     fn self_path() -> str fails { std.sys.IoError } { fail std.sys.io(std.sys.IoKind.NotFound, "") }
@@ -27,8 +31,17 @@ layer FauxCurl: std.sys.Process needs { std.sys.Fs } {
     fn exit(_code: u8) {}
 }
 
-fn fiche(date: str, url: str, taille: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.write_atomic("/fiche", "{\"object\":\"bulk_data\",\"updated_at\":\"$date\",\"jsonl_download_uri\":\"$url\",\"compressed_size\":$taille}")?
+fn fiche(date: str, url: str, taille: u64) needs { std.sys.Fs } fails { std.sys.IoError } { fiche_dans("", date, url, taille)? }
+
+fn fiche_dans(ou: str, date: str, url: str, taille: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic("$ou/fiche", "{\"object\":\"bulk_data\",\"updated_at\":\"$date\",\"jsonl_download_uri\":\"$url\",\"compressed_size\":$taille}")?
+}
+
+fn rulings(date: str, texte: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/rulings")?
+    let gz = std.compress.gzip.compress(texte)
+    std.sys.Fs.write_atomic("/rulings/vrac", gz)?
+    fiche_dans("/rulings", date, "https://data.scryfall.io/rulings.jsonl.gz", gz.len())?
 }
 
 fn refus() -> str needs { std.sys.Fs, std.sys.Process, sql.Db }
@@ -42,21 +55,49 @@ test "télécharge une version nouvelle, pas deux fois la même" {
         let gz = std.compress.gzip.compress(CARTE)
         std.sys.Fs.write_atomic("/vrac", gz)?
         fiche("d1", "https://data.scryfall.io/x.jsonl.gz", gz.len())?
-        let .Some(b) = telecharger("/b.db")? else { assert false; return }
+        rulings("r1", "$RULING\n$RULING\n")?
+        let fait = telecharger("/b.db")?
+        assert fait.rulings == .Some(2)
+        let .Some(b) = fait.cartes else { assert false; return }
         assert b.cartes == 1 && b.impressions == 1
-        assert date()? == "d1"
+        assert date(CARTES)? == "d1"
         assert !std.sys.Fs.exists("/b.db.telechargement")?
         // même version : le fichier n'est pas redemandé
         std.sys.Fs.remove("/vrac")?
-        assert telecharger("/b.db")? is .None
+        let rien = telecharger("/b.db")?
+        assert rien.cartes is .None && rien.rulings is .None
         // version suivante, réseau coupé : les cartes restent, sans fichier partiel
         fiche("d2", "https://data.scryfall.io/x.jsonl.gz", gz.len())?
         assert refus()?.contains("503")
         assert !std.sys.Fs.exists("/b.db.telechargement")?
-        assert date()? == "d1" && mtg.base.charger(["Bojuka Bog"])?.cartes.len() == 1
+        assert date(CARTES)? == "d1" && mtg.base.charger(["Bojuka Bog"])?.cartes.len() == 1
         // un fichier chargé à la main n'a pas de version connue
         let _ = remplir(gz, "")?
-        assert date()?.is_empty()
+        assert date(CARTES)?.is_empty()
+    } }
+}
+
+test "des rulings refusés gardent les anciens et les cartes nouvelles" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } { provide { FauxCurl } {
+        mtg.base.migrer()?
+        let gz = std.compress.gzip.compress(CARTE)
+        std.sys.Fs.write_atomic("/vrac", gz)?
+        fiche("d1", "https://data.scryfall.io/x.jsonl.gz", gz.len())?
+        rulings("r1", RULING)?
+        let _ = telecharger("/b.db")?
+        let vus: Map<str, Vec<mtg.ruling.Ruling>> = Map.new()
+        let c = mtg.base.charger(["Bojuka Bog"])?
+        mtg.ruling.ajouter(mut vus, c)?
+        assert vus.lookup("Bojuka Bog") == .Some([mtg.ruling.Ruling { date: "2020-01-02", texte: "Précision." }].to_vec())
+        fiche("d2", "https://data.scryfall.io/x.jsonl.gz", gz.len())?
+        rulings("r2", "")?
+        assert refus()?.contains("Aucun ruling")
+        assert date(CARTES)? == "d2" && date(RULINGS)? == "r1" && mtg.ruling.presents()?
+        // une carte maison qui prend le nom n'hérite pas des rulings
+        mtg.base.ajouter_maison(c.cartes[0])?
+        let maison: Map<str, Vec<mtg.ruling.Ruling>> = Map.new()
+        mtg.ruling.ajouter(mut maison, mtg.base.charger(["Bojuka Bog"])?)?
+        assert (maison.lookup("Bojuka Bog") ?? [mtg.ruling.Ruling { date: "", texte: "" }].to_vec()).is_empty()
     } }
 }
 
@@ -75,6 +116,6 @@ test "refuse un fichier coupé, vide ou d'une autre adresse" {
         std.sys.Fs.write_atomic("/vrac", rien)?
         fiche("d1", "https://data.scryfall.io/x.jsonl.gz", rien.len())?
         assert refus()?.contains("Aucune carte")
-        assert date()?.is_empty()
+        assert date(CARTES)?.is_empty()
     } }
 }

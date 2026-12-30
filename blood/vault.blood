@@ -80,7 +80,8 @@ fn edhrec(nom: str) -> str {
     "https://edhrec.com/cards/$out"
 }
 
-pub fn notes(decks: Vec<Fiche>) -> Vec<mtg.ecriture.Note> {
+/// `rulings` : par nom de carte.
+pub fn notes(decks: Vec<Fiche>, rulings: Map<str, Vec<mtg.ruling.Ruling>>) -> Vec<mtg.ecriture.Note> {
     let out: Vec<mtg.ecriture.Note> = []
     let vues: Vec<Vue> = []
     let rang: Map<str, u64> = Map.new()
@@ -105,7 +106,7 @@ pub fn notes(decks: Vec<Fiche>) -> Vec<mtg.ecriture.Note> {
     let index: Map<str, u64> = Map.new()
     for v in vues {
         let c: view mtg.carte.Carte = decks[v.fiche].c.cartes[v.carte]
-        out.push(mtg.ecriture.Note { chemin: "Cartes/${fichier(c.nom)}.md", texte: note_carte(c, v) })
+        out.push(mtg.ecriture.Note { chemin: "Cartes/${fichier(c.nom)}.md", texte: note_carte(c, v, rulings.lookup(c.nom) ?? []) })
         ranger(mut groupes, mut index, groupe("Types", TYPES[genre(c)].1), c.nom)
         for t in creatures(c) { ranger(mut groupes, mut index, groupe("Types-creatures", t), c.nom) }
         for i in 0..c.mots_cles.len() { ranger(mut groupes, mut index, groupe("Mots-cles", c.mots_cles[i]), c.nom) }
@@ -144,7 +145,7 @@ priv fn note_groupe(g: Groupe) -> str {
     out
 }
 
-priv fn note_carte(c: mtg.carte.Carte, v: Vue) -> str {
+priv fn note_carte(c: mtg.carte.Carte, v: Vue, rulings: Vec<mtg.ruling.Ruling>) -> str {
     let (_, type_fr, tag) = TYPES[genre(c)]
     let out = "---\ncarte: ${yaml(c.nom)}\ntype: ${yaml(c.types)}\nmv: ${c.mv}\ntags: [card, $tag]\n---\n\n# ${c.nom}\n\n*${c.types}*"
     if !c.cout.is_empty() { out.push(" · ${c.cout}") }
@@ -177,6 +178,10 @@ priv fn note_carte(c: mtg.carte.Carte, v: Vue) -> str {
     if !v.commentaires.is_empty() {
         out.push("\n## Commentaires\n\n")
         for (deck, texte) in v.commentaires { out.push("- ${lien("Decks", deck)} : ${une_ligne(texte)}\n") }
+    }
+    if !rulings.is_empty() {
+        out.push("\n## Rulings\n\n")
+        for r in rulings { out.push("- ${r.date} : ${une_ligne(r.texte)}\n") }
     }
     out
 }

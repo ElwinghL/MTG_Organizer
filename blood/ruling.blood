@@ -1,0 +1,41 @@
+/// Rulings : précisions officielles sur les cartes, reliées par l'identifiant Oracle.
+namespace mtg.ruling
+
+@derive(sql.Row, Eq, Show)
+pub struct Ruling { pub date: str, pub texte: str }
+
+/// Une ligne du fichier en vrac ; les autres champs sont ignorés.
+@derive(std.Json)
+struct Lu { oracle_id: str, published_at: str, comment: str }
+
+/// Remplace tous les rulings par ceux du fichier (jsonl.gz) ; à appeler dans une transaction.
+pub fn remplacer(brut: [u8]) -> u64 needs { sql.Db } fails { std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    let _ = sql"DELETE FROM rulings".exec()?
+    let n: u64 = 0
+    // 27 Mo aujourd'hui ; la limite arrête une archive piégée
+    let d = std.compress.gzip.Decoder.with_options(.{ max_out: 268435456 })
+    let texte: Vec<u8> = []
+    let _ = d.push_bounded(brut, 0, mut texte)?
+    let _ = d.finish(mut texte)?
+    for l in std.bytes.to_str(texte.view_of())?.lines() {
+        if l.is_empty() { continue }
+        let x = std.json.decode<Lu>(l)?
+        let _ = sql"INSERT INTO rulings VALUES(${n.to_i64()}, ${x.oracle_id}, ${x.published_at}, ${x.comment})".exec()?
+        n += 1
+    }
+    n
+}
+
+pub fn presents() -> bool needs { sql.Db } fails { sql.Error } {
+    sql"SELECT EXISTS(SELECT 1 FROM rulings)".scalar<i64>()? > 0
+}
+
+/// Rulings des cartes d'un catalogue, par nom, du plus ancien au plus récent. Une carte maison n'en a pas, même si elle
+/// prend le nom d'une vraie carte.
+pub fn ajouter(mut out: Map<str, Vec<Ruling>>, c: mtg.catalogue.Catalogue) needs { sql.Db } fails { sql.Error } {
+    for x in c.cartes {
+        if out.contains(x.nom) { continue }
+        let k = mtg.catalogue.cle(x.nom)
+        out.insert(x.nom.clone(), sql"SELECT r.date, r.texte FROM noms n JOIN oracles o ON o.carte = n.carte JOIN rulings r ON r.oracle = o.id WHERE n.cle = $k ORDER BY r.date, r.rang".query_as<Ruling>()?)
+    }
+}

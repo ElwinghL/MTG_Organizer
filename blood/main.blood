@@ -174,11 +174,11 @@ fn cartes(bulk: str) -> u8
 fn telecharger(base: str) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, sql.Db }
     fails { mtg.scryfall.Refus, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
-    if mtg.scryfall.telecharger(base)? is .Some(b) {
-        std.sys.Stdio.write_out("${b.cartes} cartes et ${b.impressions} impressions dans la base\n")?
-    } else {
-        std.sys.Stdio.write_out("Cartes déjà à jour (${mtg.scryfall.date()?})\n")?
-    }
+    let n = mtg.scryfall.telecharger(base)?
+    std.sys.Stdio.write_out(if n.cartes is .Some(b) { "${b.cartes} cartes et ${b.impressions} impressions dans la base\n" }
+        else { "Cartes déjà à jour (${mtg.scryfall.date(mtg.scryfall.CARTES)?})\n" })?
+    std.sys.Stdio.write_out(if n.rulings is .Some(r) { "$r rulings dans la base\n" }
+        else { "Rulings déjà à jour (${mtg.scryfall.date(mtg.scryfall.RULINGS)?})\n" })?
     0
 }
 
@@ -479,10 +479,21 @@ fn chaine(listes: str, sortie: str, max: u64) -> u8
         fiches.push(mtg.vault.Fiche { nom, l: mtg.deck.lire(h.liste()), c, d, r, propos })
     }
     if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
-    for x in mtg.vault.notes(fiches) { fichiers.push(mtg.ecriture.Note { chemin: "Vault/${x.chemin}", texte: x.texte.clone() }) }
+    for x in mtg.vault.notes(fiches, rulings(fiches)?) { fichiers.push(mtg.ecriture.Note { chemin: "Vault/${x.chemin}", texte: x.texte.clone() }) }
     let b = mtg.ecriture.ecrire(sortie, mtg.ecriture.CHAINE, fichiers)?
     std.sys.Stdio.write_out("$bilans${b.ecrites} fichiers écrits, ${b.inchangees} inchangés, ${b.retirees} retirés\n")?
     0
+}
+
+/// Rulings des cartes des decks ; signale une base qui n'en a aucun.
+fn rulings(fiches: Vec<mtg.vault.Fiche>) -> Map<str, Vec<mtg.ruling.Ruling>> needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
+    let out: Map<str, Vec<mtg.ruling.Ruling>> = Map.new()
+    if !mtg.ruling.presents()? {
+        std.sys.Stdio.eprintln("Rulings absents de la base : lancer « mtg telecharger » pour les avoir dans le vault.")
+        return out
+    }
+    for f in fiches { mtg.ruling.ajouter(mut out, f.c)? }
+    out
 }
 
 fn vault(listes: str, sortie: str) -> u8
@@ -500,7 +511,7 @@ fn vault(listes: str, sortie: str) -> u8
         decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos })
     }
     if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
-    let r = mtg.ecriture.ecrire(sortie, mtg.ecriture.VAULT, mtg.vault.notes(decks))?
+    let r = mtg.ecriture.ecrire(sortie, mtg.ecriture.VAULT, mtg.vault.notes(decks, rulings(decks)?))?
     std.sys.Stdio.write_out("${decks.len()} decks : ${r.ecrites} notes écrites, ${r.inchangees} inchangées, ${r.retirees} retirées\n")?
     0
 }
