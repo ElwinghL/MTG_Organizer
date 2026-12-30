@@ -92,3 +92,10 @@ dialog h3 { margin: 1.25rem 0 .5rem; }
 .erreur { color: var(--alerte); font-weight: 600; }
 .erreur:empty, #etat:empty { display: none; }
 #etat { position: fixed; right: 1rem; bottom: 1rem; max-width: 30rem; margin: 0; padding: .6rem 1rem; background: var(--carton); border: 1px solid var(--accent); border-radius: .4rem; }
+
+.general { margin-bottom: .5rem; }
+.reglage { margin-top: .35rem; }
+.reglage span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.valeur select { width: 100%; }
+select.propre { border-color: var(--accent); font-weight: 600; }
+.criteres details:last-of-type { border-bottom: 1px solid var(--trait); }

@@ -1,0 +1,107 @@
+namespace mtg.style
+
+fn carte(nom: str, types: str, produit: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "", mv: 0.0, types: types.clone(), texte: "", identite: "", produit: produit.clone(),
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+    }
+}
+
+fn cartes() -> Vec<mtg.carte.Carte> {
+    [
+        carte("Ours", "Artifact Creature — Bear", "G"), carte("Roche", "Artifact", "C"), carte("Epee", "Artifact — Equipment", ""),
+        carte("Aura", "Enchantment — Aura", ""), carte("Foret", "Basic Land — Forest", "G"), carte("Bog", "Land", "B"),
+        carte("Opt", "Instant", ""), carte("Porte", "Instant // Land", "U"), carte("Bosquet", "Land Creature — Forest Dryad", "G"),
+        // « Island » contient « land » en minuscules : ce n'est pas un terrain
+        carte("Marin", "Creature — Islander", ""),
+    ]
+}
+
+fn regler(famille: str, edition: str, critere: str, valeur: str, niveau: str) -> str
+    needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
+    let a = mtg.saisie.Action.Styliser { style: mtg.saisie.Style { famille: famille.clone(), edition: edition.clone(), critere: critere.clone(), valeur: valeur.clone(), niveau: niveau.clone() } }
+    try { mtg.saisie.modifier("/b.db", a)?; "" } catch {
+        mtg.saisie.Refus { raison } | mtg.sauvegarde.Refus { raison } => raison.clone(), _ => ?
+    }
+}
+
+fn trouver(p: Page, critere: str, valeur: str) -> Option<Valeur> {
+    for c in p.criteres { if c.critere == critere { for v in c.valeurs { if v.valeur == valeur { return .Some(v.clone()) } } } }
+    .None
+}
+
+fn preparer() needs { sql.Db } fails { sql.Error } {
+    mtg.base.migrer()?
+    mtg.base.remplacer(.Scryfall, cartes())?
+    for (c, e, bordure, effets, numerique, date, id) in [
+        (0i64, "aaa", "black", "", 0i64, "2020-01-01", "ours-a"), (0, "bbb", "borderless", "showcase inverted", 0, "2024-01-01", "ours-b"),
+        (0, "ccc", "black", "", 1, "2026-01-01", "ours-c"), (5, "aaa", "black", "", 0, "2020-01-01", "bog-a"),
+        (5, "bbb", "borderless", "", 0, "2024-01-01", "bog-b"),
+    ] {
+        let _ = sql"INSERT INTO impressions VALUES($c, $e, '1', $date, $bordure, '2015', $effets, '', 'expansion', 0, 0, $numerique, 0, $id)".exec()?
+    }
+}
+
+test "la famille calculée en SQL est celle du choix des impressions" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        preparer()?
+        let f = sql.frag(FAMILLE)
+        for c in cartes() {
+            let k = c.nom.clone()
+            let lue = sql"SELECT $f FROM (SELECT produit, substr(types, 1, instr(types || ' // ', ' // ') - 1) AS avant FROM cartes WHERE nom = $k)".scalar<str>()?
+            assert mtg.gout.parentes(lue).len() > 0
+            assert std.text.lower(std.text.show(mtg.gout.famille(c))).ends_with(lue)
+        }
+    }
+}
+
+test "page : exemples de la famille, réglage hérité puis propre, exceptions" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        assert regler("cartes", "", "bordure", "borderless", "ecarter")? == ""
+        assert regler("cartes", "", "bordure", "*", "second")? == ""
+        let .Some(v) = trouver(page("terrains")?, "bordure", "borderless") else { assert false; return }
+        assert v.impressions == 1 && v.image == "bog-b" && v.niveau.is_empty()
+        assert v.effet == "ecarter" && v.source == "cartes" && !v.generale
+        // black n'est cité nulle part : la règle « toutes les autres » des cartes vaut
+        let .Some(n) = trouver(page("terrains")?, "bordure", "black") else { assert false; return }
+        assert n.effet == "second" && n.generale
+        assert trouver(page("terrains")?, "effets", "showcase") is .None
+        // plus précis : le réglage de la famille l'emporte
+        assert regler("terrains", "", "bordure", "borderless", "favoriser")? == ""
+        let .Some(w) = trouver(page("terrains")?, "bordure", "borderless") else { assert false; return }
+        assert w.niveau == "favoriser" && w.effet == "favoriser" && w.source == "terrains"
+        // l'exemple est en papier, même si une version numérique est plus récente
+        let .Some(o) = trouver(page("cartes")?, "bordure", "black") else { assert false; return }
+        assert o.impressions == 2 && o.image == "ours-a"
+        assert regler("terrains", "BBB", "bordure", "borderless", "jamais")? == ""
+        let p = page("terrains")?
+        assert p.exceptions.len() == 1 && p.exceptions[0].edition == "bbb" && p.exceptions[0].niveau == "jamais"
+    }
+}
+
+fn niveau() -> u64 needs { sql.Db } fails { sql.Error } { mtg.gout.enregistres()?.niveau(mtg.tirage.de("Bog")?[0], .Terrains).0 }
+
+test "un style réglé change l'impression choisie ; retiré, elle revient" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        assert niveau()? == mtg.gout.RETENU
+        assert regler("terrains", "", "bordure", "borderless", "ecarter")? == ""
+        assert niveau()? == mtg.gout.ECARTE
+        assert regler("terrains", "", "bordure", "borderless", "")? == ""
+        assert niveau()? == mtg.gout.RETENU
+    }
+}
+
+test "réglage sans effet possible refusé" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        for (f, e, c, v, n, raison) in [
+            ("autre", "", "bordure", "black", "second", "Famille"), ("cartes", "", "taille", "black", "second", "Critère"),
+            ("cartes", "", "bordure", "rose", "second", "Aucune impression"), ("cartes", "zzz", "bordure", "black", "second", "Édition"),
+            ("cartes", "", "bordure", "black", "parfois", "Niveau"), ("cartes", "", "bordure", "black", "", "pas réglé"),
+            ("cartes", "aaa", "favoris_acceptent_tout", "", "non", "toute la famille"),
+        ] { assert regler(f, e, c, v, n)?.contains(raison) }
+        assert sql"SELECT count(*) FROM styles".scalar<i64>()? == 0
+    }
+}

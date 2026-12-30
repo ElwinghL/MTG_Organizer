@@ -31,15 +31,15 @@ pub const ECARTE: u64 = 3
 pub const DERNIER: u64 = 4
 pub const JAMAIS: u64 = 5
 
-priv const NIVEAUX: [(str, u64); 6] = [
+pub const NIVEAUX: [(str, u64); 6] = [
     ("favoriser", 0), ("accepter", 0), ("second", 1), ("ecarter", 3), ("dernier", 4), ("jamais", 5),
 ]
-priv const CRITERES: [str; 9] = [
+pub const CRITERES: [str; 9] = [
     "bordure", "cadre", "effets", "promos", "full_art", "textless", "foil_seul", "numerique", "types_de_set",
 ]
-priv const FAMILLES: [str; 5] = ["cartes", "artefacts", "cailloux", "terrains", "basiques"]
+pub const FAMILLES: [str; 5] = ["cartes", "artefacts", "cailloux", "terrains", "basiques"]
 /// Critère à part dans la table des styles : une édition favorite est-elle prise quel que soit son style ?
-priv const ACCEPTE_TOUT: str = "favoris_acceptent_tout"
+pub const ACCEPTE_TOUT: str = "favoris_acceptent_tout"
 
 /// Éditions privilégiées d'une famille ; `*` : les favoris de toutes les cartes. Avec des conditions, seules les
 /// impressions qui les remplissent comptent, et elles passent outre les critères.
@@ -279,6 +279,7 @@ priv fn favoris_enregistres(nom: str) -> Vec<Favori> needs { sql.Db } fails { sq
     out
 }
 
+/// À changer avec `mtg.style.FAMILLE`, la même règle en SQL.
 pub fn famille(c: mtg.carte.Carte) -> Famille {
     let faces = c.types.split(" // ")
     let t: view str = faces[0]
@@ -286,6 +287,22 @@ pub fn famille(c: mtg.carte.Carte) -> Famille {
     if t.contains("Creature") { return .Cartes }
     if t.contains("Artifact") && !c.produit.is_empty() { return .Cailloux }
     if t.contains("Artifact") || t.contains("Enchantment") { .Artefacts } else { .Cartes }
+}
+
+/// Nom écrit d'un niveau et de sa faveur.
+pub fn nom_du_niveau(r: (u64, u64)) -> str {
+    if r.0 == RETENU && r.1 > 0 { return "favoriser" }
+    for (nom, n) in NIVEAUX { if n == r.0 && nom != "favoriser" { return nom.clone() } }
+    ""
+}
+
+/// `chaine` d'une famille désignée par son nom ; vide si elle n'existe pas.
+pub fn parentes(famille: str) -> Vec<str> {
+    for f in [Famille.Cartes, .Artefacts, .Cailloux, .Terrains, .Basiques] {
+        let c = chaine(f)
+        if c[0] == famille { return c }
+    }
+    []
 }
 
 /// La famille puis ses parentes : un réglage plus précis l'emporte, valeur par valeur.
@@ -301,7 +318,7 @@ priv fn chaine(f: Famille) -> Vec<str> {
 
 priv fn oui(b: bool) -> str { if b { "oui" } else { "non" } }
 
-priv fn valeurs(t: mtg.tirage.Tirage) -> Vec<(str, str)> {
+pub fn valeurs(t: mtg.tirage.Tirage) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = [
         ("bordure", t.bordure.clone()), ("cadre", t.cadre.clone()), ("full_art", oui(t.full_art)),
         ("textless", oui(t.textless)), ("foil_seul", oui(t.foil_seul)), ("numerique", oui(t.numerique)),

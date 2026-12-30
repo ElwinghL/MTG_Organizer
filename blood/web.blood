@@ -180,6 +180,7 @@ enum Saisie {
     Edition { niveau: str, code: str, retirer: bool },
     Imposer { carte: str, edition: str, numero: str },
     NePlusImposer { carte: str },
+    Styliser { style: mtg.saisie.Style },
 }
 
 priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.saisie.Refus, sql.Error } {
@@ -202,6 +203,7 @@ priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.sais
         .Edition { niveau, code, retirer } => .Edition { niveau: niveau.clone(), code: code.clone(), retirer },
         .Imposer { carte, edition, numero } => .Imposer { carte: carte.clone(), edition: edition.clone(), numero: numero.clone() },
         .NePlusImposer { carte } => .NePlusImposer { carte: carte.clone() },
+        .Styliser { style } => .Styliser { style: style.clone() },
     }
 }
 
@@ -265,8 +267,9 @@ pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock
         b.add_endpoint(http.get_route("/api/conseils"), 2)?
         b.add_endpoint(http.get_route("/api/commun"), 3)?
         b.add_endpoint(http.post_route("/api/saisie"), ECRITURE)?
-        b.add_endpoint(http.get_route("/"), 5)?
-        b.add_endpoint(http.get_route("/{fichier}"), 6)?
+        b.add_endpoint(http.get_route("/api/styles"), 5)?
+        b.add_endpoint(http.get_route("/"), 6)?
+        b.add_endpoint(http.get_route("/{fichier}"), 7)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -290,18 +293,21 @@ priv fn repondre(o: Ouverture, req: http.Request) -> http.Response needs { std.s
     try { choisir(o, req)? } catch { e => http.Response.error_json(500, "base", "Base illisible : ${std.text.show(e)}") }
 }
 
+/// Paramètre de l'adresse ; vide s'il manque, ce qu'aucun deck ni aucune famille n'accepte.
+priv fn parametre(req: http.Request, nom: str) -> str fails { std.Malformed } {
+    std.url.query_param(std.bytes.to_str(req.query())?, nom) catch { NotFound { .. } => return "", _ => ? }
+}
+
 priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { sql.Error } {
     try {
         match req.route_id() {
             0u32 => http.Response.json(200, decks(o.listes, o.jeton)?),
-            1u32 | 2u32 => {
-                let demande = std.bytes.to_str(req.query())?
-                let nom = std.url.query_param(demande, "nom") catch { NotFound { .. } => return http.Response.error_json(404, "deck", "Aucun deck demandé."), _ => ? }
-                if req.route_id() == 1 { http.Response.json(200, fiche(o.listes, nom)?) } else { http.Response.json(200, mtg.conseil.deck(o.listes, nom)?) }
-            },
+            1u32 => http.Response.json(200, fiche(o.listes, parametre(req, "nom")?)?),
+            2u32 => http.Response.json(200, mtg.conseil.deck(o.listes, parametre(req, "nom")?)?),
             3u32 => http.Response.json(200, commun()?),
             ECRITURE => modifier(o.base, req.body_bytes())?,
-            5u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),
+            5u32 => http.Response.json(200, mtg.style.page(parametre(req, "famille")?)?),
+            6u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),
             _ => http.serve_file(std.path.OsPath.from_str(o.pages), req.param(0) ?? "", req),
         }
     } catch {

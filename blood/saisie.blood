@@ -31,7 +31,12 @@ pub enum Action {
     Edition { niveau: str, code: str, retirer: bool },
     Imposer { carte: str, edition: str, numero: str },
     NePlusImposer { carte: str },
+    Styliser { style: Style },
 }
+
+/// Style d'impression. `edition` vide : toutes ; `valeur` : `*` pour toutes les autres ; `niveau` vide : retire le réglage.
+@derive(std.Json)
+pub struct Style { pub famille: str, pub edition: str, pub critere: str, pub valeur: str, pub niveau: str }
 
 @derive(std.Json)
 pub enum Reglage {
@@ -119,12 +124,43 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
             let k = mtg.catalogue.cle(c.nom)
             let _ = sql"INSERT OR REPLACE INTO impressions_imposees VALUES($k, $e, $numero, '')".exec()?
         },
+        .Styliser { style } => styliser(style)?,
         .NePlusImposer { carte } => {
             let c = carte_connue(carte)?
             let k = mtg.catalogue.cle(c.nom)
             if sql"DELETE FROM impressions_imposees WHERE cle = $k AND jeton = ''".exec()? == 0 { fail Refus { raison: "${c.nom} n'a pas d'impression imposée." } }
         },
     }
+}
+
+priv fn styliser(s: Style) needs { sql.Db } fails { Refus, sql.Error } {
+    let Style { famille, critere, valeur, niveau, .. } = s
+    let edition = std.text.lower(s.edition)
+    if niveau.is_empty() {
+        if sql"DELETE FROM styles WHERE famille = $famille AND edition = $edition AND critere = $critere AND valeur = $valeur".exec()? == 0 {
+            fail Refus { raison: "Ce style n'est pas réglé : $famille, $critere $valeur." }
+        }
+        return
+    }
+    if !contient(mtg.gout.FAMILLES, famille) { fail Refus { raison: "Famille inconnue : $famille." } }
+    let n: Option<u64> = .None
+    if critere == mtg.gout.ACCEPTE_TOUT {
+        // le choix des impressions ne le lit pas par édition
+        if !edition.is_empty() || !valeur.is_empty() { fail Refus { raison: "Ce réglage vaut pour toute la famille." } }
+        if niveau == "oui" { n = .Some(1) } else if niveau == "non" { n = .Some(0) }
+    } else {
+        if !contient(mtg.gout.CRITERES, critere) { fail Refus { raison: "Critère inconnu : $critere." } }
+        for (nom, x) in mtg.gout.NIVEAUX { if nom == niveau { n = .Some(x) } }
+        if valeur != "*" && !mtg.style.existe(critere, valeur)? { fail Refus { raison: "Aucune impression de la base n'a : $critere $valeur." } }
+        if !edition.is_empty() && !edition_connue(edition)? { fail Refus { raison: "Édition inconnue de la base : $edition." } }
+    }
+    let .Some(x) = n else { fail Refus { raison: "Niveau inconnu : $niveau." } }
+    let faveur: i64 = if niveau == "favoriser" { 1 } else { 0 }
+    let _ = sql"INSERT OR REPLACE INTO styles VALUES($famille, $edition, $critere, $valeur, ${x.to_i64()}, $faveur)".exec()?
+}
+
+priv fn edition_connue(code: str) -> bool needs { sql.Db } fails { sql.Error } {
+    !sql"SELECT 0 AS rang FROM impressions WHERE edition = $code LIMIT 1".query_as<Place>()?.is_empty()
 }
 
 priv fn contient(mots: [str], m: str) -> bool {
@@ -242,7 +278,7 @@ priv fn edition(niveau: str, code: str, retirer: bool) needs { sql.Db } fails { 
         if sql"DELETE FROM editions WHERE sorte = $niveau AND code = $code".exec()? == 0 { fail Refus { raison: "${std.text.upper(code)} n'a pas le niveau $niveau." } }
         return
     }
-    if sql"SELECT 0 AS rang FROM impressions WHERE edition = $code LIMIT 1".query_as<Place>()?.is_empty() {
+    if !edition_connue(code)? {
         fail Refus { raison: "Édition inconnue de la base : $code." }
     }
     if niveau == "terrains" || niveau == "lairs" {

@@ -11,6 +11,7 @@
 <body>
 <header>
   <h1><a href="#">MTG Organizer</a></h1>
+  <nav class="general" aria-label="Réglages communs"><a href="#">Tous les decks</a> <a href="#/styles/cartes">Styles d'impression</a></nav>
   <nav id="decks" aria-label="Decks"></nav>
 </header>
 <main id="page" tabindex="-1"></main>
@@ -155,6 +156,48 @@
       </form>
     </section>
   </div>
+</template>
+
+<template id="modele-styles">
+  <div>
+    <h2>Styles d'impression</h2>
+    <p class="note">Une impression prend le pire niveau de ses caractéristiques. Une carte ne descend d'un niveau que si aucune de ses impressions ne fait mieux. Effet visible dans « Propositions » d'un deck.</p>
+    <nav class="vues familles" aria-label="Familles de cartes"></nav>
+    <p class="heritage"></p>
+    <div class="criteres"></div>
+    <section class="accepte">
+      <h3>Éditions favorites</h3>
+      <form>
+        <label>Les prendre quel que soit leur style <select name="niveau"><option value="">Comme les familles dont elle hérite</option><option value="oui">Oui</option><option value="non">Non</option></select></label>
+        <button>Enregistrer</button>
+      </form>
+      <p class="favoris"></p>
+    </section>
+    <section class="exceptions">
+      <h3>Réglages pour une seule édition</h3>
+      <ul class="etiquettes"></ul>
+      <form>
+        <label>Édition <input name="edition" size="6" required placeholder="30a"></label>
+        <label>Critère <select name="critere"></select></label>
+        <label>Valeur <select name="valeur"></select></label>
+        <label>Niveau <select name="niveau"></select></label>
+        <button>Ajouter</button>
+      </form>
+    </section>
+  </div>
+</template>
+
+<template id="modele-critere">
+  <details><summary></summary><ul class="cartes valeurs"></ul></details>
+</template>
+
+<template id="modele-valeur">
+  <li class="carte valeur">
+    <div class="image"><span class="sans-image"></span></div>
+    <p class="legende"></p>
+    <p class="impression"></p>
+    <label class="reglage"><span></span> <select></select></label>
+  </li>
 </template>
 
 <template id="modele-rayon">

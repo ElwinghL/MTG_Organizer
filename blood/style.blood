@@ -1,0 +1,127 @@
+/// Styles d'impression d'une famille de cartes : chaque valeur connue, un exemple, son réglage et ce dont elle hérite.
+namespace mtg.style
+
+/// `niveau` : réglage de cette famille, vide si elle n'en a pas. `effet` : niveau appliqué, `source` : la famille et la
+/// valeur (`*` : toutes les autres) qui le décident, vides quand rien n'est réglé.
+@derive(std.Json)
+pub struct Valeur {
+    pub valeur: str, pub impressions: u64, pub image: str, pub niveau: str,
+    pub effet: str, pub source: str, pub generale: bool,
+}
+
+@derive(std.Json)
+pub struct Critere { pub critere: str, pub valeurs: Vec<Valeur> }
+
+/// Réglage qui ne vaut que pour une édition.
+@derive(std.Json, sql.Row)
+pub struct Exception { pub edition: str, pub critere: str, pub valeur: str, pub niveau: str }
+
+@derive(std.Json)
+pub struct Page {
+    pub famille: str,
+    /// Familles dont elle hérite, la plus proche d'abord.
+    pub parentes: Vec<str>,
+    pub criteres: Vec<Critere>, pub exceptions: Vec<Exception>,
+    /// Une édition favorite est prise quel que soit son style : « oui », « non » ou vide si la famille en hérite.
+    pub favoris_acceptent_tout: str,
+    /// Éditions prises d'abord, dans l'ordre ; vide : celles de toutes les cartes.
+    pub favoris: Vec<str>,
+}
+
+/// Impressions qui ont les mêmes caractéristiques ; `recente` : ordre puis identifiant de la plus récente, papier d'abord.
+@derive(sql.Row)
+struct Groupe {
+    bordure: str, cadre: str, effets: str, promos: str, type_edition: str,
+    full_art: bool, textless: bool, numerique: bool, foil_seul: bool, n: i64, recente: str,
+}
+
+struct Vue { n: u64, recente: str }
+
+/// Même règle que `mtg.gout.famille`, écrite en SQL pour ne pas lire 110 000 impressions une à une.
+/// À changer avec elle : un test compare les deux.
+pub const FAMILLE: str = """
+CASE WHEN avant GLOB '*Land*' THEN CASE WHEN avant GLOB '*Basic*' THEN 'basiques' ELSE 'terrains' END
+WHEN avant GLOB '*Creature*' THEN 'cartes' WHEN avant GLOB '*Artifact*' AND produit != '' THEN 'cailloux'
+WHEN avant GLOB '*Artifact*' OR avant GLOB '*Enchantment*' THEN 'artefacts' ELSE 'cartes' END
+"""
+
+/// Valeurs présentes dans la base, sous la forme `critère/valeur` ; `famille` vide : toutes les cartes.
+priv fn vues(famille: str) -> Map<str, Vue> needs { sql.Db } fails { sql.Error } {
+    let out: Map<str, Vue> = Map.new()
+    let f = sql.frag(FAMILLE)
+    for g in sql"SELECT bordure, cadre, effets, promos, type_edition, full_art, textless, numerique, foil_seul, count(*) AS n, max((1 - numerique) || date || ' ' || scryfall_id) AS recente FROM impressions WHERE $famille = '' OR carte IN (SELECT id FROM (SELECT id, produit, substr(types, 1, instr(types || ' // ', ' // ') - 1) AS avant FROM cartes) WHERE $f = $famille) GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9".query_as<Groupe>()? {
+        let t = mtg.tirage.Tirage {
+            edition: "", numero: "", date: "", bordure: g.bordure.clone(), cadre: g.cadre.clone(), effets: g.effets.clone(),
+            promos: g.promos.clone(), type_edition: g.type_edition.clone(), full_art: g.full_art, textless: g.textless,
+            numerique: g.numerique, foil_seul: g.foil_seul, scryfall_id: "",
+        }
+        for (critere, valeur) in mtg.gout.valeurs(t) {
+            let k = "$critere/$valeur"
+            let (n, recente) = if out.get_view(k) is .Some(v) { (v.n, v.recente.clone()) } else { (0u64, "") }
+            out.insert(k, Vue { n: n + g.n.to_u64(), recente: if g.recente > recente { g.recente.clone() } else { recente } })
+        }
+    }
+    out
+}
+
+/// Vrai si au moins une impression de la base a cette valeur.
+pub fn existe(critere: str, valeur: str) -> bool needs { sql.Db } fails { sql.Error } { vues("")?.contains("$critere/$valeur") }
+
+pub fn page(famille: str) -> Page needs { sql.Db } fails { mtg.saisie.Refus, sql.Error } {
+    let chaine = mtg.gout.parentes(famille)
+    if chaine.is_empty() { fail mtg.saisie.Refus { raison: "Famille inconnue : $famille. Possibles : ${std.text.join(mtg.gout.FAMILLES.to_vec(), ", ")}." } }
+    let g = mtg.gout.enregistres()?
+    let vues = vues(famille)?
+    let p = Page { famille: famille.clone(), parentes: chaine[1..chaine.len()].to_vec(), criteres: [], exceptions: [], favoris_acceptent_tout: "", favoris: [] }
+    for critere in mtg.gout.CRITERES {
+        let noms: Vec<str> = ["*"]
+        for k in vues.keys_view() { if k.starts_with("$critere/") { noms.push(k[critere.len() + 1..k.len()].clone()) } }
+        // une valeur réglée mais absente de la famille se montre aussi : sinon on ne pourrait plus la retirer
+        for k in g.styles.keys_view() {
+            let m = k.split("/")
+            if m[0] == famille && m[1].is_empty() && m[2] == critere && !noms.contains(m[3]) { noms.push(m[3].clone()) }
+        }
+        let c = Critere { critere: critere.clone(), valeurs: [] }
+        for v in noms {
+            let (n, recente) = if vues.get_view("$critere/$v") is .Some(x) { (x.n, x.recente.clone()) } else { (0u64, "") }
+            let ici = if g.styles.lookup("$famille//$critere/$v") is .Some(r) { mtg.gout.nom_du_niveau(r) } else { "" }
+            // l'absence d'une caractéristique ne se règle pas, sauf si c'est déjà fait
+            if v == "non" && ici.is_empty() { continue }
+            let (effet, source, generale) = applique(g, chaine, critere, v)
+            c.valeurs.push(Valeur {
+                valeur: v.clone(), impressions: n, image: if recente.len() > 12 { recente[12..recente.len()].clone() } else { "" },
+                niveau: ici, effet, source, generale,
+            })
+        }
+        c.valeurs.sort_by { a, b => if (a.valeur == "*") != (b.valeur == "*") { (b.valeur == "*").cmp(a.valeur == "*") }
+            else if a.impressions != b.impressions { b.impressions.cmp(a.impressions) } else { a.valeur.cmp(b.valeur) } }
+        p.criteres.push(c)
+    }
+    for k in g.styles.keys_view() {
+        let m = k.split("/")
+        if m[0] == famille && !m[1].is_empty() {
+            p.exceptions.push(Exception { edition: m[1].clone(), critere: m[2].clone(), valeur: m[3].clone(), niveau: mtg.gout.nom_du_niveau(g.styles.lookup(k) ?? (0, 0)) })
+        }
+    }
+    p.exceptions.sort_by { a, b => "${a.edition}/${a.critere}/${a.valeur}".cmp("${b.edition}/${b.critere}/${b.valeur}") }
+    if g.styles.lookup("$famille//${mtg.gout.ACCEPTE_TOUT}/") is .Some(r) { p.favoris_acceptent_tout = if r.0 == 1 { "oui" } else { "non" } }
+    if g.par_famille.get_view(famille) is .Some(fs) {
+        for f in fs {
+            let conditions: Vec<str> = []
+            for (a, b) in f.conditions { conditions.push("$a $b") }
+            let si = if conditions.is_empty() { "" } else { " si ${std.text.join(conditions, " et ")}" }
+            p.favoris.push("${std.text.upper(std.text.join(f.editions, " "))}$si")
+        }
+    }
+    p
+}
+
+/// Même ordre que le choix des impressions : la valeur, de la famille à ses parentes, puis `*` de même.
+priv fn applique(g: mtg.gout.Gouts, chaine: Vec<str>, critere: str, valeur: str) -> (str, str, bool) {
+    for v in [valeur.clone(), "*"] {
+        for f in chaine {
+            if g.styles.lookup("$f//$critere/$v") is .Some(r) { return (mtg.gout.nom_du_niveau(r), f.clone(), v == "*" && valeur != "*") }
+        }
+    }
+    ("accepter", "", false)
+}

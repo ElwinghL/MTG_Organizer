@@ -80,18 +80,21 @@ function adresseImage(id) {
   return `https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg`;
 }
 
+function illustrer(li, id) {
+  if (!id) return;
+  const img = el("img");
+  img.referrerPolicy = "no-referrer";
+  img.loading = "lazy";
+  img.alt = ""; // le nom est écrit juste dessous
+  img.addEventListener("error", () => img.remove()); // le nom reste visible à sa place
+  img.src = adresseImage(id);
+  li.querySelector(".image").append(img);
+}
+
 function carte(c) {
   const li = copie("modele-carte");
   li.querySelector(".sans-image").textContent = c.nom;
-  if (c.image) {
-    const img = el("img");
-    img.referrerPolicy = "no-referrer";
-    img.loading = "lazy";
-    img.alt = ""; // le nom est écrit juste dessous
-    img.addEventListener("error", () => img.remove()); // le nom reste visible à sa place
-    img.src = adresseImage(c.image);
-    li.querySelector(".image").append(img);
-  }
+  illustrer(li, c.image);
   li.querySelector(".qte").textContent = c.qte ? `${c.qte} ×` : "";
   li.querySelector(".titre").textContent = c.nom;
   li.querySelector(".impression").textContent = `${c.edition.toUpperCase()} ${c.numero}`.trim();
@@ -399,6 +402,86 @@ function menu(choisi) {
   }));
 }
 
+const FAMILLES = { cartes: "Sorts et créatures", artefacts: "Artefacts et enchantements", cailloux: "Artefacts à mana", terrains: "Terrains", basiques: "Terrains de base" };
+const CRITERES = { bordure: "Bordure", cadre: "Cadre", effets: "Effets de cadre", promos: "Promotions", full_art: "Illustration pleine carte", textless: "Sans texte", foil_seul: "Seulement en foil", numerique: "Numérique (Arena, MTGO)", types_de_set: "Type d'édition" };
+const VALEURS = {
+  "*": "Toutes les autres", oui: "Oui", non: "Non",
+  bordure: { black: "Noire", white: "Blanche", borderless: "Sans bordure", silver: "Argentée", gold: "Dorée", yellow: "Jaune" },
+  cadre: { 1993: "1993, premières éditions", 1997: "1997, ancien", 2003: "2003, moderne", 2015: "2015, actuel", future: "Futuriste" },
+  effets: { showcase: "Vitrine (showcase)", extendedart: "Illustration étendue", inverted: "Inversé", etched: "Gravé", legendary: "Légendaire", colorshifted: "Couleurs décalées" },
+};
+const NIVEAUX_STYLE = { favoriser: "Favorisé", accepter: "Accepté", second: "Second choix", ecarter: "Écarté", dernier: "Dernier recours", jamais: "Jamais" };
+
+const nomValeur = (critere, v) => VALEURS[v] ?? VALEURS[critere]?.[v] ?? v;
+
+function styles(p) {
+  const a = copie("modele-styles");
+  const styliser = (critere, valeur, niveau, edition = "") => modifier("Styliser", { style: { famille: p.famille, edition, critere, valeur, niveau } });
+  a.querySelector(".familles").append(...Object.entries(FAMILLES).map(([f, titre]) => {
+    const lien = el("a", titre);
+    lien.href = `#/styles/${f}`;
+    if (f === p.famille) lien.setAttribute("aria-current", "page");
+    return lien;
+  }));
+  a.querySelector(".heritage").textContent = p.parentes.length
+    ? `Sans réglage propre, « ${FAMILLES[p.famille]} » suit : ${p.parentes.map((f) => FAMILLES[f]).join(", puis ")}.`
+    : "Les autres familles suivent ces réglages quand elles n'ont pas le leur.";
+  a.querySelector(".criteres").append(...p.criteres.map((c) => {
+    const d = copie("modele-critere");
+    d.classList.add(c.critere); // pour rester ouvert après un changement
+    const propres = c.valeurs.filter((v) => v.niveau).length;
+    d.querySelector("summary").textContent = CRITERES[c.critere] + (propres ? ` (${propres} réglé${propres > 1 ? "s" : ""})` : "");
+    d.querySelector("ul").append(...c.valeurs.map((v) => valeur(c.critere, v, p.famille, styliser)));
+    return d;
+  }));
+
+  const accepte = a.querySelector(".accepte form");
+  accepte.elements.niveau.value = p.favoris_acceptent_tout;
+  brancher(accepte, "submit", (v) => styliser("favoris_acceptent_tout", "", v.niveau));
+  a.querySelector(".favoris").textContent = p.favoris.length ? `Éditions prises d'abord pour cette famille, dans l'ordre : ${p.favoris.map((f) => (f === "*" ? "tes favorites" : f)).join(" ; ")}.` : "Éditions prises d'abord : tes favorites.";
+
+  a.querySelector(".exceptions ul").append(...p.exceptions.map((x) => etiquette(`${x.edition.toUpperCase()} : ${CRITERES[x.critere]} ${nomValeur(x.critere, x.valeur)}, ${NIVEAUX_STYLE[x.niveau].toLowerCase()}`, () => styliser(x.critere, x.valeur, "", x.edition))));
+  const f = a.querySelector(".exceptions form");
+  choisirDans(f.elements.critere, CRITERES);
+  choisirDans(f.elements.niveau, NIVEAUX_STYLE);
+  const valeurs = () => {
+    const c = p.criteres.find((x) => x.critere === f.elements.critere.value);
+    f.elements.valeur.replaceChildren();
+    for (const v of c.valeurs) f.elements.valeur.add(new Option(nomValeur(c.critere, v.valeur), v.valeur));
+  };
+  f.elements.critere.addEventListener("change", valeurs);
+  valeurs();
+  brancher(f, "submit", (v) => styliser(v.critere, v.valeur, v.niveau, v.edition.trim()));
+  return a;
+}
+
+function valeur(critere, v, famille, styliser) {
+  const li = copie("modele-valeur");
+  const nom = nomValeur(critere, v.valeur);
+  li.querySelector(".sans-image").textContent = nom;
+  illustrer(li, v.image);
+  li.querySelector(".legende").textContent = nom;
+  // sans réglage propre : d'où vient celui qui s'applique
+  const origine = v.niveau || !v.source ? "" : ` ; suit ${v.source === famille ? "" : `${FAMILLES[v.source]}, `}${v.generale ? "toutes les autres" : nom.toLowerCase()}`;
+  li.querySelector(".impression").textContent = (v.valeur === "*" ? "valeurs sans réglage" : `${nombre(v.impressions)} impressions`) + origine;
+  li.querySelector(".reglage span").textContent = CRITERES[critere];
+  const s = li.querySelector("select");
+  s.add(new Option(v.niveau ? "Retirer ce réglage" : `↳ ${NIVEAUX_STYLE[v.effet]}`, ""));
+  choisirDans(s, NIVEAUX_STYLE);
+  s.value = v.niveau;
+  s.classList.toggle("propre", Boolean(v.niveau));
+  s.setAttribute("aria-label", `${CRITERES[critere]}, ${nom}`);
+  brancher(s, "change", async () => {
+    try {
+      await styliser(critere, v.valeur, s.value);
+    } catch (e) {
+      s.value = v.niveau; // refusé : montrer ce qui est enregistré
+      throw e;
+    }
+  });
+  return li;
+}
+
 async function accueil() {
   const contenu = [commun(await lire("/api/commun"))];
   if (donnees.decks.length === 0) contenu.unshift(el("p", "Aucun deck : ajoute une liste .txt dans le dossier donné à « mtg web »."));
@@ -417,9 +500,14 @@ async function afficher({ garder = false } = {}) {
     menu(nom);
     if (nom && !garder) page.replaceChildren(el("p", "Chargement..."));
     if (!nom) fiche = null;
-    const contenu = nom ? [await chargerDeck(nom, vue === "propositions" ? vue : "cartes")] : await accueil();
+    const famille = vue === "styles" ? location.hash.split("/")[2] : null;
+    for (const lien of document.querySelectorAll(".general a")) {
+      const ici = !nom && lien.hash.includes("styles") === Boolean(famille);
+      if (ici) lien.setAttribute("aria-current", "page"); else lien.removeAttribute("aria-current");
+    }
+    const contenu = famille ? [styles(await lire(`/api/styles?famille=${encodeURIComponent(famille)}`))] : nom ? [await chargerDeck(nom, vue === "propositions" ? vue : "cartes")] : await accueil();
     if (moi !== demande) return;
-    document.title = nom ? `${lisible(nom)} - MTG Organizer` : "MTG Organizer";
+    document.title = famille ? "Styles d'impression - MTG Organizer" : nom ? `${lisible(nom)} - MTG Organizer` : "MTG Organizer";
     const ouverts = [...page.querySelectorAll("details[open]")].map((x) => x.className);
     const y = window.scrollY;
     page.replaceChildren(...contenu);

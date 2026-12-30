@@ -124,7 +124,7 @@ fn envoyer(corps: str, origine: str, jeton: str) -> http.TestRes needs { http.Ap
 }
 
 /// Une demande par action, dans un ordre où chacune change quelque chose.
-const DEMANDES: [str; 14] = [
+const DEMANDES: [str; 18] = [
     r#"{"Commenter":{"deck":"Été","carte":"Ours","texte":"à tester"}}"#,
     r#"{"RetirerCommentaire":{"deck":"Été","carte":"Barrow-Downs","texte":"garder"}}"#,
     r#"{"Choisir":{"sorte":"coeur","carte":"Ours","deck":"Été","retirer":false}}"#,
@@ -139,6 +139,10 @@ const DEMANDES: [str; 14] = [
     r#"{"Edition":{"niveau":"favori","code":"ltc","retirer":true}}"#,
     r#"{"Imposer":{"carte":"Bojuka Bog","edition":"ltc","numero":"358"}}"#,
     r#"{"NePlusImposer":{"carte":"Bojuka Bog"}}"#,
+    r#"{"Styliser":{"style":{"famille":"terrains","edition":"","critere":"numerique","valeur":"oui","niveau":"jamais"}}}"#,
+    r#"{"Styliser":{"style":{"famille":"terrains","edition":"LTC","critere":"cadre","valeur":"*","niveau":"second"}}}"#,
+    r#"{"Styliser":{"style":{"famille":"terrains","edition":"","critere":"favoris_acceptent_tout","valeur":"","niveau":"non"}}}"#,
+    r#"{"Styliser":{"style":{"famille":"terrains","edition":"","critere":"numerique","valeur":"oui","niveau":""}}}"#,
 ]
 
 fn sauvegardes() -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -169,6 +173,9 @@ test "chaque action : refusée sans jeton ou d'une autre origine, sans rien écr
             let f = demander("/api/deck?nom=%C3%89t%C3%A9").json<Fiche>()?
             assert f.options == ["favoriser-type instant"].to_vec() && f.buts == ["style landfall"].to_vec()
             assert f.presentation == "Mon plan" && f.connu
+            let p = demander("/api/styles?famille=terrains").json<mtg.style.Page>()?
+            assert p.exceptions.len() == 1 && p.exceptions[0].edition == "ltc" && p.favoris_acceptent_tout == "non"
+            assert demander("/api/styles?famille=autre").status == 404
         }
     }
 }
@@ -193,7 +200,7 @@ test "demande refusée ou mal écrite : raison donnée, rien de changé" {
             }
             // aucune lecture n'écrit
             let n = sauvegardes()?
-            for chemin in ["/api/decks", "/api/commun", "/api/saisie", "/api/deck?nom=SansListe"] { let _ = demander(chemin) }
+            for chemin in ["/api/decks", "/api/commun", "/api/saisie", "/api/deck?nom=SansListe", "/api/styles?famille=cartes"] { let _ = demander(chemin) }
             assert mtg.sauvegarde.exporter()? == avant && sauvegardes()? == n
             assert demander("/api/saisie").status == 405
         }
