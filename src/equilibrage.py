@@ -31,6 +31,7 @@ Utilisation :
 import argparse
 import re
 from collections import Counter
+from typing import NamedTuple
 
 import historique
 import regles_speciales as rs
@@ -249,20 +250,51 @@ def _asym(c, cats):
     )
 
 
-def _addable(c, deck_keys, identity, banned, cmc, rule, colors):
-    """Carte proposable en ajout : sort légal hors deck, ni game changer ni bannie, dans l'identité (ou hors identité
-    permise par le commandant, dans les couleurs déjà jouées), dans les bornes de valeur de mana."""
+class FiltreAjouts(NamedTuple):
+    """Ce qu'une carte doit respecter pour être proposée en ajout (_addable), par suggest_adds comme par
+    suggest_synergy."""
+
+    deck_keys: set  # noms en minuscules des cartes déjà au deck (commandants compris)
+    identity: set  # identité de couleur du deck
+    banned: set  # noms en minuscules des suggestions bannies
+    cmc: tuple = (None, None)  # (min, max) de valeur de mana, None = pas de borne (--cout-min / --cout-max)
+    # regles_speciales.rule_of du commandant : une carte hors identité qu'il autorise est proposée si ses couleurs
+    # sont déjà jouées par le deck (colors) : un ajout n'apporte jamais de nouvelle couleur
+    rule: object = None
+    colors: frozenset = frozenset()
+
+
+def _addable(c, f):
+    """Carte proposable en ajout (f : FiltreAjouts) : sort légal hors deck, ni game changer ni bannie, dans
+    l'identité (ou hors identité permise par le commandant, dans les couleurs déjà jouées), dans les bornes de valeur
+    de mana."""
     return not (
         not c["type"]
         or c.get("gc")
         or not c.get("legal")
         or is_land_card(c)
-        or not (set(c["identity"]) <= identity or (rs.allowed_off_identity(rule, c) and set(c["identity"]) <= colors))
-        or c["name"].lower() in deck_keys
-        or c["name"].lower() in banned
-        or (cmc[0] is not None and c["cmc"] < cmc[0])
-        or (cmc[1] is not None and c["cmc"] > cmc[1])
+        or not (
+            set(c["identity"]) <= f.identity or (rs.allowed_off_identity(f.rule, c) and set(c["identity"]) <= f.colors)
+        )
+        or c["name"].lower() in f.deck_keys
+        or c["name"].lower() in f.banned
+        or (f.cmc[0] is not None and c["cmc"] < f.cmc[0])
+        or (f.cmc[1] is not None and c["cmc"] > f.cmc[1])
     )
+
+
+def _proposition(c, cats, asym, **extra):
+    """Proposition d'ajout ou de retrait pour les écrans et le rapport ; extra (syn, fav) entre le rang et asym,
+    à la place qu'il a dans le rapport JSON."""
+    return {
+        "name": c["name"],
+        "cats": cats,
+        "rank": c.get("edhrec"),
+        **extra,
+        "asym": asym,
+        "star": draw_by_others(c),
+        "salt": c.get("salt"),
+    }
 
 
 SYNERGY_SHOWN = 10
@@ -274,25 +306,10 @@ HIST_WEIGHT = 3.0
 HIST_FACTOR = 2.0
 
 
-def suggest_synergy(
-    spells,
-    cmds,
-    oracle,
-    deck_keys,
-    identity,
-    themes,
-    banned,
-    cmc=(None, None),
-    impulse_draw=False,
-    rule=None,
-    colors=frozenset(),
-    plan=(),
-    traits=None,
-    hist=None,
-):
+def suggest_synergy(spells, cmds, oracle, f, themes, impulse_draw=False, plan=(), traits=None, hist=None):
     """« Cartes qui synergisent » : les SYNERGY_SHOWN cartes hors deck les plus liées au deck (synergie.relevance, dans
     les deux sens), classées par synergie puis rang EDHREC ; une carte maison (custom/), sans rang, y a sa place.
-    spells : [(quantité, carte)] du deck, terrains compris (ignorés). themes : motifs des catégories ; plan : thèmes
+    spells : [(quantité, carte)] du deck, terrains compris (ignorés). f : FiltreAjouts. themes : motifs des catégories ; plan : thèmes
     déclarés hors tribal (synergie.relevance). traits : {id(carte) : synergie.traits}, gardé par l'appelant d'un appel
     à l'autre et complété ici, valable pour un même plan : chaque carte n'est lue qu'une fois (atelier : un appel par
     carte ajoutée)."""
@@ -303,7 +320,7 @@ def suggest_synergy(
     prof = syn.profile([(c, q) for q, c in spells if not is_land_card(c)], cmds)
     pool, seen = [], set()
     for c in oracle.values():
-        if id(c) in seen or not _addable(c, deck_keys, identity, banned, cmc, rule, colors):
+        if id(c) in seen or not _addable(c, f):
             continue
         seen.add(id(c))
         if id(c) not in traits:
@@ -315,51 +332,21 @@ def suggest_synergy(
     out = []
     for _, _, _, c, why in sorted(pool)[:SYNERGY_SHOWN]:
         cats = categories(c, themes, impulse_draw) & set(SUGGESTED)
-        out.append(
-            {
-                "name": c["name"],
-                "cats": sorted(cats),
-                "rank": c.get("edhrec"),
-                "syn": why,
-                "fav": [],
-                "asym": _asym(c, cats),
-                "star": draw_by_others(c),
-                "salt": c.get("salt"),
-            }
-        )
+        out.append(_proposition(c, sorted(cats), _asym(c, cats), syn=why, fav=[]))
     return out
 
 
-def suggest_adds(
-    b,
-    oracle,
-    deck_keys,
-    identity,
-    themes,
-    banned,
-    favored=(),
-    free=0,
-    cmc=(None, None),
-    impulse_draw=False,
-    rule=None,
-    colors=frozenset(),
-    hist=None,
-):
-    """[{"name", "cats", "rank"}] : pour chaque catégorie sous son minimum, le manque + 2 cartes.
-    favored : types de carte (CARD_TYPES) favorisés, le premier en priorité ; un type absent passe la barrière
-    HORS_LISTE ou n'est pas proposé.
-    cmc : (min, max) de valeur de mana des ajouts, None = pas de borne (--cout-min / --cout-max).
-    free : places libres (deck sous sa taille) ; on complète jusqu'à free + 2 propositions avec les meilleures
-    cartes dont aucune fonction n'est à son maximum.
-    rule (regles_speciales.rule_of du commandant) : une carte hors identité qu'il autorise est proposée si ses
-    couleurs sont déjà jouées par le deck (colors) : un ajout n'apporte jamais de nouvelle couleur."""
+def add_pool(oracle, f, themes, favored, impulse_draw, hist):
+    """Ajouts possibles classés, du meilleur au moins bon : [(score, carte, catégories, types favorisés, balayage
+    asymétrique)]. Score : rang EDHREC, divisé pour une carte à plusieurs fonctions, un balayage asymétrique, un type
+    favorisé (favored, le premier compte le plus) ; les choix passés (hist) le multiplient ou le divisent."""
     pool, deja = [], set()
     for c in oracle.values():
         # carte double face : deck._cards ajoute la clé de sa face avant vers la même fiche, sinon proposée deux fois
         if id(c) in deja:
             continue
         deja.add(id(c))
-        if c.get("custom") or not c.get("edhrec") or not _addable(c, deck_keys, identity, banned, cmc, rule, colors):
+        if c.get("custom") or not c.get("edhrec") or not _addable(c, f):
             continue
         cats = categories(c, themes, impulse_draw) & set(SUGGESTED)
         if cats:
@@ -374,6 +361,17 @@ def suggest_adds(
             score *= HIST_FACTOR ** -(hist or {}).get(c["name"].lower(), (0,))[0]
             pool.append((score, c, cats, fav, asym))
     pool.sort(key=lambda x: x[0])
+    return pool
+
+
+def suggest_adds(b, oracle, f, themes, favored=(), free=0, impulse_draw=False, hist=None):
+    """[{"name", "cats", "rank"}] : pour chaque catégorie sous son minimum, le manque + 2 cartes.
+    f : FiltreAjouts (cartes proposables).
+    favored : types de carte (CARD_TYPES) favorisés, le premier en priorité ; un type absent passe la barrière
+    HORS_LISTE ou n'est pas proposé.
+    free : places libres (deck sous sa taille) ; on complète jusqu'à free + 2 propositions avec les meilleures
+    cartes dont aucune fonction n'est à son maximum."""
+    pool = add_pool(oracle, f, themes, favored, impulse_draw, hist)
     out, seen = [], set()
 
     def admis(cands):
@@ -387,17 +385,7 @@ def suggest_adds(
         picked = admis([x for x in pool if k in x[2] and x[1]["name"] not in seen])[: need + ALTERNATIVES]
         for _, c, cats, fav, asym in picked:
             seen.add(c["name"])
-            out.append(
-                {
-                    "name": c["name"],
-                    "cats": sorted(cats),
-                    "rank": c["edhrec"],
-                    "fav": fav,
-                    "asym": asym,
-                    "star": draw_by_others(c),
-                    "salt": c.get("salt"),
-                }
-            )
+            out.append(_proposition(c, sorted(cats), asym, fav=fav))
     # sans cela, un deck réduit à l'écran 2 (cartes du cœur retirées : aucune catégorie en manque) n'aurait
     # rien à ajouter et ne pourrait jamais revenir à sa taille
     room = {
@@ -413,17 +401,7 @@ def suggest_adds(
         for k in cats:
             room[k] -= 1
         seen.add(c["name"])
-        out.append(
-            {
-                "name": c["name"],
-                "cats": sorted(cats),
-                "rank": c["edhrec"],
-                "fav": fav,
-                "asym": asym,
-                "star": draw_by_others(c),
-                "salt": c.get("salt"),
-            }
-        )
+        out.append(_proposition(c, sorted(cats), asym, fav=fav))
     return out
 
 
@@ -432,12 +410,9 @@ def _worst_first(c):
     return (r is None, -(r or 0))  # rang le moins bon d'abord, cartes sans rang en dernier
 
 
-def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw=False, hist=None):
-    """[{"name", "cats", "rank"}] : excédents d'abord, puis de quoi faire n_needed places sans faire
-    passer une catégorie sous son minimum (plancher ROOM_FLOOR s'il y en a un), pour chacune des catégories
-    de la carte. Cartes à une seule fonction d'abord (cœur en dernier), puis à plusieurs fonctions.
-    keep : noms en minuscules des cartes du cœur de ce deck (touche c), jamais retirées. Game Changers du deck
-    jamais retirés."""
+def cut_candidates(deck, cmds, themes, keep, impulse_draw, hist):
+    """Retraits possibles [(catégories, carte)], le premier à retirer d'abord : cartes comptées hors terrains, hors
+    cœur (keep) et hors Game Changers."""
     cand = []
     for _q, c in deck:
         # Game Changer : choix délibéré, il coûte un bracket ; son rang EDHREC, médiocre pour l'accélération des
@@ -458,6 +433,16 @@ def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw
             _worst_first(x[1]),
         )
     )
+    return cand
+
+
+def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw=False, hist=None):
+    """[{"name", "cats", "rank"}] : excédents d'abord, puis de quoi faire n_needed places sans faire
+    passer une catégorie sous son minimum (plancher ROOM_FLOOR s'il y en a un), pour chacune des catégories
+    de la carte. Cartes à une seule fonction d'abord (cœur en dernier), puis à plusieurs fonctions.
+    keep : noms en minuscules des cartes du cœur de ce deck (touche c), jamais retirées. Game Changers du deck
+    jamais retirés."""
+    cand = cut_candidates(deck, cmds, themes, keep, impulse_draw, hist)
     left = {k: v["n"] for k, v in b.items()}
     out, used = [], set()
 
@@ -472,17 +457,7 @@ def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw
         used.add(c["name"])
         for k in cats:
             left[k] -= 1
-        shown = sorted(cats - {"coeur"}) or ["coeur"]
-        out.append(
-            {
-                "name": c["name"],
-                "cats": shown,
-                "rank": c.get("edhrec"),
-                "asym": _asym(c, cats),
-                "star": draw_by_others(c),
-                "salt": c.get("salt"),
-            }
-        )
+        out.append(_proposition(c, sorted(cats - {"coeur"}) or ["coeur"], _asym(c, cats)))
 
     for k, v in b.items():
         if v["max"] is not None:
@@ -522,21 +497,10 @@ def starved_searchers(deck):
     return out
 
 
-def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None, hist=None):
-    """Tout le calcul, sans écran ni fichier : (bilan, ajouts, retraits, notes, entrées, total). cmds : commandants
-    (liste de cartes, vide si inconnus).
-    entries : lignes de la liste lues (manabase.parse_lines) ; prefs : choix de cartes (controleurs/config.load_choix) ;
-    hist : choix passés (historique.signaux), qui ordonnent les suggestions et donnent leur raison (clé « hist »)."""
-    lo, hi = opts.cout_min, opts.cout_max
-    if lo is not None and hi is not None and lo > hi:
-        raise EntreeInvalideError(f"--cout-min {lo} plus grand que --cout-max {hi} : aucun ajout possible.")
-    deck, notes, total, homemade = [], [], 0, []
-    if lo is not None or hi is not None:
-        notes.append(
-            "Ajouts limités à une valeur de mana "
-            + " et ".join(x for x in (f"≥ {lo}" if lo is not None else "", f"≤ {hi}" if hi is not None else "") if x)
-            + " (--cout-min / --cout-max, ramp compris)."
-        )
+def read_deck(entries, cmds, oracle, alias, notes):
+    """(deck, cartes maison, total) des lignes lues : [(qté, carte)] comptées, cartes maison (hors comptes, jamais
+    retirées) à part, commandants écrits dans la liste hors des 99 ; une note par introuvable et par carte maison."""
+    deck, homemade, total = [], [], 0
     for e in entries:
         if e["name"] is None:
             continue
@@ -551,15 +515,24 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None, hist=N
             homemade.append((e["qty"], c))
         else:
             deck.append((e["qty"], c))
+    return deck, homemade, total
+
+
+def deck_identity(cmds, deck, notes):
+    """Identité de couleur du deck : celle des commandants, ou celle des sorts du deck s'ils sont inconnus (noté)."""
     if cmds:
         identity = rs.identity(cmds)
     else:
         notes.append("Commandant inconnu : pioche non ajustée, identité déduite des cartes du deck.")
         identity = set().union(*(set(c["identity"]) for _, c in deck if not is_land_card(c)))
-    identity &= set("WUBRG")
-    cfg = prefs
-    banned = (cfg["suggestions_bannies"].get(stem, []) if stem else []) + cfg["suggestions_bannies_partout"]
-    core = cfg["coeur"].get(stem, []) if stem else []
+    return identity & set("WUBRG")
+
+
+def deck_choices(prefs, stem, oracle, alias, notes):
+    """(suggestions bannies, cœur) du deck stem dans les choix de cartes (config/choix_cartes.json), avec une note
+    pour le cœur et pour chaque bannie qui ne correspond à aucune carte."""
+    banned = (prefs["suggestions_bannies"].get(stem, []) if stem else []) + prefs["suggestions_bannies_partout"]
+    core = prefs["coeur"].get(stem, []) if stem else []
     if core:
         notes.append("Cœur du deck (jamais proposé au retrait, config/choix_cartes.json) : " + ", ".join(core))
     notes.extend(
@@ -567,6 +540,27 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None, hist=N
         for n in banned
         if find_card(oracle, alias, n) is None
     )
+    return banned, core
+
+
+def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None, hist=None):
+    """Tout le calcul, sans écran ni fichier : (bilan, ajouts, retraits, notes, entrées, total). cmds : commandants
+    (liste de cartes, vide si inconnus).
+    entries : lignes de la liste lues (manabase.parse_lines) ; prefs : choix de cartes (controleurs/config.load_choix) ;
+    hist : choix passés (historique.signaux), qui ordonnent les suggestions et donnent leur raison (clé « hist »)."""
+    lo, hi = opts.cout_min, opts.cout_max
+    if lo is not None and hi is not None and lo > hi:
+        raise EntreeInvalideError(f"--cout-min {lo} plus grand que --cout-max {hi} : aucun ajout possible.")
+    notes = []
+    if lo is not None or hi is not None:
+        notes.append(
+            "Ajouts limités à une valeur de mana "
+            + " et ".join(x for x in (f"≥ {lo}" if lo is not None else "", f"≤ {hi}" if hi is not None else "") if x)
+            + " (--cout-min / --cout-max, ramp compris)."
+        )
+    deck, homemade, total = read_deck(entries, cmds, oracle, alias, notes)
+    identity = deck_identity(cmds, deck, notes)
+    banned, core = deck_choices(prefs, stem, oracle, alias, notes)
     themes = theme_patterns(opts)
     # cœur : jamais retiré
     starved = [(c, ts) for c, ts in starved_searchers(deck) if c["name"].lower() not in {n.lower() for n in core}]
@@ -580,17 +574,20 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None, hist=N
     # places libres (celles des sorts retirés d'office comprises) : servent avant tout retrait « pour faire de la place »
     free = max(0, target - total + len(starved))
     keys |= {c["name"].lower() for _, c in homemade}
-    rule, colors, ban = rs.deck_rule(cmds), rs.mana_colors(cmds, [c for _, c in deck]), {n.lower() for n in banned}
-    adds = suggest_adds(
-        b, oracle, keys, identity, themes, ban, opts.favoriser_type, free, (lo, hi), impulse, rule, colors, hist
+    f = FiltreAjouts(
+        keys,
+        identity,
+        {n.lower() for n in banned},
+        (lo, hi),
+        rs.deck_rule(cmds),
+        rs.mana_colors(cmds, [c for _, c in deck]),
     )
+    adds = suggest_adds(b, oracle, f, themes, opts.favoriser_type, free, impulse, hist)
     syn.load_creature_types(oracle)
     syn.TRIBAL[:] = [t.strip().lower() for t in opts.tribal if t.strip()]
     # thèmes sans le tribal : la synergie a déjà son signal de type (sinon compté deux fois)
     plan = theme_patterns(argparse.Namespace(**{**vars(opts), "tribal": []}))
-    synergy = suggest_synergy(
-        deck + homemade, cmds, oracle, keys, identity, themes, ban, (lo, hi), impulse, rule, colors, plan, hist=hist
-    )
+    synergy = suggest_synergy(deck + homemade, cmds, oracle, f, themes, impulse, plan, hist=hist)
     # une carte n'est que dans une des deux listes : la synergie d'abord
     adds = synergy + [a for a in adds if a["name"] not in {x["name"] for x in synergy}]
     cuts = [

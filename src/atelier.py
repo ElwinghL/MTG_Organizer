@@ -428,20 +428,9 @@ def synergie(ctx, cartes):
     """Suggestions par synergie pour le deck cartes ([(quantité, carte)]) : equilibrage.suggest_synergy."""
     keys = {c["name"].lower() for _, c in cartes} | {m["name"].lower() for m in ctx["cmds"]}
     colors = rs.mana_colors(ctx["cmds"], [c for _, c in cartes])
+    f = eq.FiltreAjouts(keys, ctx["identity"], ctx["banned"], ctx["cmc"], ctx["rule"], colors)
     return eq.suggest_synergy(
-        cartes,
-        ctx["cmds"],
-        ctx["oracle"],
-        keys,
-        ctx["identity"],
-        ctx["themes"],
-        ctx["banned"],
-        ctx["cmc"],
-        ctx["impulse"],
-        ctx["rule"],
-        colors,
-        ctx["plan"],
-        ctx["traits"],
+        cartes, ctx["cmds"], ctx["oracle"], f, ctx["themes"], ctx["impulse"], ctx["plan"], ctx["traits"]
     )
 
 

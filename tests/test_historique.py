@@ -63,7 +63,7 @@ class SuggestionsReordonnees(unittest.TestCase):
         bilan = eq.bilan([], [], [])
 
         def noms(hist=None):
-            out = eq.suggest_adds(bilan, oracle_de(a, b), set(), {"U"}, [], set(), hist=hist)
+            out = eq.suggest_adds(bilan, oracle_de(a, b), eq.FiltreAjouts(set(), {"U"}, set()), [], hist=hist)
             return [p["name"] for p in out if "pioche" in p["cats"]]
 
         self.assertEqual(noms(), ["Pioche A", "Pioche B"])

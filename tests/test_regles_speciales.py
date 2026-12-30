@@ -125,7 +125,9 @@ class Effets(unittest.TestCase):
         sort = carte("Sort Noir", "Sorcery", "Draw a card.", "B", edhrec=3)
         b = eq.bilan([(1, carte("Ours", "Creature — Bear", "", "R"))], [], [])
         oracle = {c["name"].lower(): c for c in (noire, bleue, sort)}
-        adds = eq.suggest_adds(b, oracle, set(), {"R"}, [], set(), rule=rs.rule_of(UNLUCKY), colors={"R", "B"})
+        adds = eq.suggest_adds(
+            b, oracle, eq.FiltreAjouts(set(), {"R"}, set(), rule=rs.rule_of(UNLUCKY), colors={"R", "B"}), []
+        )
         self.assertEqual([a["name"] for a in adds], ["Aura Noire"])
 
     def test_utilitaires_dans_l_identite_permise(self):

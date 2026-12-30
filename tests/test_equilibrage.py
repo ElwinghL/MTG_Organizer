@@ -296,7 +296,8 @@ class AttaqueForcee(unittest.TestCase):
         goad = carte("Provoc", "Sorcery", "Goad target creature.", "U", edhrec=1)
         b = eq.bilan([], [], [])
         self.assertNotIn(
-            "Provoc", [p["name"] for p in eq.suggest_adds(b, oracle_de(goad), set(), {"U"}, [], set(), free=5)]
+            "Provoc",
+            [p["name"] for p in eq.suggest_adds(b, oracle_de(goad), eq.FiltreAjouts(set(), {"U"}, set()), [], free=5)],
         )
 
 
@@ -434,7 +435,8 @@ class Suggestions(unittest.TestCase):
         petit["cmc"] = 2
         b = eq.bilan([], [], [])
         noms = lambda cmc: [
-            p["name"] for p in eq.suggest_adds(b, oracle_de(bon, petit), set(), set("G"), [], set(), cmc=cmc)
+            p["name"]
+            for p in eq.suggest_adds(b, oracle_de(bon, petit), eq.FiltreAjouts(set(), set("G"), set(), cmc), [])
         ]
         self.assertEqual(noms((5, None)), ["Gros"])
         self.assertEqual(noms((None, 3)), ["Petit"])
@@ -457,7 +459,7 @@ class Suggestions(unittest.TestCase):
             carte("Sans Rang", "Sorcery", PIOCHE, "U"),
         ]
         b = eq.bilan(self.deck_sans_pioche(), [], [])
-        adds = eq.suggest_adds(b, oracle_de(bonne, *exclues), {"deja la"}, {"U", "G"}, [], {"bannie"})
+        adds = eq.suggest_adds(b, oracle_de(bonne, *exclues), eq.FiltreAjouts({"deja la"}, {"U", "G"}, {"bannie"}), [])
         self.assertEqual([a["name"] for a in adds], ["Bonne Pioche"])
 
     def test_carte_double_face_proposee_une_fois(self):
@@ -465,21 +467,23 @@ class Suggestions(unittest.TestCase):
         dfc = carte("Pioche Recto // Verso", "Sorcery", PIOCHE, "U", edhrec=1)
         cards = ctrl._cards(oracle_de(dfc))
         self.assertEqual(len(cards), 2)
-        adds = eq.suggest_adds(eq.bilan(self.deck_sans_pioche(), [], []), cards, set(), {"U", "G"}, [], set())
+        adds = eq.suggest_adds(
+            eq.bilan(self.deck_sans_pioche(), [], []), cards, eq.FiltreAjouts(set(), {"U", "G"}, set()), []
+        )
         self.assertEqual([a["name"] for a in adds], ["Pioche Recto // Verso"])
 
     def test_entree_reversible_sans_type_ignoree(self):
         # « Sol Ring // Sol Ring » (impression réversible) : entrée d'index sans type, pas une vraie carte
         rev = dict(carte("Sol Ring // Sol Ring", "", "{T}: Add {C}{C}.", "", edhrec=1))
         b = eq.bilan(self.deck_sans_pioche(), [], [])
-        self.assertEqual(eq.suggest_adds(b, oracle_de(rev), set(), {"U", "G"}, [], set()), [])
+        self.assertEqual(eq.suggest_adds(b, oracle_de(rev), eq.FiltreAjouts(set(), {"U", "G"}, set()), []), [])
 
     def test_suggestions_classees_polyvalence(self):
         simple = carte("Simple", "Sorcery", PIOCHE, "U", edhrec=10)
         double = carte("Double", "Creature — Elf", RAMP + " " + PIOCHE, "G", edhrec=14)
         ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]  # ramp au minimum : seule la pioche manque
         b = eq.bilan(ramps, [], [])
-        adds = eq.suggest_adds(b, oracle_de(simple, double), set(), {"U", "G"}, [], set())
+        adds = eq.suggest_adds(b, oracle_de(simple, double), eq.FiltreAjouts(set(), {"U", "G"}, set()), [])
         self.assertEqual([a["name"] for a in adds], ["Double", "Simple"])  # 14 / 1,5 < 10
 
     def test_types_favorises_remontent(self):
@@ -487,13 +491,15 @@ class Suggestions(unittest.TestCase):
         bete = carte("Bete", "Artifact Creature — Golem", PIOCHE, "U", edhrec=15)
         ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]  # seule la pioche manque
         b = eq.bilan(ramps, [], [])
-        sans = eq.suggest_adds(b, oracle_de(simple, bete), set(), {"U"}, [], set())
-        avec = eq.suggest_adds(b, oracle_de(simple, bete), set(), {"U"}, [], set(), {"creature"})
+        sans = eq.suggest_adds(b, oracle_de(simple, bete), eq.FiltreAjouts(set(), {"U"}, set()), [])
+        avec = eq.suggest_adds(b, oracle_de(simple, bete), eq.FiltreAjouts(set(), {"U"}, set()), [], {"creature"})
         self.assertEqual([a["name"] for a in sans], ["Simple", "Bete"])
         # Simple (#10), hors liste : 10 × 4 > 15, meilleur rang de la liste ; pas proposée
         self.assertEqual([a["name"] for a in avec], ["Bete"])
         tres_bonne = carte("Tres Bonne", "Sorcery", PIOCHE, "U", edhrec=3)  # 3 × 4 ≤ 15 : proposée quand même
-        avec = eq.suggest_adds(b, oracle_de(simple, bete, tres_bonne), set(), {"U"}, [], set(), {"creature"})
+        avec = eq.suggest_adds(
+            b, oracle_de(simple, bete, tres_bonne), eq.FiltreAjouts(set(), {"U"}, set()), [], {"creature"}
+        )
         self.assertEqual([a["name"] for a in avec], ["Tres Bonne", "Bete"])  # 3 < 15 / 2 : en tête
 
     def test_ordre_des_types_favorises(self):
@@ -503,17 +509,22 @@ class Suggestions(unittest.TestCase):
         b = eq.bilan(ramps, [], [])
 
         def noms(fav):
-            return [a["name"] for a in eq.suggest_adds(b, oracle_de(ephemere, bete), set(), {"U"}, [], set(), fav)]
+            return [
+                a["name"]
+                for a in eq.suggest_adds(b, oracle_de(ephemere, bete), eq.FiltreAjouts(set(), {"U"}, set()), [], fav)
+            ]
 
         self.assertEqual(noms(["creature", "instant"]), ["Bete", "Ephemere"])  # 15 / 4 < 10 / 2
         self.assertEqual(noms(["instant", "creature"]), ["Ephemere", "Bete"])  # 10 / 4 < 15 / 2
-        bete_aff = eq.suggest_adds(b, oracle_de(bete), set(), {"U"}, [], set(), ["enchantment", "creature"])[0]
+        bete_aff = eq.suggest_adds(
+            b, oracle_de(bete), eq.FiltreAjouts(set(), {"U"}, set()), [], ["enchantment", "creature"]
+        )[0]
         self.assertEqual(bete_aff["fav"], ["enchantment", "creature"])  # dans l'ordre donné
 
     def test_balayage_asymetrique_favorise_et_affiche(self):
         sym = carte("Sym", "Sorcery", MASS, "W", edhrec=10)
         asym = carte("Asym", "Sorcery", "Destroy all creatures your opponents control.", "W", edhrec=15)
-        adds = eq.suggest_adds(eq.bilan([], [], []), oracle_de(sym, asym), set(), {"W"}, [], set())
+        adds = eq.suggest_adds(eq.bilan([], [], []), oracle_de(sym, asym), eq.FiltreAjouts(set(), {"W"}, set()), [])
         masses = [a for a in adds if a["cats"] == ["mass"]]
         self.assertEqual([a["name"] for a in masses], ["Asym", "Sym"])  # 15 / 2 < 10
         self.assertIn("Mass removal asymétrique", vt.fonctions(masses[0]))
@@ -533,13 +544,15 @@ class Suggestions(unittest.TestCase):
         ]
         deck = [(1, carte(f"D{i}", "Sorcery", PIOCHE, "U")) for i in range(12)]  # pioche 12 = max
         deck += [(1, carte(f"A{i}", "Artifact", RAMP, "U")) for i in range(10)]  # ramp 10 = min
-        adds = eq.suggest_adds(eq.bilan(deck, [], []), oracle_de(*cands), set(), {"U"}, [], set(), free=3)
+        adds = eq.suggest_adds(
+            eq.bilan(deck, [], []), oracle_de(*cands), eq.FiltreAjouts(set(), {"U"}, set()), [], free=3
+        )
         self.assertEqual([a["name"] for a in adds], ["R0", "R1"])  # 2 places de ramp avant son max (12)
 
     def test_manque_plus_deux_alternatives(self):
         cands = [carte(f"P{i}", "Sorcery", PIOCHE, "U", edhrec=i + 1) for i in range(20)]
         deck = [(1, carte(f"D{i}", "Sorcery", PIOCHE, "U")) for i in range(7)]  # pioche 7, min 10
-        adds = eq.suggest_adds(eq.bilan(deck, [], []), oracle_de(*cands), set(), {"U"}, [], set())
+        adds = eq.suggest_adds(eq.bilan(deck, [], []), oracle_de(*cands), eq.FiltreAjouts(set(), {"U"}, set()), [])
         self.assertEqual(sum("pioche" in a["cats"] for a in adds), 5)
 
 
@@ -588,7 +601,9 @@ class Retraits(unittest.TestCase):
     def test_type_favorise_affiche(self):
         bete = carte("Bete", "Artifact Creature — Golem", PIOCHE + " " + REMOVAL, "U", edhrec=15)
         ramps = [(1, carte(f"R{i}", "Artifact", RAMP)) for i in range(10)]
-        adds = eq.suggest_adds(eq.bilan(ramps, [], []), oracle_de(bete), set(), {"U"}, [], set(), {"creature"})
+        adds = eq.suggest_adds(
+            eq.bilan(ramps, [], []), oracle_de(bete), eq.FiltreAjouts(set(), {"U"}, set()), [], {"creature"}
+        )
         self.assertEqual((adds[0]["cats"], adds[0]["fav"]), (["pioche", "removal"], ["creature"]))
         self.assertIn("Pioche, Removal ciblé · creature", vt.ligne_proposition(adds[0]))
 
