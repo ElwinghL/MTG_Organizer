@@ -32,7 +32,7 @@ def homogeneiser(cfg):
     with gzip.open(DOSSIER / "impressions.json.gz", "rt", encoding="utf-8") as f:
         data = json.load(f)
     oracle = {k: dict(v, produced=set(v["produced"])) for k, v in data["oracle"].items()}
-    hs.apply_config(sc.normalise(cfg))
+    rg = hs.reglages(sc.normalise(cfg))
     out = {}
     for fichier, commandant in COMMANDANTS.items():
         a = hs.parser().parse_args([fichier, "--commandant", commandant])
@@ -43,6 +43,7 @@ def homogeneiser(cfg):
                 fichier,
                 oracle,
                 data["alias"],
+                rg,
                 dire=lambda *_: None,
             )
         out[fichier] = {"lignes": r["lignes"], "commandants": [list(x) for x in r["commandants"]]}
@@ -50,10 +51,6 @@ def homogeneiser(cfg):
 
 
 class ReglagesHistoriques(unittest.TestCase):
-    def tearDown(self):
-        hs.apply_config(sc.DEFAULTS)
-        hs.build_index({}, {}, dire=lambda *_: None)
-
     def test_meme_sortie_qu_avant(self):
         cfg = json.loads((DOSSIER / "reglages_historiques.json").read_text(encoding="utf-8"))
         attendu = json.loads((DOSSIER / "sorties.json").read_text(encoding="utf-8"))

@@ -11,12 +11,13 @@ import sets_config as sc
 import vault_obsidian as vo
 
 
-def classify(p, card):
-    """(classe CSS, libellé) d'une impression, selon les réglages de l'homogénéisation (hs.classement)."""
+def classify(p, card, rg):
+    """(classe CSS, libellé) d'une impression, selon les réglages de l'homogénéisation (rg : hs.reglages de la
+    config, hs.classement)."""
     fam = es.famille(card["type"], bool(card.get("produced")))
-    if hs.REGLES.style(p, fam):
+    if rg.regles.style(p, fam):
         return "ok", "style favori"
-    rang, _faveur, raison = hs.classement(p, fam, card["name"].lower())
+    rang, _faveur, raison = hs.classement(p, fam, rg)
     if rang == 0:
         return "ok", "lisible"
     if rang == 1:
@@ -41,9 +42,10 @@ def origin(key, set_code, num, cfg):
 def card_prints(card, pindex, cfg):
     """Impressions d'une carte groupées par set, du plus récent au plus ancien (pour la page)."""
     sets = {}
+    rg = hs.reglages(cfg)
     for p in card["prints"]:
         set_name, rel, img = pindex.get((p["set"], p["num"]), ("", "", ""))[:3]
-        cls, lbl = classify(p, card)
+        cls, lbl = classify(p, card, rg)
         s = sets.setdefault(
             p["set"],
             {

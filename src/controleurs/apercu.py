@@ -32,7 +32,6 @@ from urllib.parse import quote
 
 import apercu_prints as ap
 import esthetique as es
-import homogeneise_sets as hs
 import sets_config as sc
 import vault_obsidian as vo
 from controleurs import config, donnees, serveur
@@ -111,7 +110,6 @@ def main(argv=None):
         sys.exit(str(e))
     if first is None:
         sys.exit("Aucun deck dans decklist/.")
-    hs.apply_config(config.load_config())  # sets et impressions choisis : homogeneise_sets ne la lit plus
     oracle, alias = donnees.get_shared_index()
     pindex = donnees.get_print_index()
     links, tprints = donnees.get_token_index()
@@ -179,28 +177,23 @@ def make_server(first, find, pindex, port, tok):
                 for n in names
                 if config.commander_image(deck.stem, n)
             }
-            # config relue à chaque requête (set ou impression changés depuis la page ou le menu) ; sous le
-            # verrou : apply_config vide puis remplit hs.FORCED_PRINTS, qu'une requête parallèle lirait vide
-            with lock:
-                cfg = config.load_config()
-                hs.apply_config(cfg)
-                tokens = vo.deck_token_prints(
-                    main + side + [(1, n, None, None) for n in names],
-                    find,
-                    links,
-                    tprints,
-                    forced=cfg.get("jetons"),
-                    regles=es.Regles(cfg["esthetique"]),
-                )
-                return ap.deck_page(deck, cards, pindex, cfg, names, side_only, tokens, tprints, imgs)
+            # config relue à chaque requête (set ou impression changés depuis la page ou le menu) ; sans verrou :
+            # aucun réglage partagé entre requêtes, et save_config remplace le fichier d'un coup (os.replace)
+            cfg = config.load_config()
+            tokens = vo.deck_token_prints(
+                main + side + [(1, n, None, None) for n in names],
+                find,
+                links,
+                tprints,
+                forced=cfg.get("jetons"),
+                regles=es.Regles(cfg["esthetique"]),
+            )
+            return ap.deck_page(deck, cards, pindex, cfg, names, side_only, tokens, tprints, imgs)
         if chemin == "/api/prints":
             card = find(q.get("card", ""))
             if card is None or not card.get("prints"):
                 return 404, "carte introuvable"
-            with lock:  # même raison que /api/deck : classify lit les réglages de hs
-                cfg = config.load_config()
-                hs.apply_config(cfg)
-                return ap.card_prints(card, pindex, cfg)
+            return ap.card_prints(card, pindex, config.load_config())  # même raison que /api/deck
         return None
 
     def post(chemin, data):

@@ -23,6 +23,14 @@ class FausseReponse(io.BytesIO):
         return False
 
 
+DEFAUTS = hs.reglages(sc.DEFAULTS)
+
+
+def vue(**tables):
+    """Vue vide de build_index, avec les tables données (motif_ok, motif_rejected...)."""
+    return hs.build_index({}, {}, DEFAUTS, dire=lambda *_: None)._replace(**tables)
+
+
 def page(cartes, suivante=None):
     data = {
         "data": [{"name": n, "set": s, "collector_number": c} for n, s, c in cartes],
@@ -126,24 +134,21 @@ class ImpressionsMotif(unittest.TestCase):
         "a // b": {"name": "A // B", "type": "Instant // Instant", "prints": [impression("snc", "3")]},
     }
 
-    def setUp(self):
-        hs.apply_config(sc.normalise({"esthetique": {"cartes": {"foil_seul": {"dernier": ["oui"]}}}}))
-
-    def tearDown(self):
-        hs.apply_config(sc.DEFAULTS)
-        hs.build_index({}, {}, dire=lambda *_: None)  # vide les tables globales sans lire le vrai index
+    RG = hs.reglages(sc.normalise({"esthetique": {"cartes": {"foil_seul": {"dernier": ["oui"]}}}}))
 
     def test_retenues_et_ecartees(self):
-        hs.build_index(self.ORACLE, {}, motif={("mh3", "12"), ("one", "5"), ("snc", "3")}, dire=lambda *_: None)
-        self.assertEqual(hs.MOTIF_OK["x"], {"mh3": "12"})
-        self.assertEqual(hs.MOTIF_OK["a // b"], {"snc": "3"})
-        self.assertEqual(hs.MOTIF_OK["a"], {"snc": "3"})  # face avant, comme l'index primary
-        self.assertEqual(hs.MOTIF_REJECTED["x"], [("one", "5", "hors critères (foil_seul oui)")])
+        v = hs.build_index(
+            self.ORACLE, {}, self.RG, motif={("mh3", "12"), ("one", "5"), ("snc", "3")}, dire=lambda *_: None
+        )
+        self.assertEqual(v.motif_ok["x"], {"mh3": "12"})
+        self.assertEqual(v.motif_ok["a // b"], {"snc": "3"})
+        self.assertEqual(v.motif_ok["a"], {"snc": "3"})  # face avant, comme l'index primary
+        self.assertEqual(v.motif_rejected["x"], [("one", "5", "hors critères (foil_seul oui)")])
 
     def test_sans_motif_rien(self):
-        hs.build_index(self.ORACLE, {}, motif={("mh3", "12")}, dire=lambda *_: None)
-        hs.build_index(self.ORACLE, {}, dire=lambda *_: None)
-        self.assertEqual((hs.MOTIF_OK, hs.MOTIF_REJECTED), ({}, {}))
+        hs.build_index(self.ORACLE, {}, self.RG, motif={("mh3", "12")}, dire=lambda *_: None)
+        v = hs.build_index(self.ORACLE, {}, self.RG, dire=lambda *_: None)
+        self.assertEqual((v.motif_ok, v.motif_rejected), ({}, {}))
 
 
 class RestrictionEtCalcul(unittest.TestCase):
@@ -151,26 +156,34 @@ class RestrictionEtCalcul(unittest.TestCase):
         self.assertEqual(
             hs.restrict_to_motif(
                 {"Llanowar Elves": {"m19": "314", "mh3": "1"}, "Island": {"sos": "268"}},
-                {"llanowar elves": {"mh3": "12"}},
+                DEFAUTS,
+                vue(motif_ok={"llanowar elves": {"mh3": "12"}}),
             ),
             ({"Llanowar Elves": {"mh3": "12"}, "Island": {"sos": "268"}}, {"Llanowar Elves"}),
         )
 
     def test_impression_forcee_prioritaire(self):
-        hs.apply_config(sc.normalise({"impressions": {"bojuka bog": ["ltc", "358"]}}))
-        self.addCleanup(hs.apply_config, sc.DEFAULTS)
+        rg = hs.reglages(sc.normalise({"impressions": {"bojuka bog": ["ltc", "358"]}}))
         allowed = {"Barrow-Downs": {"ltc": "358", "mh3": "1"}}
-        self.assertEqual(hs.restrict_to_motif(allowed, {"bojuka bog": {"mh3": "9"}}), (allowed, set()))
+        self.assertEqual(
+            hs.restrict_to_motif(allowed, rg, vue(motif_ok={"bojuka bog": {"mh3": "9"}})), (allowed, set())
+        )
 
     def test_carte_double_face_au_format_decklist(self):
         self.assertEqual(
-            hs.restrict_to_motif({"Fire / Ice": {"mh2": "290", "apc": "128"}}, {"fire // ice": {"apc": "128"}})[1],
+            hs.restrict_to_motif(
+                {"Fire / Ice": {"mh2": "290", "apc": "128"}}, DEFAUTS, vue(motif_ok={"fire // ice": {"apc": "128"}})
+            )[1],
             {"Fire / Ice"},
         )
 
     def test_calcul_des_sets(self):
         r = hs.choose_coverage(
-            {"A": {"zzz": "1", "yyy": "2"}, "B": {"zzz": "3"}, "C": {}}, {"C": {"xxx": "4"}}, dire=lambda *_: None
+            {"A": {"zzz": "1", "yyy": "2"}, "B": {"zzz": "3"}, "C": {}},
+            {"C": {"xxx": "4"}},
+            DEFAUTS,
+            vue(),
+            dire=lambda *_: None,
         )
         self.assertEqual(r["coverage"], {"A": "zzz", "B": "zzz", "C": "xxx"})
         self.assertEqual(r["fallback_used"], {"C"})
@@ -198,8 +211,10 @@ class RapportIllustration(unittest.TestCase):
                 motif,
                 full,
                 {},
-                {"llanowar elves": {"mh3": "1", "one": "2"}, "bojuka bog": {"ltc": "358"}},
-                {"island": [("sld", "9", "set banni")]},
+                vue(
+                    motif_ok={"llanowar elves": {"mh3": "1", "one": "2"}, "bojuka bog": {"ltc": "358"}},
+                    motif_rejected={"island": [("sld", "9", "set banni")]},
+                ),
             )
         )
         self.assertIn("3 set(s) avec motif, 3 sans", texte)
@@ -211,7 +226,7 @@ class RapportIllustration(unittest.TestCase):
         r = self.res({"Island": "sos"})
         texte = "\n".join(
             hs.illustration_report(
-                "zzz", "2026-12-17", set(), r, r, {"Island": {"sos": "268"}}, {"Island": {"sos": "268"}}, {}, {}, {}
+                "zzz", "2026-12-17", set(), r, r, {"Island": {"sos": "268"}}, {"Island": {"sos": "268"}}, {}, vue()
             )
         )
         self.assertIn("Aucune carte du deck", texte)

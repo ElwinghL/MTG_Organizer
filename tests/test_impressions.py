@@ -10,21 +10,18 @@ import sets_config as sc
 
 class CleOracle(unittest.TestCase):
     def test_nom_renomme(self):
-        self.assertEqual(hs.oracle_key("Barrow-Downs"), "bojuka bog")
+        self.assertEqual(hs.oracle_key("Barrow-Downs", {}), "bojuka bog")
 
     def test_nom_normal_en_minuscules(self):
-        self.assertEqual(hs.oracle_key("Sol Ring"), "sol ring")
+        self.assertEqual(hs.oracle_key("Sol Ring", {}), "sol ring")
 
     def test_carte_double_format_decklist(self):
-        self.assertEqual(hs.oracle_key("Fire / Ice"), "fire // ice")
-        self.assertEqual(hs.oracle_key("Fire // Ice"), "fire // ice")
+        self.assertEqual(hs.oracle_key("Fire / Ice", {}), "fire // ice")
+        self.assertEqual(hs.oracle_key("Fire // Ice", {}), "fire // ice")
 
     def test_alias_scryfall(self):
-        hs.ALIASES["fangorn forest"] = "yavimaya, cradle of growth"
-        try:
-            self.assertEqual(hs.oracle_key("Fangorn Forest"), "yavimaya, cradle of growth")
-        finally:
-            del hs.ALIASES["fangorn forest"]
+        aliases = {"fangorn forest": "yavimaya, cradle of growth"}
+        self.assertEqual(hs.oracle_key("Fangorn Forest", aliases), "yavimaya, cradle of growth")
 
 
 class RechercheImpressions(unittest.TestCase):
@@ -33,19 +30,24 @@ class RechercheImpressions(unittest.TestCase):
         "fire": {"apc": "128"},
         "bojuka bog": {"ltc": "358"},
         "sol ring": {"cmm": "400"},
+        "yavimaya, cradle of growth": {"ltc": "1"},
     }
+    ALIAS = {"fangorn forest": "yavimaya, cradle of growth"}  # noms alternatifs de l'index partagé (Vue.aliases)
 
     def test_nom_direct(self):
-        self.assertEqual(hs.lookup_prints(self.INDEX, "Sol Ring"), {"cmm": "400"})
+        self.assertEqual(hs.lookup_prints(self.INDEX, "Sol Ring", self.ALIAS), {"cmm": "400"})
 
     def test_double_barre_prioritaire_sur_la_face_avant(self):
-        self.assertEqual(hs.lookup_prints(self.INDEX, "Fire / Ice"), {"mh2": "290"})
+        self.assertEqual(hs.lookup_prints(self.INDEX, "Fire / Ice", self.ALIAS), {"mh2": "290"})
 
     def test_renommage(self):
-        self.assertEqual(hs.lookup_prints(self.INDEX, "Barrow-Downs"), {"ltc": "358"})
+        self.assertEqual(hs.lookup_prints(self.INDEX, "Barrow-Downs", self.ALIAS), {"ltc": "358"})
+
+    def test_nom_alternatif_scryfall(self):
+        self.assertEqual(hs.lookup_prints(self.INDEX, "Fangorn Forest", self.ALIAS), {"ltc": "1"})
 
     def test_introuvable(self):
-        self.assertFalse(hs.lookup_prints(self.INDEX, "Carte Inexistante"))
+        self.assertFalse(hs.lookup_prints(self.INDEX, "Carte Inexistante", self.ALIAS))
 
 
 class SetCover(unittest.TestCase):
@@ -102,11 +104,9 @@ class ImpressionDuDeckDansLeMemeSet(unittest.TestCase):
     def setUp(self):
         from test_illustration import impression
 
-        self._cache, self._forced = dict(hs._ORACLE_CACHE), dict(hs.FORCED_PRINTS)
-        hs.apply_config(sc.normalise({"esthetique": {"cartes": {"effets": {"ecarter": ["showcase"]}}}}))
-        self.addCleanup(hs.apply_config, sc.DEFAULTS)
-        hs._ORACLE_CACHE.clear()
-        hs._ORACLE_CACHE["owlbear"] = {
+        self.cfg = sc.normalise({"esthetique": {"cartes": {"effets": {"ecarter": ["showcase"]}}}})
+        self.oracle = {}
+        self.oracle["owlbear"] = {
             "name": "Owlbear",
             "type": "Creature — Bird Bear",
             "prints": [
@@ -116,21 +116,16 @@ class ImpressionDuDeckDansLeMemeSet(unittest.TestCase):
             ],
         }
 
-    def tearDown(self):
-        hs._ORACLE_CACHE.clear()
-        hs._ORACLE_CACHE.update(self._cache)
-        hs.FORCED_PRINTS.clear()
-        hs.FORCED_PRINTS.update(self._forced)
-
     def test_showcase_changee_autre_illustration_lisible_gardee(self):
-        self.assertFalse(hs.current_print_ok("owlbear", "AFR", "331"))
-        self.assertTrue(hs.current_print_ok("owlbear", "AFR", "400"))
-        self.assertFalse(hs.current_print_ok("owlbear", "AFR", "999"))  # numéro inconnu
+        rg = hs.reglages(self.cfg)
+        self.assertFalse(hs.current_print_ok("owlbear", "AFR", "331", rg, self.oracle))
+        self.assertTrue(hs.current_print_ok("owlbear", "AFR", "400", rg, self.oracle))
+        self.assertFalse(hs.current_print_ok("owlbear", "AFR", "999", rg, self.oracle))  # numéro inconnu
 
     def test_impression_imposee(self):
-        hs.FORCED_PRINTS["owlbear"] = ("afr", "198")
-        self.assertFalse(hs.current_print_ok("owlbear", "AFR", "400"))
-        self.assertTrue(hs.current_print_ok("owlbear", "AFR", "198"))
+        rg = hs.reglages(dict(self.cfg, impressions={"owlbear": ["afr", "198"]}))
+        self.assertFalse(hs.current_print_ok("owlbear", "AFR", "400", rg, self.oracle))
+        self.assertTrue(hs.current_print_ok("owlbear", "AFR", "198", rg, self.oracle))
 
 
 class ConfigRelueAChaqueHomogeneisation(unittest.TestCase):
@@ -142,7 +137,9 @@ class ConfigRelueAChaqueHomogeneisation(unittest.TestCase):
         from controleurs import deck as ctrl
 
         self.config, self.ctrl, self._vrai = config, ctrl, config.load_config
-        self.addCleanup(lambda: (setattr(config, "load_config", self._vrai), hs.apply_config(self._vrai())))
+        self.lus, vrais_reglages = [], hs.reglages
+        hs.reglages = lambda cfg: self.lus.append(vrais_reglages(cfg)) or self.lus[-1]
+        self.addCleanup(lambda: (setattr(config, "load_config", self._vrai), setattr(hs, "reglages", vrais_reglages)))
 
     def test_config_changee_entre_deux_homogeneisations(self):
         cfg = {
@@ -155,15 +152,13 @@ class ConfigRelueAChaqueHomogeneisation(unittest.TestCase):
         self.config.load_config = lambda: cfg
         with self.assertRaises(SystemExit):  # liste absente : arrêt après la relecture de la config
             self.ctrl.homogeneisation(["absente.txt"])
-        self.assertEqual(
-            (hs.PREFERRED_SETS, hs.BANNED_SETS, hs.HARD_BANNED_SETS, hs.LAND_FORCED_SET),
-            (["sos"], {"tmc"}, {"sld"}, "sos"),
-        )
-        self.assertEqual(hs.FORCED_PRINTS["sol ring"], ("cmm", "400"))  # la config prime sur le code
+        rg = self.lus[-1]
+        self.assertEqual((rg.preferred, rg.banned, rg.hard_banned, rg.land_set), (("sos",), {"tmc"}, {"sld"}, "sos"))
+        self.assertEqual(rg.forced_prints["sol ring"], ("cmm", "400"))  # la config prime sur le code
         cfg.update(favoris=["fdn"], impressions={})
         with self.assertRaises(SystemExit):
             self.ctrl.homogeneisation(["absente.txt"])
-        self.assertEqual((hs.PREFERRED_SETS, hs.FORCED_PRINTS), (["fdn"], {}))
+        self.assertEqual((self.lus[-1].preferred, self.lus[-1].forced_prints), (("fdn",), {}))
 
 
 def impression(set_code, num, **k):
@@ -185,6 +180,9 @@ def impression(set_code, num, **k):
     return p
 
 
+RG = hs.reglages(sc.DEFAULTS)
+
+
 class HomogeneisationSurUnIndexFactice(unittest.TestCase):
     """hs.homogenise rend tout ce que lisent bilan_final et controleurs/deck.py (une clé renommée les casserait)."""
 
@@ -193,9 +191,6 @@ class HomogeneisationSurUnIndexFactice(unittest.TestCase):
         "chef": {"name": "Chef", "type": "Legendary Creature — Human", "prints": [impression("m21", "2")]},
         "tymna": {"name": "Tymna", "type": "Legendary Creature — Human", "prints": [impression("m21", "3")]},
     }
-
-    def tearDown(self):
-        hs.build_index({}, {}, dire=lambda *_: None)  # vide les tables globales remplies par l'index factice
 
     def test_lignes_commandant_et_decomptes(self):
         import contextlib
@@ -210,10 +205,11 @@ class HomogeneisationSurUnIndexFactice(unittest.TestCase):
                 "Deck",
                 self.ORACLE,
                 {},
+                RG,
                 fuzzy=lambda n: cherches.append(n),
                 dire=lambda *_: None,
             )
-        fin = hs.bilan_final(res)
+        fin = hs.bilan_final(res, RG)
         self.assertEqual(res["lignes"], ["1 Ours (M21) 1", "1 Inconnue"])  # commandant sorti de la liste
         self.assertEqual(res["commandants"], [("Chef", "M21", "2")])
         self.assertEqual(cherches, ["Inconnue"])  # recherche Scryfall des introuvables
@@ -229,7 +225,7 @@ class HomogeneisationSurUnIndexFactice(unittest.TestCase):
         a = hs.parser().parse_args(["Deck.txt", "--commandant", "Chef ; Tymna"])
         with contextlib.redirect_stdout(io.StringIO()):
             res = hs.homogenise(
-                a, "1 Chef (M21) 2\n1 Ours (ELD) 9\n1 Tymna\n", "Deck", self.ORACLE, {}, dire=lambda *_: None
+                a, "1 Chef (M21) 2\n1 Ours (ELD) 9\n1 Tymna\n", "Deck", self.ORACLE, {}, RG, dire=lambda *_: None
             )
         self.assertEqual(res["lignes"], ["1 Ours (M21) 1"])
         self.assertEqual(res["commandants"], [("Chef", "M21", "2"), ("Tymna", "M21", "3")])
@@ -263,11 +259,12 @@ class SortieDeLHomogeneisation(unittest.TestCase):
             "introuvables": 0,
             "basiques_changes": 0,
             "basiques_absents": set(),
+            "basiques_connus": True,
         }
         for mod, nom, val in [
             (hs, "homogenise", lambda *a, **k: res),
-            (hs, "bilan_final", lambda r: []),
-            (hs, "texte_config", lambda: "config"),
+            (hs, "bilan_final", lambda r, rg: []),
+            (hs, "texte_config", lambda rg: "config"),
             (donnees, "download_bulk_file", lambda **k: None),
             (donnees, "get_shared_index", lambda: ({}, {})),
             (donnees, "reports_dir", lambda: self.tmp / "rapports"),

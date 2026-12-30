@@ -51,40 +51,55 @@ class Origine(unittest.TestCase):
 class ClassementSelonLesReglages(unittest.TestCase):
     """Bordures de la page (vert / orange / rouge) : celles des réglages esthétiques de l'utilisateur."""
 
-    def setUp(self):
-        self.addCleanup(hs.apply_config, sc.DEFAULTS)
-
     def regler(self, esthetique, **sets):
-        hs.apply_config(sc.normalise({"esthetique": esthetique, **sets}))
+        return hs.reglages(sc.normalise({"esthetique": esthetique, **sets}))
 
     def test_defauts_neutres_tout_accepte_sauf_numerique(self):
-        hs.apply_config(sc.DEFAULTS)
+        rg = hs.reglages(sc.DEFAULTS)
         carte = {"name": "Ours", "type": "Creature — Bear"}
-        self.assertEqual(ap.classify(impression("m21", "1", border_color="borderless"), carte)[0], "ok")
-        self.assertEqual(ap.classify(impression("m21", "1", digital=True), carte), ("bad", "jamais (numerique oui)"))
+        self.assertEqual(ap.classify(impression("m21", "1", border_color="borderless"), carte, rg)[0], "ok")
+        self.assertEqual(
+            ap.classify(impression("m21", "1", digital=True), carte, rg), ("bad", "jamais (numerique oui)")
+        )
 
     def test_qui_aime_le_borderless(self):
-        self.regler({"cartes": {"bordure": {"favoriser": ["borderless"], "second": ["black"]}}})
+        rg = self.regler({"cartes": {"bordure": {"favoriser": ["borderless"], "second": ["black"]}}})
         carte = {"name": "Ours", "type": "Creature — Bear"}
-        self.assertEqual(ap.classify(impression("m21", "1", border_color="borderless"), carte)[0], "ok")
-        self.assertEqual(ap.classify(impression("m21", "2"), carte), ("mid", "second choix (bordure black)"))
+        self.assertEqual(ap.classify(impression("m21", "1", border_color="borderless"), carte, rg)[0], "ok")
+        self.assertEqual(ap.classify(impression("m21", "2"), carte, rg), ("mid", "second choix (bordure black)"))
 
     def test_famille_des_terrains_et_set_favori(self):
-        self.regler(
+        rg = self.regler(
             {"terrains": {"effets": {"ecarter": ["*"]}, "favoris_acceptent_tout": False}},
             favoris=["sta"],
         )
         legendaire = impression("sta", "1", frame_effects=["legendary"])
-        self.assertEqual(ap.classify(legendaire, {"name": "Lieu", "type": "Land"})[0], "bad")
-        self.assertEqual(ap.classify(legendaire, {"name": "Sort", "type": "Instant"})[0], "ok")
+        self.assertEqual(ap.classify(legendaire, {"name": "Lieu", "type": "Land"}, rg)[0], "bad")
+        self.assertEqual(ap.classify(legendaire, {"name": "Sort", "type": "Instant"}, rg)[0], "ok")
 
     def test_style_favori_des_cailloux(self):
         style = {"sets": ["cmm"], "si": {"bordure": "borderless", "effets": "inverted"}}
-        self.regler({"cartes": {"bordure": {"ecarter": ["borderless"]}}, "cailloux": {"favoris": [style]}})
+        rg = self.regler({"cartes": {"bordure": {"ecarter": ["borderless"]}}, "cailloux": {"favoris": [style]}})
         p = impression("cmm", "9", border_color="borderless", frame_effects=["inverted"])
         caillou = {"name": "Caillou", "type": "Artifact", "produced": {"C"}}
-        self.assertEqual(ap.classify(p, caillou), ("ok", "style favori"))
-        self.assertEqual(ap.classify(p, {"name": "Vase", "type": "Artifact"})[0], "bad")
+        self.assertEqual(ap.classify(p, caillou, rg), ("ok", "style favori"))
+        self.assertEqual(ap.classify(p, {"name": "Vase", "type": "Artifact"}, rg)[0], "bad")
+
+    def test_deux_configs_en_parallele_sans_etat_partage(self):
+        # l'aperçu sert ses requêtes sans verrou : une config lue pour une requête ne doit rien changer pour une
+        # autre requête servie en même temps avec une autre config
+        carte = {
+            "name": "Ours",
+            "type": "Creature — Bear",
+            "prints": [impression("m21", "1", border_color="borderless")],
+        }
+        cfg_ok = sc.normalise({"esthetique": {"cartes": {"bordure": {"favoriser": ["borderless"]}}}})
+        cfg_non = sc.normalise({"esthetique": {"cartes": {"bordure": {"ecarter": ["borderless"]}}}})
+        avant = ap.card_prints(carte, {}, cfg_ok)
+        ap.card_prints(carte, {}, cfg_non)
+        self.assertEqual(ap.card_prints(carte, {}, cfg_ok), avant)
+        self.assertEqual(avant[0]["prints"][0]["cls"], "ok")
+        self.assertEqual(ap.card_prints(carte, {}, cfg_non)[0]["prints"][0]["cls"], "bad")
 
 
 class ReecritureDeLaDecklist(unittest.TestCase):

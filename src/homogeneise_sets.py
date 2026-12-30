@@ -16,8 +16,8 @@ Principe (set-cover glouton) :
   1. Télécharge (une fois, puis cache sur disque) le fichier "default_cards"
      de Scryfall : une entrée par impression de chaque carte existante.
   2. Indexe localement, par nom de carte, toutes les impressions disponibles.
-  3. Sépare pour chaque carte : impressions "autorisées" (hors BANNED_SETS)
-     et impressions "de repli" (dans BANNED_SETS, utilisées SEULEMENT si
+  3. Sépare pour chaque carte : impressions "autorisées" (hors sets déconseillés)
+     et impressions "de repli" (sets déconseillés, utilisées SEULEMENT si
      aucune impression autorisée n'existe pour cette carte).
   4. Set-cover glouton sur les sets autorisés : à chaque étape, choisit le
      set qui couvre le plus de cartes encore non couvertes, jusqu'à épuisement.
@@ -46,20 +46,44 @@ Aucune dépendance externe (urllib + json suffisent).
 import difflib
 import re
 from collections import Counter
+from typing import NamedTuple
 
 import esthetique as es
 import sets_config
 from scryfall_bulk import LINE_RE
 
-# ---------------------------------------------------------------------------
-# Réglages de l'utilisateur (config/sets_config.json), remplis par apply_config : sets favoris, déconseillés
-# (« interdits ») et bannis, impressions imposées, set des terrains et réglages esthétiques (esthetique.py).
-# ---------------------------------------------------------------------------
 
-BANNED_SETS = set()  # déconseillés : dernier recours
-HARD_BANNED_SETS = set()  # dernier recours absolu
-PREFERRED_SETS = []  # favoris, le premier gagne ; passent avant le set-cover
-REGLES = es.Regles({})  # réglages esthétiques
+class Reglages(NamedTuple):
+    """Réglages de l'utilisateur (config/sets_config.json), construits par reglages(cfg)."""
+
+    banned: frozenset  # sets déconseillés (« interdits ») : dernier recours
+    hard_banned: frozenset  # sets bannis : dernier recours absolu
+    preferred: tuple  # favoris, le premier gagne ; passent avant le set-cover
+    # impressions IMPOSÉES (nom Scryfall en minuscules -> (set, numéro)) : les « impressions » de la config (page
+    # d'aperçu). Le numéro peut être None : l'impression non foil la plus simple du set est alors prise.
+    forced_prints: dict
+    # set imposé pour les TERRAINS : ses terrains de base sont obligatoires (si le set en propose), et les terrains
+    # non-basiques y sont pris en priorité absolue quand une impression existe (avant même STA/SOA)
+    land_set: str
+    lair_set: str | None  # les Lairs (trilands à rebond) : DMR si possible
+    regles: es.Regles  # réglages esthétiques (esthetique.py)
+
+
+def reglages(cfg):
+    """Réglages d'une config (sets_config.normalise). Construits à chaque homogénéisation et à chaque requête de
+    l'aperçu, jamais gardés dans le module : le lanceur et la relance enchaînent les entrées dans un seul processus
+    (un set passé en favori par l'entrée « sets » vaut pour la chaîne lancée ensuite), et l'aperçu sert des requêtes
+    en parallèle."""
+    return Reglages(
+        frozenset(cfg["interdits"]),
+        frozenset(cfg["bannis"]),
+        tuple(cfg["favoris"]),
+        {k: tuple(v) for k, v in cfg.get("impressions", {}).items()},
+        cfg["terrains"],
+        cfg.get("lairs"),
+        es.Regles(cfg.get("esthetique", sets_config.DEFAULTS["esthetique"])),
+    )
+
 
 # ---------------------------------------------------------------------------
 # Table de correspondance manuelle pour les cartes renommées (Scryfall
@@ -76,78 +100,50 @@ RENAME_MAP = {
     "The Dead Marshes": "Urborg, Tomb of Yawgmoth",
 }
 
-# Impressions IMPOSÉES (nom Scryfall en minuscules -> (set, numéro)) : les « impressions » de la config (page
-# d'aperçu). Le numéro peut être None : l'impression non foil la plus simple du set est alors prise.
-FORCED_PRINTS = {}
-
-# Cartes qui n'existent que sous des impressions « jamais » utilisées (réglages) : écrites sans set
-NEVER_SKIPPED = set()
-
 
 def is_foil_only(card):
     finishes = card.get("finishes", []) or []
     return bool(finishes) and "nonfoil" not in finishes
 
 
-def classement(p, fam, key):
+def classement(p, fam, rg):
     """(rang, faveur, raison) d'une impression : rang du pool (0 retenue, 1 second choix, 2 set banni, 3 dernier
     recours, 4 tout dernier recours, 5 jamais), faveur pour départager, raison du rang. Ajoute aux réglages
-    esthétiques les listes de sets : un favori global accepte tout sauf « dernier » et « jamais » (si la famille
-    le veut), un set déconseillé passe en second choix (sauf s'il est favori de la famille), un set banni après."""
-    rang, faveur, raison = REGLES.niveau(p, fam)
+    esthétiques les listes de sets (rg : Reglages) : un favori global accepte tout sauf « dernier » et « jamais »
+    (si la famille le veut), un set déconseillé passe en second choix (sauf s'il est favori de la famille), un set
+    banni après."""
+    rang, faveur, raison = rg.regles.niveau(p, fam)
     s = p["set"]
-    if s in PREFERRED_SETS and REGLES.favoris_acceptent_tout(fam) and rang < es.RANG["dernier"]:
+    if s in rg.preferred and rg.regles.favoris_acceptent_tout(fam) and rang < es.RANG["dernier"]:
         rang, raison = 0, None
-    elif s in BANNED_SETS and s not in REGLES.favoris(fam) and rang < 1:
+    elif s in rg.banned and s not in rg.regles.favoris(fam) and rang < 1:
         rang, raison = 1, "set déconseillé"
-    if s in HARD_BANNED_SETS and rang < es.BANNI:
+    if s in rg.hard_banned and rang < es.BANNI:
         rang, raison = es.BANNI, "set banni"
     return rang, faveur, raison
 
 
-# Alias -> nom Oracle actuel (rempli pendant l'indexation). Couvre les noms
-# alternatifs que Scryfall conserve : flavor_name (ex : versions Universes
-# Beyond / "Universes Within") et printed_name anglais différent du nom Oracle.
-ALIASES = {}
-
-
 SKIP_NAMES = {"island", "plains", "swamp", "mountain", "forest", "wastes"}
 
-# Set imposé pour les TERRAINS : les terrains de base de ce set sont obligatoires
-# (si le set en propose), et les terrains non-basiques y sont pris en priorité
-# absolue quand une impression existe (avant même STA/SOA).
-LAND_FORCED_SET = LAIR_FORCED_SET = None  # apply_config ; les Lairs (trilands à rebond) : DMR si possible
 
+class Vue(NamedTuple):
+    """Ce que build_index tire de l'index partagé pour une homogénéisation, selon les réglages."""
 
-def apply_config(cfg):
-    """Sets, impressions et réglages esthétiques de config/sets_config.json dans les réglages du module. Relue à
-    chaque homogénéisation : le lanceur et la relance enchaînent les entrées dans un seul processus (un set passé
-    en favori par l'entrée « sets », une impression choisie dans l'aperçu valent pour la chaîne lancée ensuite)."""
-    global LAND_FORCED_SET, LAIR_FORCED_SET, REGLES
-    BANNED_SETS.clear()
-    BANNED_SETS.update(cfg["interdits"])
-    HARD_BANNED_SETS.clear()
-    HARD_BANNED_SETS.update(cfg["bannis"])
-    PREFERRED_SETS[:] = cfg["favoris"]
-    FORCED_PRINTS.clear()
-    FORCED_PRINTS.update({k: tuple(v) for k, v in cfg.get("impressions", {}).items()})
-    LAND_FORCED_SET = cfg["terrains"]
-    LAIR_FORCED_SET = cfg.get("lairs")
-    REGLES = es.Regles(cfg.get("esthetique", sets_config.DEFAULTS["esthetique"]))
-
-
-# réglages par défaut : la config de l'utilisateur est appliquée par les contrôleurs (deck.homogeneisation, aperçu)
-apply_config(sets_config.DEFAULTS)
-
-# Remplis pendant l'indexation :
-LAND_NAMES = set()  # noms (minuscules) de tous les terrains
-FAMILLE = {}  # nom (minuscules, face avant comprise) -> famille esthétique (esthetique.famille)
-FAVEUR = {}  # (nom, set) -> faveur de l'impression retenue dans ce set (départage du set-cover)
-STYLE_PICK = {}  # (nom, set) -> numéro de l'impression imposée (config) ou de style (favori conditionnel)
-MOTIF_OK = {}  # --illustration : {carte: {set: numéro}} des impressions motif du pool primary
-MOTIF_REJECTED = {}  # --illustration : {carte: [(set, numéro, raison)]} des impressions motif écartées
-LAIR_NAMES = set()  # noms (minuscules) des terrains de type Lair
-FORCED_BASICS = {}  # nom de basique (minuscules) -> impressions du set imposé
+    primary: dict  # {carte: {set: numéro}} des impressions retenues
+    fallback: dict  # {carte: {set: numéro}} de repli, lu seulement si primary n'a rien pour la carte
+    oracle: dict  # index partagé (controleurs/donnees.py, get_shared_index)
+    # alias -> nom Oracle actuel : noms alternatifs que Scryfall conserve, flavor_name (versions Universes Beyond,
+    # « Universes Within ») et printed_name anglais différent du nom Oracle
+    aliases: dict
+    land_names: set  # noms (minuscules) de tous les terrains
+    lair_names: set  # noms (minuscules) des terrains de type Lair
+    famille: dict  # nom (minuscules, face avant comprise) -> famille esthétique (esthetique.famille)
+    faveur: dict  # (nom, set) -> faveur de l'impression retenue dans ce set (départage du set-cover)
+    style_pick: dict  # (nom, set) -> numéro de l'impression imposée (config) ou de style (favori conditionnel)
+    forced_basics: dict  # nom de basique (minuscules) -> impressions du set imposé
+    never_skipped: set  # cartes qui n'existent que sous des impressions « jamais » utilisées : écrites sans set
+    motif_ok: dict  # --illustration : {carte: {set: numéro}} des impressions motif du pool primary
+    motif_rejected: dict  # --illustration : {carte: [(set, numéro, raison)]} des impressions motif écartées
 
 
 # ---------------------------------------------------------------------------
@@ -155,108 +151,20 @@ FORCED_BASICS = {}  # nom de basique (minuscules) -> impressions du set imposé
 # ---------------------------------------------------------------------------
 
 
-def build_index(oracle, alias, motif=None, *, dire):
-    """Vue 'impressions' de l'index partagé (le bulk n'est parsé qu'une fois,
-    par scryfall_bulk.py, pour tous les scripts). Ici on applique seulement
-    NOS réglages (sets bannis, set préféré, réglages esthétiques) : instantané.
+def motif_reason(rang, raison):
+    """Raison d'écarter une impression au motif de --illustration, ou None si elle est retenue (rang 0)."""
+    if rang == 0:
+        return None
+    if raison in ("set banni", "set déconseillé"):
+        return raison
+    return f"hors critères ({raison})"
 
-    Pour chaque carte : deux pools de {set_code: collector_number}.
-      "primary"  : impressions retenues (rang 0 de classement) ;
-      "fallback" : les autres, du meilleur rang au pire -> utilisé SEULEMENT si "primary" est vide pour cette
-                   carte (rang « jamais » : aucun pool).
-    motif : {(set, numéro)} de --illustration ; remplit MOTIF_OK (impressions motif retenues par les
-    mêmes critères que primary) et MOTIF_REJECTED (les autres, avec la raison).
-    oracle, alias : index partagé (controleurs/donnees.py, get_shared_index) ; dire(niveau, texte) : messages."""
-    _ORACLE_CACHE.clear()
-    _ORACLE_CACHE.update(oracle)
-    ALIASES.clear()
-    ALIASES.update(alias)
-    for t in (LAND_NAMES, FAMILLE, FAVEUR, FORCED_BASICS, LAIR_NAMES, STYLE_PICK, MOTIF_OK, MOTIF_REJECTED):
-        t.clear()
-    NEVER_SKIPPED.clear()
-    motif = motif or set()
-    # pools par rang de classement : 0 primary, 1 second choix, 2 set banni, 3 dernier recours, 4 tout dernier
-    pools = [{} for _ in range(5)]
 
-    def add(rang, name, set_code, num, faveur):
-        d = pools[rang].setdefault(name.lower(), {})
-        if set_code not in d or (rang == 0 and faveur > FAVEUR.get((name.lower(), set_code), 0)):
-            d[set_code] = num
-            if rang == 0:
-                FAVEUR[(name.lower(), set_code)] = faveur
-
-    n_prints = n_fallback = 0
-    for key, info in oracle.items():
-        name = info["name"]
-        front_type = info["type"]
-        is_land = "Land" in front_type
-        if is_land:
-            LAND_NAMES.add(key)
-        front = name.split(" // ")[0].strip() if " // " in name else None
-        fam = es.famille(front_type, bool(info.get("produced")))
-        names = [name.lower()] + ([front.lower()] if front else [])
-        for n_ in names:
-            FAMILLE[n_] = fam
-        forced_ok = is_land and "Basic" in front_type and "Snow" not in front_type
-        if is_land and re.search(r"\bLair\b", front_type.split("—", 1)[1] if "—" in front_type else ""):
-            LAIR_NAMES.add(key)
-        for p in info["prints"]:
-            set_code = p["set"]
-            fp = FORCED_PRINTS.get(key)
-            exact = bool(fp and fp[0] == set_code and (fp[1] is None or fp[1] == p["num"]))
-            style = key not in FORCED_PRINTS and REGLES.style(p, fam)
-            # impression imposée (config), Lair dans son set, style imposé : passent avant tout (sets bannis
-            # compris), sauf foil seul et numérique
-            impose = (
-                ((key in LAIR_NAMES and set_code == LAIR_FORCED_SET) or exact or style)
-                and not is_foil_only(p)
-                and not p.get("digital")
-            )
-            rang, faveur, raison = (0, 0, None) if impose else classement(p, fam, key)
-            if rang == es.RANG["jamais"]:
-                NEVER_SKIPPED.add(key)
-                if (set_code, p["num"]) in motif:
-                    for n_ in names:
-                        MOTIF_REJECTED.setdefault(n_, []).append((set_code, p["num"], f"jamais utilisé ({raison})"))
-                continue
-            n_prints += 1
-            if forced_ok and set_code == LAND_FORCED_SET:
-                FORCED_BASICS.setdefault(key, []).append(
-                    {
-                        "num": p["num"],
-                        "coherent": rang == 0,
-                        "foil": is_foil_only(p),
-                        "plain": not (p["textless"] or p["frame_effects"]),
-                    }
-                )
-            if (exact and fp[1] is not None) or style:
-                STYLE_PICK.setdefault((key, set_code), p["num"])
-            if rang:
-                n_fallback += 1
-            if (set_code, p["num"]) in motif:
-                why = (
-                    None
-                    if rang == 0
-                    else "set banni"
-                    if raison == "set banni"
-                    else "set déconseillé"
-                    if raison == "set déconseillé"
-                    else f"hors critères ({raison})"
-                )
-                for n_ in names:
-                    if why:
-                        MOTIF_REJECTED.setdefault(n_, []).append((set_code, p["num"], why))
-                    else:
-                        MOTIF_OK.setdefault(n_, {}).setdefault(set_code, p["num"])
-            for n_ in [name] + ([front] if front else []):
-                add(rang, n_, set_code, p["num"], faveur)
-
+def merge_fallback(pools):
+    """Pool de repli : le second choix (pools[1]), puis les rangs suivants (set banni, dernier recours, tout dernier
+    recours) pour une carte sans aucune impression d'un rang meilleur. Rend [(noms du rang, gardés)] pour le
+    message de build_index ; complète pools[1]."""
     primary, fallback = pools[0], pools[1]
-    # Impressions imposées / de style : écrasent le choix par défaut du set
-    for (k_, s_), n_ in STYLE_PICK.items():
-        primary.setdefault(k_, {})[s_] = n_
-    # Rangs suivants (set banni, dernier recours, tout dernier recours) : regardés seulement si la carte n'a
-    # aucune impression d'un rang meilleur.
     gardes = []
     for pool in pools[2:]:
         n_kept = 0
@@ -265,6 +173,97 @@ def build_index(oracle, alias, motif=None, *, dire):
                 fallback[k] = prs
                 n_kept += 1
         gardes.append((len(pool), n_kept))
+    return gardes
+
+
+def build_index(oracle, alias, rg, motif=None, *, dire):
+    """Vue 'impressions' de l'index partagé (le bulk n'est parsé qu'une fois,
+    par scryfall_bulk.py, pour tous les scripts). Ici on applique seulement
+    NOS réglages (rg : Reglages ; sets bannis, set préféré, réglages esthétiques) : instantané.
+
+    Rend une Vue. Pour chaque carte : deux pools de {set_code: collector_number}.
+      "primary"  : impressions retenues (rang 0 de classement) ;
+      "fallback" : les autres, du meilleur rang au pire -> utilisé SEULEMENT si "primary" est vide pour cette
+                   carte (rang « jamais » : aucun pool).
+    motif : {(set, numéro)} de --illustration ; remplit motif_ok (impressions motif retenues par les
+    mêmes critères que primary) et motif_rejected (les autres, avec la raison).
+    oracle, alias : index partagé (controleurs/donnees.py, get_shared_index) ; dire(niveau, texte) : messages."""
+    vue = Vue({}, {}, oracle, dict(alias), set(), set(), {}, {}, {}, {}, set(), {}, {})
+    motif = motif or set()
+    # pools par rang de classement : 0 primary, 1 second choix, 2 set banni, 3 dernier recours, 4 tout dernier
+    pools = [{} for _ in range(5)]
+
+    def add(rang, name, set_code, num, faveur):
+        d = pools[rang].setdefault(name.lower(), {})
+        if set_code not in d or (rang == 0 and faveur > vue.faveur.get((name.lower(), set_code), 0)):
+            d[set_code] = num
+            if rang == 0:
+                vue.faveur[(name.lower(), set_code)] = faveur
+
+    n_prints = n_fallback = 0
+    for key, info in oracle.items():
+        name = info["name"]
+        front_type = info["type"]
+        is_land = "Land" in front_type
+        if is_land:
+            vue.land_names.add(key)
+        front = name.split(" // ")[0].strip() if " // " in name else None
+        fam = es.famille(front_type, bool(info.get("produced")))
+        names = [name.lower()] + ([front.lower()] if front else [])
+        for n_ in names:
+            vue.famille[n_] = fam
+        forced_ok = is_land and "Basic" in front_type and "Snow" not in front_type
+        if is_land and re.search(r"\bLair\b", front_type.split("—", 1)[1] if "—" in front_type else ""):
+            vue.lair_names.add(key)
+        for p in info["prints"]:
+            set_code = p["set"]
+            fp = rg.forced_prints.get(key)
+            exact = bool(fp and fp[0] == set_code and (fp[1] is None or fp[1] == p["num"]))
+            style = key not in rg.forced_prints and rg.regles.style(p, fam)
+            # impression imposée (config), Lair dans son set, style imposé : passent avant tout (sets bannis
+            # compris), sauf foil seul et numérique
+            impose = (
+                ((key in vue.lair_names and set_code == rg.lair_set) or exact or style)
+                and not is_foil_only(p)
+                and not p.get("digital")
+            )
+            rang, faveur, raison = (0, 0, None) if impose else classement(p, fam, rg)
+            if rang == es.RANG["jamais"]:
+                vue.never_skipped.add(key)
+                if (set_code, p["num"]) in motif:
+                    for n_ in names:
+                        vue.motif_rejected.setdefault(n_, []).append((set_code, p["num"], f"jamais utilisé ({raison})"))
+                continue
+            n_prints += 1
+            if forced_ok and set_code == rg.land_set:
+                vue.forced_basics.setdefault(key, []).append(
+                    {
+                        "num": p["num"],
+                        "coherent": rang == 0,
+                        "foil": is_foil_only(p),
+                        "plain": not (p["textless"] or p["frame_effects"]),
+                    }
+                )
+            if (exact and fp[1] is not None) or style:
+                vue.style_pick.setdefault((key, set_code), p["num"])
+            if rang:
+                n_fallback += 1
+            if (set_code, p["num"]) in motif:
+                why = motif_reason(rang, raison)
+                for n_ in names:
+                    if why:
+                        vue.motif_rejected.setdefault(n_, []).append((set_code, p["num"], why))
+                    else:
+                        vue.motif_ok.setdefault(n_, {}).setdefault(set_code, p["num"])
+            for n_ in [name] + ([front] if front else []):
+                add(rang, n_, set_code, p["num"], faveur)
+
+    # Impressions imposées / de style : écrasent le choix par défaut du set
+    for (k_, s_), n_ in vue.style_pick.items():
+        pools[0].setdefault(k_, {})[s_] = n_
+    gardes = merge_fallback(pools)
+    vue.primary.update(pools[0])
+    vue.fallback.update(pools[1])
     dire(
         "muted",
         "Sets bannis, dernier recours, tout dernier recours : "
@@ -275,15 +274,15 @@ def build_index(oracle, alias, motif=None, *, dire):
         "muted",
         f"Vue construite : {n_prints} impressions anglaises, "
         f"{n_fallback} hors du pool principal (réglages esthétiques ou sets déconseillés / bannis), "
-        f"{len(primary)} noms distincts en primary.\n",
+        f"{len(vue.primary)} noms distincts en primary.\n",
     )
-    return primary, fallback
+    return vue
 
 
-def pick_forced_basic(name):
-    """Numéro de collection de l'impression de basique du set imposé
+def pick_forced_basic(name, forced_basics):
+    """Numéro de collection de l'impression de basique du set imposé (forced_basics : Vue.forced_basics)
     (la plus 'normale' : cohérente, sans full art, numéro le plus bas)."""
-    prints = FORCED_BASICS.get(name.lower())
+    prints = forced_basics.get(name.lower())
     if not prints:
         return None
 
@@ -295,27 +294,27 @@ def pick_forced_basic(name):
     return best[0]["num"]
 
 
-def current_print_ok(key, set_code, num):
+def current_print_ok(key, set_code, num, rg, oracle):
     """Impression du deck déjà dans le set choisi : gardée si elle est retenue par les réglages de build_index
     (une autre illustration du set, choisie exprès). Changée si elle ne l'est pas, si elle est inconnue, ou si une
-    impression précise est imposée (FORCED_PRINTS, page d'aperçu)."""
+    impression précise est imposée (rg.forced_prints, page d'aperçu). oracle : index partagé."""
     s = set_code.lower()
-    fp = FORCED_PRINTS.get(key)
+    fp = rg.forced_prints.get(key)
     if fp and fp[0] == s and fp[1] is not None:
         return fp[1] == str(num)
-    info = _ORACLE_CACHE.get(key, {})
+    info = oracle.get(key, {})
     p = next((p for p in info.get("prints", ()) if p["set"] == s and p["num"] == str(num)), None)
     if p is None:
         return False
     fam = es.famille(info["type"], bool(info.get("produced")))
-    return REGLES.style(p, fam) or classement(p, fam, key)[0] == 0
+    return rg.regles.style(p, fam) or classement(p, fam, rg)[0] == 0
 
 
-def lookup_prints(index, card_name):
+def lookup_prints(index, card_name, aliases):
     """Renvoie {set_code: collector_number} pour une carte de la decklist,
     en gérant le format 'A / B' (slash simple) utilisé dans nos fichiers
     alors que Scryfall utilise 'A // B' (double slash), et en vérifiant
-    d'abord la table RENAME_MAP pour les cartes renommées."""
+    d'abord la table RENAME_MAP pour les cartes renommées, puis les noms alternatifs (aliases : Vue.aliases)."""
     candidates = [RENAME_MAP.get(card_name, card_name), card_name]
     if " / " in card_name and " // " not in card_name:
         candidates.append(card_name.replace(" / ", " // "))
@@ -330,7 +329,7 @@ def lookup_prints(index, card_name):
     # Pas trouvé : le nom de la decklist est peut-être un ancien nom / un nom
     # alternatif connu de Scryfall (flavor_name, printed_name).
     for name in candidates:
-        real = ALIASES.get(name.lower())
+        real = aliases.get(name.lower())
         if real:
             hit = index.get(real)
             if hit:
@@ -338,17 +337,17 @@ def lookup_prints(index, card_name):
     return {}
 
 
-def oracle_key(card_name):
-    """Clé des tables par carte (FORCED_PRINTS, LAND_NAMES...) : nom Scryfall en minuscules,
-    après RENAME_MAP et les noms alternatifs (Barrow-Downs -> bojuka bog)."""
+def oracle_key(card_name, aliases):
+    """Clé des tables par carte (forced_prints, land_names...) : nom Scryfall en minuscules,
+    après RENAME_MAP et les noms alternatifs (aliases : Vue.aliases ; Barrow-Downs -> bojuka bog)."""
     k = RENAME_MAP.get(card_name, card_name).lower().replace(" / ", " // ")
-    return ALIASES.get(k, k)
+    return aliases.get(k, k)
 
 
-def resolve_alias(card_name):
-    """Renvoie le nom Oracle actuel si card_name est un alias connu, sinon None."""
+def resolve_alias(card_name, aliases):
+    """Renvoie le nom Oracle actuel si card_name est un alias connu (aliases : Vue.aliases), sinon None."""
     for name in (card_name, card_name.replace(" / ", " // ")):
-        real = ALIASES.get(name.lower())
+        real = aliases.get(name.lower())
         if real:
             return real.title()
     return None
@@ -473,40 +472,34 @@ def greedy_set_cover(card_sets, faveur=lambda name, set_code: 0):
 # Homogénéisation d'une liste
 # ---------------------------------------------------------------------------
 
-_ORACLE_CACHE = {}
 
-
-def get_shared_index_cached():
-    """Oracle déjà chargé par build_index() (évite de relire l'index)."""
-    return _ORACLE_CACHE
-
-
-def choose_coverage(card_allowed, card_banned, *, dire):
+def choose_coverage(card_allowed, card_banned, rg, vue, *, dire):
     """Choix du set de chaque carte : sets préférés, sets déjà utilisés, set-cover glouton, puis repli sur
-    les sets bannis. dire(niveau, texte) : messages (muet pour le 2e calcul de --illustration, sans le motif)."""
+    les sets bannis. rg : Reglages ; vue : build_index ; dire(niveau, texte) : messages (muet pour le 2e calcul
+    de --illustration, sans le motif)."""
     # --- Étape prioritaire : toute carte disponible dans un set préféré
     #     (SOS/STA/SOA) y est assignée directement, avant même de lancer le
     #     set-cover général sur le reste. ---
     priority_coverage = {}
     for name, sets in card_allowed.items():
-        k = oracle_key(name)
-        fam = FAMILLE.get(k) or FAMILLE.get(k.split(" // ")[0], "cartes")
+        k = oracle_key(name, vue.aliases)
+        fam = vue.famille.get(k) or vue.famille.get(k.split(" // ")[0], "cartes")
         order = []
-        for e in REGLES.favoris(
+        for e in rg.regles.favoris(
             fam
         ):  # « * » : favoris globaux ; entrée conditionnelle : si l'impression de style existe
             if e == "*":
-                order += [x for x in PREFERRED_SETS if x not in order]
+                order += [x for x in rg.preferred if x not in order]
             elif isinstance(e, dict):
-                order += [x for x in e["sets"] if (k, x) in STYLE_PICK and x not in order]
+                order += [x for x in e["sets"] if (k, x) in vue.style_pick and x not in order]
             elif e not in order:
                 order.append(e)
-        if k in LAND_NAMES or k.split(" // ")[0] in LAND_NAMES:
-            order = [LAND_FORCED_SET] + [x for x in order if x != LAND_FORCED_SET]
-        if k in LAIR_NAMES:
-            order = [LAIR_FORCED_SET] + [x for x in order if x != LAIR_FORCED_SET]
-        if k in FORCED_PRINTS:
-            fs = FORCED_PRINTS[k][0]
+        if k in vue.land_names or k.split(" // ")[0] in vue.land_names:
+            order = [rg.land_set] + [x for x in order if x != rg.land_set]
+        if k in vue.lair_names:
+            order = [rg.lair_set] + [x for x in order if x != rg.lair_set]
+        if k in rg.forced_prints:
+            fs = rg.forced_prints[k][0]
             order = [fs] + [x for x in order if x != fs]
         for preferred in order:
             if preferred in sets:
@@ -522,8 +515,8 @@ def choose_coverage(card_allowed, card_banned, *, dire):
     priority_coverage.update(reuse_sets(card_allowed, priority_coverage))
 
     def faveur(name, set_code):
-        k = oracle_key(name)
-        return FAVEUR.get((k, set_code)) or FAVEUR.get((k.split(" // ")[0], set_code), 0)
+        k = oracle_key(name, vue.aliases)
+        return vue.faveur.get((k, set_code)) or vue.faveur.get((k.split(" // ")[0], set_code), 0)
 
     remaining = {name: sets for name, sets in card_allowed.items() if name not in priority_coverage}
 
@@ -555,23 +548,22 @@ def choose_coverage(card_allowed, card_banned, *, dire):
     }
 
 
-def restrict_to_motif(card_allowed, motif_ok):
-    """(candidates, cartes restreintes) : une carte qui a des impressions motif retenues (MOTIF_OK) ne garde
-    qu'elles ; une carte à impression forcée (FORCED_PRINTS) garde toutes les siennes."""
+def restrict_to_motif(card_allowed, rg, vue):
+    """(candidates, cartes restreintes) : une carte qui a des impressions motif retenues (vue.motif_ok) ne garde
+    qu'elles ; une carte à impression forcée (rg.forced_prints) garde toutes les siennes."""
     out, restricted = dict(card_allowed), set()
     for name in card_allowed:
-        m = lookup_prints(motif_ok, name)
-        if m and oracle_key(name) not in FORCED_PRINTS:
+        m = lookup_prints(vue.motif_ok, name, vue.aliases)
+        if m and oracle_key(name, vue.aliases) not in rg.forced_prints:
             out[name] = dict(m)
             restricted.add(name)
     return out, restricted
 
 
-def illustration_report(
-    word, date, restricted, with_m, without_m, allowed_motif, allowed_full, card_banned, motif_ok, rejected
-):
+def illustration_report(word, date, restricted, with_m, without_m, allowed_motif, allowed_full, card_banned, vue):
     """Lignes du rapport d'arbitrage de --illustration. with_m / without_m : résultats de choose_coverage
-    avec et sans le motif ; rejected : MOTIF_REJECTED."""
+    avec et sans le motif ; vue : build_index (motif_ok, motif_rejected)."""
+    motif_ok, rejected = vue.motif_ok, vue.motif_rejected
 
     def pick(res, name, allowed):
         st = res["coverage"].get(name)
@@ -604,16 +596,16 @@ def illustration_report(
                 + (f" ; autres : {', '.join(others)}" if others else "")
             )
         L.append("")
-    gone = [(n, r) for n in names for r in lookup_prints(rejected, n) or []]
+    gone = [(n, r) for n in names for r in lookup_prints(rejected, n, vue.aliases) or []]
     if gone:
         L += ["Impressions avec motif écartées :"]
         L += [f"- {n} : {st.upper()} {num} ({why})" for n, (st, num, why) in gone] + [""]
-    forced = [n for n in names if n not in restricted and lookup_prints(motif_ok, n)]
+    forced = [n for n in names if n not in restricted and lookup_prints(motif_ok, n, vue.aliases)]
     if forced:
         L += ["Impressions forcées gardées (motif ignoré) :"]
         L += [
             f"- {n} : motif disponible en "
-            + ", ".join(f"{st.upper()} {num}" for st, num in sorted(lookup_prints(motif_ok, n).items()))
+            + ", ".join(f"{st.upper()} {num}" for st, num in sorted(lookup_prints(motif_ok, n, vue.aliases).items()))
             for n in forced
         ] + [""]
     L.append("Pour revenir sur un choix : forcer l'impression voulue (page d'aperçu ou config impressions).")
@@ -623,23 +615,22 @@ def illustration_report(
 REPORT_JSON_VERSION = 1
 
 
-def report_data(
-    stem, entries, changed, unchanged, not_found, priority_coverage, chosen_order, banned_chosen_order, covered, cards
-):
+def report_data(stem, entries, counts, res, covered, cards, preferred):
     """Rapport d'homogénéisation en données (sérialisable en JSON) : vues/texte.py en tire sets_choisis.txt et
     rapport.txt, le vault le lit dans rapports/<entrée>.homogeneisation.json. Sets en minuscules, comme Scryfall ;
-    entries : une entrée par ligne du deck (« etat » : change, optimal, introuvable...), valeurs telles qu'affichées."""
-    counts = Counter(priority_coverage.values())
+    entries : une entrée par ligne du deck (« etat » : change, optimal, introuvable...), valeurs telles qu'affichées ;
+    counts : décomptes de rewrite_lines ; res : choose_coverage ; preferred : Reglages.preferred."""
+    prio = Counter(res["priority_coverage"].values())
     return {
         "deck": stem,
-        "changes": changed,
-        "optimales": unchanged,
-        "introuvables": not_found,
+        "changes": counts["changes"],
+        "optimales": counts["inchangees"],
+        "introuvables": counts["introuvables"],
         "sets": {
-            "preferes": [[c, counts[c]] for c in PREFERRED_SETS if counts.get(c)],
-            "nb_preferes": len(priority_coverage),
-            "autorises": [[c, n] for c, n in chosen_order],
-            "bannis": [[c, n] for c, n in banned_chosen_order],
+            "preferes": [[c, prio[c]] for c in preferred if prio.get(c)],
+            "nb_preferes": len(res["priority_coverage"]),
+            "autorises": [[c, n] for c, n in res["chosen_order"]],
+            "bannis": [[c, n] for c, n in res["banned_chosen_order"]],
         },
         "couvertes": covered,
         "cartes": cards,
@@ -679,59 +670,35 @@ def parser():
     return ap
 
 
-def texte_config():
-    """Réglages des sets affichés en tête de l'homogénéisation (par controleurs/deck.py, config appliquée)."""
+def texte_config(rg):
+    """Réglages des sets (rg : Reglages) affichés en tête de l'homogénéisation (par controleurs/deck.py)."""
     return (
         "Configuration des sets (sets_config.json) : favoris "
-        f"{', '.join(s.upper() for s in PREFERRED_SETS) or '—'} ; déconseillés "
-        f"{', '.join(sorted(s.upper() for s in BANNED_SETS)) or '—'} ; bannis "
-        f"{', '.join(sorted(s.upper() for s in HARD_BANNED_SETS)) or '—'} ; "
-        f"terrains {LAND_FORCED_SET.upper() or '—'}."
+        f"{', '.join(s.upper() for s in rg.preferred) or '—'} ; déconseillés "
+        f"{', '.join(sorted(s.upper() for s in rg.banned)) or '—'} ; bannis "
+        f"{', '.join(sorted(s.upper() for s in rg.hard_banned)) or '—'} ; "
+        f"terrains {rg.land_set.upper() or '—'}."
     )
 
 
-def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda name: None, *, dire):
-    """Homogénéise une liste (text : contenu déjà lu, stem : nom du deck pour le rapport ; a : parser()). Rend un
-    dict : lignes (decklist finale, commandants retirés), commandants ([(nom, set, numéro)], 0 à 2), rapport (données,
-    mis en forme par vues/texte.py dans le contrôleur), rapport_json, illustration (lignes ou None), et les décomptes du message de fin
-    (bilan_final). Rien n'est écrit : controleurs/deck.py écrit rapports/, decklist/ et config/commandants.json.
-    La config des sets est appliquée par l'appelant (apply_config). oracle, alias : index partagé ; motif :
-    (date, {(set, numéro)}) de --illustration (donnees.art_search) ; fuzzy(nom) : nom Scryfall le plus proche
-    d'une carte introuvable, ou None (donnees.scryfall_fuzzy_name) ; dire(niveau, texte) : messages de progression."""
-    commandant, illustration = a.commandant, a.illustration
-    motif_date, motif = motif
-    primary_index, fallback_index = build_index(oracle, alias, motif, dire=dire)
-
-    deck = parse_lines(text)
-    total = len(deck)
-
-    custom_names = {k for k, v in get_shared_index_cached().items() if v.get("custom")}
-    to_query = [
-        e for e in deck if e["parsed"] and e["name"].lower() not in SKIP_NAMES and e["name"].lower() not in custom_names
-    ]
-    dire(
-        "info",
-        f"{total} lignes au total, {len(to_query)} cartes à traiter "
-        f"(repli en dernier recours seulement : "
-        f"{', '.join(sorted(s.upper() for s in BANNED_SETS))} "
-        f"+ impressions au cadre non-standard).\n",
-    )
-
+def find_prints(to_query, vue, fuzzy, *, dire):
+    """(card_allowed, card_banned) : impressions retenues et de repli de chaque carte à traiter, avec les messages
+    des cartes trouvées par un alias et des introuvables (fuzzy(nom) : nom Scryfall le plus proche, ou None)."""
     card_allowed = {}
     card_banned = {}
 
     # Union des clés des deux index, pour proposer des suggestions même si
     # le nom correct se trouve uniquement dans le pool de repli.
-    all_index_keys = list(primary_index.keys()) + list(fallback_index.keys())
+    all_index_keys = list(vue.primary.keys()) + list(vue.fallback.keys())
 
     for entry in to_query:
         name = entry["name"]
-        allowed = lookup_prints(primary_index, name)
-        banned = lookup_prints(fallback_index, name)
+        allowed = lookup_prints(vue.primary, name, vue.aliases)
+        banned = lookup_prints(vue.fallback, name, vue.aliases)
         card_allowed[name] = allowed
         card_banned[name] = banned
-        if (allowed or banned) and name.lower() not in primary_index and name.lower() not in fallback_index:
-            real = resolve_alias(name)
+        if (allowed or banned) and name.lower() not in vue.primary and name.lower() not in vue.fallback:
+            real = resolve_alias(name, vue.aliases)
             if real:
                 dire("info", f'Renommée/alias : "{name}" → "{real}" (trouvée via un nom alternatif Scryfall)')
         if not allowed and not banned:
@@ -754,36 +721,36 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
                 )
             else:
                 dire("warn", f"Introuvable dans l'index : \"{name}\" (vérifie l'orthographe exacte)")
+    return card_allowed, card_banned
 
-    without_motif = restricted = None
-    if illustration:  # le motif passe avant la réduction des sets ; calcul sans motif pour le rapport
-        without_motif = choose_coverage(card_allowed, card_banned, dire=lambda *_: None)
-        card_allowed_full = card_allowed
-        card_allowed, restricted = restrict_to_motif(card_allowed, MOTIF_OK)
-        dire(
-            "info",
-            f"Illustration « {illustration} » : {len(restricted)} carte(s) du deck limitée(s) à leurs "
-            f"impressions avec ce motif.\n",
-        )
-    res = choose_coverage(card_allowed, card_banned, dire=dire)
+
+def rewrite_basic(entry, rg, vue):
+    """(ligne, entrée du rapport) d'un terrain de base : l'impression du set imposé, ou la ligne telle quelle s'il
+    n'en a pas."""
+    name = entry["name"]
+    land_set = rg.land_set.upper()
+    forced_num = pick_forced_basic(name, vue.forced_basics)
+    if forced_num is None:
+        return entry["raw"], {"etat": "basique_absent", "carte": name, "set": land_set}
+    new_raw = f"{entry['qty']} {name} ({land_set}) {forced_num}"
+    if (entry["set"].lower(), entry["num"]) == (rg.land_set, forced_num):
+        return new_raw, {"etat": "basique_deja", "carte": name, "set": land_set}
+    return new_raw, {
+        "etat": "basique_change",
+        "carte": name,
+        "avant": [entry["set"], entry["num"]],
+        "apres": [land_set, forced_num],
+    }
+
+
+def rewrite_lines(deck, custom_names, res, card_allowed, card_banned, rg, vue):
+    """(lignes de la decklist finale, entrées du rapport, décomptes) : chaque ligne du deck récrite dans le set
+    choisi (res : choose_coverage). Décomptes : changes, inchangees, introuvables, basiques_changes,
+    basiques_absents."""
     coverage, fallback_used = res["coverage"], res["fallback_used"]
-    priority_coverage, chosen_order = res["priority_coverage"], res["chosen_order"]
-    banned_chosen_order = res["banned_chosen_order"]
-
-    total_covered = len(coverage)
-    total_cards = len(card_allowed)
-    dire(
-        "info",
-        f"\n{total_covered}/{total_cards} cartes couvertes au total "
-        f"({len(chosen_order)} set(s) autorisé(s) + "
-        f"{len(banned_chosen_order)} set(s) banni(s) en dernier recours).",
-    )
-
     updated_lines = []
     entries = []  # rapport en données (report_data) : une entrée par ligne du deck
-    changed = unchanged = not_found = 0
-    basics_changed = 0
-    basics_missing = set()
+    counts = {"changes": 0, "inchangees": 0, "introuvables": 0, "basiques_changes": 0, "basiques_absents": set()}
 
     for entry in deck:
         if not entry["parsed"]:
@@ -796,41 +763,30 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
             entries.append({"etat": "personnalisee", "carte": name})
             continue
         if name.lower() in SKIP_NAMES:
-            forced_num = pick_forced_basic(name)
-            if forced_num is None:
-                updated_lines.append(entry["raw"])
-                entries.append({"etat": "basique_absent", "carte": name, "set": LAND_FORCED_SET.upper()})
-                basics_missing.add(name)
-            else:
-                new_raw = f"{entry['qty']} {name} ({LAND_FORCED_SET.upper()}) {forced_num}"
-                updated_lines.append(new_raw)
-                if (entry["set"].lower(), entry["num"]) == (LAND_FORCED_SET, forced_num):
-                    entries.append({"etat": "basique_deja", "carte": name, "set": LAND_FORCED_SET.upper()})
-                else:
-                    entries.append(
-                        {
-                            "etat": "basique_change",
-                            "carte": name,
-                            "avant": [entry["set"], entry["num"]],
-                            "apres": [LAND_FORCED_SET.upper(), forced_num],
-                        }
-                    )
-                    basics_changed += 1
+            line, e = rewrite_basic(entry, rg, vue)
+            updated_lines.append(line)
+            entries.append(e)
+            if e["etat"] == "basique_absent":
+                counts["basiques_absents"].add(name)
+            elif e["etat"] == "basique_change":
+                counts["basiques_changes"] += 1
             continue
 
         # valeurs de cette ligne-ci (un nom peut figurer sur plusieurs lignes)
         qty, cur_set, cur_num, raw = entry["qty"], entry["set"], entry["num"], entry["raw"]
 
-        if name not in coverage and (name.lower() in NEVER_SKIPPED or name.split(" / ")[0].lower() in NEVER_SKIPPED):
+        if name not in coverage and (
+            name.lower() in vue.never_skipped or name.split(" / ")[0].lower() in vue.never_skipped
+        ):
             updated_lines.append(f"{qty} {name}")  # n'existe que sous un cadre jamais utilisé : sans impression
             entries.append({"etat": "sans_cadre", "carte": name})
-            not_found += 1
+            counts["introuvables"] += 1
             continue
 
         if name not in coverage:
             updated_lines.append(_strip_markers(raw))
             entries.append({"etat": "introuvable", "carte": name, "avant": [cur_set, cur_num]})
-            not_found += 1
+            counts["introuvables"] += 1
             continue
 
         new_set = coverage[name].upper()
@@ -839,15 +795,15 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
         )
         banni = name in fallback_used
 
-        k = oracle_key(name)
-        is_land_card = k in LAND_NAMES or k.split(" // ")[0] in LAND_NAMES
+        k = oracle_key(name, vue.aliases)
+        is_land_card = k in vue.land_names or k.split(" // ")[0] in vue.land_names
         # même set, autre impression : un terrain la change toujours ; un sort seulement si la sienne n'est pas
         # lisible ([[Cartes/Owlbear]] : AFR 331 showcase de l'export Moxfield gardée au lieu d'AFR 198)
         if (
             new_set == cur_set
             and new_num
             and cur_num != new_num
-            and (is_land_card or not current_print_ok(k, cur_set, cur_num))
+            and (is_land_card or not current_print_ok(k, cur_set, cur_num, rg, vue.oracle))
         ):
             updated_lines.append(f"{qty} {RENAME_MAP.get(name, name)} ({new_set}) {new_num}")
             entries.append(
@@ -859,11 +815,11 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
                     "banni": banni,
                 }
             )
-            changed += 1
+            counts["changes"] += 1
         elif new_set == cur_set:
             updated_lines.append(_strip_markers(raw))
             entries.append({"etat": "optimal", "carte": name, "set": cur_set, "banni": banni})
-            unchanged += 1
+            counts["inchangees"] += 1
         else:
             updated_lines.append(f"{qty} {RENAME_MAP.get(name, name)} ({new_set}) {new_num}")
             entries.append(
@@ -875,43 +831,82 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
                     "banni": banni,
                 }
             )
-            changed += 1
+            counts["changes"] += 1
+    return updated_lines, entries, counts
 
-    data = report_data(
-        stem,
-        entries,
-        changed,
-        unchanged,
-        not_found,
-        priority_coverage,
-        chosen_order,
-        banned_chosen_order,
-        total_covered,
-        total_cards,
+
+def pop_commanders(lines, commandant):
+    """(lignes sans les commandants, [(nom, set, numéro)]) : commandant « A ; B » pour deux partenaires. Leur
+    impression sert à la liste Tabletop Simulator du vault."""
+    cmds = []
+    for name in (n.strip() for n in (commandant or "").split(";") if n.strip()):
+        cmd_line, lines = pop_commander(lines, name)
+        m = LINE_RE.match(cmd_line or "")
+        if m:
+            cmds.append((m.group("name").strip(), m.group("set"), m.group("num")))
+    return lines, cmds
+
+
+def homogenise(a, text, stem, oracle, alias, rg, motif=(None, None), fuzzy=lambda name: None, *, dire):
+    """Homogénéise une liste (text : contenu déjà lu, stem : nom du deck pour le rapport ; a : parser()). Rend un
+    dict : lignes (decklist finale, commandants retirés), commandants ([(nom, set, numéro)], 0 à 2), rapport (données,
+    mis en forme par vues/texte.py dans le contrôleur), rapport_json, illustration (lignes ou None), et les décomptes du message de fin
+    (bilan_final). Rien n'est écrit : controleurs/deck.py écrit rapports/, decklist/ et config/commandants.json.
+    rg : Reglages de la config des sets. oracle, alias : index partagé ; motif :
+    (date, {(set, numéro)}) de --illustration (donnees.art_search) ; fuzzy(nom) : nom Scryfall le plus proche
+    d'une carte introuvable, ou None (donnees.scryfall_fuzzy_name) ; dire(niveau, texte) : messages de progression."""
+    commandant, illustration = a.commandant, a.illustration
+    motif_date, motif = motif
+    vue = build_index(oracle, alias, rg, motif, dire=dire)
+
+    deck = parse_lines(text)
+    total = len(deck)
+
+    custom_names = {k for k, v in oracle.items() if v.get("custom")}
+    to_query = [
+        e for e in deck if e["parsed"] and e["name"].lower() not in SKIP_NAMES and e["name"].lower() not in custom_names
+    ]
+    dire(
+        "info",
+        f"{total} lignes au total, {len(to_query)} cartes à traiter "
+        f"(repli en dernier recours seulement : "
+        f"{', '.join(sorted(s.upper() for s in rg.banned))} "
+        f"+ impressions au cadre non-standard).\n",
     )
+    card_allowed, card_banned = find_prints(to_query, vue, fuzzy, dire=dire)
+
+    without_motif = restricted = None
+    if illustration:  # le motif passe avant la réduction des sets ; calcul sans motif pour le rapport
+        without_motif = choose_coverage(card_allowed, card_banned, rg, vue, dire=lambda *_: None)
+        card_allowed_full = card_allowed
+        card_allowed, restricted = restrict_to_motif(card_allowed, rg, vue)
+        dire(
+            "info",
+            f"Illustration « {illustration} » : {len(restricted)} carte(s) du deck limitée(s) à leurs "
+            f"impressions avec ce motif.\n",
+        )
+    res = choose_coverage(card_allowed, card_banned, rg, vue, dire=dire)
+
+    total_covered = len(res["coverage"])
+    total_cards = len(card_allowed)
+    dire(
+        "info",
+        f"\n{total_covered}/{total_cards} cartes couvertes au total "
+        f"({len(res['chosen_order'])} set(s) autorisé(s) + "
+        f"{len(res['banned_chosen_order'])} set(s) banni(s) en dernier recours).",
+    )
+
+    updated_lines, entries, counts = rewrite_lines(deck, custom_names, res, card_allowed, card_banned, rg, vue)
+    data = report_data(stem, entries, counts, res, total_covered, total_cards, rg.preferred)
     illus = (
         illustration_report(
-            illustration,
-            motif_date,
-            restricted,
-            res,
-            without_motif,
-            card_allowed,
-            card_allowed_full,
-            card_banned,
-            MOTIF_OK,
-            MOTIF_REJECTED,
+            illustration, motif_date, restricted, res, without_motif, card_allowed, card_allowed_full, card_banned, vue
         )
         if illustration
         else None
     )
     updated_lines = merge_duplicate_lines(updated_lines)  # ex. 18 + 5 Island devenues (SOS) 268
-    cmds = []  # leur impression sert à la liste Tabletop Simulator du vault
-    for name in (n.strip() for n in (commandant or "").split(";") if n.strip()):
-        cmd_line, updated_lines = pop_commander(updated_lines, name)
-        m = LINE_RE.match(cmd_line or "")
-        if m:
-            cmds.append((m.group("name").strip(), m.group("set"), m.group("num")))
+    updated_lines, cmds = pop_commanders(updated_lines, commandant)
     return {
         "lignes": updated_lines,
         "commandants": cmds,
@@ -923,17 +918,15 @@ def homogenise(a, text, stem, oracle, alias, motif=(None, None), fuzzy=lambda na
             "rapport": data,
         },
         "illustration": illus,
-        "changes": changed,
-        "inchangees": unchanged,
-        "introuvables": not_found,
-        "basiques_changes": basics_changed,
-        "basiques_absents": basics_missing,
+        **counts,
+        "basiques_connus": bool(vue.forced_basics),  # le set imposé a des terrains de base dans le bulk
     }
 
 
-def bilan_final(res):
-    """Message de fin, en [(niveau, texte)] (décomptes, basiques) ; controleurs/deck.py l'affiche, puis les liens
-    des fichiers écrits."""
+def bilan_final(res, rg):
+    """Message de fin, en [(niveau, texte)] (décomptes, basiques ; rg : Reglages) ; controleurs/deck.py l'affiche,
+    puis les liens des fichiers écrits."""
+    land_set = rg.land_set.upper()
     lignes = [
         ("texte", "\n" + "=" * 60),
         (
@@ -942,20 +935,20 @@ def bilan_final(res):
             f"{res['introuvables']} introuvables.",
         ),
     ]
-    if FORCED_BASICS or res["basiques_absents"]:
+    if res["basiques_connus"] or res["basiques_absents"]:
         absents = res["basiques_absents"]
         lignes.append(
             (
                 "info",
-                f"Terrains de base forcés en {LAND_FORCED_SET.upper()} : {res['basiques_changes']} ligne(s) changée(s)"
-                + (f" ; sans impression {LAND_FORCED_SET.upper()} : {', '.join(sorted(absents))}" if absents else ""),
+                f"Terrains de base forcés en {land_set} : {res['basiques_changes']} ligne(s) changée(s)"
+                + (f" ; sans impression {land_set} : {', '.join(sorted(absents))}" if absents else ""),
             )
         )
     else:
         lignes.append(
             (
                 "warn",
-                f"Aucun terrain de base du set {LAND_FORCED_SET.upper()} trouvé dans "
+                f"Aucun terrain de base du set {land_set} trouvé dans "
                 f"le bulk : basiques laissés inchangés (essaie --refresh).",
             )
         )

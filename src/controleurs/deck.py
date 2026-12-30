@@ -388,12 +388,12 @@ def homogeneisation(argv):
     a = hs.parser().parse_args(argv)
     dire = vm.parleur("impressions")
     # relue à chaque fois : le lanceur enchaîne les entrées dans un processus, la config a pu changer entre deux
-    hs.apply_config(config.load_config())
+    rg = hs.reglages(config.load_config())
     in_path = Path(a.deck)
     if not in_path.exists():
         dire("error", f"Fichier introuvable : {in_path}")
         sys.exit(1)
-    dire("muted", hs.texte_config())
+    dire("muted", hs.texte_config(rg))
     donnees.download_bulk_file(force_refresh=a.refresh)
     motif = donnees.art_search(a.illustration, refresh=a.refresh) if a.illustration else (None, None)
     oracle, alias = donnees.get_shared_index()
@@ -403,6 +403,7 @@ def homogeneisation(argv):
         in_path.stem,
         oracle,
         alias,
+        rg,
         motif,
         donnees.scryfall_fuzzy_name,
         dire=dire,
@@ -430,7 +431,7 @@ def homogeneisation(argv):
         config.set_commander(deck, res["commandants"])
     text = "\n".join(res["lignes"]) + "\n"
     donnees.ecrire_texte(path, text)  # decklist/ : jamais laissée vide ou coupée
-    for niveau, texte in hs.bilan_final(res):
+    for niveau, texte in hs.bilan_final(res, rg):
         dire(niveau, texte)
     if not a.sans_rapports:
         dire("info", f"Sets choisis      : {lien(sets_path)}")

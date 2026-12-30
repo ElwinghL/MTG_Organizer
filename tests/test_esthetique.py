@@ -99,14 +99,12 @@ class Niveaux(unittest.TestCase):
 class ChoixDesSets(unittest.TestCase):
     """Effet des réglages sur l'homogénéisation (pools et set-cover)."""
 
-    def setUp(self):
-        self.addCleanup(hs.build_index, {}, {}, dire=lambda *_: None)
-        self.addCleanup(hs.apply_config, sc.DEFAULTS)
-
     def index(self, esth, oracle, **sets):
-        hs.apply_config(sc.normalise({"esthetique": esth, **sets}))
+        """(primary, fallback) ; réglages et vue gardés dans self.rg, self.vue pour choose_coverage."""
+        self.rg = hs.reglages(sc.normalise({"esthetique": esth, **sets}))
         with contextlib.redirect_stdout(io.StringIO()):
-            return hs.build_index(oracle, {}, dire=lambda *_: None)
+            self.vue = hs.build_index(oracle, {}, self.rg, dire=lambda *_: None)
+        return self.vue.primary, self.vue.fallback
 
     def test_niveau_jamais_et_dernier_recours(self):
         oracle = {
@@ -119,7 +117,7 @@ class ChoixDesSets(unittest.TestCase):
         esth = {"cartes": {"bordure": {"ecarter": ["borderless"]}, "cadre": {"jamais": ["future"]}}}
         primary, fallback = self.index(esth, oracle)
         self.assertEqual((primary.get("ours"), fallback["ours"]), (None, {"sld": "2"}))
-        self.assertIn("ours", hs.NEVER_SKIPPED)
+        self.assertIn("ours", self.vue.never_skipped)
 
     def test_favori_global_accepte_tout_sauf_si_la_famille_refuse(self):
         oracle = {
@@ -153,9 +151,13 @@ class ChoixDesSets(unittest.TestCase):
         self.index({}, oracle)
         allowed = {"A": {"m20": "1", "m21": "1"}, "B": {"m20": "2", "m21": "2"}}
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(hs.choose_coverage(allowed, {}, dire=lambda *_: None)["chosen_order"], [("m21", 2)])
+            self.assertEqual(
+                hs.choose_coverage(allowed, {}, self.rg, self.vue, dire=lambda *_: None)["chosen_order"], [("m21", 2)]
+            )
             self.index({"cartes": {"bordure": {"favoriser": ["borderless"]}}}, oracle)
-            self.assertEqual(hs.choose_coverage(allowed, {}, dire=lambda *_: None)["chosen_order"], [("m20", 2)])
+            self.assertEqual(
+                hs.choose_coverage(allowed, {}, self.rg, self.vue, dire=lambda *_: None)["chosen_order"], [("m20", 2)]
+            )
 
     def test_favori_conditionnel_de_famille(self):
         style = impression("cmm", "9", border_color="borderless", frame_effects=["inverted"])
@@ -181,7 +183,7 @@ class ChoixDesSets(unittest.TestCase):
         self.assertEqual(primary["vase"]["cmm"], "1")
         allowed = {"Caillou": primary["caillou"], "Vase": primary["vase"]}
         with contextlib.redirect_stdout(io.StringIO()):
-            prio = hs.choose_coverage(allowed, {}, dire=lambda *_: None)["priority_coverage"]
+            prio = hs.choose_coverage(allowed, {}, self.rg, self.vue, dire=lambda *_: None)["priority_coverage"]
         self.assertEqual(prio, {"Caillou": "cmm", "Vase": "cmm"})  # Vase : set déjà utilisé (reuse_sets)
 
 
