@@ -330,7 +330,8 @@ def optimize(
     fixed_n=None,
     cmd_src=None,
 ):
-    """
+    """Cherche les N terrains (quantités par terrain) au meilleur score, par recuit simulé puis montée de colline.
+
     opts       : liste de {"name", "colors": frozenset, "status", "max_qty"
                  (None = illimité), "allowed_in": bool, "basic": bool,
                  "bonus": float (énergie ajoutée par copie : synergies)}
@@ -626,7 +627,8 @@ class _Partie:
 
 
 def simulate(lib, groups, commander, demand_colors, sims=5000, seed=1, tmax=8):
-    """
+    """Simule `sims` parties en solitaire (Monte-Carlo) : sorts lancés à temps, commandant, terrains et mana au tour 4.
+
     lib       : liste de cartes de la bibliothèque (99) :
                 ("L", frozenset couleurs, statut, quantité de mana[, sorte, basiques seuls[, types, types cherchés]])
                 terrain ; sorte "basic" / "fetch" / "other" (absente : terrain ordinaire) ; types : types de base

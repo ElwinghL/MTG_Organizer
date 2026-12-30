@@ -1,5 +1,4 @@
-"""
-Homogénéise les extensions (sets) d'une decklist Magic en utilisant le
+"""Homogénéise les extensions (sets) d'une decklist Magic en utilisant le
 "Bulk Data" de Scryfall : un unique fichier JSONL compressé en gzip
 contenant TOUTES les impressions de TOUTES les cartes. Un seul
 téléchargement, puis tout le calcul (recherche des impressions, set-cover)
@@ -102,6 +101,7 @@ RENAME_MAP = {
 
 
 def is_foil_only(card):
+    """Vrai si l'impression n'existe qu'en foil (finishes Scryfall sans « nonfoil »)."""
     finishes = card.get("finishes", []) or []
     return bool(finishes) and "nonfoil" not in finishes
 

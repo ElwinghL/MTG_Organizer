@@ -39,6 +39,7 @@ BAD_FILE = re.compile(r'[\\/:*?"<>|#^\[\]]')
 
 
 def safe(name):
+    """Nom de carte utilisable comme nom de fichier de note (caractères interdits par Obsidian remplacés par -)."""
     return BAD_FILE.sub("-", name).strip()
 
 
@@ -194,6 +195,7 @@ def type_rank(c):
 
 
 def main_type(c):
+    """Type principal de la face avant (Land, Creature...), « Autre » si aucun ne figure dans la liste."""
     t = c["type"].split("—")[0]
     for k in ["Land", "Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment"]:
         if k in t:
@@ -218,6 +220,7 @@ REPORT_RE = re.compile(
 
 
 def is_report(path):
+    """Vrai pour un rapport (manabase, homogénéisation, sets choisis) ou un fichier du dossier rapports/, à ne pas lire comme un deck."""
     p = Path(path)
     return bool(REPORT_RE.search(p.name)) or p.parent.name == "rapports"
 

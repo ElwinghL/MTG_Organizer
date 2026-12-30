@@ -17,6 +17,7 @@ CREATURE_TYPES = set()  # types de créature de l'index (load_creature_types), s
 
 
 def strip_reminder(text):
+    """Texte sans les rappels de règles (entre parenthèses)."""
     return re.sub(r"\([^)]*\)", "", text)
 
 
@@ -39,6 +40,7 @@ def load_creature_types(cards, land_subtypes=()):
 
 
 def creature_words(c):
+    """Types de créature cités dans le texte de la carte (pluriels compris), hors rappels, nom de la carte et « non-X »."""
     if not CREATURE_TYPES:
         return set()
     text = strip_reminder(c["text"])
