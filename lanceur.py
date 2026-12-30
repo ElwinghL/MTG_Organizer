@@ -18,13 +18,16 @@ d'installation. Les noms de commandants viennent du cache Scryfall :
 lance d'abord l'outil « Données Scryfall » (lanceur.py scryfall) si besoin.
 """
 
+import functools
 import os
 import re
 import shlex
 import subprocess
 import sys
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 ROOT = Path(__file__).resolve().parent
 # Les scripts sont dans <racine>/src (sinon, à côté du lanceur).
@@ -39,6 +42,37 @@ from controleurs.entrees import ENTREES, PARSEURS
 from vues import atelier as va
 from vues import messages as vm
 from vues.atelier import espace
+
+if TYPE_CHECKING:
+    from prompt_toolkit.application import Application
+    from prompt_toolkit.completion import CompleteEvent, Completion
+    from prompt_toolkit.document import Document
+    from prompt_toolkit.input import Input
+    from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
+    from prompt_toolkit.layout import FloatContainer, Window
+    from prompt_toolkit.mouse_events import MouseEvent
+    from prompt_toolkit.output import Output
+    from prompt_toolkit.widgets import TextArea
+
+# alias : évalués seulement par mypy, prompt_toolkit manque hors venv du lanceur
+type Appli = Application[Any]
+type Clavier = KeyBindings
+type Evenement = KeyPressEvent
+type Fenetre = Window
+type Flottants = FloatContainer
+type Champ = TextArea
+type Doc = Document
+type EvenementCompletion = CompleteEvent
+type Propositions = Iterator[Completion]
+type EvenementSouris = MouseEvent
+type Entree = Input
+type Sortie = Output
+type Carte = dict[str, Any]
+type Find = Callable[[str], Carte | None]
+# (style, texte) : texte mis en forme de prompt_toolkit
+type Fragments = list[tuple[str, str]]
+# (option, argument, description, répétable), lue dans le parseur d'une entrée
+type Option = tuple[str, str, str, bool]
 
 # ---------------------------------------------------------------------------
 # Entrées du menu ; leurs options et leurs aides sont lues dans le parseur argparse de chaque entrée
@@ -110,7 +144,7 @@ SCRIPTS = [
 # ---------------------------------------------------------------------------
 
 
-def split_args(text):
+def split_args(text: str) -> list[str]:
     try:
         parts = shlex.split(text, posix=(os.name != "nt"))
     except ValueError:
@@ -118,10 +152,10 @@ def split_args(text):
     return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "\"'" else p for p in parts]
 
 
-_OPTIONS = {}
+_OPTIONS: dict[str, list[Option]] = {}
 
 
-def options(script):
+def options(script: dict[str, str]) -> list[Option]:
     """Options affichées et complétées pour une entrée, lues dans son parseur (controleurs/entrees.py PARSEURS) :
     une seule source pour l'aide de l'atelier et celle de --help ; script : {"entree": nom}. La chaîne passe ses
     options à la manabase : elle montre celles de la manabase (avec leur aide), puis les siennes."""
@@ -134,12 +168,12 @@ def options(script):
     return _OPTIONS[e]
 
 
-def build_command(script, args_text):
+def build_command(script: dict[str, str], args_text: str) -> list[str]:
     """[entrée, options...] d'un outil : lancée par controleurs/entrees.py dans ce processus."""
     return [script["entree"], *split_args(args_text)]
 
 
-def preview(cmd):
+def preview(cmd: Sequence[str]) -> str:
     parts = cmd
     return "lanceur.py " + " ".join(shlex.quote(p) if re.search(r"[\s\"']", p) else p for p in parts)
 
@@ -151,11 +185,11 @@ def preview(cmd):
 VENV = ROOT / ".venv"
 
 
-def venv_python():
+def venv_python() -> Path:
     return VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def _reexec(python):
+def _reexec(python: Path) -> None:
     """Relance le lanceur avec l'interpréteur du venv."""
     args = [str(python), str(Path(__file__).resolve())] + sys.argv[1:]
     if os.name == "nt":
@@ -163,7 +197,7 @@ def _reexec(python):
     os.execv(str(python), args)
 
 
-def in_venv():
+def in_venv() -> bool:
     try:
         return Path(sys.prefix).resolve() == VENV.resolve()
     except OSError:
@@ -173,7 +207,7 @@ def in_venv():
 REQUIREMENTS = ROOT / "requirements.txt"
 
 
-def paquets_manquants(fichier=REQUIREMENTS):
+def paquets_manquants(fichier: Path = REQUIREMENTS) -> list[str]:
     """Paquets de requirements.txt absents de l'interpréteur courant (nom de distribution, pas de module)."""
     out = []
     for ligne in Path(fichier).read_text(encoding="utf-8").splitlines():
@@ -187,7 +221,7 @@ def paquets_manquants(fichier=REQUIREMENTS):
     return out
 
 
-def verifier_installation():
+def verifier_installation() -> bool:
     """Le projet ne tourne que dans son venv (.venv, créé par installer.sh / installer.ps1) : hors du venv, s'y
     relance ; venv absent, ou paquet de requirements.txt manquant : renvoie vers le script d'installation.
     Renvoie True si tout est là."""
@@ -225,7 +259,7 @@ SETS_COMMANDES = [
 SETS_LISTES = {"favori": "favoris", "interdit": "interdits", "banni": "bannis"}
 
 
-def completions_sets(before, set_codes):
+def completions_sets(before: str, set_codes: Iterable[str]) -> tuple[str, list[tuple[str, str]]]:
     """(mot en cours, [(texte, aide)]) de l'outil sets : commande, puis ajouter / retirer, puis codes de set
     (ceux de la liste pour retirer, lus dans config/sets_config.json)."""
     toks = before.split()
@@ -252,7 +286,13 @@ def completions_sets(before, set_codes):
     return word, [(c, meta) for c, meta in cands if c.lower().startswith(word.lower())]
 
 
-def completions_outil(script, before, names, value_lists, set_codes):
+def completions_outil(
+    script: dict[str, str],
+    before: str,
+    names: dict[str, Carte],
+    value_lists: dict[str, list[str]],
+    set_codes: Iterable[str],
+) -> list[dict[str, Any]]:
     """Complétions du champ d'options d'un outil, en arguments de Completion : outil sets, commandant après
     --commander, valeurs de l'option en cours, sinon options de l'outil pas encore données (répétables comprises)."""
     if script["entree"] == "sets":
@@ -269,7 +309,8 @@ def completions_outil(script, before, names, value_lists, set_codes):
     if vals:
         raw, hits = vals
         return [{"text": text, "start_position": -len(raw), "display": v} for text, v in hits]
-    word = re.search(r"(\S*)$", before).group(1)
+    # \S*$ trouve toujours (vide au besoin) : le "" ne sert qu'à mypy
+    word = m.group(1) if (m := re.search(r"(\S*)$", before)) else ""
     if word and not word.startswith("-"):
         return []
     used = [t for t in split_args(before) if t.startswith("--")]
@@ -280,7 +321,7 @@ def completions_outil(script, before, names, value_lists, set_codes):
     ]
 
 
-def aide_outil(s, args_text):
+def aide_outil(s: dict[str, str], args_text: str) -> Fragments:
     """Colonne de droite du menu Outils : description de l'outil, ses options (✔ celles données), la commande."""
     used = {t for t in split_args(args_text) if t.startswith("--")}
     frags = [
@@ -306,16 +347,16 @@ class _Defilement:
     def __init__(self) -> None:
         self.y, self.n = 0, 1
 
-    def compter(self, frags):
+    def compter(self, frags: Fragments) -> Fragments:
         self.n = max(1, sum(t.count("\n") for _, t in frags))
         self.y = min(max(self.y, 0), self.n - 1)
         return frags
 
-    def bouger(self, delta):
+    def bouger(self, delta: int) -> None:
         self.y = min(max(self.y + delta, 0), self.n - 1)
 
 
-def liste_outils(i):
+def liste_outils(i: int) -> Fragments:
     """Liste des outils du menu Outils, l'outil i choisi."""
     return [
         ("class:sel", f" ▶ {s['label']:<28}{s['entree']:<16}\n")
@@ -325,7 +366,7 @@ def liste_outils(i):
     ]
 
 
-def _mise_en_page(script_list, args_box, help_win):
+def _mise_en_page(script_list: Fenetre, args_box: Champ, help_win: Fenetre) -> Flottants:
     """Menu Outils : outil et options à gauche, aide à droite, touches en bas, menu de complétion au curseur."""
     from prompt_toolkit.formatted_text import FormattedText
     from prompt_toolkit.layout import Dimension, Float, FloatContainer, HSplit, VSplit, Window
@@ -333,7 +374,7 @@ def _mise_en_page(script_list, args_box, help_win):
     from prompt_toolkit.layout.menus import CompletionsMenu
     from prompt_toolkit.widgets import Frame
 
-    def label(text):
+    def label(text: str) -> Fenetre:
         return Window(FormattedTextControl(FormattedText([("class:label", text)])), height=1)
 
     left = HSplit(
@@ -390,37 +431,39 @@ class _Menu:
     """État du menu Outils : outil choisi (i), champ d'options, commande rendue (result) ; state garde l'outil et
     les options saisies pour le retour au menu."""
 
-    def __init__(self, state) -> None:
-        self.state, self.result, self.args_box = state, None, None
+    def __init__(self, state: dict[str, Any]) -> None:
+        self.state = state
+        self.result: list[str] | None = None
+        self.args_box: Champ  # créé par run_menu, qui a besoin du menu pour sa complétion
         self.i = min(max(int(state.get("script", 0)), 0), len(SCRIPTS) - 1)
 
-    def cur(self):
+    def cur(self) -> dict[str, str]:
         return SCRIPTS[self.i]
 
-    def keep(self):
+    def keep(self) -> None:
         self.state.update({"script": self.i, "args": self.args_box.text})
 
-    def launch(self, event):
+    def launch(self, event: Evenement) -> None:
         self.keep()
         self.result = build_command(self.cur(), self.args_box.text)
         event.app.exit()
 
-    def quitter(self, event):
+    def quitter(self, event: Evenement) -> None:
         self.keep()
         event.app.exit()
 
-    def changer(self, pas):
+    def changer(self, pas: int) -> None:
         self.i = (self.i + pas) % len(SCRIPTS)
         self.args_box.text = ""
 
 
-def _focus_suivant(app, ordre, pas):
+def _focus_suivant(app: Appli, ordre: Sequence[Fenetre], pas: int) -> None:
     """Entrée, Tab, Maj+Tab : zone suivante ou précédente (liste des outils, champ d'options)."""
     i = ordre.index(app.layout.current_window) if app.layout.current_window in ordre else 0
     app.layout.focus(ordre[(i + pas) % len(ordre)])
 
 
-def _touches_menu(m, script_list, defil):
+def _touches_menu(m: _Menu, script_list: Fenetre, defil: _Defilement) -> Clavier:
     """Touches du menu Outils : ↑ ↓ outil, Entrée zone suivante puis lancer, F5 lancer, PgUp/PgDn aide,
     Tab complétion dans le champ, Échap accueil."""
     from prompt_toolkit.filters import has_focus
@@ -439,7 +482,7 @@ def _touches_menu(m, script_list, defil):
         kb.add(t, filter=dans_liste)(lambda e: _focus_suivant(e.app, ordre, 1))
 
     @kb.add("enter", filter=dans_champ)
-    def _(event):
+    def _(event: Evenement) -> None:
         if not va.completion_validee(m.args_box.buffer):
             m.launch(event)
 
@@ -452,7 +495,15 @@ def _touches_menu(m, script_list, defil):
     return kb
 
 
-def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, keywords=()):
+def run_menu(
+    state: dict[str, Any],
+    names: dict[str, Carte],
+    ctypes: Iterable[str],
+    sets: Iterable[str] | None = None,
+    pt_input: Entree | None = None,
+    pt_output: Sortie | None = None,
+    keywords: Iterable[str] = (),
+) -> list[str] | None:
     """Menu Outils de l'atelier : un outil (↑ ↓), ses options, son aide. Renvoie la commande à lancer (liste) ou
     None (Échap : retour à l'accueil). Garde dans `state` l'outil et les options saisies, pour le retour."""
     from prompt_toolkit import Application
@@ -470,7 +521,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
     value_lists = at.valeurs_des_options(ctypes, keywords)
 
     class ArgsCompleter(Completer):
-        def get_completions(self, document, _complete_event):
+        def get_completions(self, document: Doc, _complete_event: EvenementCompletion) -> Propositions:
             for c in completions_outil(m.cur(), document.text_before_cursor, names, value_lists, set_codes):
                 yield Completion(**c)
 
@@ -495,7 +546,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
     molette = {MouseEventType.SCROLL_DOWN: 3, MouseEventType.SCROLL_UP: -3}
 
     class HelpControl(FormattedTextControl):
-        def mouse_handler(self, mouse_event):
+        def mouse_handler(self, mouse_event: EvenementSouris) -> object:
             if mouse_event.event_type not in molette:
                 return NotImplemented
             defil.bouger(molette[mouse_event.event_type])
@@ -521,7 +572,7 @@ def run_menu(state, names, ctypes, sets=None, pt_input=None, pt_output=None, key
     return m.result
 
 
-def run_entry(cmd):
+def run_entry(cmd: list[str]) -> int:
     """Lance une entrée dans ce processus ; un arrêt (sys.exit avec message, Ctrl+C) ou une erreur inattendue
     (diagnostic et trace affichés) revient à l'appelant avec un code au lieu de quitter le lanceur."""
     try:
@@ -541,7 +592,7 @@ def run_entry(cmd):
     return code or 0
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     if not verifier_installation():  # menu ou entrée seule : toujours dans le venv du projet
         sys.exit(1)
@@ -555,7 +606,7 @@ def main(argv=None):
     atelier()
 
 
-def lancer(cmd):
+def lancer(cmd: list[str]) -> bool:
     """Lance une entrée depuis l'atelier, l'historise (vault, relance) et attend Entrée. Rend False si on quitte."""
     vm.ecrire("\n$ " + preview(cmd) + "\n")
 
@@ -568,7 +619,7 @@ def lancer(cmd):
     return rep not in ("q", "quit", "quitter")
 
 
-def infos_deck(nom, oracle, find, cache):
+def infos_deck(nom: str, oracle: dict[str, Carte], find: Find, cache: dict[str, list[str]]) -> list[str]:
     """Lignes du résumé d'un deck à l'accueil, calculées une fois par passage sur l'accueil (cache)."""
     if nom not in cache:
         f = ca.fiche(nom, oracle, find)
@@ -583,7 +634,7 @@ def infos_deck(nom, oracle, find, cache):
     return cache[nom]
 
 
-def atelier():
+def atelier() -> None:
     """Accueil (decks, nouveau deck, Outils) puis fiche du deck choisi ; chaque action revient à la fiche, Échap
     remonte."""
     ca.migrer_si_absent()
@@ -591,12 +642,13 @@ def atelier():
     names, ctypes, sets, kws = cartes = ca.load_card_data()
     oracle, alias, find = ca.index()
     aides = ca.aides(cartes)
-    outils, choisi = {}, None
+    outils: dict[str, Any] = {}
+    choisi: str | None = None
     while True:
-        cache = {}
+        cache: dict[str, list[str]] = {}
         decks = ca.liste_decks()
         choix = va.accueil(
-            at.AccueilSession(decks, choisi), lambda nom, cache=cache: infos_deck(nom, oracle, find, cache)
+            at.AccueilSession(decks, choisi), functools.partial(infos_deck, oracle=oracle, find=find, cache=cache)
         )
         if choix is None:
             return
@@ -614,15 +666,17 @@ def atelier():
         ajouter = False
         if kind == "nouveau":
             nom = nouveau_deck([d["nom"] for d in decks], aides, oracle, alias, find)
-            if nom is None:
-                continue
             ajouter = True  # un deck neuf commence par ses cartes
+        if nom is None:  # nouveau deck abandonné (Échap) ; un deck choisi a toujours son nom
+            continue
         choisi = nom
         if not fiche_deck(nom, oracle, find, aides, ajouter=ajouter):
             return
 
 
-def nouveau_deck(existants, aides, oracle, alias, find):
+def nouveau_deck(
+    existants: list[str], aides: dict[str, Any], oracle: dict[str, Carte], alias: dict[str, str], find: Find
+) -> str | None:
     """Formulaire du nouveau deck jusqu'à un nom et un commandant acceptés (deck créé, nom rendu) ou Échap (None).
     Mécanique ou cartes essentielles remplies : deck généré (controleurs.atelier.generer), créé seulement si le
     joueur valide la proposition."""
@@ -634,7 +688,7 @@ def nouveau_deck(existants, aides, oracle, alias, find):
         nom_tape, commandant, mecanique, essentielles = saisie
         try:
             nom, f = at.nouveau_deck(nom_tape, commandant, existants, find)
-            lignes = []
+            lignes: list[str] = []
             if mecanique.strip() or essentielles.strip():
                 vm.ecrire("Génération du deck (synergie, puis complément des sorts)...")
                 f, cartes = ca.generer(nom, f, mecanique, essentielles, oracle, alias, find, aides)
@@ -649,7 +703,7 @@ def nouveau_deck(existants, aides, oracle, alias, find):
             return nom
 
 
-def fiche_deck(nom, oracle, find, aides, *, ajouter=False):
+def fiche_deck(nom: str, oracle: dict[str, Carte], find: Find, aides: dict[str, Any], *, ajouter: bool = False) -> bool:
     """Fiche du deck et ses actions (ajout de cartes compris) ; rend False si l'utilisateur quitte l'atelier."""
     session = at.FicheSession(nom, ca.fiche(nom, oracle, find), find, lambda f: ca.enregistrer(nom, f))
     while True:
@@ -664,7 +718,11 @@ def fiche_deck(nom, oracle, find, aides, *, ajouter=False):
             continue
         entree = at.ACTIONS[action][0]
         try:
-            cmd = at.commande(action, session.fiche, ca.chemin(nom, entree), PARSEURS[entree]())
+            parseur = PARSEURS[entree]
+            if parseur is None:  # at.ACTIONS ne mène qu'à des entrées qui ont un parseur
+                msg = f"action {action} : l'entrée {entree} n'a pas de parseur"
+                raise TypeError(msg)
+            cmd = at.commande(action, session.fiche, ca.chemin(nom, entree), parseur())
         except ValueError as e:
             session.message = str(e)
             continue
