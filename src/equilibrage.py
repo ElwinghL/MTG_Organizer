@@ -942,7 +942,7 @@ class EquilibrageSession:
                     "name": n,
                     "cats": [kk for kk in b if kk != "terrains" and n in b[kk]["cartes"]],
                     "rank": c.get("edhrec") if c else None,
-                    "star": bool(c) and draw_by_others(c),
+                    "star": c is not None and draw_by_others(c),
                 },
             )
 
@@ -959,7 +959,10 @@ class EquilibrageSession:
                 deck += [c["cmc"]] * e["qty"]
                 mv[e["name"]] = mv[c["name"]] = c["cmc"]  # lignes de l'écran deck : nom Scryfall
         for p in self.adds + self.cuts:
-            mv[p["name"]] = find_card(self.oracle, self.alias, p["name"])["cmc"]
+            pc = find_card(self.oracle, self.alias, p["name"])
+            if pc is None:
+                raise RuntimeError(f"Carte proposée absente de l'index : {p['name']}")
+            mv[p["name"]] = pc["cmc"]
         return {"deck": deck, "mv": mv}
 
     def screen(self) -> dict[str, Any]:
