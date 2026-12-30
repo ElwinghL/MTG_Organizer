@@ -42,5 +42,8 @@ struct Image { id: str }
 pub fn image(nom: str, edition: str, numero: str) -> str needs { sql.Db } fails { sql.Error } {
     let k = mtg.catalogue.cle(nom)
     let r = sql"SELECT i.scryfall_id AS id FROM noms n JOIN impressions i ON i.carte = n.carte WHERE n.cle = $k ORDER BY (i.edition = $edition AND i.numero = $numero) DESC, i.numerique, i.date DESC, i.edition, i.numero LIMIT 1".query_as<Image>()?
-    if r.is_empty() { "" } else { r[0].id.clone() }
+    if !r.is_empty() { return r[0].id.clone() }
+    // carte maison : son image est dans la base, sous le nom de la carte
+    for x in sql"SELECT 'maison/' || i.cle AS id FROM noms n JOIN images_maison i ON i.cle = n.cle WHERE n.cle = $k AND n.carte < 0".query_as<Image>()? { return x.id.clone() }
+    ""
 }

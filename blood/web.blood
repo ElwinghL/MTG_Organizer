@@ -64,8 +64,9 @@ priv fn decks(o: Ouverture) -> Decks needs { sql.Db } fails { sql.Error } {
     for n in noms(sql"SELECT nom FROM decks ORDER BY nom")? {
         let commandants = mtg.reglages.lire(n)?.commandant
         let lignes = mtg.liste.lire(n)?
-        let total = if lignes.is_empty() { 0 } else { compter(commandants, lignes)? }
-        out.push(Resume { nom: n.clone(), commandants, total, liste: !lignes.is_empty() })
+        let liste = !mtg.liste.absente(n)?
+        let total = if liste { compter(commandants, lignes)? } else { 0 }
+        out.push(Resume { nom: n.clone(), commandants, total, liste })
     }
     Decks { decks: out, images: sql"SELECT count(*) FROM impressions WHERE scryfall_id != ''".scalar<i64>()? > 0, jeton: o.jeton.clone(), sortie: o.sortie.clone() }
 }
@@ -81,7 +82,7 @@ priv fn compter(commandants: Vec<str>, lignes: Vec<mtg.deck.Ligne>) -> u64 needs
 priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql.Error } {
     mtg.saisie.deck_connu(deck)?
     let lignes = mtg.liste.lire(deck)?
-    let presente = !lignes.is_empty()
+    let presente = !mtg.liste.absente(deck)?
     let r = mtg.reglages.lire(deck)?
     let propos = mtg.propos.lire(deck)?
     let voulues = r.commandant.clone()
@@ -268,6 +269,7 @@ priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.sais
         .Presenter { deck, texte } => .Presenter { deck: deck.clone(), texte: texte.clone() },
         .AjouterCarte { texte } => .AjouterCarte {
             carte: mtg.maison.lire(texte) catch { mtg.maison.Refus { raison } => fail mtg.saisie.Refus { raison: "Carte refusée, $raison." } },
+            image: .None,
         },
         .RetirerCarte { nom } => .RetirerCarte { nom: nom.clone() },
         .Edition { niveau, code, retirer } => .Edition { niveau: niveau.clone(), code: code.clone(), retirer },
@@ -360,8 +362,8 @@ priv fn carte(c: mtg.catalogue.Catalogue, x: mtg.deck.Ligne, rayon: str, propos:
     out
 }
 
-/// Seules les images viennent d'ailleurs, et Scryfall ne sait pas quelle page les demande.
-priv const REGLES: str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src https://cards.scryfall.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+/// Seules les images de Scryfall viennent d'ailleurs, et Scryfall ne sait pas quelle page les demande.
+priv const REGLES: str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' https://cards.scryfall.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 /// Seule route qui modifie quelque chose.
 priv const ECRITURE: u32 = 4
@@ -391,6 +393,7 @@ pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock
         b.add_endpoint(http.get_route("/api/cartes"), 9)?
         b.add_endpoint(http.get_route("/api/tirages"), 10)?
         b.add_endpoint(http.get_route("/api/journal"), 12)?
+        b.add_endpoint(http.get_route("/api/image"), 13)?
         b.add_endpoint(http.post_route("/api/chaine"), CHAINE)?
         b.add_endpoint(http.get_route("/"), 6)?
         b.add_endpoint(http.get_route("/{fichier}"), 7)?
@@ -445,6 +448,10 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
                 let nom = parametre(req, "deck")?
                 mtg.saisie.deck_connu(nom)?
                 http.Response.json(200, Journal { decisions: mtg.journal.du_deck(nom)? })
+            },
+            13u32 => match mtg.maison.image(parametre(req, "carte")?)? {
+                .Some(png) => http.Response.bytes(200, png.clone()).with_content_type("image/png").with_header("X-Content-Type-Options", "nosniff"),
+                .None => http.Response.error_json(404, "image", "Pas d'image pour cette carte."),
             },
             10u32 => http.Response.json(200, tirages(parametre(req, "carte")?)?),
             6u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),

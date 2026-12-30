@@ -84,3 +84,33 @@ pub fn lire(texte: str) -> mtg.carte.Carte fails { Refus } {
     }
     c
 }
+
+/// Image d'une carte maison, rangée à côté de son fichier : « Dusa, la plus belle.txt » a « Dusa_la_plus_belle.png ».
+/// Sans ce fichier, la carte n'a pas d'image.
+pub fn image_de(fichier: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { Refus, std.sys.IoError } {
+    let court = std.path.file_name(fichier) ?? ""
+    let nom = court.replace(".txt", "").replace(",", "").replace(" ", "_")
+    let chemin = "${fichier[0..fichier.len() - court.len()]}$nom.png"
+    if !std.sys.Fs.exists(chemin)? { return .None }
+    let png = std.sys.Fs.read(chemin)?
+    // la page la reçoit comme une image PNG, quoi que contienne le fichier
+    let debut: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10]
+    let bonne = png.len() > debut.len()
+    for i in 0..debut.len() { if bonne && png[i] != debut[i] { bonne = false } }
+    if !bonne { fail Refus { raison: "$nom.png n'est pas une image PNG" } }
+    .Some(png)
+}
+
+/// Les images ne sont pas dans les sauvegardes, écrites avant chaque changement : elles pèsent plusieurs Mo. Retirer une
+/// carte laisse donc la sienne, sans quoi restaurer ne la rendrait pas.
+pub fn ranger_image(nom: str, png: Vec<u8>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT OR REPLACE INTO images_maison VALUES(${mtg.catalogue.cle(nom)}, $png)".exec()?
+}
+
+@derive(sql.Row)
+struct Image { png: Vec<u8> }
+
+pub fn image(cle: str) -> Option<Vec<u8>> needs { sql.Db } fails { sql.Error } {
+    for x in sql"SELECT png FROM images_maison WHERE cle = $cle".query_as<Image>()? { return .Some(x.png.clone()) }
+    .None
+}

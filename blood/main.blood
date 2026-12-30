@@ -99,13 +99,13 @@ enum Commande {
         /// Dossier du vault, créé s'il manque
         @cli.Command(positional: true) sortie: str,
     },
-    /// Écrit les données de l'utilisateur (réglages, choix, cartes maison, commentaires) dans un nouveau fichier daté
+    /// Écrit les données de l'utilisateur (réglages, choix, cartes maison sans leurs images, commentaires) dans un nouveau fichier daté
     Sauvegarder {
         @cli.Command(positional: true) base: str,
         /// Dossier de la sauvegarde, créé s'il manque
         @cli.Command(positional: true) dossier: str,
     },
-    /// Reprend une sauvegarde ; crée la base si elle manque
+    /// Reprend une sauvegarde ; crée la base si elle manque. Images des cartes maison absentes de la sauvegarde : dans une base neuve, lancer d'abord « mtg importer »
     Restaurer {
         @cli.Command(positional: true) base: str,
         @cli.Command(positional: true) fichier: str,
@@ -296,15 +296,52 @@ fn adresses_de(projet: str) -> Vec<mtg.adresse.Adresse> needs { std.sys.Fs } fai
     out
 }
 
+priv fn texte_json(v: std.json.Value) -> str { if v is .Str { value } { value.clone() } else { "" } }
+
+/// Impressions des commandants de l'ancien projet, puis celles qui ne sont pas reprises, à nommer à l'utilisateur.
+/// Un deck a `[carte, édition, numéro, image]`, ou une liste de deux pour des partenaires.
+fn chefs_de(projet: str, decks: Map<str, mtg.reglages.Reglages>) -> (Vec<mtg.saisie.Chef>, str) needs { std.sys.Fs } fails { mtg.saisie.Refus, std.sys.IoError, std.json.Bad, std.Malformed } {
+    let out: Vec<mtg.saisie.Chef> = []
+    let oublies = ""
+    let chemin = std.path.join(projet, "config/commandants.json")
+    // créé au premier choix : son absence est normale
+    if !std.sys.Fs.exists(chemin)? { return (out, oublies) }
+    let lus = std.json.decode<Map<str, std.json.Value>>(std.sys.Fs.read_text(chemin)?)?
+    for deck in lus.keys_view() {
+        let entrees: Vec<std.json.Value> = []
+        let .Some(v) = lus.get_view(deck) else { continue }
+        let .List { items } = v else { fail refus("config/commandants.json, $deck : liste attendue.") }
+        if items.len() > 0 && items[0] is .List { .. } { for i in 0..items.len() { entrees.push(items[i].clone()) } } else { entrees.push(v.to_owned()) }
+        for e in entrees {
+            let .List { items: x } = e else { fail refus("config/commandants.json, $deck : liste attendue.") }
+            if x.len() < 3 { fail refus("config/commandants.json, $deck : carte, édition et numéro attendus.") }
+            let (nom, edition, numero) = (texte_json(x[0]), std.text.lower(texte_json(x[1])), texte_json(x[2]))
+            // carte maison : son image est reprise avec elle
+            if edition.is_empty() { continue }
+            let trouve = false
+            if decks.get_view(deck) is .Some(r) { for n in r.commandant { if mtg.catalogue.cle(n) == mtg.catalogue.cle(nom) { trouve = true; nom = n.clone() } } }
+            if trouve { out.push(mtg.saisie.Chef { deck: deck.clone(), ligne: mtg.deck.Ligne { qte: 1, nom, edition, numero } }) }
+                else { oublies.push("$deck : impression de $nom non reprise, ce n'est pas son commandant\n") }
+        }
+    }
+    (out, oublies)
+}
+
 fn importer(base: str, projet: str, remplacer: bool) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db }
     fails { mtg.saisie.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, sql.Error } {
     let cartes: Vec<mtg.carte.Carte> = []
+    let images: Vec<mtg.saisie.ImageMaison> = []
     let refus: u64 = 0
     let dossier = std.path.join(projet, "custom")
     for f in std.sys.Fs.list(dossier)? {
         if !f.name.ends_with(".txt") || f.name.starts_with("_") { continue }
-        try { cartes.push(mtg.maison.lire(std.sys.Fs.read_text(std.path.join(dossier, f.name))?)?) } catch {
+        try {
+            let chemin = std.path.join(dossier, f.name)
+            let c = mtg.maison.lire(std.sys.Fs.read_text(chemin)?)?
+            if mtg.maison.image_de(chemin)? is .Some(png) { images.push(mtg.saisie.ImageMaison { carte: c.nom.clone(), png: png.clone() }) }
+            cartes.push(c)
+        } catch {
             mtg.maison.Refus { raison } => {
                 std.sys.Stdio.eprintln("${f.name} : $raison")
                 refus += 1
@@ -338,8 +375,9 @@ fn importer(base: str, projet: str, remplacer: bool) -> u8
         }
     }
     let adresses = adresses_de(projet)?
+    let (chefs, oublies) = chefs_de(projet, decks)?
     let (gouts, jetons) = mtg.gout.lire(std.sys.Fs.read_text(std.path.join(projet, "config/sets_config.json"))?)?
-    let bilan = "${cartes.len()} cartes maison, réglages de ${decks.len()} decks\n$ignorees"
+    let bilan = "${cartes.len()} cartes maison, réglages de ${decks.len()} decks\n$ignorees$oublies"
     let journal: Vec<mtg.journal.Decision> = []
     let choisis = std.path.join(projet, "config/journal_choix.jsonl")
     if std.sys.Fs.exists(choisis)? {
@@ -347,7 +385,7 @@ fn importer(base: str, projet: str, remplacer: bool) -> u8
         bilan.push("Journal des choix : $seances séances, ${ds.len()} choix lus\n")
         journal = ds
     }
-    let donnees = mtg.saisie.Importation { gouts, jetons, choix, commentaires, presentations, cartes, decks: decks.clone(), adresses, journal }
+    let donnees = mtg.saisie.Importation { gouts, jetons, choix, commentaires, presentations, cartes, decks: decks.clone(), adresses, journal, chefs, images }
     mtg.saisie.modifier(base, .Importer { donnees, remplacer })?
     bilan.push(mtg.saisie.commandants_refuses(decks)?)
     std.sys.Stdio.write_out(bilan)?
@@ -439,7 +477,10 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
             if (retirer is .Some(_)) == (fichier is .Some(_)) { fail refus("Donner un fichier, ou --retirer et un nom.") }
             if retirer is .Some(nom) { return .RetirerCarte { nom: nom.clone() } }
             let texte = std.sys.Fs.read_text(fichier ?? "")?
-            .AjouterCarte { carte: mtg.maison.lire(texte) catch { mtg.maison.Refus { raison } => fail refus("Carte refusée, $raison.") } }
+            try { .AjouterCarte { carte: mtg.maison.lire(texte)?, image: mtg.maison.image_de(fichier ?? "")? } } catch {
+                mtg.maison.Refus { raison } => fail refus("Carte refusée, $raison."),
+                _ => ?
+            }
         },
         .Lier { sorte, url, deck, identite, retirer, .. } => {
             if retirer == (url is .Some(_)) { fail refus("Donner une adresse, ou --retirer.") }
@@ -510,7 +551,7 @@ fn importer_liste(base: str, source: str, remplacer: bool) -> u8
     let bilan = ""
     for f in chemins {
         let nom = (std.path.file_name(f) ?? "").strip_suffix(".txt") ?? ""
-        if !remplacer && !mtg.liste.lire(nom)?.is_empty() { refusees.push("$nom : ${mtg.saisie.DEJA}"); continue }
+        if !remplacer && !mtg.liste.absente(nom)? { refusees.push("$nom : ${mtg.saisie.DEJA}"); continue }
         let e = try { mtg.liste.comprendre(nom, std.sys.Fs.read_text(f)?)? } catch {
             mtg.saisie.Refus { raison } => { refusees.push("$nom : $raison"); continue },
             std.Malformed { .. } => { refusees.push("$nom : liste mal écrite, à enregistrer en UTF-8."); continue },

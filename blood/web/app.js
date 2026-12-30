@@ -79,6 +79,7 @@ function etiquette(texte, retirer, balise = "li") {
 }
 
 function adresseImage(id) {
+  if (id.startsWith("maison/")) return `/api/image?carte=${encodeURIComponent(id.slice(7))}`;
   return `https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg`;
 }
 

@@ -100,6 +100,7 @@ CREATE TABLE journal(seance TEXT NOT NULL, rang INTEGER NOT NULL, date TEXT NOT 
         sql.Migration { version: 15, name: "motifs", up: """
 CREATE TABLE motifs(mot TEXT NOT NULL, edition TEXT NOT NULL, numero TEXT NOT NULL, PRIMARY KEY(mot, edition, numero)) WITHOUT ROWID;
 """ },
+        sql.Migration { version: 16, name: "images_maison", up: "CREATE TABLE images_maison(cle TEXT NOT NULL PRIMARY KEY, png BLOB NOT NULL);" },
     ])?
 }
 

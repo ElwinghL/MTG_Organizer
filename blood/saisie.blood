@@ -4,6 +4,10 @@ namespace mtg.saisie
 @derive(Show)
 pub struct Refus { pub raison: str }
 
+pub struct Chef { pub deck: str, pub ligne: mtg.deck.Ligne }
+
+pub struct ImageMaison { pub carte: str, pub png: Vec<u8> }
+
 /// Données reprises de l'ancien projet.
 pub struct Importation {
     pub gouts: mtg.gout.Gouts,
@@ -15,6 +19,8 @@ pub struct Importation {
     pub decks: Map<str, mtg.reglages.Reglages>,
     pub adresses: Vec<mtg.adresse.Adresse>,
     pub journal: Vec<mtg.journal.Decision>,
+    /// Impression choisie pour les commandants, et images des cartes maison
+    pub chefs: Vec<Chef>, pub images: Vec<ImageMaison>,
 }
 
 pub enum Action {
@@ -40,7 +46,8 @@ pub enum Action {
     Appliquer { deck: str, empreinte: str, retenues: Retenues, ecartees: Retenues },
     /// Texte vide : retire la présentation
     Presenter { deck: str, texte: str },
-    AjouterCarte { carte: mtg.carte.Carte },
+    /// `image` : un fichier PNG ; sans elle, l'image déjà là reste
+    AjouterCarte { carte: mtg.carte.Carte, image: Option<Vec<u8>> },
     RetirerCarte { nom: str },
     Edition { niveau: str, code: str, retirer: bool },
     Imposer { carte: str, edition: str, numero: str },
@@ -114,6 +121,8 @@ priv fn appliquer(a: Action) needs { std.sys.Clock, sql.Db } fails { Refus, mtg.
             // les listes tiennent aux decks, que la ligne suivante remplace tous
             let _ = sql"DELETE FROM lignes".exec()?
             mtg.reglages.remplacer(d.decks)?
+            for x in d.chefs { let ls = mtg.liste.lire(x.deck)?; ls.push(x.ligne.clone()); mtg.liste.ecrire(x.deck, ls)? }
+            for x in d.images { mtg.maison.ranger_image(x.carte, x.png)? }
             for x in d.adresses { bonne(x)? }
             mtg.adresse.remplacer(d.adresses)?
             // complété, jamais remplacé : les choix faits dans cette version restent
@@ -147,9 +156,9 @@ priv fn appliquer(a: Action) needs { std.sys.Clock, sql.Db } fails { Refus, mtg.
         },
         .ImporterListes { listes, remplacer } => for x in listes {
             nommable(x.deck)?
-            if !remplacer && !mtg.liste.lire(x.deck)?.is_empty() { fail Refus { raison: "${x.deck} : $DEJA" } }
+            if !remplacer && !mtg.liste.absente(x.deck)? { fail Refus { raison: "${x.deck} : $DEJA" } }
             let _ = sql"INSERT OR IGNORE INTO decks VALUES(${x.deck})".exec()?
-            mtg.liste.ecrire(x.deck, x.lignes)?
+            mtg.liste.reprendre(x.deck, x.lignes)?
         },
         .Creer { reglages, liste } => {
             regler(liste.deck, true, false, reglages)?
@@ -206,7 +215,10 @@ priv fn appliquer(a: Action) needs { std.sys.Clock, sql.Db } fails { Refus, mtg.
             if !texte.trim().is_empty() { let _ = sql"INSERT INTO presentations VALUES($deck, ${texte.trim()})".exec()? }
                 else if n == 0 { fail Refus { raison: "$deck n'a pas de présentation." } }
         },
-        .AjouterCarte { carte } => mtg.base.ajouter_maison(carte)?,
+        .AjouterCarte { carte, image } => {
+            mtg.base.ajouter_maison(carte)?
+            if image is .Some(png) { mtg.maison.ranger_image(carte.nom, png)? }
+        },
         .RetirerCarte { nom } => {
             if !mtg.base.retirer_maison(nom)? { fail Refus { raison: "Aucune carte maison ne s'appelle $nom." } }
         },

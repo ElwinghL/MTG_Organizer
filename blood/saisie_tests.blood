@@ -19,7 +19,7 @@ fn donnees() -> Importation {
     decks.insert("Neuf", mtg.reglages.Reglages { commandant: [], buts: [], options: [] })
     Importation {
         gouts: mtg.gout.Gouts.new(), jetons: Map.new(), choix, commentaires: Map.new(), presentations: Map.new(),
-        cartes: [], decks, adresses: [], journal: [],
+        cartes: [], decks, adresses: [], journal: [], chefs: [], images: [],
     }
 }
 
@@ -230,10 +230,10 @@ test "une carte maison retirée rend son nom à la vraie carte" {
         let maison = carte("Forest", [])
         maison.texte = "maison"
         let autre = carte("Chat Pelle", [])
-        ok(.AjouterCarte { carte: autre.clone() })?
+        ok(.AjouterCarte { carte: autre.clone(), image: .None })?
         let avant = mtg.sauvegarde.exporter()?
-        ok(.AjouterCarte { carte: maison.clone() })?
-        ok(.AjouterCarte { carte: maison.clone() })?
+        ok(.AjouterCarte { carte: maison.clone(), image: .None })?
+        ok(.AjouterCarte { carte: maison.clone(), image: .None })?
         assert mtg.base.charger(["forest"])?.cartes[0].texte == "maison"
         let avec = mtg.sauvegarde.exporter()?
         ok(.RetirerCarte { nom: "Forest" })?
@@ -245,7 +245,7 @@ test "une carte maison retirée rend son nom à la vraie carte" {
         ok(.Restaurer { texte: avec, remplacer: true })?
         ok(.Restaurer { texte: avant, remplacer: true })?
         assert mtg.base.charger(["forest"])?.cartes[0].texte.is_empty()
-        ok(.AjouterCarte { carte: maison })?
+        ok(.AjouterCarte { carte: maison, image: .None })?
         ok(.ImporterListes { listes: [mtg.liste.comprendre("D", "1 Forest")?], remplacer: false })?
         assert refus(.ImporterListes { listes: [mtg.liste.comprendre("D", "2 Forest")?], remplacer: false })?.contains("déjà une liste")
         ok(.Importer { donnees: donnees(), remplacer: true })?
@@ -486,5 +486,37 @@ test "commandants importés : ceux que les règles refusent sont nommés, les ab
         assert t.lines().len() == 3 && !t.contains("Bon :") && !t.contains("Vide :")
         assert t.contains("Couple : gardé") && t.contains("ne peuvent pas commander ensemble") && t.contains("Forest ne peut pas être un commandant")
         assert t.contains("absents de la base : Perdue\n")
+    }
+}
+
+fn arrivee(lignes: Vec<mtg.deck.Ligne>, remplacer: bool) -> Action {
+    .ImporterListes { listes: [mtg.liste.Entree { deck: "Neuf", lignes: lignes.clone(), ignorees: [] }], remplacer }
+}
+
+test "impression du commandant reprise : pas une liste, et gardée quand la liste arrive sans lui" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        let d = donnees()
+        d.decks.insert("Neuf", mtg.reglages.Reglages { commandant: ["Reine"], buts: [], options: [] })
+        d.cartes = [chef("Reine", "")]
+        let ligne = mtg.deck.Ligne { qte: 1, nom: "Reine", edition: "mbc", numero: "33" }
+        d.chefs = [Chef { deck: "Neuf", ligne }]
+        d.images = [ImageMaison { carte: "Reine", png: [1u8, 2] }]
+        ok(.Importer { donnees: d, remplacer: true })?
+        assert mtg.liste.absente("Neuf")? && mtg.liste.texte("Neuf")? == "1 Reine (MBC) 33\n"
+        assert mtg.tirage.image("Reine", "mbc", "33")? == "maison/reine" && mtg.maison.image("reine")? == .Some([1u8, 2])
+        let foret = mtg.deck.Ligne { qte: 9, nom: "Forest", edition: "", numero: "" }
+        // sans --remplacer : il n'y avait pas de liste
+        ok(arrivee([foret.clone()], false))?
+        assert !mtg.liste.absente("Neuf")? && mtg.liste.texte("Neuf")? == "1 Reine (MBC) 33\n9 Forest\n"
+        assert refus(arrivee([foret.clone()], false))?.contains("déjà une liste")
+        // la nouvelle liste a le commandant : elle décide
+        ok(arrivee([mtg.deck.Ligne { qte: 1, nom: "Reine", edition: "cmm", numero: "1" }, foret], true))?
+        assert mtg.liste.texte("Neuf")? == "1 Reine (CMM) 1\n9 Forest\n"
+        // réécrite sans image, la carte garde la sienne ; retirée puis rendue par une restauration, aussi
+        ok(.AjouterCarte { carte: chef("Reine", "Vol"), image: .None })?
+        assert mtg.tirage.image("Reine", "", "")? == "maison/reine"
+        ok(.RetirerCarte { nom: "Reine" })?
+        assert mtg.tirage.image("Reine", "", "")? == "" && mtg.maison.image("reine")? is .Some(_)
     }
 }

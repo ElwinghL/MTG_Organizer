@@ -28,7 +28,7 @@ pub fn deck(nom: str) -> str needs { sql.Db } fails { mtg.saisie.Refus, sql.Erro
     let lignes = mtg.liste.lire(nom)?
     let n: u64 = 0
     for l in lignes { n += l.qte }
-    if lignes.is_empty() { out.push("\nListe : aucune dans la base\n") } else { out.push("\nListe, $n cartes\n") }
+    if mtg.liste.absente(nom)? { out.push("\nListe : aucune dans la base\n") } else { out.push("\nListe, $n cartes\n") }
     for l in lignes { out.push("  ${l.texte()}\n") }
     section(mut out, "Adresses", sql"SELECT sorte AS titre, url AS valeur FROM adresses WHERE deck = $nom ORDER BY sorte".query_as<Ligne>()?)
     section(mut out, "Commentaires", sql"SELECT carte AS titre, texte AS valeur FROM commentaires WHERE deck = $nom ORDER BY carte, rang".query_as<Ligne>()?)

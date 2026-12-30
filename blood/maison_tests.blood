@@ -20,3 +20,16 @@ test "fichier incomplet ou champ inconnu refusés" {
     let b = try lire("Nom: A\nType: Land\nCouleur: W\n")
     assert b is .Err(_)
 }
+
+test "image à côté du fichier d'une carte maison, PNG seulement" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/c")?
+        let png: Vec<u8> = [137, 80, 78, 71, 13, 10, 26, 10, 0]
+        std.sys.Fs.write("/c/Dusa_la_plus_belle.png", png)?
+        std.sys.Fs.write("/c/Faux.png", [1u8, 2, 3])?
+        assert image_de("/c/Dusa, la plus belle.txt")? == .Some(png)
+        assert image_de("/c/Sans image.txt")? is .None
+        let raison = try { let _ = image_de("/c/Faux.txt")?; "" } catch { Refus { raison } => raison.clone(), _ => ? }
+        assert raison.contains("Faux.png")
+    }
+}

@@ -78,7 +78,7 @@ pub struct Pret { pub l: mtg.deck.Liste, pub r: mtg.reglages.Reglages, pub c: mt
 /// Deck de la base prêt à recevoir des propositions ; une liste vide est permise si `vide`.
 pub fn preparer(nom: str, vide: bool) -> Pret needs { sql.Db } fails { Refus, sql.Error } {
     let l = mtg.deck.Liste { lignes: mtg.liste.lire(nom)?, ignorees: [] }
-    if l.lignes.is_empty() && !vide { fail Refus { raison: "Aucune liste pour ce deck : rien à proposer." } }
+    if !vide && mtg.liste.absente(nom)? { fail Refus { raison: "Aucune liste pour ce deck : rien à proposer." } }
     let r = mtg.reglages.lire(nom)?
     if r.commandant.is_empty() { fail Refus { raison: "Commandant inconnu : l'enregistrer dans les réglages du deck, il fixe les couleurs permises." } }
     if !rangs_presents()? || !impressions_presentes()? { fail Refus { raison: "Base incomplète : lancer « mtg telecharger »." } }

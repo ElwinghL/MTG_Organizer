@@ -62,6 +62,30 @@ pub fn comprendre(deck: str, texte: str) -> Entree needs { sql.Db } fails { mtg.
     out
 }
 
+/// Vrai si le deck n'a pas de liste. La ligne d'un commandant seul n'en est pas une : elle garde son impression.
+pub fn absente(deck: str) -> bool needs { sql.Db } fails { sql.Error } {
+    let chefs = mtg.reglages.lire(deck)?.commandant
+    for x in lire(deck)? { if !contient(chefs, x.nom) { return false } }
+    true
+}
+
+priv fn contient(noms: Vec<str>, nom: str) -> bool {
+    for n in noms { if mtg.catalogue.cle(n) == mtg.catalogue.cle(nom) { return true } }
+    false
+}
+
+/// Remplace la liste du deck par une liste venue d'ailleurs, qui omet souvent le commandant : l'impression choisie pour
+/// lui reste. À appeler dans une transaction.
+pub fn reprendre(deck: str, lignes: Vec<mtg.deck.Ligne>) needs { sql.Db } fails { sql.Error } {
+    let chefs = mtg.reglages.lire(deck)?.commandant
+    let noms: Vec<str> = []
+    for x in lignes { noms.push(x.nom.clone()) }
+    let out: Vec<mtg.deck.Ligne> = []
+    for x in lire(deck)? { if contient(chefs, x.nom) && !contient(noms, x.nom) && !x.edition.is_empty() { out.push(x.clone()) } }
+    for x in lignes { out.push(x.clone()) }
+    ecrire(deck, out)?
+}
+
 /// Remplace la liste du deck ; à appeler dans une transaction.
 pub fn ecrire(deck: str, lignes: Vec<mtg.deck.Ligne>) needs { sql.Db } fails { sql.Error } {
     let _ = sql"DELETE FROM lignes WHERE deck = $deck".exec()?

@@ -66,6 +66,8 @@ function preparer() {
   lancer("cartes", base, cartes);
   const maison = path.join(dossier, "maison.txt");
   fs.writeFileSync(maison, "Nom: Carte maison d'essai\nType: Creature\nTexte:\nVol");
+  // un pixel : l'image rangée à côté du fichier est reprise avec la carte
+  fs.writeFileSync(path.join(dossier, "maison.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
   lancer("carte-maison", base, maison);
   lancer("regler", base, "Essai_Ours", "--nouveau", "--commandant", "Ourse d'essai", "--but", "tribal Bear");
   lancer("importer-liste", base, path.join(ici, "listes"));
@@ -253,6 +255,9 @@ async function essayer(adresse, p) {
   await clic(".appliquer button");
   await voir("liste changée ailleurs : refus, propositions à jour", `etat.textContent.includes("a changé depuis ce calcul") && ${present(".resume", "13 cartes")} && ${present(".compte", "Rien de coché")}`);
 
+  await aller("#Sans_Reglages");
+  await voir("image de la carte maison, venue de la base", `[...document.querySelectorAll(".rayons img")].some((x) => { x.scrollIntoView(); return x.src.includes("/api/image?carte=") && x.naturalWidth === 1; })`);
+
   // --- tous les decks
   await aller("");
   await voir("réglages communs", present(".editions form button"));
@@ -329,6 +334,12 @@ async function essayer(adresse, p) {
   await clic(".coller button");
   await confirmer(true, ["Remplacer toute la liste", "Neuf", "sauvegarde"]);
   await voir("liste remplacée, ligne non reprise nommée", `${present(".resume", "2 cartes")} && etat.textContent.includes("Non repris : Titre")`);
+  await voir("impression du commandant gardée, la nouvelle liste ne l'ayant pas", `document.querySelector(".rayon:first-child .impression").textContent.startsWith("ESS ")`);
+  lancer("changer", base, "Neuf", "Ourse d'essai", "--nombre", "0");
+  await aller("#/nouveau");
+  await voir("page d'un nouveau deck", present(".coller button", "Enregistrer ce deck"));
+  await aller("#Neuf");
+  await voir("commandant sans impression", `document.querySelector(".rayon:first-child .impression")?.textContent === ""`);
   await clic(".rayon:first-child .modifier");
   await clic("#fenetre .voir");
   await voir("commandant absent de la liste : impression à prendre", present("#fenetre .prendre-ici"));

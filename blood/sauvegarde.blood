@@ -1,5 +1,6 @@
 /// Sauvegarde des données de l'utilisateur, en texte : une ligne JSON par ligne de table. Les cartes et impressions
-/// de Scryfall n'y sont pas, elles se retéléchargent.
+/// de Scryfall n'y sont pas, elles se retéléchargent ; les images des cartes maison non plus, trop lourdes : dans une base
+/// neuve, importer d'abord l'ancien projet, qui les a dans `custom/`, puis restaurer par-dessus.
 namespace mtg.sauvegarde
 
 @derive(Show)
