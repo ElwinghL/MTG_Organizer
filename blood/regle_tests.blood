@@ -64,6 +64,20 @@ test "couleurs servies : celles des sorts permis, jamais celles d'une erreur" {
     assert donne == [true; 5]
 }
 
+test "hybride à part générique : la carte reste permise, sa couleur n'est pas demandée" {
+    let auras = chef("W", "Rulebreaker — A deck with this commander can have Aura cards of any color identity and any basic land cards.")
+    // Karn, Gilded Guardian
+    let karn = lue("Karn", "Enchantment — Aura", "GU", 5.0, "")
+    karn.cout = "{2/U}{2/G}"
+    let r = droits([auras.clone()], [karn.clone()])
+    assert r.servies == "W" && r.avis(karn) == .Oui
+    assert droits([chef("W", "")], []).avis(karn) == .Non
+    // la même couleur exigée par une capacité, ou par une autre carte, compte
+    karn.texte = "{1}{G}: Draw a card."
+    assert droits([auras.clone()], [karn.clone()]).servies == "WG"
+    assert droits([auras], [karn, lue("Bleue", "Enchantment — Aura", "U", 2.0, "")]).servies == "WGU"
+}
+
 test "règles qu'une carte brise" {
     for (types, texte, attendu) in [
         ("Creature", "Flying", ""), ("Basic Land — Forest", "({T}: Add {G}.)", ""),

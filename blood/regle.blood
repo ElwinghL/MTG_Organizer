@@ -63,9 +63,18 @@ pub fn droits(chefs: Vec<mtg.carte.Carte>, cartes: Vec<mtg.carte.Carte>) -> Droi
     if out.permis.is_empty() { return out }
     for x in cartes {
         if x.est_terrain() || out.avis(x) == .Non { continue }
-        for w in mtg.analyse.COULEURS { if x.identite.contains(w) && !out.servies.contains(w) { out.servies.push(w) } }
+        for w in mtg.analyse.COULEURS { if x.identite.contains(w) && !out.servies.contains(w) && !facultative(x, w) { out.servies.push(w) } }
     }
     out
+}
+
+/// [[Cartes/Karn, Gilded Guardian]] : « {2/G} » se paie sans vert ; la carte seule ne demande donc pas de Forest.
+priv fn facultative(x: mtg.carte.Carte, w: str) -> bool {
+    let tout = "${x.cout}\n${x.texte}"
+    let reste = tout.replace("{2/$w}", "")
+    if reste == tout { return false }
+    for s in mtg.maison.accolades(reste) { if s.contains(w) { return false } }
+    true
 }
 
 pub fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> Droits {
