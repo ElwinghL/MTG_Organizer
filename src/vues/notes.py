@@ -129,6 +129,7 @@ def tts_block(
 
 
 def scry_url(card: Carte, setn: str | None = None, num: str | None = None) -> str:
+    """Lien Scryfall de l'impression (set, numéro), sinon de la première impression connue, sinon une recherche par nom exact."""
     if setn and num:
         return f"https://scryfall.com/card/{setn.lower()}/{num}"
     pr = card.get("prints") or []
@@ -138,11 +139,13 @@ def scry_url(card: Carte, setn: str | None = None, num: str | None = None) -> st
 
 
 def edhrec_url(name: str) -> str:
+    """Lien EDHREC de la carte (face avant pour une carte double)."""
     slug = re.sub(r"[^a-z0-9 -]", "", name.split("//", 1)[0].strip().lower().replace("'", ""))
     return "https://edhrec.com/cards/" + re.sub(r"\s+", "-", slug)
 
 
 def dshow(e: dict[str, Any]) -> str:
+    """Date d'une entrée de l'historique, à la minute ; une date non numérique est gardée telle quelle."""
     return e["date"][:16] if e["date"][:1].isdigit() else e["date"]
 
 

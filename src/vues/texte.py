@@ -360,6 +360,7 @@ def fonctions(p: Dico) -> str:
 
 
 def ligne_proposition(p: Dico) -> str:
+    """Ligne d'une carte proposée dans le rapport d'équilibrage : nom, fonctions, rang EDHREC."""
     return f"  {p['name']:<36} {fonctions(p):<28} {'#' + str(p['rank']) if p['rank'] else 'sans rang'}"
 
 
