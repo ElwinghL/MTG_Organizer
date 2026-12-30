@@ -18,10 +18,10 @@ pub fn titre(sorte: str) -> str {
 pub fn identite(couleurs: str) -> str {
     let brut = std.text.upper(couleurs.trim())
     if brut.is_empty() || brut == "C" { return "C" }
-    for i in 0..brut.len() { if !"WUBRG".contains(brut[i..i + 1]) { return "" } }
     let out = ""
-    for w in ["W", "U", "B", "R", "G"] { if brut.contains(w) { out.push(w) } }
-    out
+    let reste = brut.clone()
+    for w in mtg.analyse.COULEURS { if brut.contains(w) { out.push(w); reste = reste.replace(w, "") } }
+    if reste.is_empty() { out } else { "" }
 }
 
 /// Ce qui empêche d'enregistrer cette adresse ; vide si elle est bonne. Elle finit dans un lien de la page et du vault.
