@@ -61,6 +61,8 @@ pub struct Bilan {
     pub sorts: Vec<Sort>,
     pub alertes: Vec<Alerte>,
     pub game_changers: Vec<str>,
+    /// Ce que les commandants changent aux règles de construction, mot pour mot.
+    pub regles: Vec<str>,
 }
 
 /// Game Changers d'un deck, commandants compris.
@@ -101,7 +103,7 @@ pub fn Bilan.moyenne(b: Bilan) -> f64 {
 }
 
 /// Exemplaires permis : un seul, sauf pour un terrain de base ou si la carte le dit elle-même (Relentless Rats).
-priv fn maximum(c: mtg.carte.Carte) -> u64 {
+pub fn maximum(c: mtg.carte.Carte) -> u64 {
     if c.types.contains("Basic") || c.texte.contains("A deck can have any number") { return std.u64.MAX }
     // [[Cartes/Seven Dwarves]] ; [[Cartes/Nazgûl]] : les deux seules cartes avec une limite écrite
     for (texte, n) in [("up to seven", 7u64), ("up to nine", 9)] { if c.texte.contains("A deck can have $texte") { return n } }
@@ -112,31 +114,33 @@ priv fn maximum(c: mtg.carte.Carte) -> u64 {
 pub fn analyser(c: mtg.catalogue.Catalogue, d: Deck, taille: u64) -> Bilan {
     let b = Bilan {
         taille: 0, terrains: 0, autres_mana: 0, courbe: [0; 8], sources: [0; 5], symboles: [0; 5], mv_total: 0.0,
-        sorts: [], alertes: [], game_changers: game_changers(c, d),
+        sorts: [], alertes: [], game_changers: game_changers(c, d), regles: [],
     }
-    let identite = ""
-    for i in d.commandants { identite.push(c.cartes[i].identite) }
+    let droits = mtg.regle.du_deck(c, d)
+    b.regles = droits.lignes.clone()
     let vues: Map<u64, u64> = Map.new()
     for p in d.cartes {
         let x: view mtg.carte.Carte = c.cartes[p.carte]
         b.taille += p.qte
         let total = (vues.lookup(p.carte) ?? 0) + p.qte
         vues.insert(p.carte, total)
-        let permis = maximum(x)
+        let permis = if droits.slivers && x.types.contains("Sliver") { std.u64.MAX } else { maximum(x) }
         if total > permis { b.alertes.push(Alerte { carte: x.nom.clone(), raison: "$total exemplaires, $permis au plus" }) }
         if !x.legale { b.alertes.push(Alerte { carte: x.nom.clone(), raison: "interdite en Commander" }) }
         if d.commandants.len() > 0 {
-            for w in COULEURS {
-                if x.identite.contains(w) && !identite.contains(w) {
-                    b.alertes.push(Alerte { carte: x.nom.clone(), raison: "hors de l'identité du commandant" })
-                    break
-                }
+            match droits.avis(x) {
+                .Oui => {},
+                .Non => b.alertes.push(Alerte { carte: x.nom.clone(), raison: "hors de l'identité du commandant" }),
+                .AVerifier => b.alertes.push(Alerte { carte: x.nom.clone(), raison: "hors de l'identité du commandant, à vérifier : sa règle en permet certaines" }),
             }
         }
         if x.est_terrain() {
             b.terrains += p.qte
             let cs = x.couleurs()
-            for w in 0..5u64 { if cs.contains(COULEURS[w]) { b.sources[w] += p.qte } }
+            let donne: [bool; 5] = [false; 5]
+            for w in 0..5u64 { donne[w] = cs.contains(COULEURS[w]) }
+            droits.borner(x, mut donne)
+            for w in 0..5u64 { if donne[w] { b.sources[w] += p.qte } }
         } else {
             if !x.produit.is_empty() { b.autres_mana += p.qte }
             b.mv_total += x.mv * p.qte.to_f64()
@@ -144,7 +148,7 @@ pub fn analyser(c: mtg.catalogue.Catalogue, d: Deck, taille: u64) -> Bilan {
             for w in 0..5u64 { b.symboles[w] += mtg.carte.symboles(x.cout, COULEURS[w]) * p.qte }
         }
     }
-    if b.taille != taille { b.alertes.push(Alerte { carte: "", raison: "${b.taille} cartes au lieu de $taille" }) }
+    if b.taille != taille && !(droits.sans_maximum && b.taille > taille) { b.alertes.push(Alerte { carte: "", raison: "${b.taille} cartes au lieu de $taille" }) }
     for i in d.commandants { if !c.cartes[i].legale { b.alertes.push(Alerte { carte: c.cartes[i].nom.clone(), raison: "interdite en Commander" }) } }
     for i in d.commandants { sort(mut b, c.cartes[i]) }
     for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sort(mut b, c.cartes[p.carte]) } }
@@ -198,6 +202,10 @@ pub fn Bilan.texte(b: Bilan) -> str {
         n += 1
     }
     if n == 0 { out.push("  aucun sous 90 %\n") }
+    if b.regles.len() > 0 {
+        out.push("\nRègle de construction du commandant, prise en compte\n")
+        for l in b.regles { out.push("  $l\n") }
+    }
     if b.game_changers.len() > 0 {
         out.push("\nGame Changers (${b.game_changers.len()}) : ${std.text.join(b.game_changers, ", ")}, donc bracket ${bracket_au_moins(b.game_changers.len())} au moins\n")
     }

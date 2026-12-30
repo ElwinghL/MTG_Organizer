@@ -62,10 +62,9 @@ priv fn calculer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg
     let servis: Vec<Vec<str>> = []
     let noms: Vec<Vec<str>> = [[], [], [], []]
     let trouvees: Map<str, Autre> = Map.new()
-    let identite = ""
+    let droits = mtg.regle.du_deck(c, d)
     for i in d.commandants {
         let x: view mtg.carte.Carte = c.cartes[i]
-        identite.push(x.identite)
         dans.insert(mtg.catalogue.cle(x.nom), true)
         let f = mtg.fonction.lire(x)
         for k in 0..mtg.fonction.NOMBRE { if f[k] { compte[k] += 1; noms[k].push("${x.nom} (commandant)") } }
@@ -100,7 +99,7 @@ priv fn calculer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg
         })
     }
     let candidates: Vec<Candidate> = []
-    for x in move possibles(offre, identite, dans, p, place(c, d, p)) {
+    for x in move possibles(offre, droits, dans, p, place(c, d, p)) {
         let aucune = true
         for f in x.fonctions { if f { aucune = false } }
         if !aucune { candidates.push(move x) }
@@ -223,16 +222,16 @@ priv fn moins_utiles(c: mtg.catalogue.Catalogue, lues: Vec<([bool; 4], u64)>, se
 /// que celles-là, même sans rang, bannies des propositions ou Game Changers, car l'utilisateur les a nommées ; sinon
 /// tous les sorts de `offre`.
 pub fn classer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.carte.Carte>, cherchees: Option<Vec<mtg.carte.Carte>>, p: Preferences) -> Vec<Ajout> {
-    let identite = ""
+    let droits = mtg.regle.du_deck(c, d)
     let dans: Map<str, bool> = Map.new()
-    for i in d.commandants { identite.push(c.cartes[i].identite); dans.insert(mtg.catalogue.cle(c.cartes[i].nom), true) }
+    for i in d.commandants { dans.insert(mtg.catalogue.cle(c.cartes[i].nom), true) }
     let servis: Vec<Vec<str>> = []
     for x in d.cartes {
         let carte: view mtg.carte.Carte = c.cartes[x.carte]
         dans.insert(mtg.catalogue.cle(carte.nom), true)
         if !carte.est_terrain() { servis.push(mtg.theme.servis(carte, p.themes)) }
     }
-    let candidates = possibles(offre, identite, dans, p, place(c, d, p))
+    let candidates = possibles(offre, droits, dans, p, place(c, d, p))
     let poids: Map<str, f64> = Map.new()
     for t in p.themes {
         let ailleurs: u64 = 0
@@ -243,7 +242,7 @@ pub fn classer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.c
         candidates = []
         for x in xs {
             // sans rang : carte maison ou trop récente, après les autres
-            if x.legale && !hors(x, identite) && !dans.contains(mtg.catalogue.cle(x.nom)) { candidates.push(candidate(x, x.rang ?? 1000000, p)) }
+            if x.legale && droits.avis(x) == .Oui && !dans.contains(mtg.catalogue.cle(x.nom)) { candidates.push(candidate(x, x.rang ?? 1000000, p)) }
         }
     }
     let notes: Vec<(f64, Ajout)> = []
@@ -252,11 +251,6 @@ pub fn classer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.c
     let out: Vec<Ajout> = []
     for (_, a) in move notes { out.push(a) }
     out
-}
-
-priv fn hors(x: mtg.carte.Carte, identite: str) -> bool {
-    for w in mtg.analyse.COULEURS { if x.identite.contains(w) && !identite.contains(w) { return true } }
-    false
 }
 
 priv fn candidate(x: mtg.carte.Carte, rang: i64, p: Preferences) -> Candidate {
@@ -278,12 +272,12 @@ priv fn place(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, p: Preferences) -
     p.limites.bracket > 0 && mtg.analyse.game_changers(c, d).len() < mtg.analyse.permis(p.limites.bracket)
 }
 
-priv fn possibles(offre: Vec<mtg.carte.Carte>, identite: str, dans: Map<str, bool>, p: Preferences, game_changers: bool) -> Vec<Candidate> {
+priv fn possibles(offre: Vec<mtg.carte.Carte>, droits: mtg.regle.Droits, dans: Map<str, bool>, p: Preferences, game_changers: bool) -> Vec<Candidate> {
     let out: Vec<Candidate> = []
     for x in offre {
         let .Some(rang) = x.rang else { continue }
         if !x.legale || (x.game_changer && !game_changers) || x.est_terrain() || x.mv < p.limites.mv_min || x.mv > p.limites.mv_max { continue }
-        if hors(x, identite) { continue }
+        if !droits.propose(x) { continue }
         let cle = mtg.catalogue.cle(x.nom)
         if dans.contains(cle) || p.bannies.contains(cle) { continue }
         out.push(candidate(x, rang, p))

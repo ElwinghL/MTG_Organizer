@@ -90,3 +90,14 @@ test "adresse EDHREC et nom de fichier" {
     assert fichier("Who? What: \"A\"") == "Who- What- -A-"
     assert yaml("a \"b\"") == "\"a \\\"b\\\"\""
 }
+
+test "règle brisée : encadré dans la note de carte, et taille libre pour le deck" {
+    let f = fiche("Un", "1 Chef\n120 Forest\n1 Roche\n")
+    let vide = Annexes { rulings: Map.new(), complements: Map.new(), types: Map.new() }
+    let avant = notes([f.clone()], vide)
+    assert note(avant, "Decks/Un.md").contains("un deck Commander en a 100") && !note(avant, "Cartes/Chef.md").contains("Brise une règle")
+    f.c.cartes[0].texte = "Rulebreaker — A deck with this commander has no maximum deck size."
+    let apres = notes([f], vide)
+    assert !note(apres, "Decks/Un.md").contains("un deck Commander en a 100")
+    assert note(apres, "Cartes/Chef.md").contains("> [!info] Brise une règle\n> - Construction : taille du deck\n\n")
+}

@@ -59,3 +59,33 @@ test "bracket : Game Changers permis" {
     assert hors_bracket(0, 9).is_empty() && hors_bracket(3, 3).is_empty() && hors_bracket(5, 40).is_empty()
     assert hors_bracket(3, 4) == "4 Game Changers : 3 au plus en bracket 3" && !hors_bracket(2, 1).is_empty()
 }
+
+test "règle du commandant : cartes permises, taille libre, copies de Slivers" {
+    let auras = "Rulebreaker — A deck with this commander can have Aura cards of any color identity and any basic land cards."
+    let b = essai_regle(auras, "5 Plains\n3 Island\n1 Command Tower\n1 Aura\n1 Choc\n1 Chef\n", 11)
+    assert b.alertes == [Alerte { carte: "Choc", raison: "hors de l'identité du commandant" }].to_vec()
+    // la tour ne donne que les couleurs du commandant
+    assert b.sources[0] == 6 && b.sources[1] == 3
+    assert b.regles == [auras].to_vec() && b.texte().contains("Règle de construction du commandant")
+    let doute = essai_regle("Your deck can include Universes Beyond cards of any color identity.", "1 Aura\n1 Chef\n", 1)
+    assert doute.alertes.len() == 1 && doute.alertes[0].raison.contains("à vérifier")
+    let libre = "Rulebreaker — A deck with this commander has no maximum deck size."
+    assert essai_regle(libre, "300 Plains\n1 Chef\n", 99).alertes.is_empty()
+    assert essai_regle(libre, "30 Plains\n1 Chef\n", 99).alertes.len() == 1 && essai_regle("", "300 Plains\n1 Chef\n", 99).alertes.len() == 1
+    let slivers = "As long as Chef is your commander, Sliver cards in your deck have \"Your deck may contain any number of this card.\""
+    assert essai_regle(slivers, "4 Sliver\n1 Chef\n", 4).alertes.is_empty() && essai_regle("", "4 Sliver\n1 Chef\n", 4).alertes.len() == 1
+}
+
+fn essai_regle(texte: str, liste: str, taille: u64) -> Bilan {
+    let chef = carte("Chef", "{W}", 1.0, "Legendary Creature", "W", "")
+    chef.texte = texte.clone()
+    let tour = carte("Command Tower", "", 0.0, "Land", "", "WUBRG")
+    tour.texte = "{T}: Add one mana of any color in your commander's color identity."
+    let c = mtg.catalogue.Catalogue.new([
+        chef, tour, carte("Plains", "", 0.0, "Basic Land — Plains", "W", "W"), carte("Island", "", 0.0, "Basic Land — Island", "U", "U"),
+        carte("Aura", "{U}", 1.0, "Enchantment — Aura", "U", ""), carte("Choc", "{R}", 1.0, "Instant", "R", ""),
+        carte("Sliver", "{W}", 1.0, "Creature — Sliver", "W", ""),
+    ])
+    let d = relier(c, mtg.deck.lire(liste), ["Chef"]) catch { Inconnues { .. } => Deck { cartes: [], commandants: [] } }
+    analyser(c, d, taille)
+}

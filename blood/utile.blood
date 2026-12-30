@@ -17,7 +17,7 @@ priv const APPORTS: [(str, str, str); 4] = [
 
 /// `presents` : terrains et sorts déjà au deck, sous la forme de `mtg.catalogue.cle`. `game_changers` : le bracket du deck en
 /// laisse encore un.
-pub fn choisir(tous: Vec<mtg.carte.Carte>, identite: str, presents: Vec<str>, game_changers: bool, k: mtg.terrains.Contraintes) -> Vec<Utile> {
+pub fn choisir(tous: Vec<mtg.carte.Carte>, droits: mtg.regle.Droits, presents: Vec<str>, game_changers: bool, k: mtg.terrains.Contraintes) -> Vec<Utile> {
     if k.themes.is_empty() { return [] }
     let tribal = false
     for t in k.themes { if t.nom == mtg.theme.AU_CHOIX { tribal = true } }
@@ -25,12 +25,12 @@ pub fn choisir(tous: Vec<mtg.carte.Carte>, identite: str, presents: Vec<str>, ga
     for x in tous {
         if !x.legale || !x.est_terrain() || (x.game_changer && !game_changers) || x.types.starts_with("Basic") { continue }
         let .Some(rang) = x.rang else { continue }
-        if !mtg.analyse.permise(x.identite, identite) || (!k.famille.is_empty() && !x.types.contains(k.famille)) { continue }
+        if droits.avis(x) != .Oui || (!k.famille.is_empty() && !x.types.contains(k.famille)) { continue }
         let cle = mtg.catalogue.cle(x.nom)
         if presents.contains(cle) || k.bannis.contains(cle) || k.jamais.contains(cle) || (k.sans_degats && mtg.terrain.fait_mal(x)) { continue }
         // rien que du mana : l'optimiseur le propose déjà s'il est utile
         let f = mtg.terrain.lire(x)
-        if (f.simple && f.fiable) || mtg.generation.inutile(x, identite, tribal) { continue }
+        if (f.simple && f.fiable) || mtg.generation.inutile(x, droits.servies, tribal) { continue }
         let raisons: Vec<str> = []
         // « Activate only as a sorcery » ou « as an instant » dit quand, pas ce que la carte sert
         let regles = x.clone()

@@ -56,9 +56,8 @@ priv fn s_allient(a: mtg.carte.Carte, b: mtg.carte.Carte) -> bool {
 /// Refuse un commandant ou une carte que les règles n'acceptent pas.
 pub fn verifier(commandants: Vec<mtg.carte.Carte>, imposees: Vec<mtg.carte.Carte>) fails { Refus } {
     if commandants.is_empty() || commandants.len() > 2 { fail Refus { raison: "Il faut un commandant, ou deux qui vont ensemble." } }
-    let identite = ""
+    let droits = mtg.regle.droits(commandants, imposees)
     for c in commandants {
-        identite.push(c.identite)
         let faces = c.types.split(" // ")
         let t: view str = faces[0]
         let peut = (t.contains("Legendary") && mtg.terrain.contient(t, ["Creature", "Vehicle", "Spacecraft"]))
@@ -71,13 +70,8 @@ pub fn verifier(commandants: Vec<mtg.carte.Carte>, imposees: Vec<mtg.carte.Carte
     }
     for c in imposees {
         if !c.legale { fail Refus { raison: "${c.nom} est interdite en Commander." } }
-        if hors(c.identite, identite) { fail Refus { raison: "${c.nom} est hors des couleurs du commandant." } }
+        if droits.avis(c) == .Non { fail Refus { raison: "${c.nom} est hors des couleurs du commandant." } }
     }
-}
-
-priv fn hors(carte: str, identite: str) -> bool {
-    for w in mtg.analyse.COULEURS { if carte.contains(w) && !identite.contains(w) { return true } }
-    false
 }
 
 /// Choisit les sorts et compte les terrains. `taille` : cartes sans les commandants. Les entrées ont passé `verifier`.
@@ -87,10 +81,9 @@ pub fn choisir(
 ) -> Choix fails { Refus } {
     let out = Choix { sorts: [], imposes: [], bases: [] }
     let e = Etat { compte: [0; 4], courbe: [0; 8], servis: Map.new(), changelins: 0, dans: Map.new(), valeurs: [] }
-    let identite = ""
+    let droits = mtg.regle.droits(commandants, imposees)
     let symboles: [u64; 5] = [0; 5]
     for c in commandants {
-        identite.push(c.identite)
         e.dans.insert(mtg.catalogue.cle(c.nom), true)
         let f = mtg.fonction.lire(c)
         for k in 0..mtg.fonction.NOMBRE { if f[k] { e.compte[k] += 1 } }
@@ -108,9 +101,9 @@ pub fn choisir(
     let tribal = false
     for t in p.themes { if t.nom == mtg.theme.AU_CHOIX { tribal = true } }
     for c in offre {
-        if !c.legale || c.game_changer || c.est_terrain() || c.rang is .None || hors(c.identite, identite) { continue }
+        if !c.legale || c.game_changer || c.est_terrain() || c.rang is .None || !droits.propose(c) { continue }
         let cle = mtg.catalogue.cle(c.nom)
-        if e.dans.contains(cle) || p.bannies.contains(cle) || inutile(c, identite, tribal) { continue }
+        if e.dans.contains(cle) || p.bannies.contains(cle) || inutile(c, droits.servies, tribal) { continue }
         couts.insert(c.nom.clone(), c.cout.clone())
         libres.push(candidate(c, p.themes))
     }
@@ -127,7 +120,7 @@ pub fn choisir(
     for s in out.sorts {
         for w in 0..5u64 { symboles[w] += mtg.carte.symboles(couts.lookup(s.nom) ?? "", mtg.analyse.COULEURS[w]) }
     }
-    out.bases = repartir(symboles, identite, taille - out.sorts.len() - out.imposes.len())
+    out.bases = repartir(symboles, droits.de_base(), taille - out.sorts.len() - out.imposes.len())
     out
 }
 

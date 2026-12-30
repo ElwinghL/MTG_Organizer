@@ -243,7 +243,7 @@ priv fn plancher(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> u64 {
 }
 
 /// Terrains du deck, avec ce qui les retient.
-priv fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<Terrain> {
+priv fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, droits: mtg.regle.Droits, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<Terrain> {
     let out: Vec<Terrain> = []
     let rang: Map<str, u64> = Map.new()
     let base = plancher(c, d)
@@ -253,7 +253,7 @@ priv fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, k: Contraintes,
         let cle = mtg.catalogue.cle(x.nom)
         if rang.lookup(cle) is .Some(i) { out[i].qte += p.qte; continue }
         rang.insert(cle, out.len())
-        let t = decrire(x, k, tr)
+        let t = decrire(x, droits, k, tr)
         t.qte = p.qte
         if est_basique(x) { t.mini = k.planchers.lookup(t.cle) ?? base }
         out.push(t)
@@ -262,7 +262,7 @@ priv fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, k: Contraintes,
 }
 
 /// Un terrain du deck, ou qui doit y être ; aucun exemplaire.
-priv fn decrire(x: mtg.carte.Carte, k: Contraintes, tr: [[bool; 5]; 2]) -> Terrain {
+priv fn decrire(x: mtg.carte.Carte, droits: mtg.regle.Droits, k: Contraintes, tr: [[bool; 5]; 2]) -> Terrain {
     let cle = mtg.catalogue.cle(x.nom)
     let f = mtg.terrain.lire(x)
     let famille = !k.famille.is_empty() && x.types.contains(k.famille)
@@ -270,6 +270,7 @@ priv fn decrire(x: mtg.carte.Carte, k: Contraintes, tr: [[bool; 5]; 2]) -> Terra
     // un terrain au mana réservé garde les couleurs annoncées : il reste dans le deck
     let couleurs = donne(if f.couleurs.is_empty() { x.couleurs() } else { f.couleurs.clone() })
     limiter(mut couleurs, f.cherche, tr)
+    droits.borner(x, mut couleurs)
     Terrain {
         nom: x.nom.clone(), qte: 0, donne: couleurs, lent: lenteur(f.entree), banni: !impose && (k.bannis.contains(cle) || (k.sans_degats && !k.gardes.contains(cle) && mtg.terrain.fait_mal(x))),
         fixe: k.gardes.contains(cle) || famille || impose || (!f.simple && !(k.libre && !JAMAIS_LIBRES.to_vec().contains(cle)) && !k.liberes.contains(cle) && !(k.sans_tribal && x.texte.contains("creature type"))),
@@ -278,7 +279,7 @@ priv fn decrire(x: mtg.carte.Carte, k: Contraintes, tr: [[bool; 5]; 2]) -> Terra
 }
 
 /// Terrains imposés que le deck n'a pas, avec la raison ; dans `sans_place`, ceux que les règles refusent.
-priv fn attendus(mut r: Resultat, tous: Vec<mtg.carte.Carte>, mut deck: Vec<Terrain>, identite: str, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<(Terrain, str)> {
+priv fn attendus(mut r: Resultat, tous: Vec<mtg.carte.Carte>, mut deck: Vec<Terrain>, droits: mtg.regle.Droits, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<(Terrain, str)> {
     let gates: u64 = 0
     let possibles: u64 = 0
     let par_cle: Map<str, u64> = Map.new()
@@ -287,7 +288,7 @@ priv fn attendus(mut r: Resultat, tous: Vec<mtg.carte.Carte>, mut deck: Vec<Terr
         let cle = mtg.catalogue.cle(x.nom)
         // [[Cartes/Gond Gate]] : seule, elle ne sert pas de raison à s'imposer elle-même
         if x.types.contains("Gate") && cle != "gond gate" {
-            if x.legale && mtg.analyse.permise(x.identite, identite) { possibles += 1 }
+            if x.legale && droits.avis(x) == .Oui { possibles += 1 }
             for t in deck { if t.cle == cle { gates += 1 } }
         }
         par_cle.insert(cle, i)
@@ -299,11 +300,11 @@ priv fn attendus(mut r: Resultat, tous: Vec<mtg.carte.Carte>, mut deck: Vec<Terr
         if a_deja(deck, cle) { continue }
         let refus = if par_cle.lookup(cle) is .Some(i) {
             let x: view mtg.carte.Carte = tous[i]
-            if !x.legale { "interdit en Commander" } else if !mtg.analyse.permise(x.identite, identite) { "hors des couleurs du deck" } else { out.push((decrire(x, k, tr), mtg.impose.VOULU.clone())); "" }
+            if !x.legale { "interdit en Commander" } else if droits.avis(x) != .Oui { "hors des couleurs du deck" } else { out.push((decrire(x, droits, k, tr), mtg.impose.VOULU.clone())); "" }
         } else { "absent de la base" }
         if !refus.is_empty() { r.sans_place.push(mtg.impose.Impose { nom: cle.clone(), raison: refus.clone() }) }
     }
-    for m in mtg.impose.regles(identite, k.famille, gates, possibles) {
+    for m in mtg.impose.regles(droits.identite, k.famille, gates, possibles) {
         let cle = mtg.catalogue.cle(m.nom)
         if vus.contains(cle) || k.bannis.contains(cle) || k.jamais.contains(cle) { continue }
         // déjà là : il ne part pas, même libre, sinon il reviendrait au passage suivant
@@ -312,7 +313,7 @@ priv fn attendus(mut r: Resultat, tous: Vec<mtg.carte.Carte>, mut deck: Vec<Terr
         // absent d'une base réduite : aucune règle n'est due
         if par_cle.lookup(cle) is .Some(i) {
             if !tous[i].legale { continue }
-            let t = decrire(tous[i], k, tr)
+            let t = decrire(tous[i], droits, k, tr)
             t.fixe = true
             out.push((t, m.raison.clone()))
         }
@@ -326,15 +327,16 @@ priv fn a_deja(deck: Vec<Terrain>, cle: str) -> bool {
 }
 
 /// Pourquoi l'optimiseur ne propose pas ce terrain, vide s'il le peut ; puis ce qu'il en lit et les couleurs qui servent.
-priv fn juger(x: mtg.carte.Carte, identite: str, k: Contraintes, tr: [[bool; 5]; 2]) -> (str, mtg.terrain.Profil, [bool; 5]) {
+priv fn juger(x: mtg.carte.Carte, droits: mtg.regle.Droits, k: Contraintes, tr: [[bool; 5]; 2]) -> (str, mtg.terrain.Profil, [bool; 5]) {
     let cle = mtg.catalogue.cle(x.nom)
     let base = est_basique(x)
     let f = mtg.terrain.lire(x)
     let d = donne(f.couleurs)
     limiter(mut d, f.cherche, tr)
+    droits.borner(x, mut d)
     let utiles: u64 = 0
     for w in 0..5u64 {
-        if !identite.contains(mtg.analyse.COULEURS[w]) { d[w] = false }
+        if !droits.servies.contains(mtg.analyse.COULEURS[w]) { d[w] = false }
         if d[w] { utiles += 1 }
     }
     let cher = if k.prix_max is .Some(max) { utiles >= 2 && f.entree == .Degage && (x.prix ?? 0.0) >= max } else { false }
@@ -353,15 +355,15 @@ priv fn juger(x: mtg.carte.Carte, identite: str, k: Contraintes, tr: [[bool; 5];
 }
 
 /// Terrains que le deck pourrait jouer et qui ne sont ni au deck ni proposés, réunis par raison, la plus fréquente d'abord.
-priv fn ecarter(tous: Vec<mtg.carte.Carte>, identite: str, presents: Vec<str>, r: Resultat, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<Ecartes> {
+priv fn ecarter(tous: Vec<mtg.carte.Carte>, droits: mtg.regle.Droits, presents: Vec<str>, r: Resultat, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<Ecartes> {
     let classes: Vec<(i64, str, str)> = []
     for x in tous {
-        if !x.legale || !x.est_terrain() || est_basique(x) || !mtg.analyse.permise(x.identite, identite) { continue }
+        if !x.legale || !x.est_terrain() || est_basique(x) || droits.avis(x) != .Oui { continue }
         if presents.contains(mtg.catalogue.cle(x.nom)) || r.ajouts.contains(x.nom) { continue }
         let pris = false
         for e in r.echanges { if e.ajoute == x.nom { pris = true } }
         if pris { continue }
-        let raison = juger(x, identite, k, tr).0
+        let raison = juger(x, droits, k, tr).0
         classes.push((x.rang ?? std.i64.MAX, x.nom.clone(), if raison.is_empty() { "moins utiles que les terrains proposés ou gardés" } else { raison.clone() }))
     }
     classes.sort_by { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else { a.1.cmp(b.1) } }
@@ -376,11 +378,11 @@ priv fn ecarter(tous: Vec<mtg.carte.Carte>, identite: str, presents: Vec<str>, r
 }
 
 /// Terrains proposables, les plus joués d'abord : à couleurs et vitesse égales, le premier gagne.
-priv fn proposables(tous: Vec<mtg.carte.Carte>, identite: str, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<Terrain> {
+priv fn proposables(tous: Vec<mtg.carte.Carte>, droits: mtg.regle.Droits, k: Contraintes, tr: [[bool; 5]; 2]) -> Vec<Terrain> {
     let retenus: Vec<(i64, Terrain)> = []
     for x in tous {
-        if !x.legale || !x.est_terrain() || !mtg.analyse.permise(x.identite, identite) { continue }
-        let (refus, f, d) = juger(x, identite, k, tr)
+        if !x.legale || !x.est_terrain() || droits.avis(x) != .Oui { continue }
+        let (refus, f, d) = juger(x, droits, k, tr)
         if !refus.is_empty() { continue }
         let cle = mtg.catalogue.cle(x.nom)
         let base = est_basique(x)
@@ -453,11 +455,10 @@ priv fn basique(c: mtg.catalogue.Catalogue, nom: str) -> bool {
 priv fn essayer(
     c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, tous: Vec<mtg.carte.Carte>, k: Contraintes, max: u64,
 ) -> Resultat {
-    let identite = ""
-    for i in d.commandants { identite.push(c.cartes[i].identite) }
+    let droits = mtg.regle.du_deck(c, d)
     let tr = trouvables(c, d)
-    let deck = du_deck(c, d, k, tr)
-    let offre = proposables(tous, identite, k, tr)
+    let deck = du_deck(c, d, droits, k, tr)
+    let offre = proposables(tous, droits, k, tr)
     let taille: u64 = 0
     let terrains: u64 = 0
     for p in d.cartes { taille += p.qte }
@@ -485,7 +486,7 @@ priv fn essayer(
     // les imposés d'abord, chacun contre le terrain qui manquera le moins, même à perte
     let reste: Vec<(Terrain, str)> = []
     let noms_imposes: Vec<str> = []
-    for (b, raison) in move attendus(mut r, tous, mut deck, identite, k, tr) {
+    for (b, raison) in move attendus(mut r, tous, mut deck, droits, k, tr) {
         noms_imposes.push(b.cle.clone())
         let choix: Option<u64> = .None
         let meilleur = 0.0
@@ -534,9 +535,9 @@ priv fn essayer(
     for p in d.cartes { presents.push(mtg.catalogue.cle(c.cartes[p.carte].nom)) }
     for n in noms_imposes { presents.push(n.clone()) }
     let permis = k.bracket > 0 && mtg.analyse.game_changers(c, d).len() < mtg.analyse.permis(k.bracket)
-    r.utiles = mtg.utile.choisir(tous, identite, presents, permis, k)
+    r.utiles = mtg.utile.choisir(tous, droits, presents, permis, k)
     nombre(mut r, c, d, mut deck, mut offre, k, demandes, bases, reste)
-    r.ecartes = ecarter(tous, identite, presents, r, k, tr)
+    r.ecartes = ecarter(tous, droits, presents, r, k, tr)
     for i in d.commandants {
         let x: view mtg.carte.Carte = c.cartes[i]
         let seul: Vec<Sort> = [sort(x, 1.0, taille, terrains, [])]

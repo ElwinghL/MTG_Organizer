@@ -210,6 +210,12 @@ priv fn note_carte(c: mtg.carte.Carte, v: Vue, rulings: Vec<mtg.ruling.Ruling>, 
     for m in c.mots_cles { liens.push(lien("Mots-cles", m)) }
     if !liens.is_empty() { out.push("**Mots-clés** : ${std.text.join(liens, " · ")}\n\n") }
     if c.game_changer { out.push("**Game Changer**\n\n") }
+    let brisees = mtg.regle.brisees(c)
+    if !brisees.is_empty() {
+        out.push("> [!info] Brise une règle\n")
+        for b in brisees { out.push("> - $b\n") }
+        out.push("\n")
+    }
     if plus is .Some(p) { if p.sel is .Some(s) { out.push("**Saltiness** (EDHREC, de 0 à 3 environ) : ${mtg.analyse.deux_decimales(s)}\n\n") } }
     // une seule image, celle du premier deck qui donne une impression
     for u in v.usages {
@@ -250,10 +256,12 @@ priv fn note_deck(f: Fiche) -> str {
     if !commandants.is_empty() { out.push("**Commandant** : ${std.text.join(commandants, " · ")}\n\n") }
     let b = mtg.analyse.analyser(f.c, f.d, taille)
     let total = taille + f.d.commandants.len()
+    // [[Cartes/Whtz, the Bibliophile]] : aucune taille maximale
+    let mauvaise_taille = total < 100 || (total > 100 && !mtg.regle.du_deck(f.c, f.d).sans_maximum)
     let bracket = mtg.analyse.hors_bracket(mtg.choix.limites(f.r.options).bracket, b.game_changers.len())
-    if !b.alertes.is_empty() || total != 100 || !bracket.is_empty() {
+    if !b.alertes.is_empty() || mauvaise_taille || !bracket.is_empty() {
         out.push("> [!warning] Hors des règles (simple avertissement)\n")
-        if total != 100 { out.push("> - $total cartes, commandant compris : un deck Commander en a 100\n") }
+        if mauvaise_taille { out.push("> - $total cartes, commandant compris : un deck Commander en a 100\n") }
         for a in b.alertes { out.push("> - ${lien("Cartes", a.carte)} : ${a.raison}\n") }
         if !bracket.is_empty() { out.push("> - $bracket\n") }
         out.push("\n")

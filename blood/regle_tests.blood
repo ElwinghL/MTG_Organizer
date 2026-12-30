@@ -1,0 +1,89 @@
+namespace mtg.regle
+
+fn lue(nom: str, types: str, identite: str, mv: f64, texte: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: if identite.is_empty() { "" } else { "{$identite}" }, mv, types: types.clone(), texte: texte.clone(),
+        identite: identite.clone(), produit: "", legale: true, game_changer: false, rang: .Some(1), prix: .None, mots_cles: [],
+    }
+}
+
+fn chef(identite: str, texte: str) -> mtg.carte.Carte { lue("Chef", "Legendary Creature — Test", identite, 3.0, texte) }
+
+test "ce que chaque commandant permet, lu dans son texte" {
+    let ile = lue("Island", "Basic Land — Island", "U", 0.0, "")
+    let raffinerie = lue("Raffinerie", "Land", "BU", 0.0, "")
+    let aura = lue("Aura", "Enchantment — Aura", "U", 2.0, "")
+    let dino = lue("Dino", "Creature — Dinosaur", "U", 7.0, "")
+    let ange = lue("Ange", "Legendary Creature — Angel", "U", 5.0, "")
+    let epee = lue("Épée", "Artifact — Equipment", "U", 3.0, "")
+    let golem = lue("Golem", "Artifact Creature — Golem", "U", 3.0, "")
+    let choc = lue("Choc", "Instant", "U", 1.0, "")
+    // face arrière sans effet : dans un deck, la carte est une créature
+    let double = lue("Double", "Creature — Wizard // Instant", "U", 1.0, "")
+    let cartes = [ile, raffinerie, aura, dino, ange, epee, golem, choc, double]
+    for (texte, attendu) in [
+        ("Flying", "nnnnnnnnn"),
+        ("Rulebreaker — A deck with this commander can have Aura cards of any color identity and any basic land cards.", "ononnnnnn"),
+        ("Rulebreaker — A deck with this commander can have Angel cards of any color identity and any basic land cards.", "onnnonnnn"),
+        ("Rulebreaker — A deck with this commander can have creature cards with mana value 7 or greater of any color identity and any basic land cards.", "onnonnnnn"),
+        ("Rulebreaker — A deck with this commander can have artifact creature and Equipment cards of any color identity and any basic land cards.", "onnnnoonn"),
+        ("Rulebreaker — A deck with this commander can have any land cards.", "oonnnnnnn"),
+        ("Rulebreaker — If Chef is your Commander, you may include instant and sorcery cards of any color in your deck regardless of color identity.", "nnnnnnnon"),
+        ("Rulebreaker — If Chef is your Commander, you may include legendary permanents of any color in your deck regardless of color identity.", "nnnnonnnn"),
+        ("Rulebreaker — If Chef is your Commander, you may include all artifacts and enchantments in your deck regardless of color identity.", "nnonnoonn"),
+        ("If Chef is your commander, your deck can include cards of any color identity.", "ooooooooo"),
+        ("Rulebreaker — If Chef is your Commander, you may include creature cards of power 4 or greater of any color in your deck regardless of color identity.", "nnn??n?n?"),
+        ("Rulebreaker — If Chef is your commander, the color identity of instant and sorcery cards in your deck can include one color of your choice not in your commander's color identity, and your deck can have any basic land cards.", "onnnnnn?n"),
+        // condition que la base ne connaît pas
+        ("Your deck can include Universes Beyond cards of any color identity.", "?????????"),
+        ("Rulebreaker — A deck with Chef as commander can have trans characters of any color identity and any basic land cards.", "o????????"),
+    ] {
+        let r = droits([chef("W", texte)], [])
+        let lu = ""
+        for c in cartes { lu.push(match r.avis(c) { .Oui => "o", .Non => "n", .AVerifier => "?" }) }
+        assert "$texte $lu" == "$texte $attendu"
+    }
+}
+
+test "couleurs servies : celles des sorts permis, jamais celles d'une erreur" {
+    let auras = chef("W", "Rulebreaker — A deck with this commander can have Aura cards of any color identity and any basic land cards.")
+    let bleue = lue("Bleue", "Enchantment — Aura", "U", 2.0, "")
+    let r = droits([auras], [bleue.clone(), lue("Choc", "Instant", "R", 1.0, "")])
+    assert r.servies == "WU" && r.de_base() == "WU"
+    // rien n'est proposé dans une couleur que le deck ne sert pas encore
+    assert r.propose(lue("Autre", "Enchantment — Aura", "U", 1.0, "")) && !r.propose(lue("Verte", "Enchantment — Aura", "G", 1.0, ""))
+    assert droits([chef("W", "")], [bleue.clone()]).servies == "W"
+    let sans_bases = droits([chef("W", "If Chef is your Commander, you may include all artifacts and enchantments in your deck regardless of color identity.")], [bleue])
+    assert sans_bases.servies == "WU" && sans_bases.de_base() == "W"
+    let tour = lue("Command Tower", "Land", "", 0.0, "{T}: Add one mana of any color in your commander's color identity.")
+    let donne: [bool; 5] = [true; 5]
+    r.borner(tour, mut donne)
+    assert donne == [true, false, false, false, false]
+    donne = [true; 5]
+    r.borner(lue("Cité", "Land", "", 0.0, "{T}: Add one mana of any color."), mut donne)
+    assert donne == [true; 5]
+}
+
+test "règles qu'une carte brise" {
+    for (types, texte, attendu) in [
+        ("Creature", "Flying", ""), ("Basic Land — Forest", "({T}: Add {G}.)", ""),
+        ("Creature", "A deck can have any number of cards named Rats.", "Construction : plusieurs exemplaires"),
+        ("Legendary Creature", "Rulebreaker — A deck with this commander has no maximum deck size.", "Construction : taille du deck"),
+        ("Legendary Creature", "Rulebreaker — A deck with this commander can have any land cards.", "Construction : cartes hors de l'identité du commandant"),
+        ("Legendary Planeswalker", "Teferi can be your commander.", "Construction : commandant qui n'est pas une créature légendaire"),
+        ("Legendary Creature", "Choose a Background (You can have a Background as a second commander.)", "Construction : deux commandants"),
+        ("Creature", "Companion — Each nonland card in your starting deck has a different name.", "Construction : compagnon"),
+        ("Artifact", "You can't lose the game and your opponents can't win the game.", "Jeu : victoire et défaite"),
+        ("Enchantment", "You may play an additional land on each of your turns.", "Jeu : un terrain par tour"),
+        ("Land", "You have no maximum hand size.\n{T}: Add {C}.", "Jeu : taille maximale de la main"),
+        ("Enchantment", "Players don't lose unspent mana as steps and phases end.", "Jeu : réserve de mana"),
+        ("Artifact", "The \"legend rule\" doesn't apply.", "Jeu : règle des légendes"),
+        ("Creature", "Creatures you control lose all unspent hope.", ""),
+        // déjà une fonction de la carte
+        ("Sorcery", "Take an extra turn after this one.", ""),
+        // l'ordre des joueurs, pas celui des tours
+        ("Artifact", "In turn order, each player draws a card.", ""),
+        ("Artifact", "{5}, {T}: Reverse the game's turn order.", "Jeu : déroulement du tour"),
+        ("Sorcery", "Players play a Magic subgame, using their libraries as their decks.", "Jeu : partie dans la partie"),
+    ] { assert "$texte ${std.text.join(brisees(lue("X", types, "", 1.0, texte)), " ; ")}" == "$texte $attendu" }
+}

@@ -187,3 +187,24 @@ test "trop peu de cartes : le programme le dit" {
     let r = try { let _ = choisir([prendre_dans(xs, "Chef")], [], [prendre_dans(xs, "Ours 1")], p, 99)?; "" } catch { Refus { raison } => raison.clone() }
     assert r.contains("Pas assez de cartes possibles : 1 sorts")
 }
+
+test "commandant qui permet d'autres couleurs : cartes imposées acceptées, terrains de base assortis" {
+    let xs = offre()
+    let chef = prendre_dans(xs, "Chef")
+    chef.texte = "Rulebreaker — A deck with this commander can have creature cards with mana value 6 or greater of any color identity and any basic land cards."
+    // règle que la table ne connaît pas : acceptée, à vérifier par l'utilisateur
+    verifier([chef.clone()], [prendre_dans(xs, "Bleue 5")])?
+    chef.texte = "Rulebreaker — A deck with this commander can have creature cards with mana value 7 or greater of any color identity and any basic land cards."
+    let bleue = prendre_dans(xs, "Bleue 5")
+    let refus = try { verifier([chef.clone()], [bleue.clone()])?; "" } catch { Refus { raison } => raison.clone() }
+    assert refus.contains("hors des couleurs")
+    bleue.mv = 7.0
+    verifier([chef.clone()], [bleue.clone()])?
+    let p = mtg.equilibre.Preferences { limites: mtg.equilibre.sans_limite(), bannies: [], coeur: [], types: [], themes: [] }
+    let x = choisir([chef], [bleue], xs, p, 99)?
+    let iles: u64 = 0
+    for (nom, n) in x.bases { if nom == "Island" { iles = n } }
+    let bleues: u64 = 0
+    for s in x.sorts { if s.nom.starts_with("Bleue") { bleues += 1 } }
+    assert iles > 0 && bleues == 1
+}

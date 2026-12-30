@@ -1,0 +1,155 @@
+/// Cartes qui brisent une règle, lues dans leur texte officiel : ce qu'un commandant permet hors de ses couleurs, et les
+/// règles de construction ou de jeu qu'une carte change.
+namespace mtg.regle
+
+/// `AVerifier` : le commandant en permet certaines, selon une condition que la base ne dit pas (force, licence).
+@derive(Copy, Eq, Show)
+pub enum Avis { Non, Oui, AVerifier }
+
+/// Une permission de commandant. `types` : l'un de ces groupes, dont tous les mots sont sur la carte ; vide : toutes les cartes.
+struct Permis { types: Vec<str>, mv_min: f64, sur: bool }
+
+/// Ce qu'un commandant peut écrire, les cartes permises, leur valeur de mana minimale, et si la base suffit pour le vérifier.
+priv const PERMISSIONS: [(str, str, u64, bool); 12] = [
+    ("include cards of any color identity", "", 0, true),
+    ("have any land cards", "land", 0, true),
+    ("have aura cards", "aura", 0, true),
+    ("have angel cards", "angel", 0, true),
+    ("have phyrexian cards", "phyrexian", 0, true),
+    ("have artifact creature and equipment cards", "artifact creature|equipment", 0, true),
+    ("have creature cards with mana value 7 or greater", "creature", 7, true),
+    ("include instant and sorcery cards of any color", "instant|sorcery", 0, true),
+    ("include all artifacts and enchantments", "artifact|enchantment", 0, true),
+    ("include legendary permanents of any color", "legendary artifact|legendary creature|legendary enchantment|legendary planeswalker|legendary land|legendary battle", 0, true),
+    // la force n'est pas dans la base
+    ("include creature cards of power 4 or greater", "creature", 0, false),
+    // une couleur au choix du joueur : la liste ne dit pas laquelle
+    ("color identity of instant and sorcery cards in your deck can include one color", "instant|sorcery", 0, false),
+]
+
+/// Ce que les commandants d'un deck permettent.
+pub struct Droits {
+    /// Couleurs des commandants.
+    pub identite: str,
+    /// Les mêmes, puis celles des sorts permis hors identité que le deck joue : les terrains les servent.
+    pub servies: str,
+    /// Lignes de règle des commandants, mot pour mot.
+    pub lignes: Vec<str>,
+    permis: Vec<Permis>,
+    /// Terrains de base de toute couleur.
+    basiques: bool,
+    pub sans_maximum: bool,
+    /// Autant d'exemplaires qu'on veut de chaque Sliver.
+    pub slivers: bool,
+}
+
+/// `cartes` : le reste du deck, ou ce qui y est imposé.
+pub fn droits(chefs: Vec<mtg.carte.Carte>, cartes: Vec<mtg.carte.Carte>) -> Droits {
+    let out = Droits { identite: "", servies: "", lignes: [], permis: [], basiques: false, sans_maximum: false, slivers: false }
+    for c in chefs {
+        out.identite.push(c.identite)
+        for l in c.texte.lines() {
+            let t = std.text.lower(l)
+            let lu = true
+            if hors_identite(t) { out.permis.push(permission(t)); if t.contains("any basic land cards") { out.basiques = true } }
+            else if t.contains("no maximum deck size") { out.sans_maximum = true }
+            // [[Cartes/Mister Cheddar, Cheese Sliver]] : seul commandant à multiplier d'autres cartes que lui
+            else if t.contains("sliver cards in your deck have") { out.slivers = true }
+            else { lu = false }
+            if lu { out.lignes.push(l.clone()) }
+        }
+    }
+    out.servies = out.identite.clone()
+    if out.permis.is_empty() { return out }
+    for x in cartes {
+        if x.est_terrain() || out.avis(x) == .Non { continue }
+        for w in mtg.analyse.COULEURS { if x.identite.contains(w) && !out.servies.contains(w) { out.servies.push(w) } }
+    }
+    out
+}
+
+pub fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> Droits {
+    let chefs: Vec<mtg.carte.Carte> = []
+    for i in d.commandants { chefs.push(c.cartes[i].clone()) }
+    let cartes: Vec<mtg.carte.Carte> = []
+    for p in d.cartes { cartes.push(c.cartes[p.carte].clone()) }
+    droits(chefs, cartes)
+}
+
+/// La ligne, en minuscules, ouvre le deck à des cartes hors de l'identité du commandant.
+priv fn hors_identite(t: str) -> bool {
+    t.contains("deck") && mtg.terrain.contient(t, ["any color identity", "regardless of color identity", "can have any land cards", "color identity of instant and sorcery cards in your deck"])
+}
+
+priv fn permission(t: str) -> Permis {
+    for (phrase, types, mv, sur) in PERMISSIONS {
+        if t.contains(phrase) { return Permis { types: if types.is_empty() { [] } else { types.split("|") }, mv_min: mv.to_f64(), sur } }
+    }
+    // règle parue après cette table, ou sur ce que la base ignore (licence, personnage) : à vérifier, jamais refusée
+    Permis { types: [], mv_min: 0.0, sur: false }
+}
+
+pub fn Droits.avis(r: Droits, x: mtg.carte.Carte) -> Avis {
+    if mtg.analyse.permise(x.identite, r.identite) || (r.basiques && x.types.starts_with("Basic")) { return .Oui }
+    // seule la face avant compte dans un deck
+    let face = std.text.lower(x.types).split(" // ")[0].clone()
+    let mots: Vec<str> = []
+    for m in face.split(" ") { mots.push(m.clone()) }
+    let out: Avis = .Non
+    for p in r.permis {
+        let bon = p.types.is_empty()
+        for groupe in p.types {
+            let tous = true
+            for m in groupe.split(" ") { if !mots.contains(m.clone()) { tous = false } }
+            if tous { bon = true }
+        }
+        if !bon || x.mv < p.mv_min { continue }
+        if p.sur { return .Oui }
+        out = .AVerifier
+    }
+    out
+}
+
+/// Sort à proposer de soi-même : permis, et sans demander une couleur que le deck ne sert pas encore.
+pub fn Droits.propose(r: Droits, x: mtg.carte.Carte) -> bool { mtg.analyse.permise(x.identite, r.servies) && r.avis(x) == .Oui }
+
+/// Couleurs dont le deck peut jouer les terrains de base.
+pub fn Droits.de_base(r: Droits) -> str { if r.basiques { r.servies.clone() } else { r.identite.clone() } }
+
+/// Enlève d'un terrain les couleurs que son texte réserve à l'identité du commandant.
+// [[Cartes/Command Tower]] ; [[Cartes/Path of Ancestry]] : ne donnent pas la couleur d'une carte permise hors identité
+pub fn Droits.borner(r: Droits, x: mtg.carte.Carte, mut donne: [bool; 5]) {
+    if r.servies == r.identite || !x.texte.contains("commander's color identity") { return }
+    for w in 0..5u64 { if !r.identite.contains(mtg.analyse.COULEURS[w]) { donne[w] = false } }
+}
+
+/// Règles de jeu, et les phrases (syntaxe de `mtg.theme`) qui les changent.
+priv const JEU: [(str, str); 10] = [
+    ("victoire et défaite", "can't lose the game|can't win the game|would lose the game|you win the game instead"),
+    ("règle des légendes", "legend rule"),
+    ("un terrain par tour", "play an additional land|play * additional land|play * additional lands|play any number of lands"),
+    ("taille maximale de la main", "maximum hand size"),
+    ("réserve de mana", "lose unspent"),
+    ("déroulement du tour", "additional combat phase|additional upkeep|additional end step|additional beginning phase|skip your|skip their|skips their|reverse * turn order"),
+    ("moment où un sort se lance", "as though they had flash|cast spells only|while you're searching your library"),
+    ("cartes hors de la partie", "outside the game"),
+    ("partie dans la partie", "subgame"),
+    ("actions basées sur l'état", "state-based actions"),
+]
+
+/// Règles que la carte brise, celles de construction d'abord.
+pub fn brisees(c: mtg.carte.Carte) -> Vec<str> {
+    let out: Vec<str> = []
+    let d = droits([c.clone()], [])
+    if !d.permis.is_empty() { out.push("Construction : cartes hors de l'identité du commandant") }
+    if d.sans_maximum { out.push("Construction : taille du deck") }
+    if d.slivers || (!c.types.contains("Basic") && mtg.analyse.maximum(c) > 1) { out.push("Construction : plusieurs exemplaires") }
+    let texte = mtg.theme.sans_rappels(std.text.lower(c.texte))
+    let deux = mtg.terrain.contient(c.texte, ["Choose a Background", "Doctor's companion", "Friends forever"])
+    for m in c.mots_cles { if m.starts_with("Partner") { deux = true } }
+    if deux { out.push("Construction : deux commandants") }
+    if texte.contains("companion —") { out.push("Construction : compagnon") }
+    if texte.contains("can be your commander") && !c.types.contains("Legendary Creature") { out.push("Construction : commandant qui n'est pas une créature légendaire") }
+    for (regle, phrases) in JEU { if mtg.theme.repond(texte, "", "", phrases.split("|")) { out.push("Jeu : $regle") } }
+    out
+}
