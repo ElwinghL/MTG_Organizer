@@ -29,6 +29,7 @@ from controleurs.donnees import ROOT
 
 
 def choose_deck(files: list[Path]) -> Path:
+    """Deck choisi par son numéro dans la liste affichée ; quitte s'il n'y a aucun deck."""
     if not files:
         sys.exit("Aucun deck dans decklist/.")
     for i, p in enumerate(files, 1):
@@ -92,6 +93,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Entrée tts : copie le deck étape par étape pour Tabletop Simulator, Entrée entre deux étapes."""
     a = parser().parse_args(argv)
     try:
         deck_file = donnees.find_deck(a.deck) if a.deck else choose_deck(donnees.deck_files())

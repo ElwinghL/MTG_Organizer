@@ -1,5 +1,4 @@
-"""
-apercu — page locale qui montre les impressions des cartes d'un deck de decklist/.
+"""apercu — page locale qui montre les impressions des cartes d'un deck de decklist/.
 
 Chaque carte du deck (sideboard compris) est affichée dans son impression actuelle, avec son origine :
     choisi  = impression choisie ici (config/sets_config.json, « impressions »)
@@ -116,6 +115,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Entrée apercu : charge les index puis sert la page locale, ouverte sur le deck demandé (sinon le premier)."""
     args = parser().parse_args(argv)
 
     donnees.download_bulk_file(force_refresh=args.refresh)

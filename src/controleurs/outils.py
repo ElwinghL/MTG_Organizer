@@ -48,6 +48,7 @@ def known_set_codes() -> set[str] | None:
 
 
 def show(cfg: dict[str, Any]) -> None:
+    """Affiche les réglages de sets (favoris, interdits, bannis, set des terrains de base)."""
     vm.ecrire(
         f"Fichier : {config.CONFIG_FILE}"
         f"{'' if config.CONFIG_FILE.exists() else '  (pas encore créé : valeurs par défaut)'}"
@@ -149,6 +150,7 @@ def sets(argv: list[str] | None = None) -> int:
 
 
 def fiches_parser() -> argparse.ArgumentParser:
+    """Options de l'entrée fiches."""
     ap = argparse.ArgumentParser(
         prog="lanceur.py fiches",
         description="Crée la fiche (config/decks.json) de chaque deck de decklist/ qui n'en a pas encore, d'après "

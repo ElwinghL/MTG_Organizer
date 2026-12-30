@@ -16,6 +16,7 @@ from controleurs.donnees import ROOT
 
 
 def parser() -> argparse.ArgumentParser:
+    """Options de l'entrée doc (lancée par la CI)."""
     ap = argparse.ArgumentParser(prog="lanceur.py doc", description=__doc__)
     ap.add_argument("--sortie", required=True, metavar="DOSSIER", help="Dossier écrit (absent ou vide)")
     ap.add_argument("--coverage", required=True, metavar="JSON", help="Rapport de « coverage json »")
@@ -32,6 +33,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Entrée doc : écrit dans --sortie les notes du projet et du code (README, couverture, qualité, Code/)."""
     args = parser().parse_args(argv)
     out = Path(args.sortie)
     if out.exists() and any(out.iterdir()):  # la branche doc est réécrite en entier : rien d'ancien ne doit s'y glisser

@@ -177,6 +177,7 @@ def en_parallele(plan: Plan, a: argparse.Namespace) -> tuple[Resultats, bool]:
 
 
 def relance(argv: list[str]) -> int:
+    """Entrée relance : relance la chaîne (ou les impressions) sur les decks planifiés ; 1 s'il n'y en a aucun."""
     args: list[str] = []
     i = 0
     while i < len(argv):  # --opts "--x" : valeur commençant par -- acceptée
