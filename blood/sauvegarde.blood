@@ -1,0 +1,90 @@
+/// Sauvegarde des données de l'utilisateur, en texte : une ligne JSON par ligne de table. Les cartes et impressions
+/// de Scryfall n'y sont pas, elles se retéléchargent.
+namespace mtg.sauvegarde
+
+@derive(Show)
+pub struct Refus { pub raison: str }
+
+/// Table, colonnes, lignes à garder (vide : toutes). Dans l'ordre des références : `decks` avant ses détails.
+pub const TABLES: [(str, str, str); 14] = [
+    ("decks", "nom", ""),
+    ("deck_commandants", "deck,rang,nom", ""),
+    ("deck_buts", "deck,rang,sorte,nom", ""),
+    ("deck_options", "deck,rang,option", ""),
+    ("choix", "deck,sorte,carte", ""),
+    ("planchers", "deck,terrain,minimum", ""),
+    ("editions", "sorte,rang,code", ""),
+    ("impressions_imposees", "cle,edition,numero,jeton", ""),
+    ("styles", "famille,edition,critere,valeur,niveau,faveur", ""),
+    ("favoris_famille", "famille,rang,editions,conditions", ""),
+    ("commentaires", "deck,carte,rang,texte", ""),
+    ("presentations", "deck,texte", ""),
+    // cartes maison : identifiants négatifs (voir base.blood)
+    ("cartes", "id,nom,cout,mv,types,texte,identite,produit,legale,game_changer,maison,rang,prix,mots_cles", "id < 0"),
+    ("noms", "cle,carte", "carte < 0"),
+]
+
+const FORMAT: str = "mtg-blood 1"
+
+/// Début d'une table ; `lignes` permet de reconnaître un fichier coupé.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+struct Entete { table: str, colonnes: str, lignes: u64 }
+
+@derive(sql.Row)
+struct Texte { json: str }
+
+priv fn lignes(table: str, colonnes: str, filtre: str) -> Vec<Texte> needs { sql.Db } fails { sql.Error } {
+    let ou = if filtre.is_empty() { "" } else { " WHERE $filtre" }
+    sql.frag("SELECT json_array($colonnes) AS json FROM $table$ou").query_as<Texte>()?
+}
+
+pub fn exporter() -> str needs { sql.Db } fails { sql.Error } {
+    let out = "$FORMAT\n"
+    for (table, colonnes, filtre) in TABLES {
+        let ls = lignes(table, colonnes, filtre)?
+        out.push(std.json.encode(Entete { table: table.clone(), colonnes: colonnes.clone(), lignes: ls.len() }))
+        out.push("\n")
+        for l in ls { out.push(l.json); out.push("\n") }
+    }
+    out
+}
+
+/// Remplit une base qui n'a encore aucune donnée de l'utilisateur ; à appeler dans une transaction.
+pub fn restaurer(texte: str) -> u64 needs { sql.Db } fails { Refus, sql.Error } {
+    for (table, _, filtre) in TABLES {
+        if !lignes(table, "1", filtre)?.is_empty() {
+            fail Refus { raison: "La base contient déjà des données ($table) : restaurer dans une base neuve." }
+        }
+    }
+    let ls = texte.split("\n")
+    if ls[0] != FORMAT { fail Refus { raison: "Ce fichier n'est pas une sauvegarde de cette version (« $FORMAT » attendu)." } }
+    let n: u64 = 0
+    let i: u64 = 1
+    for (table, connues, _) in TABLES {
+        if i >= ls.len() { fail Refus { raison: "Sauvegarde coupée avant la table $table." } }
+        let e = try { std.json.decode<Entete>(ls[i])? } catch { _ => fail Refus { raison: "Ligne ${i + 1} illisible." } }
+        i += 1
+        // table et colonnes entrent dans le SQL : seulement celles de TABLES ; une sauvegarde plus ancienne en a moins
+        let permises = connues.split(",")
+        let colonnes = e.colonnes.split(",")
+        let valeurs: Vec<str> = []
+        for k in 0..colonnes.len() {
+            if e.table != table || !permises.contains(colonnes[k]) { fail Refus { raison: "Ligne $i : « ${e.table} (${e.colonnes}) » inattendu." } }
+            valeurs.push("json_extract(j, '$[$k]')")
+        }
+        // un nom de carte maison remplace celui de Scryfall, comme à l'importation
+        let ou = if table == "noms" { "OR REPLACE" } else { "" }
+        for _k in 0..e.lignes {
+            if i >= ls.len() || !ls[i].starts_with("[") { fail Refus { raison: "Sauvegarde coupée dans la table $table." } }
+            // avant SQLite, dont l'erreur ne dirait pas quelle ligne est abîmée
+            try { let _ = std.json.decode<std.json.Value>(ls[i])? } catch { _ => fail Refus { raison: "Sauvegarde abîmée ou coupée à la ligne ${i + 1}." } }
+            let insertion = sql.frag("INSERT $ou INTO $table(${e.colonnes}) SELECT ${std.text.join(valeurs, ", ")} FROM (SELECT ")
+            let _ = sql"$insertion${ls[i]} AS j)".exec()?
+            i += 1
+            n += 1
+        }
+    }
+    if i + 1 != ls.len() || !ls[i].is_empty() { fail Refus { raison: "Ligne ${i + 1} en trop dans la sauvegarde." } }
+    n
+}

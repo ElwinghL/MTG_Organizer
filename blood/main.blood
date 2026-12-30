@@ -39,6 +39,14 @@ enum Commande {
         /// Dossier du vault, créé s'il manque
         @cli.Command(positional: true) sortie: str,
     },
+    /// Écrit les données de l'utilisateur (réglages, choix, cartes maison, commentaires) dans un nouveau fichier daté
+    Sauvegarder {
+        @cli.Command(positional: true) base: str,
+        /// Dossier de la sauvegarde, créé s'il manque
+        @cli.Command(positional: true) dossier: str,
+    },
+    /// Reprend une sauvegarde dans une base sans données de l'utilisateur, créée si elle manque
+    Restaurer { @cli.Command(positional: true) base: str, @cli.Command(positional: true) fichier: str },
     /// Analyse une liste au format Moxfield
     Deck {
         @cli.Command(positional: true) base: str,
@@ -106,6 +114,28 @@ fn importer(projet: str) -> u8
         }
     })?
     std.sys.Stdio.write_out("${cartes.len()} cartes maison, réglages de ${decks.len()} decks\n")?
+    0
+}
+
+fn sauvegarder(dossier: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db } fails { mtg.ecriture.Refus, std.sys.IoError, sql.Error } {
+    let date = std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%Y-%m-%d-%H%M%S")
+    let chemin = std.path.join(dossier, "mtg-$date.jsonl")
+    // une sauvegarde n'en remplace jamais une autre
+    if std.sys.Fs.exists(chemin)? { fail mtg.ecriture.Refus { raison: "$chemin existe déjà." } }
+    // une transaction : toutes les tables au même instant
+    let texte = sql.tx(|mut tx: sql.Tx| -> str { provide { sql.InTx(tx.id()) } { mtg.sauvegarde.exporter()? } })?
+    std.sys.Fs.make_dir_all(dossier)?
+    std.sys.Fs.write_atomic(chemin, texte)?
+    std.sys.Stdio.write_out("$chemin\n")?
+    0
+}
+
+fn restaurer(fichier: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db } fails { mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    let texte = std.sys.Fs.read_text(fichier)?
+    let n = sql.tx_write(|mut tx: sql.Tx| -> u64 { provide { sql.InTx(tx.id()) } { mtg.sauvegarde.restaurer(texte)? } })?
+    std.sys.Stdio.write_out("$n lignes reprises\n")?
     0
 }
 
@@ -222,7 +252,7 @@ fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
 
 fn lancer(c: Commande) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
-    fails { mtg.ecriture.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    fails { mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
     match c {
         .Cartes { base, bulk } => {
             provide { sql.sqlite.Open(base, .{}) } {
@@ -234,6 +264,19 @@ fn lancer(c: Commande) -> u8
             provide { sql.sqlite.Open(base, .{}) } {
                 mtg.base.migrer()?
                 importer(projet)?
+            }
+        },
+        .Sauvegarder { base, dossier } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                sauvegarder(dossier)?
+            }
+        },
+        .Restaurer { base, fichier } => {
+            provide { sql.sqlite.Open(base, .{}) } {
+                mtg.base.migrer()?
+                restaurer(fichier)?
             }
         },
         .Deck { base, liste, commandant, taille } => {
@@ -296,6 +339,10 @@ pub fn main() -> u8 fails { std.json.Bad, std.Malformed, std.compress.gzip.Error
             }
             mtg.ecriture.Refus { raison } => {
                 std.sys.Stdio.eprintln("$raison Rien n'a été écrit.")
+                1
+            }
+            mtg.sauvegarde.Refus { raison } => {
+                std.sys.Stdio.eprintln("$raison Rien n'a été repris.")
                 1
             }
             sql.Error.Busy | sql.Error.Timeout => {

@@ -1,0 +1,81 @@
+namespace mtg.sauvegarde
+
+/// Une base avec une ligne ou plus dans chaque table sauvegardée.
+fn remplir() needs { sql.Db } fails { sql.Error } {
+    mtg.base.migrer()?
+    let _ = sql.exec("INSERT INTO decks VALUES('Deck \"é\"')", [])?
+    let _ = sql.exec("INSERT INTO deck_commandants VALUES('Deck \"é\"', 0, 'Chat Pelle')", [])?
+    let _ = sql.exec("INSERT INTO deck_buts VALUES('Deck \"é\"', 0, 'style', 'landfall')", [])?
+    let _ = sql.exec("INSERT INTO deck_options VALUES('Deck \"é\"', 0, '--gate')", [])?
+    let _ = sql.exec("INSERT INTO choix VALUES('*', 'banni', 'x'), ('*', 'banni', 'y')", [])?
+    let _ = sql.exec("INSERT INTO planchers VALUES('d', 'gate', 10)", [])?
+    let _ = sql.exec("INSERT INTO editions VALUES('favoris', 0, 'sta')", [])?
+    let _ = sql.exec("INSERT INTO impressions_imposees VALUES('sol ring', 'sld', '1494', '')", [])?
+    let _ = sql.exec("INSERT INTO styles VALUES('cartes', '', 'bordure', 'black', 1, 0)", [])?
+    let _ = sql.exec("INSERT INTO favoris_famille VALUES('cailloux', 0, 'lcc', '')", [])?
+    let _ = sql"INSERT INTO commentaires VALUES('d', 'Forest', 0, ${"deux\nlignes, l'une \\ \"citée\" ☃"})".exec()?
+    let _ = sql"INSERT INTO presentations VALUES('d', ${"## Plan\r\n\nsuite"})".exec()?
+    let _ = sql"INSERT INTO cartes(id, nom, cout, mv, types, texte, identite, produit, legale, game_changer, maison, rang) VALUES(-1, 'Chat Pelle', '{R}', 2.5, 'Creature', 'a', 'R', '', 1, 0, 1, NULL)".exec()?
+    let _ = sql.exec("INSERT INTO noms VALUES('chat pelle', -1)", [])?
+}
+
+/// Raison du refus, vide si la restauration passe ; annule tout dans les deux cas, comme `mtg restaurer` en cas d'erreur.
+fn refuse(texte: str) -> str needs { sql.Db } fails { sql.Error } {
+    try {
+        sql.tx_write(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } {
+            let _ = restaurer(texte)?
+            fail Refus { raison: "" }
+        } })?
+        "rien"
+    } catch { Refus { raison } => raison.clone(), _ => ? }
+}
+
+test "aller-retour : tout revient, à côté des cartes de Scryfall" {
+    let avant = ""
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { remplir()?; avant = exporter()? }
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let _ = sql.exec("INSERT INTO cartes(id, nom, cout, mv, types, texte, identite, produit, legale, game_changer) VALUES(4, 'Chat Pelle', '', 0, '', '', '', '', 1, 0)", [])?
+        let _ = sql.exec("INSERT INTO noms VALUES('chat pelle', 4)", [])?
+        assert restaurer(avant)? == 15
+        assert exporter()? == avant
+        assert refuse(avant)?.contains("base neuve")
+    }
+}
+
+@derive(sql.Row)
+struct Nom { nom: str }
+@derive(sql.Row)
+struct Colonne { name: str }
+
+/// Une migration qui ajoute une table ou une colonne doit choisir : sauvegardée, ou retéléchargée.
+test "aucune table ni colonne oubliée" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        for t in sql"SELECT name AS nom FROM sqlite_master WHERE type = 'table'".query_as<Nom>()? {
+            if t.nom == "impressions" || t.nom == "schema_migrations" || t.nom.starts_with("sqlite_") { continue }
+            let trouvees = ""
+            for (table, colonnes, _) in TABLES { if table == t.nom { trouvees = colonnes.clone() } }
+            let vraies: Vec<str> = []
+            for c in sql.frag("PRAGMA table_info(${t.nom})").query_as<Colonne>()? { vraies.push(c.name.clone()) }
+            assert std.text.join(vraies, ",") == trouvees
+        }
+    }
+}
+
+test "fichier étranger, coupé ou trafiqué : refus" {
+    let bon = ""
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { remplir()?; bon = exporter()? }
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let vide = exporter()?
+        assert refuse(bon)?.is_empty()
+        assert refuse("autre chose")?.contains("pas une sauvegarde")
+        assert refuse(bon[0..bon.len() / 2].clone())?.contains("coupée")
+        assert refuse(bon.replace("\"table\":\"choix\"", "\"table\":\"impressions\""))?.contains("inattendu")
+        assert refuse(bon.replace("\"colonnes\":\"nom\"", "\"colonnes\":\"nom) SELECT 1;--\""))?.contains("inattendu")
+        assert refuse("${bon}[1]\n")?.contains("en trop")
+        // rien ne reste des essais coupés en route
+        assert exporter()? == vide
+    }
+}
