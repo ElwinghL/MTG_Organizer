@@ -63,7 +63,7 @@ pub fn preferences(deck: str, options: Vec<str>) -> mtg.equilibre.Preferences ne
     mtg.equilibre.Preferences { bannies: noms(deck, "suggestion_bannie")?, coeur: noms(deck, "coeur")?, types }
 }
 
-priv const FAMILLES: [(str, str); 6] = [
+pub const FAMILLES: [(str, str); 6] = [
     ("--gate", "Gate"), ("--cave", "Cave"), ("--lair", "Lair"), ("--desert", "Desert"), ("--planet", "Planet"),
     ("--town", "Town"),
 ]

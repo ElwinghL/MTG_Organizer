@@ -69,6 +69,64 @@ enum Commande {
         /// Accepte de remplacer les données déjà dans la base ; elles sont sauvegardées avant
         @cli.Command(long: "remplacer") remplacer: bool,
     },
+    /// Affiche les données enregistrées : celles d'un deck, ou celles communes à tous
+    Voir { @cli.Command(positional: true) base: str, @cli.Command(positional: true) deck: Option<str> },
+    /// Choix sur une carte : coeur, suggestion-bannie, terrain-banni, terrain-exclu ou terrain-libre
+    Choisir {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) sorte: str,
+        @cli.Command(positional: true) carte: str,
+        /// Deck concerné ; par défaut, tous
+        @cli.Command(long: "deck") deck: Option<str>,
+        /// Annule ce choix
+        @cli.Command(long: "retirer") retirer: bool,
+    },
+    /// Réglages d'un deck
+    Regler {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) deck: str,
+        /// Crée le deck ; son nom est celui du fichier de liste, sans .txt
+        @cli.Command(long: "nouveau") nouveau: bool,
+        /// Remplace les commandants : "A ; B" ; "" pour n'en avoir aucun
+        @cli.Command(long: "commandant") commandant: Option<str>,
+        /// "tribal Bear", "mot-cle token" ou "style landfall"
+        @cli.Command(long: "but") but: Option<str>,
+        /// "sans-basiques", "bilands-engages 5", "favoriser-type instant", "gate"...
+        @cli.Command(long: "option") option: Option<str>,
+        /// Minimum d'un terrain de base : "Forest 3"
+        @cli.Command(long: "plancher") plancher: Option<str>,
+        /// Retire le but, l'option ou le minimum donné au lieu de l'ajouter
+        @cli.Command(long: "retirer") retirer: bool,
+    },
+    /// Remplace la présentation d'un deck par le texte d'un fichier
+    Presenter {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) deck: str,
+        @cli.Command(positional: true) fichier: Option<str>,
+        @cli.Command(long: "retirer") retirer: bool,
+    },
+    /// Ajoute une carte maison depuis son fichier texte, ou remplace celle du même nom
+    CarteMaison {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) fichier: Option<str>,
+        /// Nom de la carte maison à retirer
+        @cli.Command(long: "retirer") retirer: Option<str>,
+    },
+    /// Niveau d'une édition : favori, deconseille, banni, terrains ou lairs
+    Edition {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) niveau: str,
+        @cli.Command(positional: true) code: str,
+        @cli.Command(long: "retirer") retirer: bool,
+    },
+    /// Impose une impression d'une carte
+    Imposer {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) carte: str,
+        @cli.Command(positional: true) edition: Option<str>,
+        @cli.Command(positional: true) numero: Option<str>,
+        @cli.Command(long: "retirer") retirer: bool,
+    },
     /// Analyse une liste au format Moxfield
     Deck {
         @cli.Command(positional: true) base: str,
@@ -167,6 +225,75 @@ fn commenter(base: str, deck: str, carte: str, texte: Option<str>, retirer: Opti
     let (nom, liste) = mtg.saisie.commentaires(deck, carte)?
     std.sys.Stdio.write_out("$nom, $deck : ${liste.len()} commentaire(s)\n")?
     for i in 0..liste.len() { std.sys.Stdio.write_out("  ${i + 1}. ${liste[i].texte}\n")? }
+    0
+}
+
+priv fn refus(raison: str) -> mtg.saisie.Refus { mtg.saisie.Refus { raison: raison.clone() } }
+
+/// `a` suivi du reste : « style landfall » ; le reste est vide s'il manque.
+priv fn couper(s: str) -> (str, str) {
+    let t = s.trim()
+    let p = t.find(" ") catch { NotFound { .. } => t.len() }
+    (t[0..p].clone(), t[p..t.len()].trim())
+}
+
+/// Comme `couper`, au dernier espace : « Snow-Covered Forest 3 ».
+priv fn plancher(s: str) -> mtg.saisie.Reglage fails { mtg.saisie.Refus } {
+    let mots = s.trim().split(" ")
+    let dernier = mots[mots.len() - 1].clone()
+    let n = std.num.parse_u64(dernier) catch { _ => fail refus("Minimum attendu : « Forest 3 ».") }
+    if n > 99 { fail refus("Minimum trop grand : $n.") }
+    .Plancher { terrain: s.trim()[0..s.trim().len() - dernier.len()].trim(), minimum: n }
+}
+
+/// Saisie demandée, sans rien changer encore.
+fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
+    fails { mtg.saisie.Refus, std.sys.IoError, std.Malformed } {
+    match c {
+        .Choisir { sorte, carte, deck, retirer, .. } => .Choisir { sorte: sorte.clone(), carte: carte.clone(), deck: deck.clone() ?? "", retirer },
+        .Regler { deck, nouveau, commandant, but, option, plancher: mini, retirer, .. } => {
+            let rs: Vec<mtg.saisie.Reglage> = []
+            if commandant is .Some(x) {
+                let noms: Vec<str> = []
+                for n in x.split(";") { if !n.trim().is_empty() { noms.push(n.trim()) } }
+                rs.push(.Commandants { noms })
+            }
+            if but is .Some(x) { let (sorte, nom) = couper(x); rs.push(.But { sorte, nom }) }
+            if option is .Some(x) { let (nom, valeur) = couper(x); rs.push(.Option { nom, valeur }) }
+            if mini is .Some(x) {
+                // pour retirer, le nombre est inutile
+                if retirer { rs.push(.Plancher { terrain: x.trim(), minimum: 0 }) } else { rs.push(plancher(x)?) }
+            }
+            if rs.is_empty() && !nouveau { fail refus("Aucun réglage donné. Pour les afficher : mtg voir.") }
+            .Regler { deck: deck.clone(), nouveau, retirer, reglages: rs }
+        },
+        .Presenter { deck, fichier, retirer, .. } => {
+            if retirer == (fichier is .Some(_)) { fail refus("Donner un fichier, ou --retirer.") }
+            let texte = if fichier is .Some(f) { std.sys.Fs.read_text(f)? } else { "" }
+            if !retirer && texte.trim().is_empty() { fail refus("Le fichier est vide.") }
+            .Presenter { deck: deck.clone(), texte }
+        },
+        .CarteMaison { fichier, retirer, .. } => {
+            if (retirer is .Some(_)) == (fichier is .Some(_)) { fail refus("Donner un fichier, ou --retirer et un nom.") }
+            if retirer is .Some(nom) { return .RetirerCarte { nom: nom.clone() } }
+            let texte = std.sys.Fs.read_text(fichier ?? "")?
+            .AjouterCarte { carte: mtg.maison.lire(texte) catch { mtg.maison.Refus { raison } => fail refus("Carte refusée, $raison.") } }
+        },
+        .Edition { niveau, code, retirer, .. } => .Edition { niveau: niveau.clone(), code: code.clone(), retirer },
+        .Imposer { carte, edition, numero, retirer, .. } => {
+            if retirer { return .NePlusImposer { carte: carte.clone() } }
+            if edition is .None || numero is .None { fail refus("Donner l'édition et le numéro : « sld 1494 ».") }
+            .Imposer { carte: carte.clone(), edition: edition.clone() ?? "", numero: numero.clone() ?? "" }
+        },
+        _ => fail refus("Cette commande ne modifie rien."),
+    }
+}
+
+fn saisir(base: str, c: Commande) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db }
+    fails { mtg.saisie.Refus, mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    mtg.saisie.modifier(base, action(c)?)?
+    std.sys.Stdio.write_out("Enregistré\n")?
     0
 }
 
@@ -321,6 +448,21 @@ fn lancer(c: Commande) -> u8
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
                 commenter(base, deck, carte, texte, retirer)?
+            }
+        },
+        .Voir { base, deck } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                std.sys.Stdio.write_out(if deck is .Some(d) { mtg.vue.deck(d)? } else { mtg.vue.commun()? })?
+                0
+            }
+        },
+        .Choisir { base, .. } | .Regler { base, .. } | .Presenter { base, .. } | .CarteMaison { base, .. } | .Edition { base, .. } | .Imposer { base, .. } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                saisir(base, c)?
             }
         },
         .Deck { base, liste, commandant, taille } => {

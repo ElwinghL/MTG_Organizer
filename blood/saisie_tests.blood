@@ -102,3 +102,150 @@ test "deux sauvegardes dans la même seconde, et contenu identique" {
         assert std.sys.Fs.list("/s")?.len() == 3
     }
 }
+
+fn ok(a: Action) needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { Refus, mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    modifier("/b.db", a)?
+}
+
+fn choix(sorte: str, carte: str, deck: str, retirer: bool) -> Action {
+    .Choisir { sorte: sorte.clone(), carte: carte.clone(), deck: deck.clone(), retirer }
+}
+
+fn regle(retirer: bool, r: Reglage) -> Action { .Regler { deck: "D", nouveau: false, retirer, reglages: [r.clone()] } }
+
+fn opt(nom: str, valeur: str) -> Reglage { .Option { nom: nom.clone(), valeur: valeur.clone() } }
+
+fn sort() -> mtg.carte.Carte {
+    let c = carte("Opt", [])
+    c.types = "Instant"
+    c
+}
+
+/// Base avec des impressions, pour les éditions et les impressions imposées.
+fn preparer_editions() needs { sql.Db } fails { sql.Error } {
+    preparer()?
+    for (c, e, n) in [(0i64, "ltc", "358"), (1, "tst", "7"), (1, "sld", "1a")] {
+        let _ = sql"INSERT INTO impressions VALUES($c, $e, $n, '', '', '', '', '', '', 0, 0, 0, 0)".exec()?
+    }
+}
+
+test "choisir : pris en compte par les calculs, puis annulé" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        mtg.base.remplacer(.Scryfall, [carte("Bojuka Bog", ["Barrow-Downs"]), carte("Forest", []), sort()])?
+        let avant = mtg.sauvegarde.exporter()?
+        // saisi sous un autre nom de la carte, enregistré sous le vrai
+        ok(choix("terrain-banni", "Barrow-Downs", "", false))?
+        ok(choix("suggestion-bannie", "Opt", "D", false))?
+        ok(choix("suggestion-bannie", "Opt", "D", false))?
+        assert mtg.choix.contraintes("D", [])?.bannis == ["bojuka bog"]
+        assert mtg.choix.preferences("D", [])?.bannies == ["opt"]
+        assert mtg.choix.preferences("E", [])?.bannies.is_empty()
+        assert refus(choix("terrain-exclu", "Opt", "D", false))?.contains("pas un terrain")
+        assert refus(choix("coeurs", "Opt", "D", false))?.contains("Possibles : coeur,")
+        assert refus(choix("suggestion-bannie", "Opt", "", true))?.contains("tous les decks")
+        ok(choix("terrain-banni", "Bojuka Bog", "", true))?
+        ok(choix("suggestion-bannie", "Opt", "D", true))?
+        assert mtg.sauvegarde.exporter()? == avant
+    }
+}
+
+test "régler un deck, puis tout retirer" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        let _ = sql.exec("UPDATE cartes SET types = 'Basic Land' WHERE nom = 'Forest'", [])?
+        let avant = mtg.sauvegarde.exporter()?
+        ok(regle(false, .Commandants { noms: ["forest"] }))?
+        ok(regle(false, .But { sorte: "style", nom: "landfall" }))?
+        ok(regle(false, opt("favoriser-type", "instant")))?
+        ok(regle(false, opt("bilands-engages", "5")))?
+        ok(regle(false, opt("favoriser-type", "artifact")))?
+        ok(regle(false, opt("gate", "")))?
+        // remplace le prix, sans doublon
+        ok(regle(false, opt("bilands-engages", "2.5")))?
+        ok(regle(false, .Plancher { terrain: "Forest", minimum: 4 }))?
+        let r = mtg.reglages.lire("D")?
+        assert r.commandant == ["Forest"]
+        let k = mtg.choix.contraintes("D", r.options)?
+        assert k.famille == "Gate" && k.prix_max == .Some(2.5) && k.planchers.lookup("forest") == .Some(4)
+        assert mtg.choix.preferences("D", r.options)?.types == ["instant", "artifact"]
+        assert mtg.vue.deck("D")?.contains("Options : favoriser-type instant favoriser-type artifact gate bilands-engages 2.5")
+        assert refus(regle(false, opt("gates", "")))?.contains("Possibles")
+        assert refus(regle(false, opt("gate", "3")))?.contains("Possibles")
+        assert refus(regle(false, opt("bilands-engages", "cher")))?.contains("Possibles")
+        assert refus(regle(false, .But { sorte: "stile", nom: "landfall" }))?.contains("But attendu")
+        assert refus(regle(false, .Plancher { terrain: "Bojuka Bog", minimum: 1 }))?.contains("terrain de base")
+        // le premier réglage est bon, le second refusé : aucun des deux n'est gardé
+        let milieu = mtg.sauvegarde.exporter()?
+        let deux: Vec<Reglage> = [.Plancher { terrain: "Forest", minimum: 9 }, opt("x", "")]
+        assert !refus(.Regler { deck: "D", nouveau: false, retirer: false, reglages: deux })?.is_empty()
+        assert mtg.sauvegarde.exporter()? == milieu
+        ok(regle(false, .Commandants { noms: [] }))?
+        ok(regle(true, .But { sorte: "style", nom: "landfall" }))?
+        ok(regle(true, opt("favoriser-type", "instant")))?
+        ok(regle(true, opt("favoriser-type", "artifact")))?
+        ok(regle(true, opt("bilands-engages", "")))?
+        ok(regle(true, opt("gate", "")))?
+        ok(regle(true, .Plancher { terrain: "Forest", minimum: 0 }))?
+        assert mtg.sauvegarde.exporter()? == avant
+        assert refus(.Regler { deck: "D", nouveau: true, retirer: false, reglages: [] })?.contains("existe déjà")
+        ok(.Regler { deck: "Neuf", nouveau: true, retirer: false, reglages: [] })?
+        ok(.Presenter { deck: "Neuf", texte: "## Plan\n" })?
+        assert mtg.propos.lire("Neuf")?.presentation == "## Plan"
+        ok(.Presenter { deck: "Neuf", texte: "" })?
+        assert refus(.Presenter { deck: "Neuf", texte: "" })?.contains("pas de présentation")
+    }
+}
+
+test "une carte maison retirée rend son nom à la vraie carte" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        let maison = carte("Forest", [])
+        maison.texte = "maison"
+        let autre = carte("Chat Pelle", [])
+        ok(.AjouterCarte { carte: autre.clone() })?
+        let avant = mtg.sauvegarde.exporter()?
+        ok(.AjouterCarte { carte: maison.clone() })?
+        ok(.AjouterCarte { carte: maison.clone() })?
+        assert mtg.base.charger(["forest"])?.cartes[0].texte == "maison"
+        let avec = mtg.sauvegarde.exporter()?
+        ok(.RetirerCarte { nom: "Forest" })?
+        assert mtg.base.charger(["forest"])?.cartes[0].texte.is_empty()
+        assert mtg.base.charger(["Chat Pelle"])?.cartes.len() == 1
+        assert mtg.sauvegarde.exporter()? == avant
+        assert refus(.RetirerCarte { nom: "Forest" })?.contains("Aucune carte maison")
+        // mêmes règles quand une reprise ou une importation remplace les cartes maison
+        ok(.Restaurer { texte: avec, remplacer: true })?
+        ok(.Restaurer { texte: avant, remplacer: true })?
+        assert mtg.base.charger(["forest"])?.cartes[0].texte.is_empty()
+        ok(.AjouterCarte { carte: maison })?
+        ok(.Importer { donnees: donnees(), remplacer: true })?
+        assert mtg.base.charger(["forest"])?.cartes[0].texte.is_empty()
+    }
+}
+
+test "éditions et impressions imposées" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer_editions()?
+        let avant = mtg.sauvegarde.exporter()?
+        ok(.Edition { niveau: "favori", code: "LTC", retirer: false })?
+        ok(.Edition { niveau: "favori", code: "tst", retirer: false })?
+        ok(.Edition { niveau: "banni", code: "ltc", retirer: false })?
+        ok(.Edition { niveau: "lairs", code: "ltc", retirer: false })?
+        ok(.Edition { niveau: "lairs", code: "sld", retirer: false })?
+        ok(.Imposer { carte: "Barrow-Downs", edition: "LTC", numero: "358" })?
+        ok(.Imposer { carte: "Forest", edition: "tst", numero: "7" })?
+        ok(.Imposer { carte: "Forest", edition: "sld", numero: "1a" })?
+        let g = mtg.gout.enregistres()?
+        assert g.favoris == ["tst"] && g.bannis == ["ltc"] && g.lairs == ["sld"]
+        assert g.imposees.lookup("bojuka bog") == .Some(("ltc", "358")) && g.imposees.lookup("forest") == .Some(("sld", "1a"))
+        assert refus(.Edition { niveau: "favori", code: "zzz", retirer: false })?.contains("Édition inconnue")
+        assert refus(.Edition { niveau: "aimé", code: "ltc", retirer: false })?.contains("Niveau inconnu")
+        assert refus(.Imposer { carte: "Forest", edition: "ltc", numero: "358" })?.contains("pas d'impression")
+        for (n, c) in [("favori", "tst"), ("banni", "ltc"), ("lairs", "sld")] { ok(.Edition { niveau: n.clone(), code: c.clone(), retirer: true })? }
+        ok(.NePlusImposer { carte: "Forest" })?
+        ok(.NePlusImposer { carte: "Bojuka Bog" })?
+        assert mtg.sauvegarde.exporter()? == avant
+        assert refus(.NePlusImposer { carte: "Forest" })?.contains("pas d'impression imposée")
+    }
+}

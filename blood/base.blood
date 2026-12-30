@@ -67,16 +67,60 @@ priv fn ident(o: Origine, i: u64) -> i64 {
 /// À nom égal, la carte maison gagne : l'utilisateur l'a écrite exprès.
 pub fn remplacer(o: Origine, cartes: Vec<mtg.carte.Carte>) needs { sql.Db } fails { sql.Error } {
     let maison = o == .Maison
+    let cles = if maison { cles_maison()? } else { [] }
     let _ = sql"DELETE FROM noms WHERE carte IN (SELECT id FROM cartes WHERE maison = $maison)".exec()?
     let _ = sql"DELETE FROM cartes WHERE maison = $maison".exec()?
-    for i in 0..cartes.len() {
-        let c: view mtg.carte.Carte = cartes[i]
-        let id = ident(o, i)
-        let _ = sql"INSERT INTO cartes VALUES($id, ${c.nom}, ${c.cout}, ${c.mv}, ${c.types}, ${c.texte}, ${c.identite}, ${c.produit}, ${c.legale}, ${c.game_changer}, $maison, ${c.rang}, ${c.prix}, ${std.text.join(c.mots_cles, ";")})".exec()?
-        nommer(o, c.nom, id)?
-    }
+    if maison { rendre(cles)? }
+    for i in 0..cartes.len() { inserer(o, ident(o, i), cartes[i])? }
     // après tous les vrais noms : un alias ne masque jamais une carte
     for i in 0..cartes.len() { for a in cartes[i].alias { nommer(.Scryfall, a, ident(o, i))? } }
+}
+
+priv fn inserer(o: Origine, id: i64, c: mtg.carte.Carte) needs { sql.Db } fails { sql.Error } {
+    let maison = o == .Maison
+    let _ = sql"INSERT INTO cartes VALUES($id, ${c.nom}, ${c.cout}, ${c.mv}, ${c.types}, ${c.texte}, ${c.identite}, ${c.produit}, ${c.legale}, ${c.game_changer}, $maison, ${c.rang}, ${c.prix}, ${std.text.join(c.mots_cles, ";")})".exec()?
+    nommer(o, c.nom, id)?
+}
+
+@derive(sql.Row)
+struct Cle { cle: str }
+@derive(sql.Row)
+struct Ident { id: i64, nom: str }
+
+/// Noms pris par les cartes maison.
+pub fn cles_maison() -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<str> = []
+    for l in sql"SELECT cle FROM noms WHERE carte < 0".query_as<Cle>()? { out.push(l.cle.clone()) }
+    out
+}
+
+/// Rend aux cartes de Scryfall les noms que des cartes maison retirées leur avaient pris.
+/// shortcut: nom complet seulement ; un nom de face ou d'illustration revient au prochain chargement des cartes.
+pub fn rendre(cles: Vec<str>) needs { sql.Db } fails { sql.Error } {
+    if cles.is_empty() { return }
+    for l in sql"SELECT id, nom FROM cartes WHERE id >= 0 ORDER BY id".query_as<Ident>()? {
+        if cles.contains(mtg.catalogue.cle(l.nom)) { nommer(.Scryfall, l.nom, l.id)? }
+    }
+}
+
+/// Ajoute une carte maison, ou remplace celle du même nom.
+pub fn ajouter_maison(c: mtg.carte.Carte) needs { sql.Db } fails { sql.Error } {
+    let _ = retirer_maison(c.nom)?
+    let id: i64 = -1
+    for l in sql"SELECT id, nom FROM cartes WHERE id < 0".query_as<Ident>()? { if l.id <= id { id = l.id - 1 } }
+    inserer(.Maison, id, c)?
+}
+
+/// Faux si aucune carte maison ne porte ce nom.
+pub fn retirer_maison(nom: str) -> bool needs { sql.Db } fails { sql.Error } {
+    let k = mtg.catalogue.cle(nom)
+    for l in sql"SELECT carte AS id, cle AS nom FROM noms WHERE cle = $k AND carte < 0".query_as<Ident>()? {
+        let _ = sql"DELETE FROM noms WHERE carte = ${l.id}".exec()?
+        let _ = sql"DELETE FROM cartes WHERE id = ${l.id}".exec()?
+        rendre([k.clone()])?
+        return true
+    }
+    false
 }
 
 priv fn nommer(o: Origine, nom: str, id: i64) needs { sql.Db } fails { sql.Error } {

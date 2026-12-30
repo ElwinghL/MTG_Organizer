@@ -18,15 +18,23 @@ pub fn remplacer(decks: Map<str, Reglages>) needs { sql.Db } fails { sql.Error }
     for nom in decks.keys_view() {
         let .Some(r) = decks.get_view(nom) else { continue }
         let _ = sql"INSERT INTO decks VALUES($nom)".exec()?
-        for i in 0..r.commandant.len() {
-            let _ = sql"INSERT INTO deck_commandants VALUES($nom, ${i.to_i64()}, ${r.commandant[i]})".exec()?
-        }
-        for i in 0..r.buts.len() {
-            let _ = sql"INSERT INTO deck_buts VALUES($nom, ${i.to_i64()}, ${r.buts[i].sorte}, ${r.buts[i].nom})".exec()?
-        }
-        for i in 0..r.options.len() {
-            let _ = sql"INSERT INTO deck_options VALUES($nom, ${i.to_i64()}, ${r.options[i]})".exec()?
-        }
+        ecrire(nom, r)?
+    }
+}
+
+/// Remplace les réglages d'un deck déjà dans `decks` ; à appeler dans une transaction.
+pub fn ecrire(nom: str, r: Reglages) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM deck_commandants WHERE deck = $nom".exec()?
+    let _ = sql"DELETE FROM deck_buts WHERE deck = $nom".exec()?
+    let _ = sql"DELETE FROM deck_options WHERE deck = $nom".exec()?
+    for i in 0..r.commandant.len() {
+        let _ = sql"INSERT INTO deck_commandants VALUES($nom, ${i.to_i64()}, ${r.commandant[i]})".exec()?
+    }
+    for i in 0..r.buts.len() {
+        let _ = sql"INSERT INTO deck_buts VALUES($nom, ${i.to_i64()}, ${r.buts[i].sorte}, ${r.buts[i].nom})".exec()?
+    }
+    for i in 0..r.options.len() {
+        let _ = sql"INSERT INTO deck_options VALUES($nom, ${i.to_i64()}, ${r.options[i]})".exec()?
     }
 }
 

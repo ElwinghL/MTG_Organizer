@@ -21,7 +21,36 @@ pub enum Action {
     Commenter { deck: str, carte: str, texte: str },
     /// `numero` : place affichée par `mtg commenter`, à partir de 1
     RetirerCommentaire { deck: str, carte: str, numero: u64 },
+    /// `deck` vide : tous les decks
+    Choisir { sorte: str, carte: str, deck: str, retirer: bool },
+    Regler { deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage> },
+    /// Texte vide : retire la présentation
+    Presenter { deck: str, texte: str },
+    AjouterCarte { carte: mtg.carte.Carte },
+    RetirerCarte { nom: str },
+    Edition { niveau: str, code: str, retirer: bool },
+    Imposer { carte: str, edition: str, numero: str },
+    NePlusImposer { carte: str },
 }
+
+pub enum Reglage {
+    /// Remplace les commandants ; vide : aucun
+    Commandants { noms: Vec<str> },
+    But { sorte: str, nom: str },
+    /// `nom` sans tirets ; valeur vide si elle n'en a pas
+    Option { nom: str, valeur: str },
+    Plancher { terrain: str, minimum: u64 },
+}
+
+/// Nom écrit par l'utilisateur, nom dans la base.
+pub const SORTES: [(str, str); 5] = [
+    ("coeur", "coeur"), ("suggestion-bannie", "suggestion_bannie"), ("terrain-banni", "terrain_banni"),
+    ("terrain-exclu", "terrain_exclu"), ("terrain-libre", "terrain_libre"),
+]
+/// Une édition n'a qu'un des trois premiers niveaux ; les deux derniers ne gardent qu'une édition.
+pub const NIVEAUX: [str; 5] = ["favori", "deconseille", "banni", "terrains", "lairs"]
+const BUTS: [str; 3] = ["tribal", "mot-cle", "style"]
+const TYPES: [str; 7] = ["artifact", "battle", "creature", "enchantment", "instant", "planeswalker", "sorcery"]
 
 /// Dossier des sauvegardes automatiques d'une base.
 pub fn dossier(base: str) -> str { "$base.sauvegardes" }
@@ -67,17 +96,176 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
             let x: view mtg.propos.Range = deja[numero - 1]
             let _ = sql"DELETE FROM commentaires WHERE deck = $deck AND carte = ${x.carte} AND rang = ${x.rang}".exec()?
         },
+        .Choisir { sorte, carte, deck, retirer } => choisir(sorte, carte, deck, retirer)?,
+        .Regler { deck, nouveau, retirer, reglages } => regler(deck, nouveau, retirer, reglages)?,
+        .Presenter { deck, texte } => {
+            deck_connu(deck)?
+            let n = sql"DELETE FROM presentations WHERE deck = $deck".exec()?
+            if !texte.trim().is_empty() { let _ = sql"INSERT INTO presentations VALUES($deck, ${texte.trim()})".exec()? }
+                else if n == 0 { fail Refus { raison: "$deck n'a pas de présentation." } }
+        },
+        .AjouterCarte { carte } => mtg.base.ajouter_maison(carte)?,
+        .RetirerCarte { nom } => {
+            if !mtg.base.retirer_maison(nom)? { fail Refus { raison: "Aucune carte maison ne s'appelle $nom." } }
+        },
+        .Edition { niveau, code, retirer } => edition(niveau, std.text.lower(code), retirer)?,
+        .Imposer { carte, edition: e, numero } => {
+            let c = carte_connue(carte)?
+            let e = std.text.lower(e)
+            let existe = false
+            for t in mtg.tirage.de(c.nom)? { if t.edition == e && t.numero == numero { existe = true } }
+            if !existe { fail Refus { raison: "${c.nom} n'a pas d'impression ${std.text.upper(e)} $numero." } }
+            let k = mtg.catalogue.cle(c.nom)
+            let _ = sql"INSERT OR REPLACE INTO impressions_imposees VALUES($k, $e, $numero, '')".exec()?
+        },
+        .NePlusImposer { carte } => {
+            let c = carte_connue(carte)?
+            let k = mtg.catalogue.cle(c.nom)
+            if sql"DELETE FROM impressions_imposees WHERE cle = $k AND jeton = ''".exec()? == 0 { fail Refus { raison: "${c.nom} n'a pas d'impression imposée." } }
+        },
     }
+}
+
+priv fn contient(mots: [str], m: str) -> bool {
+    for x in mots { if x == m { return true } }
+    false
+}
+
+priv fn carte_connue(nom: str) -> mtg.carte.Carte needs { sql.Db } fails { Refus, sql.Error } {
+    let c = mtg.base.charger([nom.clone()])?
+    let .Some(i) = c.cherche(nom) else { fail Refus { raison: "Carte inconnue de la base : $nom." } }
+    c.cartes[i].clone()
+}
+
+priv fn choisir(sorte: str, carte: str, deck: str, retirer: bool) needs { sql.Db } fails { Refus, sql.Error } {
+    let s = ""
+    let noms: Vec<str> = []
+    for (ecrit, base) in SORTES { noms.push(ecrit.clone()); if ecrit == sorte { s = base.clone() } }
+    if s.is_empty() { fail Refus { raison: "Choix inconnu : $sorte. Possibles : ${std.text.join(noms, ", ")}." } }
+    if !deck.is_empty() { deck_connu(deck)? }
+    let c = carte_connue(carte)?
+    // les calculs comparent le nom complet, jamais celui d'une face ou d'une illustration
+    let k = mtg.catalogue.cle(c.nom)
+    if retirer {
+        if sql"DELETE FROM choix WHERE deck = $deck AND sorte = $s AND carte = $k".exec()? == 0 { fail Refus { raison: "${c.nom} n'a pas ce choix${ou(deck)}." } }
+        return
+    }
+    if s.starts_with("terrain") && !c.est_terrain() { fail Refus { raison: "${c.nom} n'est pas un terrain." } }
+    let _ = sql"INSERT OR IGNORE INTO choix VALUES($deck, $s, $k)".exec()?
+}
+
+priv fn ou(deck: str) -> str { if deck.is_empty() { " pour tous les decks" } else { " dans $deck" } }
+
+priv fn regler(deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage>) needs { sql.Db } fails { Refus, sql.Error } {
+    if nouveau {
+        if deck.trim().is_empty() || deck.contains("/") { fail Refus { raison: "Nom de deck impossible : « $deck »." } }
+        if sql"INSERT OR IGNORE INTO decks VALUES($deck)".exec()? == 0 { fail Refus { raison: "Le deck $deck existe déjà." } }
+    }
+    deck_connu(deck)?
+    let r = mtg.reglages.lire(deck)?
+    for x in reglages {
+        match x {
+            .Commandants { noms } => {
+                if retirer { fail Refus { raison: "Pour ne plus avoir de commandant : --commandant \"\"." } }
+                r.commandant = []
+                for n in noms { r.commandant.push(carte_connue(n)?.nom.clone()) }
+            },
+            .But { sorte, nom } => {
+                let b = mtg.reglages.But { sorte: sorte.clone(), nom: nom.clone() }
+                let reste: Vec<mtg.reglages.But> = []
+                for y in r.buts { if y != b { reste.push(y.clone()) } }
+                if retirer && reste.len() == r.buts.len() { fail Refus { raison: "$deck n'a pas le but $sorte $nom." } }
+                if !retirer {
+                    if !contient(BUTS, sorte) || nom.is_empty() { fail Refus { raison: "But attendu : « tribal Bear », « mot-cle token » ou « style landfall »." } }
+                    reste.push(b)
+                }
+                r.buts = reste
+            },
+            .Option { nom, valeur } => r.options = option(r.options, nom, valeur, retirer)?,
+            .Plancher { terrain, minimum } => {
+                let c = carte_connue(terrain)?
+                let k = mtg.catalogue.cle(c.nom)
+                let n = sql"DELETE FROM planchers WHERE deck = $deck AND terrain = $k".exec()?
+                if retirer {
+                    if n == 0 { fail Refus { raison: "${c.nom} n'a pas de minimum dans $deck." } }
+                } else {
+                    // les calculs ne lisent un minimum que pour ces terrains
+                    if !c.types.contains("Basic") { fail Refus { raison: "Un minimum ne vaut que pour un terrain de base, pas ${c.nom}." } }
+                    let _ = sql"INSERT INTO planchers VALUES($deck, $k, ${minimum.to_i64()})".exec()?
+                }
+            },
+        }
+    }
+    mtg.reglages.ecrire(deck, r)?
+}
+
+/// Options après l'ajout ou le retrait de l'une d'elles. Une valeur suit son option dans la liste.
+priv fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str> fails { Refus } {
+    let o = "--$nom"
+    let out: Vec<str> = []
+    let trouvee = false
+    let i: u64 = 0
+    while i < avant.len() {
+        let v = if i + 1 < avant.len() && !avant[i + 1].starts_with("--") { avant[i + 1].clone() } else { "" }
+        // seule favoriser-type peut être là plusieurs fois, une par type
+        let meme = avant[i] == o && (nom != "favoriser-type" || v == valeur)
+        if meme { trouvee = true } else { out.push(avant[i].clone()); if !v.is_empty() { out.push(v.clone()) } }
+        i += if v.is_empty() { 1 } else { 2 }
+    }
+    if retirer {
+        if !trouvee { fail Refus { raison: "Option absente : ${"$nom $valeur".trim()}." } }
+        return out
+    }
+    let famille = false
+    let noms = "favoriser-type <type>, sans-basiques, bilands-engages [prix]"
+    for (f, _) in mtg.choix.FAMILLES { if f == o { famille = true }; noms.push(", ${f[2..f.len()]}") }
+    let prix = std.num.parse_f64(valeur) catch { Malformed { .. } => -1.0 }
+    let bonne = match nom {
+        "favoriser-type" => contient(TYPES, valeur),
+        "bilands-engages" => valeur.is_empty() || prix >= 0.0,
+        "sans-basiques" => valeur.is_empty(),
+        _ => famille && valeur.is_empty(),
+    }
+    if !bonne { fail Refus { raison: "Option refusée : ${"$nom $valeur".trim()}. Possibles : $noms." } }
+    out.push(o)
+    if !valeur.is_empty() { out.push(valeur.clone()) }
+    out
+}
+
+@derive(sql.Row, Copy)
+struct Place { rang: i64 }
+
+priv fn edition(niveau: str, code: str, retirer: bool) needs { sql.Db } fails { Refus, sql.Error } {
+    if !contient(NIVEAUX, niveau) { fail Refus { raison: "Niveau inconnu : $niveau. Possibles : ${std.text.join(NIVEAUX.to_vec(), ", ")}." } }
+    if retirer {
+        if sql"DELETE FROM editions WHERE sorte = $niveau AND code = $code".exec()? == 0 { fail Refus { raison: "${std.text.upper(code)} n'a pas le niveau $niveau." } }
+        return
+    }
+    if sql"SELECT 0 AS rang FROM impressions WHERE edition = $code LIMIT 1".query_as<Place>()?.is_empty() {
+        fail Refus { raison: "Édition inconnue de la base : $code." }
+    }
+    if niveau == "terrains" || niveau == "lairs" {
+        let _ = sql"DELETE FROM editions WHERE sorte = $niveau".exec()?
+    } else {
+        let _ = sql"DELETE FROM editions WHERE code = $code AND sorte IN ('favori', 'deconseille', 'banni')".exec()?
+    }
+    let rang: i64 = 0
+    for p in sql"SELECT rang FROM editions WHERE sorte = $niveau".query_as<Place>()? { if p.rang >= rang { rang = p.rang + 1 } }
+    let _ = sql"INSERT INTO editions VALUES($niveau, $rang, $code)".exec()?
 }
 
 @derive(sql.Row)
 struct Deck { nom: str }
 
-/// Nom exact de la carte et ses commentaires dans un deck.
-pub fn commentaires(deck: str, carte: str) -> (str, Vec<mtg.propos.Range>) needs { sql.Db } fails { Refus, sql.Error } {
+pub fn deck_connu(deck: str) needs { sql.Db } fails { Refus, sql.Error } {
     let connus: Vec<str> = []
     for d in sql"SELECT nom FROM decks ORDER BY nom".query_as<Deck>()? { connus.push(d.nom.clone()) }
     if !connus.contains(deck) { fail Refus { raison: "Deck inconnu : $deck. Decks de la base : ${std.text.join(connus, ", ")}." } }
+}
+
+/// Nom exact de la carte et ses commentaires dans un deck.
+pub fn commentaires(deck: str, carte: str) -> (str, Vec<mtg.propos.Range>) needs { sql.Db } fails { Refus, sql.Error } {
+    deck_connu(deck)?
     let tous = mtg.propos.ranges(deck)?
     let noms: Vec<str> = [carte.clone()]
     for x in tous { noms.push(x.carte.clone()) }

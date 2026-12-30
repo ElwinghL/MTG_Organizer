@@ -58,11 +58,13 @@ pub fn vide() -> bool needs { sql.Db } fails { sql.Error } {
 
 /// Efface les données de l'utilisateur, les détails avant `decks` ; à appeler dans une transaction.
 pub fn vider() needs { sql.Db } fails { sql.Error } {
+    let cles = mtg.base.cles_maison()?
     for i in 0..TABLES.len() {
         let (table, _, filtre) = TABLES[TABLES.len() - 1 - i]
         let ou = if filtre.is_empty() { "" } else { " WHERE $filtre" }
         let _ = sql.frag("DELETE FROM $table$ou").exec()?
     }
+    mtg.base.rendre(cles)?
 }
 
 /// Écrit `texte` dans un nouveau fichier de `dossier` et rend son chemin ; rien de nouveau si la dernière sauvegarde
