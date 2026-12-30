@@ -160,6 +160,7 @@ def load_report_json(path: Chemin, version: int, relance: str) -> dict[str, Any]
 
 
 def load_manabase_json(path: Chemin) -> dict[str, Any]:
+    """Données de rapports/<deck>.manabase.json (voir load_report_json)."""
     return load_report_json(path, vo.MANABASE_JSON_VERSION, "relancer la manabase")
 
 
@@ -398,12 +399,14 @@ def write_keyword_notes(
     with_cards: bool,
     cr: str | None = None,
 ) -> None:
+    """Écrit les notes Mots-cles/ (cr : texte des Comprehensive Rules, pour la règle de chaque mot-clé)."""
     notes = vn.keyword_notes(kw_cards, kw_decks, with_cards=with_cards, cr=cr)
     _write_notes(vault / "Mots-cles", notes)
     vm.ecrire(f"{len(notes)} note(s) de mot-clé dans {lien(vault / 'Mots-cles')}")
 
 
 def write_type_notes(vault: Path, card_decks: Mapping[str, Iterable[str]], find: Find, *, with_cards: bool) -> None:
+    """Écrit les notes Types/ (types de carte)."""
     notes = vn.type_notes(card_decks, find, with_cards=with_cards)
     _write_notes(vault / "Types", notes)
     vm.ecrire(f"{len(notes)} note(s) de type dans {lien(vault / 'Types')}")
@@ -412,6 +415,7 @@ def write_type_notes(vault: Path, card_decks: Mapping[str, Iterable[str]], find:
 def write_creature_type_notes(
     vault: Path, card_decks: Mapping[str, Iterable[str]], find: Find, *, with_cards: bool
 ) -> None:
+    """Écrit les notes Types-creatures/."""
     notes = vn.creature_type_notes(card_decks, find, with_cards=with_cards)
     _write_notes(vault / "Types-creatures", notes)
     vm.ecrire(f"{len(notes)} note(s) de type de créature dans {lien(vault / 'Types-creatures')}")
@@ -429,10 +433,12 @@ def _update_obsidian_json(path: Path, change: Callable[[dict[str, Any]], dict[st
 
 
 def write_graph_colors(vault: Path) -> None:
+    """Règle les groupes de couleur du graphe Obsidian (voir vault_obsidian.graph_colors)."""
     _update_obsidian_json(vault / ".obsidian" / "graph.json", vo.graph_colors, "couleurs du graphe non écrites")
 
 
 def write_graph_startup(vault: Path) -> None:
+    """Fait ouvrir le vault sur la vue graphique (voir vault_obsidian.graph_startup)."""
     _update_obsidian_json(
         vault / ".obsidian" / "workspace.json", vo.graph_startup, "ouverture sur le graphe non réglée"
     )
@@ -769,6 +775,7 @@ def _notes_cartes(
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Entrée vault : écrit dans --vault les notes des decks, des cartes et de leurs mots-clés et types."""
     ap = parser()
     args = ap.parse_args(argv)
     present = _reset_prevu(args) if args.reset else []
