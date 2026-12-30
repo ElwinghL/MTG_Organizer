@@ -73,4 +73,27 @@ sans carte essentielle. Elle remplace ici la liste réelle ; avant la tranche 12
 | Chat Plot de Paille | 40 | 38 | L'ancien projet retire 0,28 terrain par sort de rampe ou de pioche à 3 manas ou moins (16 ici). Blood ne le fait pas. |
 
 Formule de l'ancien projet, pour 99 cartes : 31,42 + 3,13 x valeur de mana moyenne - 0,28 x sorts de rampe ou de pioche
-bon marché, entre 30 et 40. Aucun changement dans Blood ici.
+bon marché, entre 30 et 40.
+
+### Essai : moins de terrains avec de la rampe et de la pioche bon marché (non retenu)
+
+Listes de `decklist/`. « Bon marché » : rampe ou pioche à 3 manas ou moins, selon les fonctions de Blood, dont le compte
+diffère de celui de l'ancien projet (18 au lieu de 16 pour Chat Plot).
+Terme complet : 0,28 terrain de moins par sort. Au-delà de 14 (la médiane des decks de 100 ; 56 pour Whtz) : seuls les sorts en plus comptent.
+
+| Deck | Bon marché | Blood | Terme complet | Au-delà de 14 | Ancien projet |
+|---|---|---|---|---|---|
+| Arzakon | 15 | 38 | 34 | 38 | 38 |
+| Ayula, Queen Among Bears | 7 | 40 | 38 | 40 | 40 |
+| Chat Plot de Paille | 18 | 40 | 35 | 39 | 38 |
+| Codie, Ravenous Codex | 20 | 36 | 30 | 34 | 36 |
+| Go-Shintai of Life's Origin | 13 | 39 | 35 | 39 | 39 |
+| Grandmother Goby | 12 | 40 | 37 | 40 | 40 |
+| Karador, Ghost Chieftain | 14 | 35 | 31 | 35 | 38 |
+| Whtz (400 cartes) | 57 | 136 | 120 | 136 | 145 |
+
+- Le terme complet éloigne les huit decks de l'ancien projet : Chat Plot passe de 2 de trop à 3 de moins.
+- Codie a plus de sorts bon marché que Chat Plot : ce qui baisse l'un baisse l'autre au moins autant, alors que Codie est
+  déjà au bon nombre.
+- Le nombre conseillé reste donc celui de la courbe. Dans la liste, la marge de 3 évite déjà de retirer des terrains pour
+  un ou deux de trop.
