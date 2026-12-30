@@ -61,6 +61,17 @@ test "un deck : impressions, rayons, commentaires, et rien de perdu en silence" 
     }
 }
 
+test "la page sait quels decks citent une carte maison, listes comprises" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        mtg.base.remplacer(.Maison, [carte_de("Mystère", "Creature", []), carte_de("Seule", "Creature", [])])?
+        provide { Service(ouverture()) } {
+            let m = demander("/api/commun").json<Commun>()?.maison
+            assert m.len() == 2 && m[0].decks == ["Été"].to_vec() && m[1].decks.is_empty()
+        }
+    }
+}
+
 test "adresse étrangère, deck inconnu et chemin piégé refusés" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         preparer()?

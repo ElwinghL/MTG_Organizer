@@ -113,6 +113,8 @@ enum Commande {
         @cli.Command(positional: true) fichier: Option<str>,
         /// Nom de la carte maison à retirer
         @cli.Command(long: "retirer") retirer: Option<str>,
+        /// Avec --retirer : dossier des listes, pour nommer celles qui citent encore la carte
+        @cli.Command(long: "listes") listes: Option<str>,
     },
     /// Niveau d'une édition : favori, deconseille, banni, terrains ou lairs
     Edition {
@@ -296,7 +298,8 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
             if !retirer && texte.trim().is_empty() { fail refus("Le fichier est vide.") }
             .Presenter { deck: deck.clone(), texte }
         },
-        .CarteMaison { fichier, retirer, .. } => {
+        .CarteMaison { fichier, retirer, listes, .. } => {
+            if listes is .Some(_) && retirer is .None { fail refus("--listes ne sert qu'avec --retirer.") }
             if (retirer is .Some(_)) == (fichier is .Some(_)) { fail refus("Donner un fichier, ou --retirer et un nom.") }
             if retirer is .Some(nom) { return .RetirerCarte { nom: nom.clone() } }
             let texte = std.sys.Fs.read_text(fichier ?? "")?
@@ -312,11 +315,31 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
     }
 }
 
+/// Ce que la modification ne change pas, et que l'utilisateur doit savoir.
+fn apres(c: Commande) -> str needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
+    match c {
+        .SupprimerDeck { .. } => "La liste .txt du deck n'est pas touchée.\n",
+        .CarteMaison { retirer: .Some(nom), listes, .. } => {
+            let .Some(decks) = mtg.citation.decks([nom.clone()], listes)?.lookup(mtg.catalogue.cle(nom)) else {
+                return "La carte de Scryfall du même nom reprend sa place.\n"
+            }
+            let out = if decks.is_empty() { "" } else { "Encore citée par : ${std.text.join(decks, ", ")}.\n" }
+            if listes is .None { out.push("Les listes n'ont pas été regardées (--listes <dossier>) : l'une d'elles peut encore citer la carte.\n") }
+                else if decks.is_empty() { out.push("Aucun deck ne la cite.\n") }
+            out
+        },
+        _ => "",
+    }
+}
+
 fn saisir(base: str, c: Commande) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db }
     fails { mtg.saisie.Refus, mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
-    mtg.saisie.modifier(base, action(c)?)?
-    std.sys.Stdio.write_out("Enregistré\n")?
+    let a = action(c)?
+    // avant la modification : un dossier de listes illisible arrête tout
+    let suite = apres(c)?
+    mtg.saisie.modifier(base, a)?
+    std.sys.Stdio.write_out("Enregistré\n$suite")?
     0
 }
 

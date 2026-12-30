@@ -252,7 +252,8 @@ function commun(k) {
 
   a.querySelector(".imposees ul").append(...k.imposees.map((i) => etiquette(`${i.carte} : ${i.edition.toUpperCase()} ${i.numero}`, () => modifier("NePlusImposer", { carte: i.carte }))));
   a.querySelector(".maison ul").append(...k.maison.map((m) => etiquette(`${m.nom} (${m.types})`, async () => {
-    if (confirm(`Retirer la carte maison ${m.nom} ?`)) await modifier("RetirerCarte", { nom: m.nom });
+    const suite = m.decks.length ? ` Elle est encore citée par : ${m.decks.map(lisible).join(", ")}. Elle y deviendra une carte inconnue.` : "";
+    if (confirm(`Retirer la carte maison ${m.nom} ?${suite}`)) await modifier("RetirerCarte", { nom: m.nom });
   })));
   brancher(a.querySelector(".maison form"), "submit", (v) => modifier("AjouterCarte", { texte: v.texte }));
   return a;

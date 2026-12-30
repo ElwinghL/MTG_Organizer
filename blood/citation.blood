@@ -1,0 +1,39 @@
+/// Decks qui citent encore une carte maison, pour prévenir avant de la retirer.
+namespace mtg.citation
+
+@derive(sql.Row)
+struct Cite { deck: str, carte: str }
+
+@derive(sql.Row)
+struct Nom { nom: str }
+
+/// Decks par clé de carte. Une carte dont Scryfall reprendra le nom n'y est pas : ce qui la cite reste valable.
+/// Sans dossier de listes, seules les données de la base sont regardées.
+pub fn decks(cartes: Vec<str>, listes: Option<str>) -> Map<str, Vec<str>>
+    needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
+    let out: Map<str, Vec<str>> = Map.new()
+    if cartes.is_empty() { return out }
+    let reprises: Vec<str> = []
+    let cles: Vec<str> = []
+    for n in cartes { cles.push(mtg.catalogue.cle(n)) }
+    for l in sql"SELECT nom FROM cartes WHERE id >= 0".query_as<Nom>()? {
+        let k = mtg.catalogue.cle(l.nom)
+        if cles.contains(k) { reprises.push(k) }
+    }
+    for k in cles { if !reprises.contains(k) { out.insert(k.clone(), []) } }
+    let cites = sql"SELECT deck, nom AS carte FROM deck_commandants UNION SELECT deck, carte FROM choix UNION SELECT deck, terrain FROM planchers UNION SELECT deck, carte FROM commentaires".query_as<Cite>()?
+    if listes is .Some(dossier) {
+        for d in mtg.web.listes_de(dossier)? {
+            for x in mtg.web.liste(dossier, d)?.lignes { cites.push(Cite { deck: d.clone(), carte: x.nom.clone() }) }
+        }
+    }
+    for x in cites {
+        let k = mtg.catalogue.cle(x.carte)
+        if out.lookup(k) is .Some(deja) {
+            let deck = if x.deck.is_empty() { "choix communs" } else { x.deck.clone() }
+            let noms = deja.clone()
+            if !noms.contains(deck) { noms.push(deck); noms.sort(); out.insert(k, noms) }
+        }
+    }
+    out
+}

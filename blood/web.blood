@@ -146,22 +146,32 @@ struct Niveau { niveau: str, codes: Vec<str> }
 @derive(std.Json, sql.Row)
 struct Imposee { carte: str, edition: str, numero: str }
 
-@derive(std.Json, sql.Row)
-struct Maison { nom: str, types: str }
+@derive(sql.Row)
+struct Ecrite { nom: str, types: str }
+
+/// `decks` : ceux qui la citent et ne la connaîtraient plus sans elle.
+@derive(std.Json)
+struct Maison { nom: str, types: str, decks: Vec<str> }
 
 /// Ce qui vaut pour tous les decks.
 @derive(std.Json)
 struct Commun { choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, maison: Vec<Maison> }
 
-priv fn commun() -> Commun needs { sql.Db } fails { sql.Error } {
+priv fn commun(listes: str) -> Commun needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
     let editions: Vec<Niveau> = []
     for n in mtg.saisie.NIVEAUX {
         editions.push(Niveau { niveau: n.clone(), codes: noms(sql"SELECT code AS nom FROM editions WHERE sorte = $n ORDER BY rang")? })
     }
+    let ecrites = sql"SELECT nom, types FROM cartes WHERE id < 0 ORDER BY nom".query_as<Ecrite>()?
+    let noms: Vec<str> = []
+    for m in ecrites { noms.push(m.nom.clone()) }
+    let citees = mtg.citation.decks(noms, .Some(listes.clone()))?
+    let maison: Vec<Maison> = []
+    for m in ecrites { maison.push(Maison { nom: m.nom.clone(), types: m.types.clone(), decks: citees.lookup(mtg.catalogue.cle(m.nom)) ?? [] }) }
     Commun {
         choix: choix("")?, editions,
         imposees: sql"SELECT cle AS carte, edition, numero FROM impressions_imposees WHERE jeton = '' ORDER BY cle".query_as<Imposee>()?,
-        maison: sql"SELECT nom, types FROM cartes WHERE id < 0 ORDER BY nom".query_as<Maison>()?,
+        maison,
     }
 }
 
@@ -306,7 +316,7 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
             0u32 => http.Response.json(200, decks(o.listes, o.jeton)?),
             1u32 => http.Response.json(200, fiche(o.listes, parametre(req, "nom")?)?),
             2u32 => http.Response.json(200, mtg.conseil.deck(o.listes, parametre(req, "nom")?)?),
-            3u32 => http.Response.json(200, commun()?),
+            3u32 => http.Response.json(200, commun(o.listes)?),
             ECRITURE => modifier(o.base, req.body_bytes())?,
             5u32 => http.Response.json(200, mtg.style.page(parametre(req, "famille")?)?),
             6u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),
