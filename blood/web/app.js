@@ -793,10 +793,12 @@ function chaine(dossier) {
   const a = copie("modele-chaine");
   a.querySelector(".dossier").textContent = dossier;
   const zone = a.querySelector(".resultat");
+  const choix = a.querySelector("select");
+  for (const d of donnees.decks) if (d.liste) choix.append(new Option(lisible(d.nom), d.nom));
   brancher(a.querySelector("button"), "click", async () => {
     zone.replaceChildren(el("p", "Calcul en cours, quelques secondes..."));
     try {
-      const r = await envoyer("/api/chaine", {});
+      const r = await envoyer("/api/chaine", { decks: choix.value ? [choix.value] : [] });
       const decks = el("ul");
       decks.append(...r.decks.map((d) => el("li", d)));
       zone.replaceChildren(el("p", `${r.ecrites} fichiers écrits, ${r.inchangees} inchangés, ${r.retirees} retirés.`), decks, ...r.avertissements.map((t) => el("p", t, "note")));

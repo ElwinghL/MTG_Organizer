@@ -77,13 +77,22 @@ pub fn habiller(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, l: mtg.deck.Lis
     let offre: Vec<Vec<mtg.tirage.Tirage>> = []
     let mot = mtg.motif.du_deck(options)
     let motif = mtg.motif.lire(mot)?
-    for x in c.cartes { offre.push(mtg.motif.reduire(x, mtg.tirage.de(x.nom)?, g, motif)) }
+    let toutes: Vec<Vec<mtg.tirage.Tirage>> = []
+    for x in c.cartes {
+        let ts = mtg.tirage.de(x.nom)?
+        if !mot.is_empty() { toutes.push(ts.clone()) }
+        offre.push(mtg.motif.reduire(x, ts, g, motif))
+    }
     let r = mtg.habillage.habiller(c, d, l, offre, g)
     if mot.is_empty() { return r }
     let n: u64 = 0
     for h in r.habits { if motif.contains(mtg.motif.cle(h.edition, h.numero)) { n += 1 } }
-    r.motif = if mtg.motif.cherche(mot)? { "Illustration « $mot » : $n carte(s) sur ${r.habits.len()}." }
-        else { "Illustration « $mot » : pas encore cherchée, lancer « mtg telecharger »." }
+    if !mtg.motif.cherche(mot)? { r.motif = "Illustration « $mot » : pas encore cherchée, lancer « mtg telecharger »."; return r }
+    let sans = mtg.habillage.habiller(c, d, l, toutes, g)
+    r.ecarts = r.comparer(sans)
+    let deja: u64 = 0
+    for h in sans.habits { if motif.contains(mtg.motif.cle(h.edition, h.numero)) { deja += 1 } }
+    r.motif = "Illustration « $mot » : $n carte(s) sur ${r.habits.len()} ; sans ce choix, $deja, et ${sans.editions().len()} éditions au lieu de ${r.editions().len()}."
     r
 }
 

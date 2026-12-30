@@ -100,3 +100,9 @@ test "à égalité, l'édition de la liste de départ" {
     // bbb sert de toute façon à c : a y reste, sans édition de plus
     assert vues(avec([("a", ["aaa", "bbb"]), ("b", ["aaa"]), ("d", ["aaa"]), ("c", ["bbb"])], " (BBB) 1", gouts())) == "bbb aaa aaa bbb"
 }
+
+test "ce que le motif change : seulement les cartes dont l'impression diffère" {
+    let sans = essai([("a", ["aaa"]), ("b", ["aaa", "bbb"])], gouts())
+    let avec = essai([("a", ["aaa"]), ("b", ["bbb"])], gouts())
+    assert avec.comparer(sans) == ["b : BBB 1, sans le motif AAA 1"].to_vec() && sans.comparer(sans).is_empty()
+}

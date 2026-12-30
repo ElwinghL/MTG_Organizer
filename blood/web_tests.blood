@@ -336,6 +336,9 @@ test "chaîne lancée depuis la page : dans le dossier choisi au lancement, sans
             assert r.decks.len() == 1 && r.ecrites > 3 && r.avertissements[0].contains("SansListe")
             assert std.sys.Fs.exists("/sortie/Listes/Été.txt")? && std.sys.Fs.exists("/sortie/Vault/Decks/Été.md")? && !std.sys.Fs.exists("/ailleurs")?
             assert mtg.sauvegarde.exporter()? == avant && sauvegardes()? == 0
+            let un = poster("/api/chaine", "{\"decks\":[\"Été\"]}", ici, "secret").json<mtg.chaine.Passage>()?
+            assert un.decks.len() == 1 && un.ecrites == 0
+            assert poster("/api/chaine", "{\"decks\":[\"Rien\"]}", ici, "secret").status == 422 && poster("/api/chaine", "[", ici, "secret").status == 400
             // un fichier de l'utilisateur au même endroit : refus
             std.sys.Fs.remove("/sortie/${mtg.ecriture.CHAINE}")?
             let pris = poster("/api/chaine", "{}", ici, "secret")

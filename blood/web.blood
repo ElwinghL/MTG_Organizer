@@ -303,11 +303,16 @@ priv fn modifier(base: str, corps: [u8]) -> http.Response
     }
 }
 
+/// `decks` absent ou vide : tous.
+@derive(std.Json)
+struct Refaire { decks: Option<Vec<str>> }
+
 /// Quelques secondes pour une dizaine de decks : la page attend la réponse.
-priv fn chaine(sortie: str) -> http.Response
+priv fn chaine(sortie: str, corps: [u8]) -> http.Response
     needs { std.sys.Fs, sql.Db } fails { mtg.conseil.Refus, std.sys.IoError, std.Malformed, sql.Error } {
     if sortie.is_empty() { return http.Response.error_json(409, "chaine", "Aucun dossier de sortie : relancer « mtg web » avec --sortie <dossier>.") }
-    try { http.Response.json(200, mtg.chaine.passer(sortie, mtg.chaine.ECHANGES)?) } catch {
+    let x = std.json.decode_bytes<Refaire>(corps) catch { std.json.Bad => return http.Response.error_json(400, "chaine", "Demande mal écrite.") }
+    try { http.Response.json(200, mtg.chaine.passer(sortie, mtg.chaine.ECHANGES, mtg.chaine.Choix { seulement: x.decks ?? [], sauf: [] })?) } catch {
         mtg.ecriture.Refus { raison } => http.Response.error_json(409, "chaine", raison),
         _ => ?
     }
@@ -444,7 +449,7 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
                 mtg.saisie.deck_connu(nom)?
                 http.Response.json(200, mtg.conseil.chercher(nom, parametre(req, "nom")?)?)
             },
-            CHAINE => chaine(o.sortie)?,
+            CHAINE => chaine(o.sortie, req.body_bytes())?,
             12u32 => {
                 let nom = parametre(req, "deck")?
                 mtg.saisie.deck_connu(nom)?

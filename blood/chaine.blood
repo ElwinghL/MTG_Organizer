@@ -56,21 +56,42 @@ pub const ECHANGES: u64 = 10
 @derive(std.Json)
 pub struct Passage { pub decks: Vec<str>, pub avertissements: Vec<str>, pub ecrites: u64, pub inchangees: u64, pub retirees: u64 }
 
-/// Échanges de terrains, impressions, rapports et vault de tous les decks, écrits dans `sortie` seulement : la base ne
+/// Decks à refaire ; `seulement` vide : tous, moins `sauf`.
+pub struct Choix { pub seulement: Vec<str>, pub sauf: Vec<str> }
+
+/// Échanges de terrains, impressions, rapports et vault des decks choisis, écrits dans `sortie` seulement : la base ne
 /// change pas. Un deck refusé n'arrête pas la lecture des autres : toutes les raisons d'un coup, et rien n'est écrit.
-pub fn passer(sortie: str, max: u64) -> Passage
+/// Le vault relie tous les decks : ceux qui ne sont pas choisis y gardent la liste de leur dernier passage dans `sortie`.
+pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
     needs { std.sys.Fs, sql.Db } fails { mtg.conseil.Refus, mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
     let noms = mtg.liste.decks()?
     if noms.is_empty() { fail mtg.conseil.Refus { raison: "Aucune liste dans la base." } }
     let out = Passage { decks: [], avertissements: [], ecrites: 0, inchangees: 0, retirees: 0 }
     let sans = mtg.liste.decks_sans_liste()?
+    for liste in [choix.seulement.clone(), choix.sauf.clone()] {
+        for n in liste { if !noms.contains(n) { fail mtg.conseil.Refus { raison: if sans.contains(n) { "$n : aucune liste dans la base." } else { "Aucun deck de ce nom : $n. Decks : ${std.text.join(noms, ", ")}." } } } }
+    }
     if !sans.is_empty() { out.avertissements.push("Sans liste dans la base, donc passés (mtg importer-liste) : ${std.text.join(sans, ", ")}") }
     let tous = mtg.base.terrains()?
     let sorts = mtg.base.sorts()?
     let fichiers: Vec<mtg.ecriture.Note> = []
     let fiches: Vec<mtg.vault.Fiche> = []
     let refus: Vec<str> = []
+    let jamais: Vec<str> = []
     for nom in noms {
+        if choix.sauf.contains(nom) || (!choix.seulement.is_empty() && !choix.seulement.contains(nom)) {
+            let liste = std.path.join(sortie, "Listes/$nom.txt")
+            if !std.sys.Fs.exists(liste)? { jamais.push(nom.clone()); continue }
+            let texte = std.sys.Fs.read_text(liste)?
+            let l = mtg.deck.lire(texte)
+            let r = mtg.reglages.lire(nom)?
+            let (c, d) = mtg.conseil.charger(l, r.commandant) catch { mtg.generation.Refus { raison } => { refus.push("$nom, liste de son dernier passage : $raison"); continue }, _ => ? }
+            fichiers.push(mtg.ecriture.Note { chemin: "Listes/$nom.txt", texte })
+            let rapport = std.path.join(sortie, "Rapports/$nom.txt")
+            if std.sys.Fs.exists(rapport)? { fichiers.push(mtg.ecriture.Note { chemin: "Rapports/$nom.txt", texte: std.sys.Fs.read_text(rapport)? }) }
+            fiches.push(fiche(nom, l, c, d, r)?)
+            continue
+        }
         let p = mtg.conseil.preparer(nom, false) catch { mtg.conseil.Refus { raison } => { refus.push("$nom : $raison"); continue }, _ => ? }
         let t = mtg.terrains.optimiser(p.c, p.d, tous, mtg.choix.contraintes(nom, p.r)?, max)
         let avant: u64 = 0
@@ -87,15 +108,13 @@ pub fn passer(sortie: str, max: u64) -> Passage
         let compte = if total == 100 { "100 cartes" } else { "$total cartes (attention : 100 attendues, commandant compris)" }
         fichiers.push(mtg.ecriture.Note {
             chemin: "Rapports/$nom.txt",
-            texte: "$nom : $compte\n\nTERRAINS (déjà fait dans la liste : ${t.echanges.len()} échange(s)$faits)\n${t.texte()}\nANALYSE\n${bilan(c, d, taille, p.r.options).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n",
+            texte: "$nom : $compte\n\nTERRAINS (déjà fait dans la liste : ${t.echanges.len()} échange(s)$faits)\n${t.texte()}\nANALYSE\n${bilan(c, d, taille, p.r.options).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n${h.texte_changements(c, l)}",
         })
         out.decks.push("$nom : $compte, ${t.echanges.len()} échange(s) de terrains$faits")
         let finale = mtg.deck.lire(h.liste())
-        let jetons = jetons(c, d, finale)?
-        let tts = mtg.tts.exporter(c, p.r.commandant, finale.lignes, jetons)?
-        let adresses = adresses(nom, c, d)?
-        fiches.push(mtg.vault.Fiche { nom: nom.clone(), l: finale, c, d, r: p.r.clone(), propos: mtg.propos.lire(nom)?, jetons, adresses, tts })
+        fiches.push(fiche(nom, finale, c, d, p.r)?)
     }
+    if !jamais.is_empty() { out.avertissements.push("Jamais passés dans ce dossier, donc absents du vault : ${std.text.join(jamais, ", ")}") }
     if !refus.is_empty() { fail mtg.conseil.Refus { raison: std.text.join(refus, "\n") } }
     let x = annexes(fiches, mut out.avertissements)?
     for n in mtg.vault.notes(fiches, x) { fichiers.push(mtg.ecriture.Note { chemin: "Vault/${n.chemin}", texte: n.texte.clone() }) }
@@ -104,6 +123,15 @@ pub fn passer(sortie: str, max: u64) -> Passage
     out.inchangees = b.inchangees
     out.retirees = b.retirees
     out
+}
+
+/// Un deck prêt pour le vault, avec ce que la base en sait.
+pub fn fiche(nom: str, l: mtg.deck.Liste, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, r: mtg.reglages.Reglages) -> mtg.vault.Fiche
+    needs { sql.Db } fails { sql.Error } {
+    let jetons = jetons(c, d, l)?
+    let tts = mtg.tts.exporter(c, r.commandant, l.lignes, jetons)?
+    let adresses = adresses(nom, c, d)?
+    mtg.vault.Fiche { nom: nom.clone(), l: l.clone(), c: c.clone(), d: d.clone(), r: r.clone(), propos: mtg.propos.lire(nom)?, jetons, adresses, tts }
 }
 
 /// Analyse d'un deck, avec le bracket voulu s'il est dépassé.

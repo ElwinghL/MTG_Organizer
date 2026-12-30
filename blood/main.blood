@@ -213,13 +213,17 @@ enum Commande {
         @cli.Command(long: "retirer") retirer: bool,
     },
     /// Pour chaque liste de la base : applique les échanges de terrains, choisit les impressions, écrit la liste, un
-    /// rapport et le vault. La base ne change pas.
+    /// rapport et le vault. La base ne change pas, ni les fichiers des decks laissés de côté.
     Chaine {
         @cli.Command(positional: true) base: str,
         /// Dossier écrit : Listes, Rapports et Vault
         @cli.Command(positional: true) sortie: str,
         /// Échanges de terrains au plus par deck ; 0 pour garder les terrains
         @cli.Command(long: "max") max: u64 = 10,
+        /// Ne refait que ce deck ; répétable
+        @cli.Command(long: "seulement") seulement: Vec<str>,
+        /// Ne refait pas ce deck ; répétable
+        @cli.Command(long: "sauf") sauf: Vec<str>,
     },
     /// Ouvre l'interface dans le navigateur, sur ce PC seulement ; Ctrl+C l'arrête
     Web {
@@ -784,10 +788,10 @@ fn listes_de(dossier: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fails
     noms
 }
 
-fn chaine(sortie: str, max: u64) -> u8
+fn chaine(sortie: str, max: u64, choix: mtg.chaine.Choix) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
-    let r = try { mtg.chaine.passer(sortie, max)? } catch {
+    let r = try { mtg.chaine.passer(sortie, max, choix)? } catch {
         mtg.conseil.Refus { raison } => { std.sys.Stdio.eprintln("$raison\nRien n'a été écrit."); return 1 },
         _ => ?
     }
@@ -807,11 +811,7 @@ fn vault(sortie: str) -> u8
         // écrire sans ce deck retirerait ses notes du vault, comme s'il n'existait plus
         let .Some(p) = preparer(n, .None)? else { refus = true; continue }
         let Prepare { nom, l, c, d, r } = p
-        let propos = mtg.propos.lire(nom)?
-        let jetons = mtg.chaine.jetons(c, d, l)?
-        let tts = mtg.tts.exporter(c, r.commandant, l.lignes, jetons)?
-        let adresses = mtg.chaine.adresses(nom, c, d)?
-        decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos, jetons, adresses, tts })
+        decks.push(mtg.chaine.fiche(nom, l, c, d, r)?)
     }
     if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
     let absentes: Vec<str> = []
@@ -981,11 +981,11 @@ fn lancer(c: Commande) -> u8
                 vault(sortie)?
             }
         },
-        .Chaine { base, sortie, max } => {
+        .Chaine { base, sortie, max, seulement, sauf } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
-                chaine(sortie, max)?
+                chaine(sortie, max, mtg.chaine.Choix { seulement: seulement.clone(), sauf: sauf.clone() })?
             }
         },
         .Web { base, port, pages, sortie } => {

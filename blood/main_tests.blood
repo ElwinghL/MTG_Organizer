@@ -26,17 +26,17 @@ test "chaine et vault lisent la base : deck sans liste nommé, carte inconnue qu
         for i in 0..2 {
             let _ = sql"INSERT INTO impressions VALUES($i, 'ess', $i, '2025', '', '', '', '', '', 0, 0, 0, 0, '')".exec()?
         }
-        assert chaine("/rien", 1)? == 1 && vault("/rien")? == 1 && !std.sys.Fs.exists("/rien")?
+        assert chaine("/rien", 1, tous())? == 1 && vault("/rien")? == 1 && !std.sys.Fs.exists("/rien")?
         for d in ["Bon", "Nu"] {
             let _ = sql"INSERT INTO decks VALUES($d)".exec()?
             let _ = sql"INSERT INTO deck_commandants VALUES($d, 0, 'Chef')".exec()?
         }
         let _ = sql.exec("INSERT INTO lignes VALUES('Bon', 0, 1, 'Ours', '', '')", [])?
-        assert chaine("/temoin", 1)? == 0 && vault("/vault")? == 0
+        assert chaine("/temoin", 1, tous())? == 0 && vault("/vault")? == 0
         assert std.sys.Fs.exists("/temoin/Listes/Bon.txt")? && !std.sys.Fs.exists("/temoin/Listes/Nu.txt")?
         let avant = std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")?
         let _ = sql.exec("INSERT INTO lignes VALUES('Nu', 0, 1, 'Retirée', '', '')", [])?
-        assert chaine("/sortie", 1)? == 1 && !std.sys.Fs.exists("/sortie")?
+        assert chaine("/sortie", 1, tous())? == 1 && !std.sys.Fs.exists("/sortie")?
         assert vault("/vault")? == 1 && std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")? == avant
         let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
         assert dit.split("(mtg importer-liste) : Nu\n").len() == 3
@@ -111,5 +111,44 @@ test "importer-liste et exporter : les bons decks entrent, les refusés sont nom
         assert mtg.liste.decks()? == ["Bon"].to_vec()
         // un seul deck exporté : le fichier de l'autre reste
         assert exporter("/sortie", .Some("Bon"))? == 0 && std.sys.Fs.exists("/sortie/Autre.txt")?
+    }
+}
+
+fn tous() -> mtg.chaine.Choix { mtg.chaine.Choix { seulement: [], sauf: [] } }
+
+test "chaine d'un seul deck : les fichiers des autres ne bougent pas, le vault garde tout le monde" {
+    let vu: std.sync.Shared<std.sync.Mutex<str>> = std.sync.Shared.new_mutex<str>("")
+    defer { std.sync.Shared.release_mutex<str>(move vu) }
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory, Journal(vu) } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [carte("Chef", "Legendary Creature"), carte("Ours", "Creature"), carte("Loup", "Creature")])?
+        for i in 0..3 {
+            let _ = sql"INSERT INTO impressions VALUES($i, 'ess', $i, '2025', '', '', '', '', '', 0, 0, 0, 0, '')".exec()?
+        }
+        for d in ["Un", "Deux", "Trois"] {
+            let _ = sql"INSERT INTO decks VALUES($d)".exec()?
+            let _ = sql"INSERT INTO deck_commandants VALUES($d, 0, 'Chef')".exec()?
+            let _ = sql"INSERT INTO lignes VALUES($d, 0, 1, 'Ours', '', '')".exec()?
+        }
+        let un = mtg.chaine.Choix { seulement: ["Un"], sauf: [] }
+        // premier passage : les autres n'ont encore rien dans ce dossier
+        assert chaine("/s", 1, un)? == 0
+        assert std.sys.Fs.exists("/s/Vault/Decks/Un.md")? && !std.sys.Fs.exists("/s/Vault/Decks/Deux.md")? && !std.sys.Fs.exists("/s/Listes/Deux.txt")?
+        assert chaine("/s", 1, tous())? == 0
+        assert std.sys.Fs.read_text("/s/Rapports/Un.txt")?.contains("Changements d'impression (2), 0 gardée(s)\n  Chef : sans édition -> ESS 0\n")
+        let liste = std.sys.Fs.read_text("/s/Listes/Deux.txt")?
+        let rapport = std.sys.Fs.read_text("/s/Rapports/Deux.txt")?
+        let _ = sql"UPDATE lignes SET carte = 'Loup'".exec()?
+        for c in [un, mtg.chaine.Choix { seulement: [], sauf: ["Deux", "Trois"] }] {
+            assert chaine("/s", 1, c)? == 0
+            assert std.sys.Fs.read_text("/s/Listes/Un.txt")?.contains("Loup") && std.sys.Fs.read_text("/s/Listes/Deux.txt")? == liste
+            assert std.sys.Fs.read_text("/s/Rapports/Deux.txt")? == rapport
+        }
+        // le vault montre ce que disent les listes du dossier
+        assert std.sys.Fs.read_text("/s/Vault/Cartes/Ours.md")?.contains("Decks/Deux") && !std.sys.Fs.read_text("/s/Vault/Cartes/Ours.md")?.contains("Decks/Un")
+        assert std.sys.Fs.read_text("/s/Vault/Cartes/Loup.md")?.contains("Decks/Un")
+        assert chaine("/s", 1, mtg.chaine.Choix { seulement: ["Une"], sauf: [] })? == 1
+        let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
+        assert dit.contains("absents du vault : Deux, Trois\n") && dit.contains("Aucun deck de ce nom : Une.")
     }
 }

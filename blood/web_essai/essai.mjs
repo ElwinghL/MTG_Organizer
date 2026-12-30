@@ -273,6 +273,9 @@ async function essayer(adresse, p) {
   lancer("regler", base, "Sans_Reglages", "--commandant", "Ourse d'essai");
   await clic(".chaine button");
   await voir("chaîne faite : fichiers et decks comptés", `${present(".chaine .resultat p", "fichiers écrits")} && ${present(".chaine .resultat li", "Essai_Ours : ")}`);
+  await js(`document.querySelector(".chaine select").value = "Essai_Ours"`);
+  await clic(".chaine button");
+  await voir("chaîne d'un seul deck", `document.querySelectorAll(".chaine .resultat li").length === 1 && ${present(".chaine .resultat p", "0 fichiers écrits")}`);
   if (!fs.existsSync(path.join(dossier, "sortie/Listes/Essai_Ours.txt"))) throw new Error("la chaîne n'a pas écrit la liste");
   await ecrire(".editions [name=code]", "ess");
   await clic(".editions form button");
