@@ -1,0 +1,73 @@
+namespace mtg.conseil
+
+fn carte(nom: str, alias: Vec<str>, rang: Option<i64>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: alias.clone(), cout: "", mv: 0.0, types: "Land", texte: "", identite: "B", produit: "B",
+        legale: true, game_changer: false, rang, prix: .None, mots_cles: [],
+    }
+}
+
+fn tirage() -> mtg.tirage.Tirage {
+    mtg.tirage.Tirage {
+        edition: "ltc", numero: "358", date: "2025-01-01", bordure: "black", cadre: "2015",
+        effets: "", promos: "", type_edition: "expansion", full_art: false, textless: false, numerique: false, foil_seul: false, scryfall_id: "",
+    }
+}
+
+fn ligne(nom: str, edition: str, numero: str) -> mtg.deck.Ligne { mtg.deck.Ligne { qte: 1, nom: nom.clone(), edition: edition.clone(), numero: numero.clone() } }
+
+/// Deck D : commandant `chefs`, liste `lignes`.
+fn deck_d(chefs: Vec<str>, lignes: Vec<mtg.deck.Ligne>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT OR IGNORE INTO decks VALUES('D')".exec()?
+    mtg.reglages.ecrire("D", mtg.reglages.Reglages { commandant: chefs.clone(), buts: [], options: [] })?
+    mtg.liste.ecrire("D", lignes)?
+}
+
+/// Raison du refus, vide si le deck est prêt.
+fn refus(vide: bool) -> str needs { sql.Db } fails { sql.Error } {
+    try { let _ = preparer("D", vide)?; "" } catch { Refus { raison } => raison.clone(), _ => ? }
+}
+
+test "base vide : ni rangs ni impressions" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        assert !rangs_presents()? && !impressions_presentes()?
+        // sans rang, la base est incomplète même avec des cartes
+        mtg.base.remplacer(.Scryfall, [carte("Bojuka Bog", [], .None)])?
+        assert !rangs_presents()?
+    }
+}
+
+test "deck refusé, dans l'ordre : sans liste, sans commandant, base incomplète" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [carte("Chef", [], .Some(1)), carte("Bojuka Bog", ["Barrow-Downs"], .Some(2))])?
+        deck_d([], [])?
+        assert refus(false)?.starts_with("Aucune liste")
+        // la ligne du commandant seule n'est pas une liste
+        deck_d(["Chef"], [ligne("Chef", "", "")].to_vec())?
+        assert refus(false)?.starts_with("Aucune liste")
+        // une recherche se fait aussi sur un deck sans liste, pas sans commandant
+        deck_d([], [ligne("Bojuka Bog", "", "")].to_vec())?
+        assert refus(true)?.starts_with("Commandant inconnu")
+        deck_d(["Chef"], [ligne("Bojuka Bog", "", "")].to_vec())?
+        assert refus(false)?.starts_with("Base incomplète")
+    }
+}
+
+test "cartes absentes de la base nommées, deck prêt sinon, nom de liste ou alias" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [carte("Chef", [], .Some(1)), carte("Bojuka Bog", ["Barrow-Downs"], .Some(2))])?
+        mtg.tirage.remplacer([(1u64, tirage()), (2u64, tirage())].to_vec())?
+        deck_d(["Chef"], [ligne("Barrow-Downs", "ltc", "358"), ligne("Carte Inconnue", "", "")].to_vec())?
+        let r = refus(false)?
+        assert r.starts_with("Cartes absentes de la base") && r.contains("Carte Inconnue") && !r.contains("Barrow-Downs")
+        deck_d(["Chef"], [ligne("Barrow-Downs", "ltc", "358")].to_vec())?
+        assert refus(false)? == ""
+        let p = preparer("D", false)?
+        // l'impression écrite sous l'autre nom de la carte est retrouvée
+        assert actuelle(p.c, p.l, "Bojuka Bog") == ("ltc", "358")
+        assert actuelle(p.c, p.l, "Chef") == ("", "")
+    }
+}

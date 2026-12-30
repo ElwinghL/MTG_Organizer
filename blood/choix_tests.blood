@@ -1,0 +1,83 @@
+namespace mtg.choix
+
+fn reglages(options: Vec<str>, buts: Vec<mtg.reglages.But>) -> mtg.reglages.Reglages {
+    mtg.reglages.Reglages { commandant: [], buts: buts.clone(), options: options.clone() }
+}
+
+fn style(nom: str) -> mtg.reglages.But { mtg.reglages.But { sorte: "style", nom: nom.clone() } }
+
+test "un champ inconnu de choix_cartes.json est refusé, un fichier vide ne choisit rien" {
+    let refuse = try { let _ = std.json.decode<Choix>(r#"{"terrains_banis": ["Bojuka Bog"]}"#)?; false } catch { std.json.Bad { .. } => true }
+    assert refuse
+    let vide = std.json.decode<Choix>("{}")?
+    assert vide.terrains_bannis.is_empty() && vide.coeur.keys_view().len() == 0
+}
+
+test "choix rangés par nom de carte normalisé, une seule fois, et remplacés sans reste" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let c = std.json.decode<Choix>(r#"{
+            "terrains_bannis": ["  Bojuka Bog ", "BOJUKA BOG"],
+            "coeur": {"D": ["Fire / Ice", "Fire // Ice"]},
+            "planchers": {"D": {"Forest": 4}}
+        }"#)?
+        remplacer(c)?
+        let k = contraintes("D", reglages([], []))?
+        assert k.bannis == ["bojuka bog"]
+        // « A / B » d'une liste Moxfield et « A // B » de Scryfall sont la même carte
+        assert k.gardes == ["fire // ice"]
+        assert k.planchers.lookup("forest") == .Some(4)
+        remplacer(std.json.decode<Choix>(r#"{"coeur": {"D": ["Sol Ring"]}}"#)?)?
+        let apres = contraintes("D", reglages([], []))?
+        assert apres.bannis.is_empty() && apres.gardes == ["sol ring"] && apres.planchers.lookup("forest") == .None
+    }
+}
+
+test "un choix commun vaut pour tous les decks, celui d'un deck pour lui seul" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        remplacer(std.json.decode<Choix>(r#"{
+            "terrains_bannis": ["Bojuka Bog"],
+            "suggestions_bannies_partout": ["Opt"],
+            "suggestions_bannies": {"D": ["Brainstorm"]},
+            "terrains_exclus": {"D": ["Command Tower"]},
+            "terrains_retires": {"D": ["Urborg, Tomb of Yawgmoth"]},
+            "terrains_deverrouilles": {"D": ["Reliquary Tower"]}
+        }"#)?)?
+        let d = contraintes("D", reglages([], []))?
+        // un terrain imposé que l'utilisateur a retiré n'est plus proposé, comme un terrain exclu
+        assert d.jamais == ["command tower", "urborg, tomb of yawgmoth"] && d.liberes == ["reliquary tower"]
+        let e = contraintes("E", reglages([], []))?
+        assert e.bannis == ["bojuka bog"] && e.jamais.is_empty() && e.liberes.is_empty()
+        assert preferences("D", reglages([], []))?.bannies == ["brainstorm", "opt"]
+        assert preferences("E", reglages([], []))?.bannies == ["opt"]
+    }
+}
+
+test "limites : sans option, aucune ; une valeur absente ou illisible ne limite rien" {
+    let l = limites([])
+    assert l.ignorees == [false; 4] && l.mv_min == 0.0 && l.mv_max == 1000000.0 && l.bracket == 0
+    let m = limites(["--cout-min", "deux", "--bracket", "0", "--bracket", "9", "--sans-fonction", "terrain", "--inconnue", "3", "--cout-max"])
+    assert m.ignorees == [false; 4] && m.mv_min == 0.0 && m.mv_max == 1000000.0 && m.bracket == 0
+    // la dernière valeur lue l'emporte
+    let n = limites(["--bracket", "2", "--cout-max", "4", "--bracket", "5", "--cout-max", "3.5"])
+    assert n.bracket == 5 && n.mv_max == 3.5
+}
+
+test "contraintes : prix des bi-lands par défaut, famille, styles et tribal" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        assert contraintes("D", reglages([], []))?.prix_max == .None
+        // sans prix lisible après l'option, 10 $
+        assert contraintes("D", reglages(["--bilands-engages"], []))?.prix_max == .Some(10.0)
+        assert contraintes("D", reglages(["--bilands-engages", "--gate"], []))?.prix_max == .Some(10.0)
+        let k = contraintes("D", reglages(["--gate", "--desert"], [style("landfall"), mtg.reglages.But { sorte: "tribal", nom: "lifegain" }]))?
+        assert k.famille == "Desert"
+        assert k.landfall && k.sans_plafond
+        // un but tribal n'est pas un style, même s'il en porte le nom
+        assert !k.gain_vie && !k.perte_vie
+        let t = contraintes("D", reglages(["--no-tribal", "--sans-basiques", "--libre", "--sans-degats"], [mtg.reglages.But { sorte: "tribal", nom: "Bear" }]))?
+        assert t.sans_tribal && t.sans_basiques && t.libre && t.sans_degats && !t.avec_basiques
+        for th in t.themes { assert !th.tribu }
+    }
+}
