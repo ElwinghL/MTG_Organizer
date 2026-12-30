@@ -444,7 +444,7 @@ def reuse_sets(card_sets, assigned):
     return out
 
 
-def greedy_set_cover(card_sets, faveur=lambda name, set_code: 0):
+def greedy_set_cover(card_sets, faveur=lambda _name, _set_code: 0):
     """Set-cover glouton : le set qui couvre le plus de cartes restantes d'abord ; à égalité, celui des impressions
     les plus favorisées (faveur(nom, set), réglages esthétiques), puis le code de set (choix stable)."""
     uncovered = {name: dict(sets) for name, sets in card_sets.items() if sets}
@@ -847,7 +847,7 @@ def pop_commanders(lines, commandant):
     return lines, cmds
 
 
-def homogenise(a, text, stem, oracle, alias, rg, motif=(None, None), fuzzy=lambda name: None, *, dire):
+def homogenise(a, text, stem, oracle, alias, rg, motif=(None, None), fuzzy=lambda _name: None, *, dire):
     """Homogénéise une liste (text : contenu déjà lu, stem : nom du deck pour le rapport ; a : parser()). Rend un
     dict : lignes (decklist finale, commandants retirés), commandants ([(nom, set, numéro)], 0 à 2), rapport (données,
     mis en forme par vues/texte.py dans le contrôleur), rapport_json, illustration (lignes ou None), et les décomptes du message de fin

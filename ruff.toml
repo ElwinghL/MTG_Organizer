@@ -28,23 +28,23 @@ ignore = [
     "S603", "S607",  # commandes fixes sans shell (git, xdg-open, xdotool, pbcopy...), cherchées dans le PATH exprès
 
     # --- À corriger (transition) : une famille quitte cette liste dans le commit qui la corrige, la CI reste verte.
-    # Comptes au 2026-12-23 (main 3f6ed87). D : avec « Documentation du code ».
+    # Comptes au 2026-12-30 (main 763807a). D : avec « Documentation du code ».
     # ANN et PLR0911-PLR0917/C901 attendent une décision de l'utilisateur (qui a demandé toutes les règles) : ANN relève
     # d'un choix typage + mypy, la complexité de la tâche « Duplication et longueur du code ». Pas d'ignore pour de bon.
-    "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",                       # 3230
-    "ARG001", "ARG002", "ARG005",                                           # 5
-    "C901",                                                                 # 42
-    "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D415",  # 137 (main 207744f)
+    "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",                       # 3909
+    "ARG001", "ARG002",                                                     # 2
+    "C901",                                                                 # 45
+    "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D415",  # 132
     "EXE001",                                                               # 3
-    "FBT002", "FBT003",                                                     # 17
+    "FBT002", "FBT003",                                                     # 20
     "FURB167",                                                              # 6
-    "ISC004",                                                               # 3
+    "ISC004",                                                               # 12
     "PIE810",                                                               # 1
-    "PLC0415",                                                              # 18
-    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 118
-    "PLW0108", "PLW0603", "PLW2901",                                        # 15
+    "PLC0415",                                                              # 116
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 144
+    "PLW0108", "PLW0603", "PLW2901",                                        # 4
     "SLF001",                                                               # 12
-    "TRY004", "TRY301",                                                     # 6
+    "TRY004", "TRY301",                                                     # 5
 ]
 
 [lint.pyflakes]
