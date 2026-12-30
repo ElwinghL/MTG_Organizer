@@ -302,7 +302,7 @@ def deck_keywords(groups, all_kw):
 WIN_RE = re.compile(
     r"you win the game|each opponent loses|target opponent loses|loses? the game|"
     r"deals? (?:\d+|x) damage to each opponent",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -536,7 +536,9 @@ def win_groups(allc, ccards, exclude=()):
             {
                 n
                 for q, n, c in allc
-                if n not in seen and (with_lands or "Land" not in c["type"]) and re.search(pat, c["text"], re.I)
+                if n not in seen
+                and (with_lands or "Land" not in c["type"])
+                and re.search(pat, c["text"], re.IGNORECASE)
             }
         )
         seen |= set(ns)
@@ -586,16 +588,16 @@ def detect_roles(spells):
 def keyword_rule(cr, name):
     """Texte des Comprehensive Rules (cr) sur un mot-clé, en paragraphes : sa règle (701 / 702), sinon
     son entrée du glossaire, sinon la règle 207.2c s'il est un mot de capacité ; None si rien."""
-    m = re.search(rf"^70[12]\.\d+\. {re.escape(name)}$", cr, re.M | re.I)
+    m = re.search(rf"^70[12]\.\d+\. {re.escape(name)}$", cr, re.MULTILINE | re.IGNORECASE)
     if m:
-        nxt = re.compile(r"^\d{3}\.(?:\d+\.)? ", re.M).search(cr, m.end())  # règle suivante
+        nxt = re.compile(r"^\d{3}\.(?:\d+\.)? ", re.MULTILINE).search(cr, m.end())  # règle suivante
         return [p.strip() for p in cr[m.end() : nxt.start() if nxt else None].split("\n\n") if p.strip()]
     if "\nGlossary\n" in cr:
         for block in cr[cr.rindex("\nGlossary\n") :].split("\n\n")[1:]:  # le 1er « Glossary » est le sommaire
             head, _, rest = block.strip().partition("\n")
             if head.lower() == name.lower() and rest:
                 return rest.split("\n")
-    m = re.search(r"^(207\.2c .*?) The ability words are (.*)\.$", cr, re.M)
+    m = re.search(r"^(207\.2c .*?) The ability words are (.*)\.$", cr, re.MULTILINE)
     if m and name.lower() in {w.removeprefix("and ").replace("’", "'") for w in m.group(2).split(", ")}:
         return [m.group(1)]
     return None
