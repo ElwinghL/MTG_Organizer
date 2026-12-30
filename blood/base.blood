@@ -86,6 +86,13 @@ pub fn terrains() -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error } {
     out
 }
 
+/// Sorts proposables, légaux et classés par EDHREC.
+pub fn sorts() -> Vec<mtg.carte.Carte> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<mtg.carte.Carte> = []
+    for l in sql"SELECT * FROM cartes WHERE legale AND NOT game_changer AND rang IS NOT NULL".query_as<Ligne>()? { out.push(l.carte()) }
+    out
+}
+
 /// Catalogue réduit aux cartes demandées ; un nom inconnu en est absent.
 pub fn charger(noms: Vec<str>) -> mtg.catalogue.Catalogue needs { sql.Db } fails { sql.Error } {
     let cartes: Vec<mtg.carte.Carte> = []

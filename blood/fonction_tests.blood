@@ -1,0 +1,56 @@
+namespace mtg.fonction
+
+/// Initiales des fonctions lues : R, P, C, B.
+fn f(types: str, texte: str) -> str {
+    let x = lire(mtg.carte.Carte {
+        nom: "T", alias: [], cout: "", mv: 0.0, types: types.clone(), texte: texte.clone(), identite: "", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None,
+    })
+    let out = ""
+    let lettres: [str; 4] = ["R", "P", "C", "B"]
+    for k in 0..NOMBRE { if x[k] { out.push(lettres[k]) } }
+    out
+}
+
+test "ramp" {
+    assert f("Artifact", "{T}: Add {C}{C}.") == "R"
+    assert f("Sorcery", "Search your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand, then shuffle.") == "R"
+    assert f("Creature", "Whenever this creature deals combat damage to a player, create a Treasure token.") == "R"
+    assert f("Instant // Land", "Counter target spell.\n{T}: Add {U}.") == ""
+    assert f("Creature", "Landfall — Whenever a land you control enters, add one mana of any color.") == "R"
+    assert f("Sorcery", "Create a Heartwood token. (It's a red and green artifact with \"{T}: Add {R} or {G}.\")") == "R"
+    assert f("Enchantment // Land", "When this enters, transform it.\n{T}: Add {G} for each creature you control.") == "R"
+    // Dark Ritual, An Offer You Can't Refuse
+    assert f("Instant", "Add {B}{B}{B}.") == ""
+    assert f("Instant", "Counter target noncreature spell. Its controller creates two Treasure tokens. (They're artifacts with \"{T}, Sacrifice this token: Add one mana of any color.\")") == ""
+}
+
+test "pioche : pas les cartes qui se remplacent" {
+    assert f("Sorcery", "Draw two cards.") == "P"
+    assert f("Enchantment", "Whenever you cast a creature spell, draw a card.") == "P"
+    assert f("Instant", "Scry 1. Draw a card.") == ""
+    assert f("Creature", "When this creature enters, draw a card.") == ""
+    assert f("Artifact", "{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.") == "R"
+    // Smothering Tithe, Niv-Mizzet
+    assert f("Enchantment", "Whenever an opponent draws a card, that player may pay {2}. If the player doesn't, you create a Treasure token.") == "R"
+    assert f("Creature", "Whenever you draw a card, this creature deals 1 damage to any target.") == "C"
+    assert f("Artifact", "At the beginning of each player's draw step, that player draws an additional card.") == "P"
+    assert f("Enchantment", "At the beginning of your draw step, look at the top card of your library.") == ""
+    assert f("Instant", "Draw two cards, then discard two cards. Untap up to three lands.") == ""
+    assert f("Sorcery", "Exile the top three cards of your library. Until end of turn, you may play those cards.") == "P"
+}
+
+test "removal ciblé et balayage" {
+    assert f("Instant", "Exile target creature. Its controller gains life equal to its power.") == "C"
+    assert f("Instant", "Target creature you control deals damage equal to its power to target creature you don't control.") == "C"
+    assert f("Sorcery", "Destroy all creatures. They can't be regenerated.") == "B"
+    assert f("Sorcery", "Destroy each creature you don't control.") == "B"
+    assert f("Instant", "Return target nonland permanent you don't control to its owner's hand.\nOverload {6}{U} (You may cast this spell for its overload cost.)") == "CB"
+    // blink, cimetière, contresort, dégâts à un joueur
+    assert f("Instant", "Exile target creature you control, then return that card to the battlefield under its owner's control.") == ""
+    assert f("Instant", "Exile two target artifacts, creatures, and/or lands you control, then return those cards to the battlefield under your control.") == ""
+    assert f("Instant", "Exile all attacking creatures target player controls.") == "B"
+    assert f("Artifact", "{T}: Exile target player's graveyard.") == ""
+    assert f("Creature", "Whenever this creature deals combat damage to a player, put a +1/+1 counter on target creature.") == ""
+    assert f("Sorcery", "Return all creature cards from your graveyard to the battlefield.") == ""
+}

@@ -1,0 +1,154 @@
+/// Équilibre d'un deck par fonction : ce qui manque, de quoi le combler, et ce qui est en trop.
+namespace mtg.equilibre
+
+/// Minimum et maximum pour 99 cartes, puis tour où il en faut une en main.
+priv const BORNES: [(f64, f64, u64); 4] = [(10.0, 12.0, 2), (10.0, 12.0, 4), (5.0, 8.0, 4), (1.0, 3.0, 6)]
+/// Propositions en plus du manque, pour laisser le choix.
+priv const CHOIX_EN_PLUS: u64 = 2
+/// Rang EDHREC divisé d'autant pour un type favorisé, ou par fonction manquante en plus. Estimation à mesurer.
+priv const FAVEUR: f64 = 2.0
+
+pub struct Preferences { pub bannies: Vec<str>, pub coeur: Vec<str>, pub types: Vec<str> }
+
+pub struct Etat { pub n: u64, pub min: u64, pub max: u64, pub tour: u64, pub chance: f64, pub cartes: Vec<str> }
+
+pub struct Ajout { pub nom: str, pub fonctions: [bool; 4] }
+
+pub struct Resultat { pub etats: Vec<Etat>, pub ajouts: Vec<Vec<Ajout>>, pub retraits: Vec<Ajout>, pub plan: u64 }
+
+/// Un terrain ne compte pas, même s'il pioche ou détruit : il occupe la place d'un terrain.
+pub fn equilibrer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.carte.Carte>, p: Preferences) -> Resultat {
+    let r = Resultat { etats: [], ajouts: [], retraits: [], plan: 0 }
+    let taille: u64 = 0
+    for x in d.cartes { taille += x.qte }
+    let compte: [u64; 4] = [0; 4]
+    let dans: Map<str, bool> = Map.new()
+    let lues: Vec<([bool; 4], u64)> = []
+    let noms: Vec<Vec<str>> = [[], [], [], []]
+    let identite = ""
+    for i in d.commandants {
+        let x: view mtg.carte.Carte = c.cartes[i]
+        identite.push(x.identite)
+        dans.insert(mtg.catalogue.cle(x.nom), true)
+        let f = mtg.fonction.lire(x)
+        for k in 0..mtg.fonction.NOMBRE { if f[k] { compte[k] += 1; noms[k].push("${x.nom} (commandant)") } }
+    }
+    for x in d.cartes {
+        let carte: view mtg.carte.Carte = c.cartes[x.carte]
+        dans.insert(mtg.catalogue.cle(carte.nom), true)
+        if carte.est_terrain() { continue }
+        let f = mtg.fonction.lire(carte)
+        let aucune = true
+        for k in 0..mtg.fonction.NOMBRE {
+            if f[k] { compte[k] += x.qte; noms[k].push(carte.nom.clone()); aucune = false }
+        }
+        if aucune { r.plan += x.qte }
+        lues.push((f, x.carte))
+    }
+    // liste incomplète : les bornes visent quand même un deck entier
+    taille = std.num.max(taille, 99)
+    let echelle = taille.to_f64() / 99.0
+    for k in 0..mtg.fonction.NOMBRE {
+        let (min, max, tour) = BORNES[k]
+        let sources = std.num.min(compte[k], taille)
+        r.etats.push(Etat {
+            n: compte[k], min: std.num.max((min * echelle).round().to_u64(), 1),
+            max: std.num.max((max * echelle).round().to_u64(), 1), tour,
+            chance: mtg.analyse.au_moins(taille, sources, std.num.min(7 + tour, taille), 1), cartes: noms[k].clone(),
+        })
+    }
+    ajouter(mut r, offre, identite, dans, p)
+    retirer(mut r, c, lues, p)
+    r
+}
+
+priv fn ajouter(mut r: Resultat, offre: Vec<mtg.carte.Carte>, identite: str, dans: Map<str, bool>, p: Preferences) {
+    let manque: [bool; 4] = [false; 4]
+    let rien = true
+    for k in 0..mtg.fonction.NOMBRE {
+        r.ajouts.push([])
+        if r.etats[k].n < r.etats[k].min { manque[k] = true; rien = false }
+    }
+    if rien { return }
+    let retenus: Vec<(f64, Ajout)> = []
+    for x in offre {
+        let .Some(rang) = x.rang else { continue }
+        if !x.legale || x.game_changer || x.est_terrain() { continue }
+        let hors = false
+        for w in mtg.analyse.COULEURS { if x.identite.contains(w) && !identite.contains(w) { hors = true } }
+        if hors { continue }
+        let cle = mtg.catalogue.cle(x.nom)
+        if dans.contains(cle) || p.bannies.contains(cle) { continue }
+        let f = mtg.fonction.lire(x)
+        let utiles: u64 = 0
+        for k in 0..mtg.fonction.NOMBRE { if f[k] && manque[k] { utiles += 1 } }
+        if utiles == 0 { continue }
+        let note = rang.to_f64()
+        for _ in 1..utiles { note = note / FAVEUR }
+        for t in p.types { if std.text.lower(x.types).contains(t) { note = note / FAVEUR; break } }
+        retenus.push((note, Ajout { nom: x.nom.clone(), fonctions: f }))
+    }
+    retenus.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.nom.cmp(b.1.nom) } }
+    for (_, a) in move retenus {
+        // une seule liste par carte : la première fonction qui a encore besoin de propositions
+        for k in 0..mtg.fonction.NOMBRE {
+            if !a.fonctions[k] || !manque[k] { continue }
+            if r.ajouts[k].len() < r.etats[k].min - r.etats[k].n + CHOIX_EN_PLUS {
+                r.ajouts[k].push(Ajout { nom: a.nom.clone(), fonctions: a.fonctions })
+                break
+            }
+        }
+    }
+}
+
+/// Seulement des cartes dont toutes les fonctions sont en excès : le plan du deck se choisit à la main.
+priv fn retirer(mut r: Resultat, c: mtg.catalogue.Catalogue, lues: Vec<([bool; 4], u64)>, p: Preferences) {
+    let ordre: Vec<(i64, u64)> = []
+    for i in 0..lues.len() {
+        let x: view mtg.carte.Carte = c.cartes[lues[i].1]
+        // sans rang : carte maison ou trop récente, rien ne dit qu'elle est moins bonne
+        let .Some(rang) = x.rang else { continue }
+        if !p.coeur.contains(mtg.catalogue.cle(x.nom)) { ordre.push((rang, i)) }
+    }
+    ordre.sort_by { a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
+    let reste: [u64; 4] = [0; 4]
+    for k in 0..mtg.fonction.NOMBRE { reste[k] = r.etats[k].n }
+    for (_, i) in ordre {
+        let f = lues[i].0
+        let aucune = true
+        let trop = true
+        for k in 0..mtg.fonction.NOMBRE {
+            if f[k] { aucune = false; if reste[k] <= r.etats[k].max { trop = false } }
+        }
+        if aucune || !trop { continue }
+        for k in 0..mtg.fonction.NOMBRE { if f[k] { reste[k] -= 1 } }
+        r.retraits.push(Ajout { nom: c.cartes[lues[i].1].nom.clone(), fonctions: f })
+    }
+}
+
+priv fn Ajout.texte(a: Ajout) -> str {
+    let noms: Vec<str> = []
+    for k in 0..mtg.fonction.NOMBRE { if a.fonctions[k] { noms.push(mtg.fonction.NOMS[k].clone()) } }
+    "${a.nom} (${std.text.join(noms, ", ")})"
+}
+
+pub fn Resultat.texte(r: Resultat) -> str {
+    let out = "Fonctions, commandants compris\n"
+    for k in 0..mtg.fonction.NOMBRE {
+        let e: view Etat = r.etats[k]
+        let avis = if e.n < e.min { "manque ${e.min - e.n}" } else if e.n > e.max { "${e.n - e.max} de trop" } else { "bien" }
+        out.push("  ${mtg.fonction.NOMS[k]} : ${e.n} (${e.min} à ${e.max}), $avis ; au moins une au tour ${e.tour} : ${(e.chance * 100.0).round().to_u64()} %\n")
+        if !e.cartes.is_empty() { out.push("    ${std.text.join(e.cartes, " ; ")}\n") }
+    }
+    out.push("  Plan du deck : ${r.plan} cartes sans ces fonctions\n")
+    for k in 0..mtg.fonction.NOMBRE {
+        if r.ajouts[k].is_empty() { continue }
+        out.push("\nAjouts possibles, ${mtg.fonction.NOMS[k]}\n")
+        for a in r.ajouts[k] { out.push("  + ${a.texte()}\n") }
+    }
+    if !r.retraits.is_empty() {
+        out.push("\nRetraits possibles, fonctions en excès\n")
+        for a in r.retraits { out.push("  - ${a.texte()}\n") }
+    }
+    out
+}

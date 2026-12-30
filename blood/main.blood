@@ -17,6 +17,13 @@ enum Commande {
         /// Nombre d'échanges au plus
         @cli.Command(long: "max") max: u64 = 10,
     },
+    /// Compte ramp, pioche, removal et balayages, et propose de quoi rééquilibrer
+    Equilibre {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) liste: str,
+        /// Nom du commandant ; par défaut, celui des réglages importés
+        @cli.Command(long: "commandant") commandant: Option<str>,
+    },
     /// Analyse une liste au format Moxfield
     Deck {
         @cli.Command(positional: true) base: str,
@@ -105,19 +112,36 @@ fn deck(liste: str, commandant: Option<str>, taille: Option<u64>) -> u8
     0
 }
 
-fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
+/// Deck prêt à recevoir des propositions : il faut son commandant et les rangs EDHREC.
+fn preparer_choix(liste: str, commandant: Option<str>) -> Option<Prepare>
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { std.sys.IoError, std.Malformed, sql.Error } {
-    let .Some(p) = preparer(liste, commandant)? else { return 1 }
+    let .Some(p) = preparer(liste, commandant)? else { return .None }
     if p.d.commandants.is_empty() {
         std.sys.Stdio.eprintln("Commandant inconnu : le donner avec --commandant, il fixe les couleurs permises.")
-        return 1
+        return .None
     }
     // colonne vide après la migration 3 : sans rang, les propositions seraient prises au hasard des noms
     if sql"SELECT count(rang) FROM cartes".scalar<i64>()? == 0 {
         std.sys.Stdio.eprintln("Rangs EDHREC absents de la base : relancer « mtg cartes ».")
-        return 1
+        return .None
     }
+    .Some(p)
+}
+
+fn equilibre(liste: str, commandant: Option<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db }
+    fails { std.sys.IoError, std.Malformed, sql.Error } {
+    let .Some(p) = preparer_choix(liste, commandant)? else { return 1 }
+    let k = mtg.choix.preferences(p.nom, p.r.options)?
+    std.sys.Stdio.write_out(mtg.equilibre.equilibrer(p.c, p.d, mtg.base.sorts()?, k).texte())?
+    0
+}
+
+fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db }
+    fails { std.sys.IoError, std.Malformed, sql.Error } {
+    let .Some(p) = preparer_choix(liste, commandant)? else { return 1 }
     let k = mtg.choix.contraintes(p.nom, p.r.options)?
     std.sys.Stdio.write_out(mtg.terrains.optimiser(p.c, p.d, mtg.base.terrains()?, k, max).texte())?
     0
@@ -145,6 +169,13 @@ fn lancer(c: Commande) -> u8
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
                 deck(liste, commandant, taille)?
+            }
+        },
+        .Equilibre { base, liste, commandant } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                equilibre(liste, commandant)?
             }
         },
         .Terrains { base, liste, commandant, max } => {

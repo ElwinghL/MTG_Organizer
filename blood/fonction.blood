@@ -1,0 +1,125 @@
+/// Fonctions d'une carte lues phrase par phrase dans son texte : ramp, pioche, removal, balayage.
+namespace mtg.fonction
+
+pub const NOMBRE: u64 = 4
+pub const NOMS: [str; 4] = ["Ramp", "Pioche", "Removal ciblé", "Balayage"]
+
+/// Morceaux de `s` qui suivent chaque `verbe`, coupés à la première virgule.
+priv fn apres(s: str, verbe: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let parts = s.split(verbe)
+    for i in 1..parts.len() {
+        let bouts = parts[i].split(",")
+        out.push(bouts[0].clone())
+    }
+    out
+}
+
+/// `durable` : un permanent dont le mana ne vient pas d'une face terrain à poser à la place (Sink into Stupor).
+priv fn est_ramp(s: str, durable: bool) -> bool {
+    if s.contains("search your library for") && s.contains("onto the battlefield")
+        && mtg.terrain.contient(s, ["land card", "basic ", "plains", "island", "swamp", "mountain", "forest"]) { return true }
+    // « create » : c'est nous ; « creates » : un autre joueur (An Offer You Can't Refuse)
+    for x in apres(s, "create ") { if mtg.terrain.contient(x, ["treasure token", "heartwood token", "lotus token"]) { return true } }
+    for x in apres(s, "put ") {
+        if x.contains("onto the battlefield") && x.contains("land") && !mtg.terrain.contient(x, ["nonland", "graveyard"]) { return true }
+    }
+    // un rituel (« Add {B}{B}{B} » sans coût) ne laisse rien en jeu : pas de ramp
+    // « , add » : Lotus Cobra, Faeburrow Elder
+    (durable && mtg.terrain.contient(s, [": add ", ", add "])) || mtg.terrain.contient(s, ["adds an additional", "adds one mana", "play an additional land", "additional lands on each"])
+}
+
+priv fn perdues(suite: str) -> bool {
+    for n in ["a ", "two ", "three "] { if suite.starts_with(n) && suite.contains("then discard $n") { return true } }
+    false
+}
+
+/// Une carte qui ne fait que se remplacer (Opt, Elvish Visionary) ou trier la main n'est pas de la pioche.
+priv fn est_pioche(s: str, permanent: bool) -> bool {
+    // la pioche de tous ou d'un joueur au choix sert aussi (Howling Mine, Stroke of Genius)
+    if mtg.terrain.contient(s, ["target player draws", "each player draws", "that player draws", "then draws", "and draws"]) { return true }
+    let parts = s.split("draw ")
+    for i in 1..parts.len() {
+        let avant: view str = parts[i - 1]
+        let suite: view str = parts[i]
+        let autre = false
+        for m in ["would ", "whenever you ", "when you ", "can't ", "opponent may ", "opponents ", "player may ", "controller may "] {
+            if avant.ends_with(m) { autre = true }
+        }
+        if autre || suite.starts_with("step") || !suite.contains("card") { continue }
+        // autant de cartes défaussées que piochées : un tri (Frantic Search)
+        if perdues(suite) { continue }
+        if !suite.starts_with("a card") || suite.starts_with("a card for each") { return true }
+        if permanent && !s.starts_with("when ") && !s.contains("sacrifice this") { return true }
+    }
+    false
+}
+
+priv fn est_cible(s: str) -> bool {
+    for v in ["destroy ", "exile "] {
+        // Ghostly Flicker : la carte revient aussitôt
+        if s.contains("then return") { continue }
+        for x in apres(s, v) {
+            // Settle the Wreckage : « all attacking creatures target player controls »
+            if x.starts_with("all ") || x.starts_with("each ") { continue }
+            if x.contains("target ") && !mtg.terrain.contient(x, ["graveyard", "you control", "target land", "spell"]) { return true }
+        }
+    }
+    for x in apres(s, "return ") {
+        if x.contains("target ") && x.contains("owner's hand") && !mtg.terrain.contient(x, ["graveyard", "you control", "spell"]) { return true }
+    }
+    if !s.contains("prevent") {
+        for x in apres(s, "damage ") {
+            if mtg.terrain.contient(x, ["any target", "target creature", "target attacking", "target planeswalker", "number of target"]) { return true }
+        }
+    }
+    for x in apres(s, "gets -") { if s.contains("target ") && x.contains("/-") && !x.contains("/-0") { return true } }
+    mtg.terrain.contient(s, [
+        "owner of target", "opponent sacrifices a", "player sacrifices a", "enchanted creature can't attack",
+        "enchanted permanent can't attack",
+    ])
+}
+
+priv fn est_balayage(s: str) -> bool {
+    for v in ["destroy ", "exile ", "return "] {
+        for x in apres(s, v) {
+            if (x.starts_with("all ") || x.starts_with("each ")) && (v != "return " || x.contains("owner"))
+                && mtg.terrain.contient(x, ["creature", "permanent", "artifact", "enchantment", "planeswalker"])
+                && !mtg.terrain.contient(x, ["graveyard", " card", "you control"]) { return true }
+        }
+    }
+    for x in apres(s, "damage ") {
+        if mtg.terrain.contient(x, ["to each creature", "to each other creature", "and each creature"]) && !x.contains("you control") { return true }
+    }
+    mtg.terrain.contient(s, ["all creatures get -", "each creature gets -", "all other creatures get -"])
+}
+
+/// Fonctions de la carte, dans l'ordre de `NOMS` ; aucune : la carte sert le plan du deck.
+pub fn lire(c: mtg.carte.Carte) -> [bool; 4] {
+    let f: [bool; 4] = [false; 4]
+    let permanent = !c.types.contains("Instant") && !c.types.contains("Sorcery")
+    // Growing Rites of Itlimoc devient un terrain en jeu : son mana compte
+    let durable = permanent && (!c.types.contains("Land") || c.texte.contains("transform"))
+    let surcharge = false
+    for ligne in std.text.lower(c.texte).lines() {
+        // sans le rappel entre parenthèses ; « you don't control » ne doit pas passer pour « you control »
+        let nue = ""
+        for bout in ligne.split("(") {
+            let fin = bout.split(")")
+            nue.push(fin[fin.len() - 1])
+        }
+        nue = nue.replace(" you don't control", "")
+        if nue.starts_with("overload ") { surcharge = true }
+        for s in nue.split(". ") {
+            if est_ramp(s, durable) { f[0] = true }
+            if est_pioche(s, permanent) { f[1] = true }
+            // jouer le dessus de la bibliothèque donne des cartes en plus, comme piocher
+            if s.contains("exile the top") && mtg.terrain.contient(nue, ["you may play", "you may cast"]) { f[1] = true }
+            if est_cible(s) { f[2] = true }
+            if est_balayage(s) { f[3] = true }
+        }
+    }
+    // Cyclonic Rift : surchargé, « target » devient « each »
+    if surcharge && f[2] { f[3] = true }
+    f
+}

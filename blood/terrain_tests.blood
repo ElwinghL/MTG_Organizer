@@ -24,6 +24,8 @@ test "mana réservé, sacrifice et effets repérés" {
     assert !profil("{T}: Add one mana of any color. An opponent gains control of this land at end of turn.").fiable
     assert !profil("This land enters tapped. As it enters, choose a color other than white.\n{T}: Add {W} or one mana of the chosen color.").simple
     assert !profil("When this land enters, exile target player's graveyard.\n{T}: Add {B}.").simple
+    // Azorius Chancery
+    assert !profil("This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {W}{U}.").simple
     assert profil("When this land enters, you gain 1 life.\n{T}: Add {B} or {G}.").simple
     assert profil("As this land enters, you may reveal a Treefolk card from your hand. If you don't, this land enters tapped.\n{T}: Add {W}.").entree == .Engage
 }

@@ -23,14 +23,15 @@ priv const RESERVES: [str; 10] = [
     "Spend this mana only", "could produce", "Activate only", "for each", "counter", "instead", "among",
     "gains control", "return this land", "chosen color",
 ]
-/// Effets d'arrivée trop petits pour retenir un terrain ; tout autre effet (Bojuka Bog) le garde dans le deck.
-priv const PETITS_EFFETS: [str; 5] = ["you gain", "scry 1", "surveil 1", "it deals 1 damage", "return a land you control"]
+/// Effets d'arrivée trop petits pour retenir un terrain ; tout autre effet le garde dans le deck : Bojuka Bog,
+/// ou Azorius Chancery, dont le deuxième mana n'est pas dans le calcul des couleurs.
+priv const PETITS_EFFETS: [str; 4] = ["you gain", "scry 1", "surveil 1", "it deals 1 damage"]
 /// Conditions qu'un deck Commander remplit d'habitude ; les autres (un Treefolk, un planeswalker) : arrive engagé.
 priv const CONDITIONS: [str; 9] = [
     "Plains", "Island", "Swamp", "Mountain", "Forest", "other lands", "basic land", "third turn", "pay 2 life",
 ]
 
-priv fn contient(s: str, mots: [str]) -> bool {
+pub fn contient(s: str, mots: [str]) -> bool {
     for m in mots { if s.contains(m) { return true } }
     false
 }

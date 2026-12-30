@@ -1,0 +1,52 @@
+namespace mtg.equilibre
+
+fn carte(nom: str, types: str, identite: str, texte: str, rang: Option<i64>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "", mv: 2.0, types: types.clone(), texte: texte.clone(), identite: identite.clone(),
+        produit: "", legale: true, game_changer: false, rang, prix: .None,
+    }
+}
+
+fn cartes() -> Vec<mtg.carte.Carte> {
+    [
+        carte("Chef", "Legendary Creature", "GU", "Whenever you attack, draw a card.", .Some(1)),
+        carte("Forest", "Basic Land — Forest", "G", "", .Some(1)),
+        carte("Ours", "Creature", "G", "", .Some(9000)),
+        carte("Roche", "Artifact", "", "{T}: Add {C}.", .Some(50)),
+        carte("Elfe", "Creature", "G", "{T}: Add {G}.", .Some(60)),
+        carte("Maison", "Creature", "G", "{T}: Add {G}.", .None),
+        carte("Mage", "Creature", "U", "{T}: Draw a card.", .Some(300)),
+        carte("Divination", "Sorcery", "U", "Draw two cards.", .Some(200)),
+        carte("Pacte", "Sorcery", "B", "Draw two cards.", .Some(1)),
+        carte("Colère", "Sorcery", "U", "Destroy all creatures.", .Some(10)),
+        carte("Combat", "Sorcery", "G", "Destroy target creature. Draw two cards.", .Some(350)),
+    ]
+}
+
+fn essai(p: Preferences) -> Resultat {
+    let c = mtg.catalogue.Catalogue.new(cartes())
+    let l = mtg.deck.lire("40 Forest\n44 Ours\n13 Roche\n1 Elfe\n1 Maison\n")
+    let d = mtg.analyse.relier(c, l, ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    equilibrer(c, d, cartes(), p)
+}
+
+test "comptes, manques et ajouts classés" {
+    let r = essai(Preferences { bannies: [], coeur: [], types: [] })
+    assert r.etats[0].n == 15 && r.etats[1].n == 1 && r.etats[2].n == 0 && r.plan == 44
+    // Combat comble deux manques : son rang compte pour moitié ; Pacte est hors identité
+    assert r.ajouts[0].is_empty()
+    assert r.ajouts[1].len() == 3
+    assert r.ajouts[1][0].nom == "Combat"
+    assert r.ajouts[1][1].nom == "Divination"
+    assert r.ajouts[3][0].nom == "Colère"
+    // ni la carte maison, sans rang, ni le plan du deck
+    assert r.retraits.len() == 2
+    assert r.retraits[0].nom == "Elfe"
+}
+
+test "coeur, bannies et types favorisés" {
+    let r = essai(Preferences { bannies: ["divination"], coeur: ["elfe"], types: ["creature"] })
+    assert r.ajouts[1][0].nom == "Mage"
+    assert r.ajouts[1].len() == 2
+    for a in r.retraits { assert a.nom != "Elfe" }
+}
