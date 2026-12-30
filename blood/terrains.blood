@@ -54,6 +54,8 @@ pub struct Ecartes { pub raison: str, pub n: u64, pub noms: Vec<str> }
 priv const CITES: u64 = 5
 
 priv const NUL: f64 = 0.000000001
+/// Fait quel que soit son gain : terrain imposé, ou banni à remplacer.
+priv fn Echange.d_office(e: Echange) -> bool { e.banni || !e.impose.is_empty() }
 pub fn Echange.plus_rapide(e: Echange) -> bool { e.lenteur < 0.0 - NUL }
 pub fn Echange.type_perdu(e: Echange) -> bool { e.service < 0.0 - NUL }
 pub fn Echange.atout(e: Echange) -> bool { e.style > NUL }
@@ -609,7 +611,7 @@ priv fn repeter(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, tous: Vec<mtg.c
     if max > 0 && faits.len() >= max {
         let encore = essayer(c2, d2, tous, k, 1)
         if !encore.echanges.is_empty() {
-            r.remarque = "Limite de $max échange(s) par passage atteinte : le prochain passage en proposera d'autres."
+            r.remarque = "Limite de $max échange(s) par passage atteinte : d'autres suivront une fois ceux-ci enregistrés dans le deck, ou tout de suite en ligne de commande avec « --max ${max * 10} »."
             // un imposé que seule la limite retient aura sa place au prochain passage
             r.sans_place = encore.sans_place.clone()
         }
@@ -639,7 +641,11 @@ priv fn repeter(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, tous: Vec<mtg.c
     r.chefs = seuls.chefs.clone()
     for i in 0..debut.chefs.len() { r.chefs[i].avant = debut.chefs[i].avant }
     r.terrains = debut.terrains
+    faits.sort_by { a, b => if a.d_office() != b.d_office() { if a.d_office() { .Less } else { .Greater } } else if a.gain > b.gain { .Less } else if a.gain < b.gain { .Greater } else { a.ajoute.cmp(b.ajoute) } }
     r.echanges = faits
+    if k.sans_plafond && r.conseilles > 0 && r.terrains > r.conseilles + MARGE {
+        r.remarque = "${r.terrains} terrains pour ${r.conseilles} conseillés : gardés, car le deck vise le landfall. ${r.remarque}".trim().clone()
+    }
     r.ajouts = ajoutes
     r.retraits = retires
     r
@@ -1085,13 +1091,13 @@ pub fn Resultat.texte(r: Resultat) -> str {
     if !r.utiles.is_empty() { out.push("Terrains à effet utile pour ce deck, à choisir soi-même\n") }
     for u in r.utiles { out.push("  ? ${u.nom} (${u.raison})\n") }
     if r.echanges.is_empty() { out.push("Aucun échange utile.\n"); out.push(r.texte_ecartes()); return out }
-    out.push("\nÉchanges, du plus utile au moins utile\n")
+    out.push("\nÉchanges, les imposés et les bannis d'abord, puis du plus grand gain au plus petit\n")
     for e in r.echanges {
         let impose = if e.impose.is_empty() { "" } else { " (imposé : ${e.impose})" }
         let note = if e.banni { " (terrain écarté par tes choix)" } else if e.plus_rapide() { " (arrive plus souvent dégagé)" } else { "" }
         let types = if e.type_perdu() { " (perd un type cherché par le deck)" } else { "" }
         let atout = if e.atout() { " (sert le style du deck)" } else { "" }
-        out.push("  - ${e.retire}  + ${e.ajoute} : ${points(e.gain)} pt$impose$note$atout$types\n")
+        out.push("  - ${e.retire} + ${e.ajoute} : ${points(e.gain)} pt$impose$note$atout$types\n")
     }
     out.push("\nTerrains par couleur\n")
     for w in 0..5u64 {

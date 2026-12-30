@@ -105,7 +105,7 @@ pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
         let e = mtg.equilibre.ajuster(c, d, sorts, mtg.choix.preferences(nom, p.r)?, t.solde() - plus.to_i64() + moins.to_i64())
         fichiers.push(mtg.ecriture.Note { chemin: "Listes/$nom.txt", texte: h.liste() })
         let total = taille + d.commandants.len()
-        let compte = if total == 100 { "100 cartes" } else { "$total cartes (attention : 100 attendues, commandant compris)" }
+        let compte = if total == 100 || (total > 100 && mtg.regle.du_deck(c, d).sans_maximum) { "$total cartes" } else { "$total cartes (attention : 100 attendues, commandant compris)" }
         fichiers.push(mtg.ecriture.Note {
             chemin: "Rapports/$nom.txt",
             texte: "$nom : $compte\n\nTERRAINS (déjà fait dans la liste : ${t.echanges.len()} échange(s)$faits)\n${t.texte()}\nANALYSE\n${bilan(c, d, taille, p.r.options).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n${h.texte_changements(c, l)}",

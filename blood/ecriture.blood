@@ -30,6 +30,13 @@ priv fn registre(dossier: str, nom: str) -> Vec<str> needs { std.sys.Fs } fails 
     out
 }
 
+/// Vrai si le nom contient un saut de ligne ou un autre signe de contrôle : le registre le relirait comme deux fichiers,
+/// et pourrait en effacer un qui n'est pas à lui.
+pub fn sur_deux_lignes(nom: str) -> bool {
+    for o in std.bytes.of_str(nom) { if o < 32 || o == 127 { return true } }
+    false
+}
+
 /// Vérifie tout avant la première écriture, puis écrit les notes changées et retire celles qui n'existent plus.
 pub fn ecrire(dossier: str, nom_registre: str, notes: Vec<Note>) -> Bilan
     needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } { poser(dossier, nom_registre, notes, true)? }
@@ -40,13 +47,17 @@ pub fn ajouter(dossier: str, nom_registre: str, notes: Vec<Note>) -> Bilan
 
 priv fn poser(dossier: str, nom_registre: str, notes: Vec<Note>, retirer: bool) -> Bilan
     needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } {
+    // deux écritures à la fois : la dernière effacerait du registre les notes neuves de l'autre
+    std.sys.Fs.make_dir_all(dossier)?
+    let verrou = std.sys.Fs.lock_path(std.path.join(dossier, nom_registre))?
+    defer { std.sys.Fs.Lock.release(move verrou) }
     let avant = registre(dossier, nom_registre)?
     let connues: Map<str, bool> = Map.new()
     for a in avant { connues.insert(a.clone(), true) }
     let voulues: Map<str, bool> = Map.new()
     for n in notes {
         // écrit dans le registre, ce nom le rendrait illisible au passage suivant
-        if n.chemin.starts_with("/") || n.chemin.contains("..") { fail Refus { raison: "Nom de fichier impossible : ${n.chemin}." } }
+        if n.chemin.starts_with("/") || n.chemin.contains("..") || sur_deux_lignes(n.chemin) { fail Refus { raison: "Nom de fichier impossible : ${n.chemin}." } }
         if voulues.contains(n.chemin) { fail Refus { raison: "Deux notes pour le même fichier ${n.chemin}." } }
         voulues.insert(n.chemin.clone(), true)
         if !connues.contains(n.chemin) && std.sys.Fs.exists(std.path.join(dossier, n.chemin))? {
@@ -57,7 +68,6 @@ priv fn poser(dossier: str, nom_registre: str, notes: Vec<Note>, retirer: bool) 
     let tout: Vec<str> = []
     for a in avant { tout.push(a.clone()) }
     for n in notes { if !connues.contains(n.chemin) { tout.push(n.chemin.clone()) } }
-    std.sys.Fs.make_dir_all(dossier)?
     std.sys.Fs.write_atomic(std.path.join(dossier, nom_registre), std.text.join(tout, "\n"))?
     let b = Bilan { ecrites: 0, inchangees: 0, retirees: 0 }
     let faits: Vec<str> = []

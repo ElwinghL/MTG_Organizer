@@ -71,3 +71,12 @@ test "ajouter : change ses fichiers, laisse les autres et refuse un nom qui abî
         assert refuse && ajouter("/l", LISTES, [note("A.txt", "2 a")])?.inchangees == 1
     }
 }
+
+test "un nom sur deux lignes est refusé : le registre y lirait un fichier de l'utilisateur" {
+    provide { std.sys.MemFs } {
+        for nom in ["Listes/a.txt\nb.txt", "a\rb.txt", "a\u{7f}.txt"] {
+            let refuse = try { let _ = ecrire("/v", CHAINE, [note(nom, "x")])?; false } catch { Refus { .. } => true, _ => ? }
+            assert refuse && !std.sys.Fs.exists("/v/.mtg-blood-chaine")?
+        }
+    }
+}

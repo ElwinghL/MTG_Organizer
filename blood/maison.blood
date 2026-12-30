@@ -37,9 +37,10 @@ priv fn valeur(symboles: Vec<str>) -> u64 {
     total
 }
 
-/// Fin de ligne depuis `debut`, sans le commentaire qui peut suivre la valeur (modèle).
+/// Fin de ligne depuis `debut`, sans le commentaire qui peut suivre la valeur (modèle). Un « # » collé à un mot en fait
+/// partie : « Chat #1 ».
 priv fn valeur_du_champ(l: str, debut: u64) -> str {
-    let fin = l.find_from("#", debut) catch { NotFound { .. } => l.len() }
+    let fin = l.replace("\t", " ").find_from(" # ", debut) catch { NotFound { .. } => l.len() }
     l[debut..fin].trim()
 }
 

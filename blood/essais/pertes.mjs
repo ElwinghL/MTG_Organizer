@@ -89,6 +89,23 @@ async function ensemble() {
   console.log("ok   six programmes à la fois : six changements ; base occupée : refus clair");
 }
 
+/** Plusieurs programmes écrivent dans le même dossier : chacun doit y retrouver ses fichiers ensuite. */
+async function dossierPartage() {
+  const base = copie("partage");
+  const decks = ["A", "B", "C", "D", "E", "F"];
+  for (const d of decks) {
+    reussir("regler", base, d, "--nouveau");
+    reussir("ajouter", base, d, CARTE);
+  }
+  for (let i = 0; i < 5; i++) {
+    const sortie = path.join(dossier, `partage-${i}`);
+    const codes = await Promise.all(decks.map((d) => new Promise((r) => spawn(mtg, ["exporter", base, sortie, "--deck", d], { stdio: ["ignore", "ignore", "inherit"] }).on("exit", r))));
+    assert.deepEqual(codes, decks.map(() => 0));
+    reussir("exporter", base, sortie);
+  }
+  console.log("ok   six programmes dans le même dossier : aucun fichier oublié du registre");
+}
+
 /** Un petit disque en mémoire, visible de ce seul essai, où il reste `libre` Ko. */
 function disquePlein() {
   const isole = [["unshare", "-Urm"], ["sudo", "-n", "unshare", "-m"]].find((c) => spawnSync(c[0], [...c.slice(1), "mount", "-t", "tmpfs", "x", dossier]).status === 0);
@@ -151,6 +168,7 @@ try {
   preparer();
   await arret();
   await ensemble();
+  await dossierPartage();
   disquePlein();
   abimee();
 } finally {

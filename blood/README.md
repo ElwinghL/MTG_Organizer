@@ -7,16 +7,28 @@ Cette version est autonome : elle ne lit rien de la version Python, sauf quand t
 ## Installer (Linux)
 
 Il faut :
-- **Blood 0.0.26**, exactement cette version : l'archive `blood-0.0.26-linux-x86_64.tar.gz` est dans les [versions publiées](https://github.com/anomalyco/blood/releases/tag/v0.0.26). La commande `blood` doit être dans le `PATH` ;
+- **Blood 0.0.26**, exactement cette version : l'archive `blood-0.0.26-linux-x86_64.tar.gz` est dans les [versions publiées](https://github.com/anomalyco/blood/releases/tag/v0.0.26). Le reste de l'installation est plus bas ;
 - **clang 19** (`sudo apt install clang-19` sur Debian et Ubuntu) ;
 - **curl**, pour télécharger les cartes.
 
-Depuis ce dossier `blood/` :
+Pour Blood, dans le dossier où l'archive a été téléchargée :
+
+```sh
+mkdir -p ~/blood
+tar -xzf blood-0.0.26-linux-x86_64.tar.gz -C ~/blood
+export PATH="$HOME/blood:$PATH"
+```
+
+La dernière ligne ne vaut que pour ce terminal ; ajoutée à la fin de `~/.profile`, elle vaut pour les suivants, après une nouvelle ouverture de session.
+
+Puis, depuis ce dossier `blood/` :
 
 ```sh
 sh installer.sh ~/mtg-organizer
 ~/mtg-organizer/lancer.sh
 ```
+
+La première compilation prend deux à trois minutes et demande 2 Go de mémoire libre. Elle garde environ 320 Mo dans `~/.cache/blood`, pour que les suivantes aillent vite.
 
 Le premier démarrage télécharge les cartes (de quelques secondes à quelques minutes selon ta connexion), puis la page s'ouvre sur `http://127.0.0.1:8790`. Elle n'est visible que depuis ce PC. Ctrl+C dans le terminal l'arrête.
 
@@ -41,6 +53,8 @@ La première commande reprend les réglages, les choix de cartes, les cartes mai
 - **Un deck, Propositions** : terrains à échanger, cartes à ajouter ou retirer, impressions à changer. Rien ne change avant que tu coches et appliques.
 
 « Tout refaire » écrit dans `donnees/sortie/` les listes améliorées, un rapport par deck et le vault à ouvrir dans Obsidian. Les listes de la base ne changent pas.
+
+**N'écris rien dans les notes de ce vault** : elles sont réécrites à chaque passage, et ton texte serait perdu. Écris-le dans la page, en présentation du deck ou en commentaire d'une carte : il est repris dans les notes. Les notes que tu crées toi-même ne sont jamais touchées.
 
 ## La ligne de commande
 
@@ -71,6 +85,8 @@ Chaque modification est précédée d'une sauvegarde dans `donnees/mtg.db.sauveg
 
 Les images des cartes maison sont dans le dossier `images/`, à côté des sauvegardes : si tu copies une sauvegarde ailleurs, copie-le avec elle. Si des images manquent, `restaurer` le dit et ne change rien ; `--sans-images` reprend le reste.
 
+Supprimer un deck efface aussi l'historique de tes choix pour ce deck. La sauvegarde faite juste avant les garde tous les deux.
+
 ### Base perdue ou abîmée
 
 L'interface arrêtée, mets tout le dossier de côté, puis refais la base avec la sauvegarde la plus récente (le nom des fichiers contient la date) :
@@ -87,9 +103,9 @@ Une sauvegarde est écrite avant chaque modification : la toute dernière modifi
 
 - Linux seulement.
 - Les combos ne sont pas reconnues, et le bracket affiché est un minimum : il ne compte que les Game Changers.
-- La chaîne fait 10 échanges de terrains au plus par deck ; `--max` change cette limite. Le rapport dit quand elle est atteinte : relancer la chaîne sur la liste obtenue en proposera alors d'autres.
+- La chaîne fait 10 échanges de terrains au plus par deck ; `--max` change cette limite. Le rapport dit quand elle est atteinte.
 - Certaines cartes changent les règles de construction d'un deck d'une façon que le programme ne sait pas lire. Il les signale « à vérifier ».
 
 ## Travailler sur le code
 
-`blood check`, `blood test` et `blood lint`, depuis ce dossier. L'essai de la page demande Node 22 et Chrome : `node web_essai/essai.mjs <programme mtg>`.
+`blood check`, `blood test` et `blood lint`, depuis ce dossier. L'essai de la page demande Chrome et Node 22 : `node web_essai/essai.mjs <programme mtg>`. Avec Node 20, ajouter `--experimental-websocket` après `node`.

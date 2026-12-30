@@ -68,6 +68,13 @@ test "une saisie refusée ne change rien" {
         assert refus(.Commenter { deck: "E", carte: "Forest", texte: "x" })?.contains("Decks de la base : D")
         assert refus(commentaire("Forest", " "))?.contains("vide")
         assert refus(.RetirerCommentaire { deck: "D", carte: "Forest", numero: 2 })?.contains("n° 2")
+        // ces noms abîmeraient les fichiers écrits plus tard
+        for nom in ["a.txt\nb", "a\tb", "..", "a/b", "a.txt", " "] {
+            assert refus(.Regler { deck: nom.clone(), nouveau: true, retirer: false, reglages: [] })?.contains("Nom de deck impossible")
+            let d = donnees()
+            d.decks.insert(nom.clone(), mtg.reglages.Reglages { commandant: [], buts: [], options: [] })
+            assert refus(.Importer { donnees: d, remplacer: true })?.contains("Nom de deck impossible")
+        }
         assert refus(.Importer { donnees: donnees(), remplacer: false })?.contains("--remplacer")
         assert refus(.Restaurer { texte: avant.clone(), dossier: "/", sans_images: false, remplacer: false })?.contains("--remplacer")
         // celle-ci échoue après avoir tout effacé et déjà repris des lignes

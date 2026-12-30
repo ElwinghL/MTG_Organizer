@@ -119,6 +119,7 @@ priv fn appliquer(a: Action) needs { std.sys.Fs, std.sys.Clock, sql.Db } fails {
             if !remplacer && !mtg.sauvegarde.vide()? {
                 fail Refus { raison: "La base contient déjà des données, que l'importation remplacerait toutes : ajouter --remplacer pour l'accepter." }
             }
+            for n in d.decks.keys_view() { nommable(n)? }
             mtg.gout.remplacer(d.gouts, d.jetons)?
             mtg.choix.remplacer(d.choix)?
             mtg.propos.remplacer(d.commentaires, d.presentations)?
@@ -455,7 +456,7 @@ pub const DEJA: str = "ce deck a déjà une liste dans la base ; pour la changer
 /// Le nom d'un deck devient celui de fichiers.
 priv fn nommable(deck: str) fails { Refus } {
     // en .txt, il serait pris pour un fichier par les commandes qui acceptent les deux
-    if deck.trim().is_empty() || deck.contains("/") || deck.ends_with(".txt") { fail Refus { raison: "Nom de deck impossible : « $deck »." } }
+    if deck.trim().is_empty() || deck.contains("/") || deck.contains("..") || deck.ends_with(".txt") || mtg.ecriture.sur_deux_lignes(deck) { fail Refus { raison: "Nom de deck impossible : « $deck »." } }
 }
 
 /// Commandants que ce réglage remplace et que la liste contient. Leur ligne en sort : elle n'y était que pour eux, et

@@ -14,6 +14,11 @@ test "identité imposée et mana d'un terrain" {
     assert c.produit == "UG"
 }
 
+test "un « # » collé à un mot n'est pas un commentaire" {
+    let c = lire("Nom: Chat #1\nType: Creature\t# race au choix\nCoût: {G} # vert\nTexte: Create a token named Chat #2.")?
+    assert c.nom == "Chat #1" && c.types == "Creature" && c.cout == "{G}" && c.texte == "Create a token named Chat #2."
+}
+
 test "fichier incomplet ou champ inconnu refusés" {
     let a = try lire("Nom: Rien\n")
     assert a is .Err(_)
