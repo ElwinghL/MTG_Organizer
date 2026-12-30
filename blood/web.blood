@@ -261,6 +261,24 @@ priv fn modifier(base: str, corps: [u8]) -> http.Response
     }
 }
 
+/// Deck proposé pour une demande ; rien n'est enregistré. Sans but compris, `liste` est vide et `lu` dit pourquoi.
+@derive(std.Json)
+struct Apercu { commandants: Vec<str>, buts: Vec<mtg.reglages.But>, lu: mtg.description.Lu, liste: str, bilan: str, cartes: Vec<Carte> }
+
+priv fn apercu(x: mtg.conseil.Voeu) -> Apercu
+    needs { sql.Db } fails { mtg.saisie.Refus, mtg.generation.Refus, mtg.conseil.Refus, sql.Error } {
+    if !mtg.conseil.rangs_presents()? || !mtg.conseil.impressions_presentes()? { fail mtg.conseil.Refus { raison: "Base incomplète : lancer « mtg telecharger »." } }
+    let p = mtg.conseil.proposer(x)?
+    let out = Apercu { commandants: p.r.commandant.clone(), buts: p.r.buts.clone(), lu: p.lu.clone(), liste: "", bilan: "", cartes: [] }
+    if p.genere is .Some(g) {
+        out.liste = g.liste.clone()
+        out.bilan = g.bilan.clone()
+        let propos = mtg.propos.Propos { presentation: "", commentaires: [] }
+        for l in mtg.deck.lire(g.liste).lignes { out.cartes.push(carte(g.c, l, if p.r.commandant.contains(l.nom) { "Commandant" } else { "" }, propos)?) }
+    }
+    out
+}
+
 /// Secret d'une ouverture de l'interface.
 pub fn jeton() -> str needs { std.sys.Random } fails { std.os.Errno } {
     let out = ""
@@ -291,6 +309,8 @@ priv const REGLES: str = "default-src 'none'; script-src 'self'; style-src 'self
 
 /// Seule route qui modifie quelque chose.
 priv const ECRITURE: u32 = 4
+/// En POST pour sa longueur seulement : une adresse est limitée à quelques milliers de caractères.
+priv const APERCU: u32 = 8
 
 priv fn proteger(move r: http.Response) -> http.Response {
     r.with_header("Content-Security-Policy", REGLES).with_header("Referrer-Policy", "no-referrer").with_header("Cache-Control", "no-cache")
@@ -307,6 +327,7 @@ pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock
         b.add_endpoint(http.get_route("/api/commun"), 3)?
         b.add_endpoint(http.post_route("/api/saisie"), ECRITURE)?
         b.add_endpoint(http.get_route("/api/styles"), 5)?
+        b.add_endpoint(http.post_route("/api/apercu"), APERCU)?
         b.add_endpoint(http.get_route("/"), 6)?
         b.add_endpoint(http.get_route("/{fichier}"), 7)?
     }
@@ -318,10 +339,10 @@ pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock
             return proteger(http.Response.error_json(403, "hote", "Adresse refusée."))
         }
         if http.unmatched_response(req) is .Some(r) { return proteger(r) }
-        if req.route_id() == ECRITURE {
+        if req.route_id() == ECRITURE || req.route_id() == APERCU {
             // Origin : posé par le navigateur, qu'aucun site ne peut falsifier ; le jeton arrête ce qui n'est pas la page
             if req.header("Origin") != .Some("http://$hote") || req.header("X-Jeton") != .Some(o.jeton.clone()) {
-                return proteger(http.Response.error_json(403, "origine", "Modification refusée : recharger la page."))
+                return proteger(http.Response.error_json(403, "origine", "Demande refusée : recharger la page."))
             }
         }
         proteger(repondre(o, req))
@@ -346,6 +367,10 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
             3u32 => http.Response.json(200, commun(o.listes)?),
             ECRITURE => modifier(o.base, req.body_bytes())?,
             5u32 => http.Response.json(200, mtg.style.page(parametre(req, "famille")?)?),
+            APERCU => {
+                let x = std.json.decode_bytes<mtg.conseil.Voeu>(req.body_bytes()) catch { std.json.Bad => return http.Response.error_json(400, "apercu", "Demande mal écrite.") }
+                http.Response.json(200, apercu(x)?)
+            },
             6u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),
             _ => http.serve_file(std.path.OsPath.from_str(o.pages), req.param(0) ?? "", req),
         }
@@ -353,6 +378,7 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
         mtg.saisie.Refus { raison } => http.Response.error_json(404, "deck", raison),
         // rien à corriger dans la demande : il manque une donnée
         mtg.conseil.Refus { raison } => http.Response.error_json(422, "conseils", raison),
+        mtg.generation.Refus { raison } => http.Response.error_json(422, "generation", raison),
         std.sys.IoError { path, kind } => http.Response.error_json(500, "fichier", "Fichier inaccessible : $path ($kind)"),
         std.Malformed { .. } => http.Response.error_json(400, "texte", "Adresse ou liste mal écrite (UTF-8 attendu)."),
         sql.Error.Busy | sql.Error.Timeout => http.Response.error_json(503, "base", "Base occupée par un autre programme : réessayer."),

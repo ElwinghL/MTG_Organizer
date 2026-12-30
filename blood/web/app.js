@@ -33,14 +33,16 @@ async function lire(adresse, options) {
   return d;
 }
 
+const envoyer = (adresse, corps) => lire(adresse, {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "X-Jeton": donnees.jeton },
+  body: JSON.stringify(corps),
+});
+
 /** Envoie une modification, puis relit tout : la page montre ce que la base contient, pas ce qu'elle suppose. */
 async function modifier(action, valeurs) {
   etat.textContent = "";
-  await lire("/api/saisie", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Jeton": donnees.jeton },
-    body: JSON.stringify({ [action]: valeurs }),
-  });
+  await envoyer("/api/saisie", { [action]: valeurs });
   donnees = null;
   await afficher({ garder: true });
   etat.textContent = "Enregistré.";
@@ -101,7 +103,7 @@ function carte(c) {
   li.querySelector(".commentaires").append(...(c.commentaires ?? []).map((t) => el("li", t)));
   const b = li.querySelector(".modifier");
   b.setAttribute("aria-label", `Modifier ${c.nom}`);
-  if (fiche.connu) b.addEventListener("click", () => ouvrir(c));
+  if (fiche?.connu) b.addEventListener("click", () => ouvrir(c));
   else b.remove();
   return li;
 }
@@ -508,6 +510,78 @@ function valeur(critere, v, famille, styliser) {
   return li;
 }
 
+const SORTES_BUT = { tribal: "type de créature", "mot-cle": "mot-clé", style: "style" };
+const nomBut = (b) => `${SORTES_BUT[b.sorte] ?? b.sorte} ${b.nom}`;
+let voeu = null; // demande et dernier aperçu : la page est refaite après « Créer ce deck », sa liste doit rester
+
+/** Ce que la description a donné, mot par mot. */
+function compris(lu) {
+  const lignes = [
+    ...lu.reconnus.map((r) => `« ${r.mots} » : ${nomBut(r.but)}`),
+    ...lu.ambigus.map((a) => `« ${a.mots} » : pas retenu, plusieurs sens possibles (${a.buts.map(nomBut).join(" ou ")}). À préciser dans « Buts » : ${a.buts.map((b) => `${b.sorte} ${b.nom}`).join(" ou ")}.`),
+  ];
+  if (lu.refuses.length) lignes.push(`Écarté par ta description : ${lu.refuses.join(", ")}`);
+  if (lu.ignores.length) lignes.push(`Mots sans but connu : ${lu.ignores.join(", ")}`);
+  if (!lignes.length) return [];
+  const ul = el("ul", undefined, "compris");
+  ul.append(...lignes.map((l) => el("li", l)));
+  return [ul];
+}
+
+function apercu(v) {
+  const r = v.reponse;
+  if (!r.liste) return [...compris(r.lu), el("p", "Aucun but compris : précise la description, ou donne un but.")];
+  const a = copie("modele-apercu");
+  a.querySelector("h3").textContent = r.commandants.join(" ; ");
+  a.querySelector(".buts").textContent = r.buts.length ? `Buts : ${r.buts.map(nomBut).join(", ")}.` : "Sans but : les cartes les plus jouées dans ces couleurs.";
+  const cree = a.querySelector(".cree");
+  cree.hidden = !v.nom;
+  a.querySelector(".creer").hidden = Boolean(v.nom);
+  const lien = cree.querySelector("a");
+  lien.textContent = lisible(v.nom);
+  lien.href = `#${encodeURIComponent(v.nom)}`;
+  cree.querySelector("strong").textContent = `${v.nom}.txt`;
+  // les réglages de l'aperçu affiché, pas ceux du formulaire, qui a pu changer depuis
+  brancher(a.querySelector(".creer"), "submit", async ({ nom }) => {
+    v.nom = nom.trim();
+    try {
+      await modifier("Regler", { deck: v.nom, nouveau: true, retirer: false, reglages: [{ Commandants: { noms: r.commandants } }, ...r.buts.map(({ sorte, nom: n }) => ({ But: { sorte, nom: n } }))] });
+    } catch (e) {
+      v.nom = "";
+      throw e;
+    }
+  });
+  a.querySelector(".liste").value = r.liste;
+  brancher(a.querySelector(".copier"), "click", async () => {
+    await navigator.clipboard.writeText(r.liste);
+    etat.textContent = "Liste copiée.";
+  });
+  a.querySelector("pre").textContent = r.bilan;
+  a.querySelector(".rayons").append(...rayons(r.cartes));
+  return [...compris(r.lu), a];
+}
+
+function nouveau() {
+  const a = copie("modele-nouveau");
+  const f = a.querySelector(".demande");
+  const zone = a.querySelector(".apercu");
+  if (voeu) {
+    for (const [nom, valeur] of Object.entries(voeu.demande)) f.elements[nom].value = valeur;
+    zone.append(...apercu(voeu));
+  }
+  brancher(f, "submit", async (demande) => {
+    voeu = null;
+    zone.replaceChildren(el("p", "Calcul..."));
+    try {
+      const reponse = await envoyer("/api/apercu", demande);
+      voeu = { demande, reponse, nom: "" };
+    } finally {
+      zone.replaceChildren(...(voeu ? apercu(voeu) : []));
+    }
+  });
+  return a;
+}
+
 async function accueil() {
   const contenu = [commun(await lire("/api/commun"))];
   if (donnees.decks.length === 0) contenu.unshift(el("p", "Aucun deck : ajoute une liste .txt dans le dossier donné à « mtg web »."));
@@ -528,12 +602,12 @@ async function afficher({ garder = false } = {}) {
     if (!nom) fiche = null;
     const famille = vue === "styles" ? location.hash.split("/")[2] : null;
     for (const lien of document.querySelectorAll(".general a")) {
-      const ici = !nom && lien.hash.includes("styles") === Boolean(famille);
+      const ici = !nom && (lien.hash.split("/")[1] ?? "") === (vue ?? "");
       if (ici) lien.setAttribute("aria-current", "page"); else lien.removeAttribute("aria-current");
     }
-    const contenu = famille ? [styles(await lire(`/api/styles?famille=${encodeURIComponent(famille)}`))] : nom ? [await chargerDeck(nom, vue === "propositions" ? vue : "cartes")] : await accueil();
+    const contenu = famille ? [styles(await lire(`/api/styles?famille=${encodeURIComponent(famille)}`))] : nom ? [await chargerDeck(nom, vue === "propositions" ? vue : "cartes")] : vue === "nouveau" ? [nouveau()] : await accueil();
     if (moi !== demande) return;
-    document.title = famille ? "Styles d'impression - MTG Organizer" : nom ? `${lisible(nom)} - MTG Organizer` : "MTG Organizer";
+    document.title = famille ? "Styles d'impression - MTG Organizer" : vue === "nouveau" ? "Nouveau deck - MTG Organizer" : nom ? `${lisible(nom)} - MTG Organizer` : "MTG Organizer";
     const ouverts = [...page.querySelectorAll("details[open]")].map((x) => x.className);
     const y = window.scrollY;
     page.replaceChildren(...contenu);

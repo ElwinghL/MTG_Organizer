@@ -209,6 +209,13 @@ pub fn but(sorte: str, nom: str) -> mtg.reglages.But needs { sql.Db } fails { Re
     anglais(sorte, nom)?
 }
 
+/// `a` suivi du reste : « style landfall » ; le reste est vide s'il manque.
+pub fn couper(s: str) -> (str, str) {
+    let t = s.trim()
+    let p = t.find(" ") catch { NotFound { .. } => t.len() }
+    (t[0..p].clone(), t[p..t.len()].trim())
+}
+
 pub fn carte_connue(nom: str) -> mtg.carte.Carte needs { sql.Db } fails { Refus, sql.Error } {
     let c = mtg.base.charger([nom.clone()])?
     let .Some(i) = c.cherche(nom) else { fail Refus { raison: "Carte inconnue de la base : $nom." } }

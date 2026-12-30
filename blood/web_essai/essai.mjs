@@ -46,11 +46,26 @@ function portLibre() {
   });
 }
 
+/** De quoi proposer un deck entier : cent cartes ne tiennent pas dans cartes.jsonl, qui reste lisible. */
+function reserve() {
+  const modele = JSON.parse(fs.readFileSync(path.join(ici, "cartes.jsonl"), "utf8").split("\n")[1]);
+  const carte = (name, type_line, oracle_text, plus = {}) => JSON.stringify({ ...modele, oracle_id: name, name, type_line, oracle_text, collector_number: name, edhrec_rank: 900, ...plus });
+  const terrain = (name, lettre) => carte(name, `Basic Land — ${name}`, `({T}: Add {${lettre}}.)`, { mana_cost: "", cmc: 0, color_identity: [lettre] });
+  const out = [terrain("Forest", "G"), terrain("Plains", "W")];
+  for (let i = 0; i < 30; i++) {
+    const cmc = 1 + i % 5;
+    const cout = { cmc, mana_cost: `{${cmc - 1}}{G}` };
+    out.push(carte(`Réserve ours ${i}`, "Creature — Bear", "", cout), carte(`Réserve pioche ${i}`, "Sorcery", "Draw two cards.", cout),
+      carte(`Réserve coup ${i}`, "Sorcery", "Destroy target creature.", cout), carte(`Réserve caillou ${i}`, "Artifact", "{T}: Add {G}.", cout));
+  }
+  return out;
+}
+
 function preparer() {
   fs.cpSync(path.join(ici, "listes"), listes, { recursive: true });
   fs.writeFileSync(path.join(listes, "Latin.txt"), Buffer.from("1 Élan d'essai\n", "latin1"));
   const cartes = path.join(dossier, "cartes.jsonl.gz");
-  fs.writeFileSync(cartes, gzipSync(fs.readFileSync(path.join(ici, "cartes.jsonl"))));
+  fs.writeFileSync(cartes, gzipSync([fs.readFileSync(path.join(ici, "cartes.jsonl"), "utf8").trim(), ...reserve()].join("\n")));
   lancer("cartes", base, cartes);
   lancer("regler", base, "Essai_Ours", "--nouveau", "--commandant", "Ourse d'essai", "--but", "tribal Bear");
 }
@@ -87,8 +102,8 @@ async function ouvrir() {
   const evenements = {
     "Network.requestWillBeSent": (d) => p.requetes.push(d.request.url),
     "Runtime.exceptionThrown": (d) => p.soucis.push(d.exceptionDetails.exception?.description ?? d.exceptionDetails.text),
-    // un refus de /api/saisie est attendu, et Chrome l'écrit aussi dans la console
-    "Log.entryAdded": ({ entry: e }) => { if (e.level === "error" && !(e.source === "network" && e.url?.endsWith("/api/saisie"))) p.soucis.push(`${e.text} ${e.url ?? ""}`); },
+    // un refus de ces deux adresses est attendu, et Chrome l'écrit aussi dans la console
+    "Log.entryAdded": ({ entry: e }) => { if (e.level === "error" && !(e.source === "network" && /\/api\/(saisie|apercu)$/.test(e.url))) p.soucis.push(`${e.text} ${e.url ?? ""}`); },
     "Page.javascriptDialogOpening": (d) => { p.message = d.message; p.cdp("Page.handleJavaScriptDialog", { accept: p.accepter }).catch((e) => p.soucis.push(e.message)); },
   };
   ws.onmessage = (m) => {
@@ -220,6 +235,34 @@ async function essayer(adresse, p) {
   await clic(".supprimer");
   await confirmer(true, ["Sans Reglages"]);
   await voir("deck supprimé, liste toujours affichée", `${present(".alertes button", "Créer ses réglages")} && ${present(".rayon .titre", "Ourson d'essai")}`);
+
+  // --- nouveau deck
+  await aller("#/nouveau");
+  await voir("page d'un nouveau deck", `${present(".demande button")} && ${present(".general a[aria-current]", "Nouveau deck")}`);
+  await ecrire(".demande [name=commandant]", "Ourson d'essai");
+  await clic(".demande button");
+  await voir("commandant impossible : raison affichée, saisie gardée", `etat.textContent.includes("ne peut pas être un commandant") && document.querySelector(".demande [name=commandant]").value === "Ourson d'essai"`);
+  await ecrire(".demande [name=commandant]", "Ourse d'essai");
+  await ecrire(".demande [name=description]", "bidule");
+  await clic(".demande button");
+  await voir("aucun but compris : mots signalés, pas de deck", `${present(".compris li", "Mots sans but connu : bidule")} && ${absent(".creer")}`);
+  await ecrire(".demande [name=description]", "des bears & <i>bidule</i>");
+  await clic(".demande button");
+  await voir("deck proposé, 100 cartes", `document.querySelector(".liste")?.value.trim().split("\\n").reduce((n, l) => n + parseInt(l), 0) === 100 && ${present(".compris li", "« bears » : type de créature Bear")}`);
+  const liste = await js(`document.querySelector(".liste").value`);
+  await p.cdp("Browser.grantPermissions", { origin: adresse, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+  await p.cdp("Page.bringToFront");
+  await clic(".copier");
+  await voir("liste copiée", `etat.textContent === "Liste copiée." && navigator.clipboard.readText().then((t) => t === ${s(liste)})`);
+  await ecrire(".creer [name=nom]", "Essai_Ours");
+  await clic(".creer button");
+  await voir("nom déjà pris : raison affichée, aperçu gardé", `etat.textContent.includes("existe déjà") && !document.querySelector(".creer").hidden`);
+  await ecrire(".creer [name=nom]", "Neuf");
+  await clic(".creer button");
+  await voir("deck créé, liste toujours là", `!document.querySelector(".cree").hidden && document.querySelector(".creer").hidden && document.querySelector(".liste").value === ${s(liste)} && ${present("#decks a", "Neuf")}`);
+  await clic(".cree a");
+  await voir("nouveau deck : commandant et but enregistrés", `${present(".rayon .titre", "Ourse d'essai")} && ${present(".reglages .etiquette", "tribal Bear")}`);
+  if (fs.existsSync(path.join(listes, "Neuf.txt"))) throw new Error("la page a écrit une liste");
 
   const dehors = p.requetes.filter((u) => new URL(u).origin !== adresse);
   if (dehors.length) throw new Error(`requêtes hors de ${adresse} : ${dehors.map((u) => u.slice(0, 200)).join(", ")}`);

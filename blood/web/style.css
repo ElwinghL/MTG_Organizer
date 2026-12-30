@@ -99,3 +99,6 @@ dialog h3 { margin: 1.25rem 0 .5rem; }
 .valeur select { width: 100%; }
 select.propre { border-color: var(--accent); font-weight: 600; }
 .criteres details:last-of-type { border-bottom: 1px solid var(--trait); }
+
+form[hidden] { display: none; }
+pre { overflow-x: auto; white-space: pre-wrap; }

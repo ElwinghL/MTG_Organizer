@@ -318,14 +318,7 @@ fn commenter(base: str, deck: str, carte: str, texte: Option<str>, retirer: Opti
 
 priv fn refus(raison: str) -> mtg.saisie.Refus { mtg.saisie.Refus { raison: raison.clone() } }
 
-/// `a` suivi du reste : « style landfall » ; le reste est vide s'il manque.
-priv fn couper(s: str) -> (str, str) {
-    let t = s.trim()
-    let p = t.find(" ") catch { NotFound { .. } => t.len() }
-    (t[0..p].clone(), t[p..t.len()].trim())
-}
-
-/// Comme `couper`, au dernier espace : « Snow-Covered Forest 3 ».
+/// Comme `mtg.saisie.couper`, au dernier espace : « Snow-Covered Forest 3 ».
 priv fn plancher(s: str) -> mtg.saisie.Reglage fails { mtg.saisie.Refus } {
     let mots = s.trim().split(" ")
     let dernier = mots[mots.len() - 1].clone()
@@ -346,8 +339,8 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
                 for n in x.split(";") { if !n.trim().is_empty() { noms.push(n.trim()) } }
                 rs.push(.Commandants { noms })
             }
-            if but is .Some(x) { let (sorte, nom) = couper(x); rs.push(.But { sorte, nom }) }
-            if option is .Some(x) { let (nom, valeur) = couper(x); rs.push(.Option { nom, valeur }) }
+            if but is .Some(x) { let (sorte, nom) = mtg.saisie.couper(x); rs.push(.But { sorte, nom }) }
+            if option is .Some(x) { let (nom, valeur) = mtg.saisie.couper(x); rs.push(.Option { nom, valeur }) }
             if mini is .Some(x) {
                 // pour retirer, le nombre est inutile
                 if retirer { rs.push(.Plancher { terrain: x.trim(), minimum: 0 }) } else { rs.push(plancher(x)?) }
@@ -486,34 +479,12 @@ fn equilibre(liste: str, commandant: Option<str>) -> u8
     0
 }
 
-priv fn separer(s: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for n in s.split(";") { if !n.trim().is_empty() { out.push(n.trim()) } }
-    out
-}
-
-/// Ce que l'utilisateur demande, tel qu'il l'a écrit.
-struct Voeu { commandant: str, buts: str, description: str, cartes: str }
-
-fn generer(x: Voeu) -> u8
+fn generer(x: mtg.conseil.Voeu) -> u8
     needs { std.sys.Stdio, sql.Db } fails { mtg.saisie.Refus, mtg.generation.Refus, std.sys.IoError, sql.Error } {
     if !rangs_presents()? || !impressions_presentes()? { return 1 }
-    let r = mtg.reglages.Reglages { commandant: [], buts: [], options: [] }
-    let chefs: Vec<mtg.carte.Carte> = []
-    for n in separer(x.commandant) { let c = mtg.saisie.carte_connue(n)?; r.commandant.push(c.nom.clone()); chefs.push(c) }
-    for b in separer(x.buts) { let (sorte, nom) = couper(b); r.buts.push(mtg.saisie.but(sorte, nom)?) }
-    if !x.description.trim().is_empty() {
-        let lu = mtg.description.lire(mtg.description.vocabulaire()?, x.description)
-        std.sys.Stdio.eprintln("Description\n${lu.texte()}")
-        for y in lu.reconnus { if !r.buts.contains(y.but) { r.buts.push(y.but.clone()) } }
-        // sans but, le deck serait fait des cartes les plus jouées : pas ce que la description demandait
-        if r.buts.is_empty() { std.sys.Stdio.eprintln("Aucun but compris : préciser la description, ou donner --but."); return 1 }
-    }
-    let voulues: Vec<mtg.carte.Carte> = []
-    for n in separer(x.cartes) { voulues.push(mtg.saisie.carte_connue(n)?) }
-    mtg.generation.verifier(chefs, voulues)?
-    // aucun deck de ce nom : seuls les choix communs à tous les decks comptent
-    let g = mtg.conseil.generer(chefs, voulues, r)?
+    let p = mtg.conseil.proposer(x)?
+    if !x.description.trim().is_empty() { std.sys.Stdio.eprintln("Description\n${p.lu.texte()}") }
+    let .Some(g) = p.genere else { std.sys.Stdio.eprintln("Aucun but compris : préciser la description, ou donner --but."); return 1 }
     std.sys.Stdio.write_out(g.liste)?
     std.sys.Stdio.eprintln(g.bilan)
     0
@@ -777,7 +748,7 @@ fn lancer(c: Commande) -> u8
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
-                generer(Voeu { commandant: commandant.clone(), buts: buts.clone() ?? "", description: description.clone() ?? "", cartes: cartes.clone() ?? "" })?
+                generer(mtg.conseil.Voeu { commandant: commandant.clone(), buts: buts.clone() ?? "", description: description.clone() ?? "", cartes: cartes.clone() ?? "" })?
             }
         },
         .Mesurer { base, listes } => {

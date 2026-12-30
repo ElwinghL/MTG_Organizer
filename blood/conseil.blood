@@ -165,6 +165,38 @@ pub fn generer(chefs: Vec<mtg.carte.Carte>, voulues: Vec<mtg.carte.Carte>, r: mt
     Genere { liste: h.liste(), bilan, c: cf, d: df }
 }
 
+/// Ce que l'utilisateur demande, tel qu'il l'a écrit ; commandants, buts et cartes séparés par « ; ».
+@derive(std.Json)
+pub struct Voeu { pub commandant: str, pub buts: str, pub description: str, pub cartes: str }
+
+/// `genere` absent : la description n'a donné aucun but.
+pub struct Propose { pub lu: mtg.description.Lu, pub r: mtg.reglages.Reglages, pub genere: Option<Genere> }
+
+priv fn separer(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in s.split(";") { if !n.trim().is_empty() { out.push(n.trim()) } }
+    out
+}
+
+/// Deck pour une demande écrite. N'enregistre rien.
+pub fn proposer(x: Voeu) -> Propose needs { sql.Db } fails { mtg.saisie.Refus, mtg.generation.Refus, sql.Error } {
+    let r = mtg.reglages.Reglages { commandant: [], buts: [], options: [] }
+    let chefs: Vec<mtg.carte.Carte> = []
+    for n in separer(x.commandant) { let c = mtg.saisie.carte_connue(n)?; r.commandant.push(c.nom.clone()); chefs.push(c) }
+    for b in separer(x.buts) { let (sorte, nom) = mtg.saisie.couper(b); r.buts.push(mtg.saisie.but(sorte, nom)?) }
+    let decrit = !x.description.trim().is_empty()
+    let lu = if decrit { mtg.description.lire(mtg.description.vocabulaire()?, x.description) } else { mtg.description.Lu { reconnus: [], ambigus: [], refuses: [], ignores: [] } }
+    for y in lu.reconnus { if !r.buts.contains(y.but) { r.buts.push(y.but.clone()) } }
+    // sans but, le deck serait fait des cartes les plus jouées : pas ce que la description demandait
+    if decrit && r.buts.is_empty() { return Propose { lu, r, genere: .None } }
+    let voulues: Vec<mtg.carte.Carte> = []
+    for n in separer(x.cartes) { voulues.push(mtg.saisie.carte_connue(n)?) }
+    mtg.generation.verifier(chefs, voulues)?
+    // aucun deck de ce nom : seuls les choix communs à tous les decks comptent
+    let g = generer(chefs, voulues, r)?
+    Propose { lu, r, genere: .Some(g) }
+}
+
 priv fn charger(l: mtg.deck.Liste, commandants: Vec<str>) -> (mtg.catalogue.Catalogue, mtg.analyse.Deck)
     needs { sql.Db } fails { mtg.generation.Refus, sql.Error } {
     let noms: Vec<str> = []

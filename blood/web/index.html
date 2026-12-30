@@ -11,7 +11,7 @@
 <body>
 <header>
   <h1><a href="#">MTG Organizer</a></h1>
-  <nav class="general" aria-label="Réglages communs"><a href="#">Tous les decks</a> <a href="#/styles/cartes">Styles d'impression</a></nav>
+  <nav class="general" aria-label="Réglages communs"><a href="#">Tous les decks</a> <a href="#/nouveau">Nouveau deck</a> <a href="#/styles/cartes">Styles d'impression</a></nav>
   <nav id="decks" aria-label="Decks"></nav>
 </header>
 <main id="page" tabindex="-1"></main>
@@ -175,6 +175,37 @@
       </form>
     </section>
   </div>
+</template>
+
+<template id="modele-nouveau">
+  <div>
+    <h2>Nouveau deck</h2>
+    <p class="note">Propose 100 cartes pour un commandant. Rien n'est enregistré avant « Créer ce deck ».</p>
+    <form class="demande">
+      <label>Commandant, ou deux séparés par « ; » <input name="commandant" size="40" required></label>
+      <label>Description libre <textarea name="description" rows="2" maxlength="1000" placeholder="des ours qui font des jetons"></textarea></label>
+      <label>Buts, séparés par « ; » <input name="buts" size="40" maxlength="500" placeholder="tribal Bear ; style landfall"></label>
+      <label>Cartes imposées, séparées par « ; » <textarea name="cartes" rows="2" maxlength="2000" placeholder="Sol Ring ; Beast Within"></textarea></label>
+      <button>Proposer un deck</button>
+    </form>
+    <div class="apercu"></div>
+  </div>
+</template>
+
+<template id="modele-apercu">
+  <section>
+    <h3></h3>
+    <p class="buts"></p>
+    <form class="creer">
+      <label>Nom du nouveau deck <input name="nom" size="30" required placeholder="Mes_ours"></label>
+      <button>Créer ce deck</button>
+    </form>
+    <p class="cree" role="status" hidden><a></a> est créé, avec son commandant et ses buts. Pour y voir les cartes, enregistre la liste ci-dessous dans ton dossier de listes, sous le nom <strong></strong>.</p>
+    <label>Liste <textarea class="liste" rows="8" readonly></textarea></label>
+    <p><button class="copier" type="button">Copier la liste</button></p>
+    <details class="bilan"><summary>Bilan</summary><pre></pre></details>
+    <div class="rayons"></div>
+  </section>
 </template>
 
 <template id="modele-styles">

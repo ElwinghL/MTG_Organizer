@@ -16,7 +16,7 @@ fn base(nom: str, w: str) -> mtg.carte.Carte {
 }
 
 /// Une vingtaine de cartes par fonction, des ours, et des cartes que le deck n'a pas le droit de prendre.
-fn offre() -> Vec<mtg.carte.Carte> {
+pub fn offre() -> Vec<mtg.carte.Carte> {
     let out: Vec<mtg.carte.Carte> = [
         carte("Chef", "Legendary Creature — Bear", "G", "", 3, 500), base("Forest", "G"), base("Island", "U"),
         carte("Tour", "Land", "", "{T}: Add {C}.", 0, 5),
