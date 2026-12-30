@@ -51,6 +51,7 @@ CREATE TABLE commentaires(deck TEXT NOT NULL, carte TEXT NOT NULL, rang INTEGER 
     PRIMARY KEY(deck, carte, rang)) WITHOUT ROWID;
 CREATE TABLE presentations(deck TEXT NOT NULL PRIMARY KEY, texte TEXT NOT NULL) WITHOUT ROWID;
 """ },
+        sql.Migration { version: 6, name: "version_scryfall", up: "CREATE TABLE scryfall(date TEXT NOT NULL);" },
     ])?
 }
 

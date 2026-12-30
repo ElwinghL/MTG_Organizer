@@ -1,0 +1,79 @@
+/// Cartes de Scryfall : téléchargement par `curl`, seulement si elles ont changé, et mise en base.
+namespace mtg.scryfall
+
+@derive(Show)
+pub struct Refus { pub raison: str }
+
+/// Fiche du fichier en vrac ; les autres champs sont ignorés.
+@derive(std.Json)
+struct Vrac { updated_at: str, jsonl_download_uri: str, compressed_size: u64 }
+
+@derive(Copy)
+pub struct Bilan { pub cartes: u64, pub impressions: u64 }
+
+const FICHE: str = "https://api.scryfall.com/bulk-data/default-cards"
+const FICHIERS: str = "https://data.scryfall.io/"
+
+/// Scryfall refuse les requêtes sans User-Agent ni Accept. Le nom reste générique : rien sur l'utilisateur.
+priv fn curl(url: str, options: Vec<str>) -> str needs { std.sys.Process } fails { Refus, std.sys.IoError } {
+    let c = std.sys.command("curl")
+    // -q : sans le .curlrc de l'utilisateur, qui pourrait ajouter des en-têtes
+    for a in ["-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "3", "--connect-timeout", "20",
+              "--speed-limit", "1000", "--speed-time", "60", "-A", "mtg-blood/0.1", "-H", "Accept: */*"] { std.sys.arg(mut c, a) }
+    for o in options { std.sys.arg(mut c, o) }
+    std.sys.arg(mut c, url)
+    try { std.sys.Process.run(c)?.stdout } catch {
+        std.sys.Nonzero { output } => fail Refus { raison: "Téléchargement impossible. ${output.stderr.trim()}" }
+        std.sys.IoError { kind: .NotFound, .. } => fail Refus { raison: "Le programme curl est introuvable." }
+        _ => ?
+    }
+}
+
+/// Télécharge et remplace les cartes ; `.None` si la base a déjà cette version. Les données de l'utilisateur ne changent pas.
+pub fn telecharger(base: str) -> Option<Bilan>
+    needs { std.sys.Fs, std.sys.Process, sql.Db }
+    fails { Refus, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    let v = try { std.json.decode<Vrac>(curl(FICHE, [])?)? } catch {
+        std.json.Bad { .. } => fail Refus { raison: "Réponse de Scryfall illisible." }
+        _ => ?
+    }
+    if !v.jsonl_download_uri.starts_with(FICHIERS) { fail Refus { raison: "Adresse inattendue : ${v.jsonl_download_uri}." } }
+    if date()? == v.updated_at { return .None }
+    // à côté de la base, seul dossier que l'utilisateur a désigné
+    let chemin = "$base.telechargement"
+    let _ = try { curl(v.jsonl_download_uri, ["-o", chemin.clone()])? } catch {
+        Refus { raison } => { effacer(chemin)?; fail Refus { raison: raison.clone() } }
+        _ => ?
+    }
+    let octets = std.sys.Fs.read(chemin)?
+    effacer(chemin)?
+    if octets.len() != v.compressed_size { fail Refus { raison: "Téléchargement incomplet : ${octets.len()} octets sur ${v.compressed_size}." } }
+    .Some(remplir(octets, v.updated_at)?)
+}
+
+priv fn effacer(chemin: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(chemin)? { std.sys.Fs.remove(chemin)? }
+}
+
+@derive(sql.Row)
+struct Version { date: str }
+
+/// Version des cartes en base ; vide si elle est inconnue.
+pub fn date() -> str needs { sql.Db } fails { sql.Error } {
+    for v in sql"SELECT date FROM scryfall".query_as<Version>()? { return v.date.clone() }
+    ""
+}
+
+/// Remplace les cartes et impressions de Scryfall par celles du fichier (jsonl.gz), en une transaction.
+pub fn remplir(octets: Vec<u8>, date: str) -> Bilan
+    needs { sql.Db } fails { Refus, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    let b = mtg.catalogue.construire(octets)?
+    if b.cartes.is_empty() { fail Refus { raison: "Aucune carte dans le fichier de Scryfall." } }
+    sql.tx_write(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } {
+        mtg.base.remplacer(.Scryfall, b.cartes)?
+        mtg.tirage.remplacer(b.tirages)?
+        let _ = sql"DELETE FROM scryfall".exec()?
+        let _ = sql"INSERT INTO scryfall VALUES($date)".exec()?
+    } })?
+    Bilan { cartes: b.cartes.len(), impressions: b.tirages.len() }
+}

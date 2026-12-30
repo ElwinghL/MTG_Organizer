@@ -4,6 +4,8 @@ namespace mtg
 @derive(cli.Command)
 @cli.Command(name: "mtg", about: "Analyse de decks Magic Commander")
 enum Commande {
+    /// Télécharge les cartes de Scryfall si elles ont changé, et met la base à jour ; crée la base si elle manque
+    Telecharger { @cli.Command(positional: true) base: str },
     /// Remplit la base de cartes depuis le bulk Scryfall (jsonl.gz)
     Cartes { @cli.Command(positional: true) base: str, @cli.Command(positional: true) bulk: str },
     /// Importe les cartes maison (custom/), les réglages des decks et les choix de cartes (config/), sans modifier ces fichiers
@@ -60,13 +62,21 @@ enum Commande {
 
 fn cartes(bulk: str) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
-    fails { std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
-    let b = mtg.catalogue.construire(std.sys.Fs.read(bulk)?)?
-    sql.tx_write(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } {
-        mtg.base.remplacer(.Scryfall, b.cartes)?
-        mtg.tirage.remplacer(b.tirages)?
-    } })?
-    std.sys.Stdio.write_out("${b.cartes.len()} cartes et ${b.tirages.len()} impressions dans la base\n")?
+    fails { mtg.scryfall.Refus, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    // version inconnue : le prochain téléchargement ne sera pas sauté
+    let b = mtg.scryfall.remplir(std.sys.Fs.read(bulk)?, "")?
+    std.sys.Stdio.write_out("${b.cartes} cartes et ${b.impressions} impressions dans la base\n")?
+    0
+}
+
+fn telecharger(base: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Process, sql.Db }
+    fails { mtg.scryfall.Refus, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    if mtg.scryfall.telecharger(base)? is .Some(b) {
+        std.sys.Stdio.write_out("${b.cartes} cartes et ${b.impressions} impressions dans la base\n")?
+    } else {
+        std.sys.Stdio.write_out("Cartes déjà à jour (${mtg.scryfall.date()?})\n")?
+    }
     0
 }
 
@@ -251,9 +261,15 @@ fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
 }
 
 fn lancer(c: Commande) -> u8
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
-    fails { mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process }
+    fails { mtg.scryfall.Refus, mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
     match c {
+        .Telecharger { base } => {
+            provide { sql.sqlite.Open(base, .{}) } {
+                mtg.base.migrer()?
+                telecharger(base)?
+            }
+        },
         .Cartes { base, bulk } => {
             provide { sql.sqlite.Open(base, .{}) } {
                 mtg.base.migrer()?
@@ -321,7 +337,7 @@ fn lancer(c: Commande) -> u8
 /// Open créerait une base vide, et toutes les cartes sembleraient inconnues.
 fn base_presente(base: str) -> bool needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let la = std.sys.Fs.exists(base)?
-    if !la { std.sys.Stdio.eprintln("Base absente : $base. La créer avec « mtg cartes $base <bulk> ».") }
+    if !la { std.sys.Stdio.eprintln("Base absente : $base. La créer avec « mtg telecharger $base ».") }
     la
 }
 
@@ -339,6 +355,10 @@ pub fn main() -> u8 fails { std.json.Bad, std.Malformed, std.compress.gzip.Error
             }
             mtg.ecriture.Refus { raison } => {
                 std.sys.Stdio.eprintln("$raison Rien n'a été écrit.")
+                1
+            }
+            mtg.scryfall.Refus { raison } => {
+                std.sys.Stdio.eprintln("$raison Les cartes n'ont pas changé.")
                 1
             }
             mtg.sauvegarde.Refus { raison } => {

@@ -53,7 +53,7 @@ test "aucune table ni colonne oubliée" {
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         mtg.base.migrer()?
         for t in sql"SELECT name AS nom FROM sqlite_master WHERE type = 'table'".query_as<Nom>()? {
-            if t.nom == "impressions" || t.nom == "schema_migrations" || t.nom.starts_with("sqlite_") { continue }
+            if t.nom == "impressions" || t.nom == "scryfall" || t.nom == "schema_migrations" || t.nom.starts_with("sqlite_") { continue }
             let trouvees = ""
             for (table, colonnes, _) in TABLES { if table == t.nom { trouvees = colonnes.clone() } }
             let vraies: Vec<str> = []
