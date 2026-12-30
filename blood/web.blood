@@ -6,6 +6,8 @@ namespace mtg.web
 struct Decks { decks: Vec<Resume>, images: bool,
     /// À rendre avec chaque modification : une page d'un autre site ne peut pas le lire.
     jeton: str,
+    /// Voir `Ouverture`.
+    sortie: str,
 }
 
 @derive(std.Json)
@@ -57,7 +59,7 @@ priv fn noms(q: sql.Query) -> Vec<str> needs { sql.Db } fails { sql.Error } {
     out
 }
 
-priv fn decks(jeton: str) -> Decks needs { sql.Db } fails { sql.Error } {
+priv fn decks(o: Ouverture) -> Decks needs { sql.Db } fails { sql.Error } {
     let out: Vec<Resume> = []
     for n in noms(sql"SELECT nom FROM decks ORDER BY nom")? {
         let commandants = mtg.reglages.lire(n)?.commandant
@@ -65,7 +67,7 @@ priv fn decks(jeton: str) -> Decks needs { sql.Db } fails { sql.Error } {
         let total = if lignes.is_empty() { 0 } else { compter(commandants, lignes)? }
         out.push(Resume { nom: n.clone(), commandants, total, liste: !lignes.is_empty() })
     }
-    Decks { decks: out, images: sql"SELECT count(*) FROM impressions WHERE scryfall_id != ''".scalar<i64>()? > 0, jeton: jeton.clone() }
+    Decks { decks: out, images: sql"SELECT count(*) FROM impressions WHERE scryfall_id != ''".scalar<i64>()? > 0, jeton: o.jeton.clone(), sortie: o.sortie.clone() }
 }
 
 /// Cartes du deck, commandants compris ; une liste peut les contenir ou non.
@@ -295,6 +297,16 @@ priv fn modifier(base: str, corps: [u8]) -> http.Response
     }
 }
 
+/// Quelques secondes pour une dizaine de decks : la page attend la réponse.
+priv fn chaine(sortie: str) -> http.Response
+    needs { std.sys.Fs, sql.Db } fails { mtg.conseil.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    if sortie.is_empty() { return http.Response.error_json(409, "chaine", "Aucun dossier de sortie : relancer « mtg web » avec --sortie <dossier>.") }
+    try { http.Response.json(200, mtg.chaine.passer(sortie, mtg.chaine.ECHANGES)?) } catch {
+        mtg.ecriture.Refus { raison } => http.Response.error_json(409, "chaine", raison),
+        _ => ?
+    }
+}
+
 /// Deck proposé pour une demande ; rien n'est enregistré. Sans but compris, ou si la demande est refusée (`refus`),
 /// `liste` est vide ; `lu` est toujours là.
 @derive(std.Json)
@@ -352,13 +364,17 @@ priv const REGLES: str = "default-src 'none'; script-src 'self'; style-src 'self
 priv const ECRITURE: u32 = 4
 /// En POST pour sa longueur seulement : une adresse est limitée à quelques milliers de caractères.
 priv const APERCU: u32 = 8
+priv const CHAINE: u32 = 11
 
 priv fn proteger(move r: http.Response) -> http.Response {
     r.with_header("Content-Security-Policy", REGLES).with_header("Referrer-Policy", "no-referrer").with_header("Cache-Control", "no-cache")
 }
 
 /// Une ouverture de l'interface. `base` : chemin de la base, pour ranger les sauvegardes à côté.
-pub struct Ouverture { pub port: u16, pub jeton: str, pub base: str, pub pages: str }
+pub struct Ouverture { pub port: u16, pub jeton: str, pub base: str, pub pages: str,
+    /// Dossier de la chaîne, choisi au lancement et jamais par la page ; vide : la page ne peut pas la lancer.
+    pub sortie: str,
+}
 
 pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock, sql.Db } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
@@ -371,6 +387,7 @@ pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock
         b.add_endpoint(http.post_route("/api/apercu"), APERCU)?
         b.add_endpoint(http.get_route("/api/cartes"), 9)?
         b.add_endpoint(http.get_route("/api/tirages"), 10)?
+        b.add_endpoint(http.post_route("/api/chaine"), CHAINE)?
         b.add_endpoint(http.get_route("/"), 6)?
         b.add_endpoint(http.get_route("/{fichier}"), 7)?
     }
@@ -382,7 +399,7 @@ pub layer Service(move o: Ouverture): http.App needs { std.sys.Fs, std.sys.Clock
             return proteger(http.Response.error_json(403, "hote", "Adresse refusée."))
         }
         if http.unmatched_response(req) is .Some(r) { return proteger(r) }
-        if req.route_id() == ECRITURE || req.route_id() == APERCU {
+        if [ECRITURE, APERCU, CHAINE].to_vec().contains(req.route_id()) {
             // Origin : posé par le navigateur, qu'aucun site ne peut falsifier ; le jeton arrête ce qui n'est pas la page
             if req.header("Origin") != .Some("http://$hote") || req.header("X-Jeton") != .Some(o.jeton.clone()) {
                 return proteger(http.Response.error_json(403, "origine", "Demande refusée : recharger la page."))
@@ -404,7 +421,7 @@ priv fn parametre(req: http.Request, nom: str) -> str fails { std.Malformed } {
 priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { sql.Error } {
     try {
         match req.route_id() {
-            0u32 => http.Response.json(200, decks(o.jeton)?),
+            0u32 => http.Response.json(200, decks(o)?),
             1u32 => http.Response.json(200, fiche(parametre(req, "nom")?)?),
             2u32 => http.Response.json(200, mtg.conseil.deck(parametre(req, "nom")?)?),
             3u32 => http.Response.json(200, commun()?),
@@ -419,6 +436,7 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
                 mtg.saisie.deck_connu(nom)?
                 http.Response.json(200, mtg.conseil.chercher(nom, parametre(req, "nom")?)?)
             },
+            CHAINE => chaine(o.sortie)?,
             10u32 => http.Response.json(200, tirages(parametre(req, "carte")?)?),
             6u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),
             _ => http.serve_file(std.path.OsPath.from_str(o.pages), req.param(0) ?? "", req),

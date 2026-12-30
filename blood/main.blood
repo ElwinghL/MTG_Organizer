@@ -227,6 +227,8 @@ enum Commande {
         @cli.Command(long: "port") port: u16 = 8790,
         /// Dossier des pages
         @cli.Command(long: "pages") pages: str = "web",
+        /// Dossier où la page peut lancer la chaîne ; sans lui, elle ne le peut pas
+        @cli.Command(long: "sortie") sortie: Option<str>,
     },
     /// Analyse une liste au format Moxfield
     Deck {
@@ -583,21 +585,13 @@ fn relier(nom: str, l: mtg.deck.Liste, r: mtg.reglages.Reglages, commandants: Ve
     .Some(Prepare { nom: nom.clone(), l: l.clone(), c, d, r: r.clone() })
 }
 
-/// Analyse d'un deck, avec le bracket voulu s'il est dépassé.
-fn bilan(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, taille: u64, options: Vec<str>) -> mtg.analyse.Bilan {
-    let b = mtg.analyse.analyser(c, d, taille)
-    let hors = mtg.analyse.hors_bracket(mtg.choix.limites(options).bracket, b.game_changers.len())
-    if !hors.is_empty() { b.alertes.push(mtg.analyse.Alerte { carte: "", raison: hors }) }
-    b
-}
-
 fn deck(liste: str, commandant: Option<str>, taille: Option<u64>) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { std.sys.IoError, sql.Error } {
     let .Some(p) = preparer(liste, commandant)? else { return 1 }
     for b in p.r.buts { std.sys.Stdio.write_out("But : ${b.sorte} ${b.nom}\n")? }
     let n = p.d.commandants.len()
-    std.sys.Stdio.write_out(bilan(p.c, p.d, std.num.max(taille ?? 100, n) - n, p.r.options).texte())?
+    std.sys.Stdio.write_out(mtg.chaine.bilan(p.c, p.d, std.num.max(taille ?? 100, n) - n, p.r.options).texte())?
     0
 }
 
@@ -701,9 +695,9 @@ fn tts(liste: str, commandant: Option<str>) -> u8
     if !mtg.jeton.presents()? { std.sys.Stdio.eprintln("Jetons absents de la base : lancer « mtg telecharger » pour les avoir dans la liste.") }
     let noms: Vec<str> = []
     for i in p.d.commandants { noms.push(p.c.cartes[i].nom.clone()) }
-    let x = mtg.tts.exporter(p.c, noms, p.l.lignes, jetons(p.c, p.d, p.l)?)?
+    let x = mtg.tts.exporter(p.c, noms, p.l.lignes, mtg.chaine.jetons(p.c, p.d, p.l)?)?
     std.sys.Stdio.write_out(x.liste)?
-    for a in adresses(p.nom, p.c, p.d)? {
+    for a in mtg.chaine.adresses(p.nom, p.c, p.d)? {
         if a.sorte == "dos" { std.sys.Stdio.eprintln("Dos de carte : ${a.url}") }
         if a.sorte == "playmat" { std.sys.Stdio.eprintln("Dans le chat du jeu : playmat ${a.url}") }
     }
@@ -732,79 +726,13 @@ fn listes_de(dossier: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fails
 fn chaine(sortie: str, max: u64) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
-    let noms = decks_de_la_base()?
-    if noms.is_empty() || !impressions_presentes()? { return 1 }
-    let tous = mtg.base.terrains()?
-    let sorts = mtg.base.sorts()?
-    let fichiers: Vec<mtg.ecriture.Note> = []
-    let fiches: Vec<mtg.vault.Fiche> = []
-    let bilans = ""
-    let refus = false
-    for n in noms {
-        // un deck refusé n'arrête pas la lecture des autres : toutes les erreurs d'un coup, puis rien n'est écrit
-        let .Some(p) = preparer_choix(n, .None)? else { refus = true; continue }
-        let t = mtg.terrains.optimiser(p.c, p.d, tous, mtg.choix.contraintes(p.nom, p.r.options)?, max)
-        let .Some(q) = relier(p.nom, mtg.chaine.echanger(p.c, p.l, t.echanges), p.r, p.r.commandant)? else { refus = true; continue }
-        let h = mtg.conseil.habiller(q.c, q.d, q.l)?
-        let taille: u64 = 0
-        for x in q.d.cartes { taille += x.qte }
-        let e = mtg.equilibre.equilibrer(q.c, q.d, sorts, mtg.choix.preferences(p.nom, p.r)?)
-        fichiers.push(mtg.ecriture.Note { chemin: "Listes/${p.nom}.txt", texte: h.liste() })
-        let total = taille + q.d.commandants.len()
-        let compte = if total == 100 { "100 cartes" } else { "$total cartes (attention : 100 attendues, commandant compris)" }
-        fichiers.push(mtg.ecriture.Note {
-            chemin: "Rapports/${p.nom}.txt",
-            texte: "${p.nom} : $compte\n\nTERRAINS (échanges déjà faits dans la liste)\n${t.texte()}\nANALYSE\n${bilan(q.c, q.d, taille, q.r.options).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n",
-        })
-        bilans.push("${p.nom} : $compte, ${t.echanges.len()} échange(s) de terrains\n")
-        let propos = mtg.propos.lire(p.nom)?
-        let Prepare { nom, c, d, r, .. } = q
-        let finale = mtg.deck.lire(h.liste())
-        let jetons = jetons(c, d, finale)?
-        let tts = mtg.tts.exporter(c, r.commandant, finale.lignes, jetons)?
-        let adresses = adresses(nom, c, d)?
-        fiches.push(mtg.vault.Fiche { nom, l: finale, c, d, r, propos, jetons, adresses, tts })
+    let r = try { mtg.chaine.passer(sortie, max)? } catch {
+        mtg.conseil.Refus { raison } => { std.sys.Stdio.eprintln("$raison\nRien n'a été écrit."); return 1 },
+        _ => ?
     }
-    if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
-    for x in mtg.vault.notes(fiches, annexes(fiches)?) { fichiers.push(mtg.ecriture.Note { chemin: "Vault/${x.chemin}", texte: x.texte.clone() }) }
-    let b = mtg.ecriture.ecrire(sortie, mtg.ecriture.CHAINE, fichiers)?
-    std.sys.Stdio.write_out("$bilans${b.ecrites} fichiers écrits, ${b.inchangees} inchangés, ${b.retirees} retirés\n")?
+    for a in r.avertissements { std.sys.Stdio.eprintln(a) }
+    std.sys.Stdio.write_out("${std.text.join(r.decks, "\n")}\n${r.ecrites} fichiers écrits, ${r.inchangees} inchangés, ${r.retirees} retirés\n")?
     0
-}
-
-fn adresses(nom: str, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> Vec<mtg.adresse.Adresse> needs { sql.Db } fails { sql.Error } {
-    let couleurs = ""
-    for i in d.commandants { couleurs.push(c.cartes[i].identite) }
-    mtg.adresse.du_deck(nom, if d.commandants.is_empty() { .None } else { .Some(couleurs) })?
-}
-
-/// Jetons des cartes d'un deck, assortis aux éditions de sa liste.
-fn jetons(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, l: mtg.deck.Liste) -> Vec<mtg.jeton.Prevu> needs { sql.Db } fails { sql.Error } {
-    let noms: Vec<str> = []
-    for i in d.commandants { noms.push(c.cartes[i].nom.clone()) }
-    for p in d.cartes { noms.push(c.cartes[p.carte].nom.clone()) }
-    let editions: Vec<str> = []
-    for x in l.lignes { editions.push(x.edition.clone()) }
-    mtg.jeton.prevoir(noms, editions)?
-}
-
-/// Rulings, noms français et saltiness des cartes des decks ; signale ce que la base n'a pas.
-fn annexes(fiches: Vec<mtg.vault.Fiche>) -> mtg.vault.Annexes needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
-    let out = mtg.vault.Annexes { rulings: Map.new(), complements: Map.new(), types: Map.new() }
-    let absents: Vec<str> = []
-    if !mtg.jeton.presents()? { absents.push("Jetons") }
-    if !mtg.ruling.presents()? { absents.push("Rulings") }
-    if !mtg.mtgjson.presents()? { absents.push("Noms français et saltiness") }
-    for a in absents { std.sys.Stdio.eprintln("$a absents de la base : lancer « mtg telecharger » pour les avoir dans le vault.") }
-    for f in fiches {
-        mtg.ruling.ajouter(mut out.rulings, f.c)?
-        for c in f.c.cartes {
-            if out.complements.contains(c.nom) { continue }
-            if mtg.mtgjson.de(c.nom)? is .Some(x) { out.complements.insert(c.nom.clone(), x) }
-            for t in mtg.vault.creatures(c) { if !out.types.contains(t) { out.types.insert(t.clone(), mtg.mtgjson.types_francais(t)?) } }
-        }
-    }
-    out
 }
 
 fn vault(sortie: str) -> u8
@@ -819,13 +747,16 @@ fn vault(sortie: str) -> u8
         let .Some(p) = preparer(n, .None)? else { refus = true; continue }
         let Prepare { nom, l, c, d, r } = p
         let propos = mtg.propos.lire(nom)?
-        let jetons = jetons(c, d, l)?
+        let jetons = mtg.chaine.jetons(c, d, l)?
         let tts = mtg.tts.exporter(c, r.commandant, l.lignes, jetons)?
-        let adresses = adresses(nom, c, d)?
+        let adresses = mtg.chaine.adresses(nom, c, d)?
         decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos, jetons, adresses, tts })
     }
     if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
-    let r = mtg.ecriture.ecrire(sortie, mtg.ecriture.VAULT, mtg.vault.notes(decks, annexes(decks)?))?
+    let absentes: Vec<str> = []
+    let x = mtg.chaine.annexes(decks, mut absentes)?
+    for a in absentes { std.sys.Stdio.eprintln(a) }
+    let r = mtg.ecriture.ecrire(sortie, mtg.ecriture.VAULT, mtg.vault.notes(decks, x))?
     std.sys.Stdio.write_out("${decks.len()} decks : ${r.ecrites} notes écrites, ${r.inchangees} inchangées, ${r.retirees} retirées\n")?
     0
 }
@@ -839,7 +770,7 @@ fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
     0
 }
 
-fn web(base: str, port: u16, pages: str) -> u8
+fn web(base: str, port: u16, pages: str, sortie: str) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Poll, sql.Db }
     fails { std.sys.IoError, std.os.Errno, http.RouteConflict } {
     if !std.sys.Fs.exists(std.path.join(pages, "index.html"))? {
@@ -855,7 +786,7 @@ fn web(base: str, port: u16, pages: str) -> u8
     }
     defer { std.sys.Net.close(move prise) ?? () }
     std.sys.Stdio.eprintln("Interface ouverte sur http://127.0.0.1:$port (Ctrl+C pour arrêter)")
-    provide { mtg.web.Service(mtg.web.Ouverture { port, jeton: mtg.web.jeton()?, base: base.clone(), pages: pages.clone() }) } {
+    provide { mtg.web.Service(mtg.web.Ouverture { port, jeton: mtg.web.jeton()?, base: base.clone(), pages: pages.clone(), sortie: sortie.clone() }) } {
         http.serve_on(prise, http.ServeOptions {}, |_ms: u64| -> http.TickAction { http.TickAction.Continue })?
     }
     0
@@ -996,11 +927,11 @@ fn lancer(c: Commande) -> u8
                 chaine(sortie, max)?
             }
         },
-        .Web { base, port, pages } => {
+        .Web { base, port, pages, sortie } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
-                web(base, port, pages)?
+                web(base, port, pages, sortie ?? "")?
             }
         },
         .Terrains { base, liste, commandant, max } => {

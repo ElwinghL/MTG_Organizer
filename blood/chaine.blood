@@ -28,3 +28,100 @@ priv fn place(c: mtg.catalogue.Catalogue, lignes: Vec<mtg.deck.Ligne>, nom: str)
     }
     lignes.len()
 }
+
+/// Échanges de terrains par deck, si rien d'autre n'est demandé.
+pub const ECHANGES: u64 = 10
+
+/// Une ligne par deck dans `decks` ; `avertissements` : ce que la base n'a pas, sans empêcher le passage.
+@derive(std.Json)
+pub struct Passage { pub decks: Vec<str>, pub avertissements: Vec<str>, pub ecrites: u64, pub inchangees: u64, pub retirees: u64 }
+
+/// Échanges de terrains, impressions, rapports et vault de tous les decks, écrits dans `sortie` seulement : la base ne
+/// change pas. Un deck refusé n'arrête pas la lecture des autres : toutes les raisons d'un coup, et rien n'est écrit.
+pub fn passer(sortie: str, max: u64) -> Passage
+    needs { std.sys.Fs, sql.Db } fails { mtg.conseil.Refus, mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    let noms = mtg.liste.decks()?
+    if noms.is_empty() { fail mtg.conseil.Refus { raison: "Aucune liste dans la base." } }
+    let out = Passage { decks: [], avertissements: [], ecrites: 0, inchangees: 0, retirees: 0 }
+    let sans = mtg.liste.decks_sans_liste()?
+    if !sans.is_empty() { out.avertissements.push("Sans liste dans la base, donc passés (mtg importer-liste) : ${std.text.join(sans, ", ")}") }
+    let tous = mtg.base.terrains()?
+    let sorts = mtg.base.sorts()?
+    let fichiers: Vec<mtg.ecriture.Note> = []
+    let fiches: Vec<mtg.vault.Fiche> = []
+    let refus: Vec<str> = []
+    for nom in noms {
+        let p = mtg.conseil.preparer(nom, false) catch { mtg.conseil.Refus { raison } => { refus.push("$nom : $raison"); continue }, _ => ? }
+        let t = mtg.terrains.optimiser(p.c, p.d, tous, mtg.choix.contraintes(nom, p.r.options)?, max)
+        let l = echanger(p.c, p.l, t.echanges)
+        let (c, d) = mtg.conseil.charger(l, p.r.commandant) catch { mtg.generation.Refus { raison } => fail mtg.conseil.Refus { raison: "$nom : $raison" }, _ => ? }
+        let h = mtg.conseil.habiller(c, d, l)?
+        let taille: u64 = 0
+        for x in d.cartes { taille += x.qte }
+        let e = mtg.equilibre.equilibrer(c, d, sorts, mtg.choix.preferences(nom, p.r)?)
+        fichiers.push(mtg.ecriture.Note { chemin: "Listes/$nom.txt", texte: h.liste() })
+        let total = taille + d.commandants.len()
+        let compte = if total == 100 { "100 cartes" } else { "$total cartes (attention : 100 attendues, commandant compris)" }
+        fichiers.push(mtg.ecriture.Note {
+            chemin: "Rapports/$nom.txt",
+            texte: "$nom : $compte\n\nTERRAINS (échanges déjà faits dans la liste)\n${t.texte()}\nANALYSE\n${bilan(c, d, taille, p.r.options).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n",
+        })
+        out.decks.push("$nom : $compte, ${t.echanges.len()} échange(s) de terrains")
+        let finale = mtg.deck.lire(h.liste())
+        let jetons = jetons(c, d, finale)?
+        let tts = mtg.tts.exporter(c, p.r.commandant, finale.lignes, jetons)?
+        let adresses = adresses(nom, c, d)?
+        fiches.push(mtg.vault.Fiche { nom: nom.clone(), l: finale, c, d, r: p.r.clone(), propos: mtg.propos.lire(nom)?, jetons, adresses, tts })
+    }
+    if !refus.is_empty() { fail mtg.conseil.Refus { raison: std.text.join(refus, "\n") } }
+    let x = annexes(fiches, mut out.avertissements)?
+    for n in mtg.vault.notes(fiches, x) { fichiers.push(mtg.ecriture.Note { chemin: "Vault/${n.chemin}", texte: n.texte.clone() }) }
+    let b = mtg.ecriture.ecrire(sortie, mtg.ecriture.CHAINE, fichiers)?
+    out.ecrites = b.ecrites
+    out.inchangees = b.inchangees
+    out.retirees = b.retirees
+    out
+}
+
+/// Analyse d'un deck, avec le bracket voulu s'il est dépassé.
+pub fn bilan(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, taille: u64, options: Vec<str>) -> mtg.analyse.Bilan {
+    let b = mtg.analyse.analyser(c, d, taille)
+    let hors = mtg.analyse.hors_bracket(mtg.choix.limites(options).bracket, b.game_changers.len())
+    if !hors.is_empty() { b.alertes.push(mtg.analyse.Alerte { carte: "", raison: hors }) }
+    b
+}
+
+pub fn adresses(nom: str, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> Vec<mtg.adresse.Adresse> needs { sql.Db } fails { sql.Error } {
+    let couleurs = ""
+    for i in d.commandants { couleurs.push(c.cartes[i].identite) }
+    mtg.adresse.du_deck(nom, if d.commandants.is_empty() { .None } else { .Some(couleurs) })?
+}
+
+/// Jetons des cartes d'un deck, assortis aux éditions de sa liste.
+pub fn jetons(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, l: mtg.deck.Liste) -> Vec<mtg.jeton.Prevu> needs { sql.Db } fails { sql.Error } {
+    let noms: Vec<str> = []
+    for i in d.commandants { noms.push(c.cartes[i].nom.clone()) }
+    for p in d.cartes { noms.push(c.cartes[p.carte].nom.clone()) }
+    let editions: Vec<str> = []
+    for x in l.lignes { editions.push(x.edition.clone()) }
+    mtg.jeton.prevoir(noms, editions)?
+}
+
+/// Rulings, noms français et saltiness des cartes des decks ; signale ce que la base n'a pas.
+pub fn annexes(fiches: Vec<mtg.vault.Fiche>, mut absentes: Vec<str>) -> mtg.vault.Annexes needs { sql.Db } fails { sql.Error } {
+    let out = mtg.vault.Annexes { rulings: Map.new(), complements: Map.new(), types: Map.new() }
+    let absents: Vec<str> = []
+    if !mtg.jeton.presents()? { absents.push("Jetons") }
+    if !mtg.ruling.presents()? { absents.push("Rulings") }
+    if !mtg.mtgjson.presents()? { absents.push("Noms français et saltiness") }
+    for a in absents { absentes.push("$a absents de la base : lancer « mtg telecharger » pour les avoir dans le vault.") }
+    for f in fiches {
+        mtg.ruling.ajouter(mut out.rulings, f.c)?
+        for c in f.c.cartes {
+            if out.complements.contains(c.nom) { continue }
+            if mtg.mtgjson.de(c.nom)? is .Some(x) { out.complements.insert(c.nom.clone(), x) }
+            for t in mtg.vault.creatures(c) { if !out.types.contains(t) { out.types.insert(t.clone(), mtg.mtgjson.types_francais(t)?) } }
+        }
+    }
+    out
+}

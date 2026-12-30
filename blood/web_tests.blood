@@ -28,7 +28,7 @@ fn preparer() needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } 
     std.sys.Fs.write_atomic("/web/app.js", "\"use strict\"")?
 }
 
-fn ouverture() -> Ouverture { Ouverture { port: 8790, jeton: "secret", base: "/b.db", pages: "/web" } }
+fn ouverture() -> Ouverture { Ouverture { port: 8790, jeton: "secret", base: "/b.db", pages: "/web", sortie: "/sortie" } }
 
 fn demander(chemin: str) -> http.TestRes needs { http.App } {
     http.call_req(http.TestReq.get(chemin).host("127.0.0.1:8790"))
@@ -316,5 +316,33 @@ test "cartes à ajouter : par nom ou par thème, sans rien changer" {
             assert f.alertes == ["Ours 1 : 2 exemplaires, 1 au plus", "Bleue 1 : hors de l'identité du commandant"].to_vec()
             assert !f.cartes[0].en_liste && f.cartes[1].en_liste
         }
+    }
+}
+
+test "chaîne lancée depuis la page : dans le dossier choisi au lancement, sans changer la base" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        let _ = sql.exec("UPDATE cartes SET rang = 5", [])?
+        let ici = "http://127.0.0.1:8790"
+        provide { Service(ouverture()) } {
+            for (origine, jeton) in [(ici.clone(), ""), ("", "secret"), ("http://exemple.org", "secret")] { assert poster("/api/chaine", "{}", origine, jeton).status == 403 }
+            assert demander("/api/chaine").status == 405
+            // une carte inconnue dans un deck : le dire, et ne rien écrire
+            let non = poster("/api/chaine", "{}", ici, "secret")
+            assert non.status == 422 && non.body_text()?.contains("Mystère") && !std.sys.Fs.exists("/sortie")?
+            let _ = sql.exec("DELETE FROM lignes WHERE carte = 'Mystère'", [])?
+            let avant = mtg.sauvegarde.exporter()?
+            let r = poster("/api/chaine", "{\"sortie\":\"/ailleurs\"}", ici, "secret").json<mtg.chaine.Passage>()?
+            assert r.decks.len() == 1 && r.ecrites > 3 && r.avertissements[0].contains("SansListe")
+            assert std.sys.Fs.exists("/sortie/Listes/Été.txt")? && std.sys.Fs.exists("/sortie/Vault/Decks/Été.md")? && !std.sys.Fs.exists("/ailleurs")?
+            assert mtg.sauvegarde.exporter()? == avant && sauvegardes()? == 0
+            // un fichier de l'utilisateur au même endroit : refus
+            std.sys.Fs.remove("/sortie/${mtg.ecriture.CHAINE}")?
+            let pris = poster("/api/chaine", "{}", ici, "secret")
+            assert pris.status == 409 && pris.body_text()?.contains("ne vient pas de cet outil")
+        }
+        let sans = ouverture()
+        sans.sortie = ""
+        provide { Service(move sans) } { assert poster("/api/chaine", "{}", ici, "secret").status == 409 }
     }
 }

@@ -74,7 +74,7 @@ function preparer() {
 async function servir() {
   const port = await portLibre();
   const adresse = `http://127.0.0.1:${port}`;
-  programmes.push(spawn(mtg, ["web", base, "--port", port, "--pages", path.join(ici, "../web")], { stdio: ["ignore", "ignore", "inherit"] }));
+  programmes.push(spawn(mtg, ["web", base, "--port", port, "--pages", path.join(ici, "../web"), "--sortie", path.join(dossier, "sortie")], { stdio: ["ignore", "ignore", "inherit"] }));
   await attendre("réponse de « mtg web »", () => fetch(adresse).then((r) => r.ok, () => false));
   return adresse;
 }
@@ -103,8 +103,8 @@ async function ouvrir() {
   const evenements = {
     "Network.requestWillBeSent": (d) => p.requetes.push(d.request.url),
     "Runtime.exceptionThrown": (d) => p.soucis.push(d.exceptionDetails.exception?.description ?? d.exceptionDetails.text),
-    // un refus de ces deux adresses est attendu, et Chrome l'écrit aussi dans la console
-    "Log.entryAdded": ({ entry: e }) => { if (e.level === "error" && !(e.source === "network" && /\/api\/(saisie|apercu)$/.test(e.url))) p.soucis.push(`${e.text} ${e.url ?? ""}`); },
+    // un refus de ces adresses est attendu, et Chrome l'écrit aussi dans la console
+    "Log.entryAdded": ({ entry: e }) => { if (e.level === "error" && !(e.source === "network" && /\/api\/(saisie|apercu|chaine)$/.test(e.url))) p.soucis.push(`${e.text} ${e.url ?? ""}`); },
     "Page.javascriptDialogOpening": (d) => { p.message = d.message; p.cdp("Page.handleJavaScriptDialog", { accept: p.accepter }).catch((e) => p.soucis.push(e.message)); },
   };
   ws.onmessage = (m) => {
@@ -248,6 +248,12 @@ async function essayer(adresse, p) {
   // --- tous les decks
   await aller("");
   await voir("réglages communs", present(".editions form button"));
+  await clic(".chaine button");
+  await voir("chaîne refusée : le deck en cause est nommé", `etat.textContent.includes("Sans_Reglages : Commandant inconnu") && !document.querySelector(".chaine .resultat").textContent`);
+  lancer("regler", base, "Sans_Reglages", "--commandant", "Ourse d'essai");
+  await clic(".chaine button");
+  await voir("chaîne faite : fichiers et decks comptés", `${present(".chaine .resultat p", "fichiers écrits")} && ${present(".chaine .resultat li", "Essai_Ours : ")}`);
+  if (!fs.existsSync(path.join(dossier, "sortie/Listes/Essai_Ours.txt"))) throw new Error("la chaîne n'a pas écrit la liste");
   await ecrire(".editions [name=code]", "ess");
   await clic(".editions form button");
   await voir("édition ajoutée", present(".editions .etiquette", "ESS"));

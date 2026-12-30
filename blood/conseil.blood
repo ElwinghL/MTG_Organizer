@@ -61,10 +61,10 @@ priv fn vignette(nom: str, edition: str, numero: str) -> Vignette needs { sql.Db
     Vignette { nom: nom.clone(), edition: edition.clone(), numero: numero.clone(), image: mtg.tirage.image(nom, edition, numero)? }
 }
 
-struct Pret { l: mtg.deck.Liste, r: mtg.reglages.Reglages, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck }
+pub struct Pret { pub l: mtg.deck.Liste, pub r: mtg.reglages.Reglages, pub c: mtg.catalogue.Catalogue, pub d: mtg.analyse.Deck }
 
 /// Deck de la base prêt à recevoir des propositions ; une liste vide est permise si `vide`.
-priv fn preparer(nom: str, vide: bool) -> Pret needs { sql.Db } fails { Refus, sql.Error } {
+pub fn preparer(nom: str, vide: bool) -> Pret needs { sql.Db } fails { Refus, sql.Error } {
     let l = mtg.deck.Liste { lignes: mtg.liste.lire(nom)?, ignorees: [] }
     if l.lignes.is_empty() && !vide { fail Refus { raison: "Aucune liste pour ce deck : rien à proposer." } }
     let r = mtg.reglages.lire(nom)?
@@ -229,9 +229,9 @@ pub fn proposer(x: Voeu, lu: mtg.description.Lu) -> Propose needs { sql.Db } fai
     Propose { r, genere: .Some(g) }
 }
 
-priv fn charger(l: mtg.deck.Liste, commandants: Vec<str>) -> (mtg.catalogue.Catalogue, mtg.analyse.Deck)
+pub fn charger(l: mtg.deck.Liste, commandants: Vec<str>) -> (mtg.catalogue.Catalogue, mtg.analyse.Deck)
     needs { sql.Db } fails { mtg.generation.Refus, sql.Error } {
-    let noms: Vec<str> = []
+    let noms = commandants.clone()
     for x in l.lignes { noms.push(x.nom.clone()) }
     let c = mtg.base.charger(noms)?
     let d = mtg.analyse.relier(c, l, commandants) catch {

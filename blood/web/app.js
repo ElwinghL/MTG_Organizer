@@ -742,8 +742,28 @@ function nouveau() {
   return a;
 }
 
+function chaine(dossier) {
+  const a = copie("modele-chaine");
+  a.querySelector(".dossier").textContent = dossier;
+  const zone = a.querySelector(".resultat");
+  brancher(a.querySelector("button"), "click", async () => {
+    zone.replaceChildren(el("p", "Calcul en cours, quelques secondes..."));
+    try {
+      const r = await envoyer("/api/chaine", {});
+      const decks = el("ul");
+      decks.append(...r.decks.map((d) => el("li", d)));
+      zone.replaceChildren(el("p", `${r.ecrites} fichiers écrits, ${r.inchangees} inchangés, ${r.retirees} retirés.`), decks, ...r.avertissements.map((t) => el("p", t, "note")));
+    } catch (e) {
+      zone.replaceChildren();
+      throw e;
+    }
+  });
+  return a;
+}
+
 async function accueil() {
   const contenu = [commun(await lire("/api/commun"))];
+  if (donnees.sortie && donnees.decks.length) contenu.unshift(chaine(donnees.sortie));
   if (donnees.decks.length === 0) contenu.unshift(el("p", "Aucun deck : crée-en un dans « Nouveau deck », ou lance « mtg importer-liste » sur tes fichiers .txt."));
   return contenu;
 }

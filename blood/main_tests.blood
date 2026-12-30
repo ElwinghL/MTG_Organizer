@@ -39,7 +39,8 @@ test "chaine et vault lisent la base : deck sans liste nommé, carte inconnue qu
         assert chaine("/sortie", 1)? == 1 && !std.sys.Fs.exists("/sortie")?
         assert vault("/vault")? == 1 && std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")? == avant
         let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
-        for m in ["(mtg importer-liste) : Nu\n", "Nu, cartes inconnues de la base : Retirée\n"] { assert dit.split(m).len() == 3 }
+        assert dit.split("(mtg importer-liste) : Nu\n").len() == 3
+        assert dit.contains("Nu : Cartes absentes de la base : Retirée.") && dit.contains("Nu, cartes inconnues de la base : Retirée\n")
     }
 }
 
