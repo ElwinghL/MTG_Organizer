@@ -480,7 +480,6 @@ KNOWN_FINISHERS = {  # catégorie : cartes qui concluent une partie (ordre = for
         "Sigarda's Aid",
     ],
 }
-FINISHER_TAGS = {}
 
 
 def known_finishers(allc, ccards):

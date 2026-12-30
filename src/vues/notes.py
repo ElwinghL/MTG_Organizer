@@ -12,7 +12,6 @@ import regles_speciales as rs
 import vues.texte as vt
 from vault_obsidian import (
     ARCHETYPES,
-    FINISHER_TAGS,
     card_keywords,
     creature_tags,
     creature_types,
@@ -279,6 +278,140 @@ def report_note(stem, manabase=None, sets=None, *, old_manabase=False, old_sets=
     return "\n".join(body)
 
 
+def _frontmatter_deck(stem, commanders, identity, total, finishers):
+    """Propriétés de la note du deck ; un tag finisher-<catégorie> par finisseur reconnu du plan généré."""
+    tg = [
+        re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFD", c.lower()).encode("ascii", "ignore").decode()).strip(
+            "-"
+        )
+        for c, _ in finishers
+    ]
+    return [
+        "---",
+        f'deck: "{stem}"',
+        f'commandant: "{" ; ".join(commanders)}"',
+        f'identite: "{identity}"',
+        f"cartes: {total}",
+        f"maj: {dt.date.today().isoformat()}",
+        "tags: [deck, " + ", ".join("finisher-" + t for t in tg) + "]" if tg else "tags: [deck]",
+        "---",
+        "",
+        f"# {stem}",
+        "",
+    ]
+
+
+def _resume_deck(commanders, ccards, identity, moxfield, lien_carte):
+    """Commandants, identité et lien Moxfield en tête de note."""
+    L = []
+    if commanders:
+        L.append(
+            f"**Commandant{'s' if len(commanders) > 1 else ''}** : "
+            + " ; ".join(card_link(n, lien_carte) for n in commanders)
+        )
+    if identity:
+        L.append(f"**Identité** : {identity}" + ("" if ccards else " (déduite des cartes du deck)"))
+    if moxfield:
+        L.append(f"**Moxfield** : {moxfield}")
+    return L
+
+
+def _regles_du_commandant(ccards, groups, lien_carte):
+    """Règle spéciale du commandant (texte officiel) et cartes hors règles (avertissement)."""
+    L = []
+    for c in ccards:
+        rule_line = next(
+            (ln for ln in c["text"].splitlines() if rs.rule_of(c) and re.search(r"Rulebreaker|deck can include", ln)),
+            None,
+        )
+        if rule_line:  # texte officiel Scryfall de la règle
+            L += ["> [!info] Règle du commandant", f"> {rule_line}", ""]
+    warn = rs.warnings(ccards, [(q, c) for g in groups.values() for q, _n, c, _s, _nm in g if c])
+    if warn:
+        L += ["> [!warning] Hors règles (avertissement seulement : le deck reste tel quel)"]
+        L += [f"> - {card_link(n, lien_carte)} : {why}" for n, why in warn] + [""]
+    return L
+
+
+def _options_utilisees(hist):
+    """Dernier lancement de chaque script sur ce deck (historique)."""
+    L = ["## Options utilisées", ""]
+    if not hist:
+        return [
+            *L,
+            (
+                "_Aucun lancement enregistré pour ce deck (lance-le depuis le lanceur : "
+                "chaque exécution est historisée dans `vault/.historique.jsonl`)._"
+            ),
+            "",
+        ]
+    last = {split_cmd(e["cmd"])[0]: e for e in hist}  # dernier lancement de chaque script
+    L += ["```bash"]
+    for e in last.values():
+        shown = e["cmd"][1:] if any(a.endswith(".py") for a in e["cmd"]) else ["lanceur.py", *e["cmd"]]
+        L += [f"# {dshow(e)}", " ".join(f'"{a}"' if " " in a or "'" in a else a for a in shown)]
+    return [*L, "```", ""]
+
+
+def _mots_cles_du_deck(deck_kw):
+    if not deck_kw:
+        return []
+    return [
+        "## Mots-clés du deck",
+        "",
+        " · ".join(
+            f"[[Mots-cles/{safe(k)}|{k}]] ({len(set(v_))})"
+            for k, v_ in sorted(deck_kw.items(), key=lambda kv: (-len(set(kv[1])), kv[0]))
+        ),
+        "",
+    ]
+
+
+def _liste(groups, lien_carte):
+    """Liste du deck, par type."""
+    L = ["## Liste", "", "_Liens : **S** = page Scryfall de la carte (rulings en bas de page), **E** = EDHREC._", ""]
+    for t in TYPE_ORDER + ["Autre"]:
+        if t not in groups:
+            continue
+        n = sum(q for q, *_ in groups[t])
+        L += [f"### {TYPE_FR[t]} ({n})", ""]
+        L += [
+            card_line(q, name, c, st, num, lien_carte)
+            for q, name, c, st, num in sorted(groups[t], key=lambda x: x[1].lower())
+        ]
+        L.append("")
+    return L
+
+
+def _sideboard(side, find, lien_carte):
+    """(lignes du sideboard, cartes du sideboard introuvables dans l'index)."""
+    if not side:
+        return [], []
+    L = [
+        f"## Sideboard ({sum(q for q, *_ in side)})",
+        "",
+        "_Hors du deck : absent des comptes et de la présentation ; pile à part dans l'import TTS._",
+        "",
+    ]
+    missing = []
+    for q, name, st, num in sorted(side, key=lambda x: x[1].lower()):
+        c = find(name)
+        if c is None:
+            missing.append(name)
+        L.append(card_line(q, name, c, st, num, lien_carte))
+    L.append("")
+    return L, missing
+
+
+def _sortis(sortis, lien_carte):
+    if not sortis:
+        return []
+    L = ["## Cartes commentées sorties du deck", "", "_Commentaires gardés dans config/commentaires.json._", ""]
+    for carte, textes in sortis.items():
+        L += [f"- {card_link(carte, lien_carte)}"] + [f"  - {t}" for t in textes]
+    return [*L, ""]
+
+
 def deck_note(
     stem,
     commanders,
@@ -302,124 +435,29 @@ def deck_note(
     config/presentations/<deck>.md ou None ; report : nom de la note de rapport, ou None ; tts : section TTS ;
     sortis : {carte : commentaires} des cartes commentées sorties du deck (config/commentaires.json) ; lien_carte :
     card_link."""
-    missing = list(missing)
-    L = [
-        "---",
-        f'deck: "{stem}"',
-        f'commandant: "{" ; ".join(commanders)}"',
-        f'identite: "{identity}"',
-        f"cartes: {total}",
-        f"maj: {dt.date.today().isoformat()}",
-        "tags: [deck]",
-        "---",
-        "",
-        f"# {stem}",
-        "",
-    ]
-    if commanders:
-        L.append(
-            f"**Commandant{'s' if len(commanders) > 1 else ''}** : "
-            + " ; ".join(card_link(n, lien_carte) for n in commanders)
-        )
-    if identity:
-        L.append(f"**Identité** : {identity}" + ("" if ccards else " (déduite des cartes du deck)"))
-    if moxfield:
-        L.append(f"**Moxfield** : {moxfield}")
+    pres, finishers = presentation_block(ccards, groups, deck_kw, presentation, lien_carte=lien_carte)
+    L = _frontmatter_deck(stem, commanders, identity, total, finishers)
+    L += _resume_deck(commanders, ccards, identity, moxfield, lien_carte)
     L += [f"**Cartes** : {total}", ""]
-    for c in ccards:
-        rule_line = next(
-            (ln for ln in c["text"].splitlines() if rs.rule_of(c) and re.search(r"Rulebreaker|deck can include", ln)),
-            None,
-        )
-        if rule_line:  # texte officiel Scryfall de la règle
-            L += ["> [!info] Règle du commandant", f"> {rule_line}", ""]
-    warn = rs.warnings(ccards, [(q, c) for g in groups.values() for q, _n, c, _s, _nm in g if c])
-    if warn:
-        L += ["> [!warning] Hors règles (avertissement seulement : le deck reste tel quel)"]
-        L += [f"> - {card_link(n, lien_carte)} : {why}" for n, why in warn] + [""]
-    L += presentation_block(stem, ccards, groups, deck_kw, presentation, lien_carte=lien_carte)
-    fk = FINISHER_TAGS.get(stem, [])
-    if fk:
-        tg = [
-            re.sub(
-                r"[^a-z0-9]+", "-", unicodedata.normalize("NFD", c.lower()).encode("ascii", "ignore").decode()
-            ).strip("-")
-            for c, _ in fk
-        ]
-        for i_, l_ in enumerate(L):
-            if l_ == "tags: [deck]":
-                L[i_] = "tags: [deck, " + ", ".join("finisher-" + t for t in tg) + "]"
-                break
-
-    L += ["## Options utilisées", ""]
-    if not hist:
-        L += [
-            (
-                "_Aucun lancement enregistré pour ce deck (lance-le depuis le lanceur : "
-                "chaque exécution est historisée dans `vault/.historique.jsonl`)._"
-            ),
-            "",
-        ]
-    else:
-        last = {split_cmd(e["cmd"])[0]: e for e in hist}  # dernier lancement de chaque script
-        L += ["```bash"]
-        for e in last.values():
-            shown = e["cmd"][1:] if any(a.endswith(".py") for a in e["cmd"]) else ["lanceur.py", *e["cmd"]]
-            L += [f"# {dshow(e)}", " ".join(f'"{a}"' if " " in a or "'" in a else a for a in shown)]
-        L += ["```", ""]
+    L += _regles_du_commandant(ccards, groups, lien_carte)
+    L += pres
+    L += _options_utilisees(hist)
     if report:
         L += ["## Rapport", "", f"Synthèse manabase + sets : [[Decks/Rapports/{report}|{report}]]", ""]
-
-    if deck_kw:
-        L += [
-            "## Mots-clés du deck",
-            "",
-            " · ".join(
-                f"[[Mots-cles/{safe(k)}|{k}]] ({len(set(v_))})"
-                for k, v_ in sorted(deck_kw.items(), key=lambda kv: (-len(set(kv[1])), kv[0]))
-            ),
-            "",
-        ]
-    L += ["## Liste", "", "_Liens : **S** = page Scryfall de la carte (rulings en bas de page), **E** = EDHREC._", ""]
-    for t in TYPE_ORDER + ["Autre"]:
-        if t not in groups:
-            continue
-        n = sum(q for q, *_ in groups[t])
-        L += [f"### {TYPE_FR[t]} ({n})", ""]
-        L += [
-            card_line(q, name, c, st, num, lien_carte)
-            for q, name, c, st, num in sorted(groups[t], key=lambda x: x[1].lower())
-        ]
-        L.append("")
-    if side:
-        L += [
-            f"## Sideboard ({sum(q for q, *_ in side)})",
-            "",
-            "_Hors du deck : absent des comptes et de la présentation ; pile à part dans l'import TTS._",
-            "",
-        ]
-        for q, name, st, num in sorted(side, key=lambda x: x[1].lower()):
-            c = find(name)
-            if c is None:
-                missing.append(name)
-            L.append(card_line(q, name, c, st, num, lien_carte))
-        L.append("")
+    L += _mots_cles_du_deck(deck_kw)
+    L += _liste(groups, lien_carte)
+    side_lines, side_missing = _sideboard(side, find, lien_carte)
+    L += side_lines
     L += list(tts)
-    if sortis:
-        L += ["## Cartes commentées sorties du deck", "", "_Commentaires gardés dans config/commentaires.json._", ""]
-        for carte, textes in sortis.items():
-            L += [f"- {card_link(carte, lien_carte)}"] + [f"  - {t}" for t in textes]
-        L += [""]
+    L += _sortis(sortis, lien_carte)
+    missing = list(missing) + side_missing
     if missing:
         L += ["## Cartes introuvables dans l'index", ""] + [f"- {m}" for m in missing] + [""]
     return L
 
 
-def card_note(c, decks, side_decks, all_kw, played, pindex, rulings=None, in_code=None, commentaires=None):
-    """Texte de la note Cartes/<carte>.md. decks / side_decks : decks qui la jouent (sideboard seul à part) ;
-    played : {deck : (set, num)} ; rulings : liste, [] (aucun) ou None (non demandés ou indisponibles) ;
-    in_code : [(module, ligne, raison)] des commentaires [[Cartes/...]] du code, ou None ; commentaires : {deck :
-    commentaires} de config/commentaires.json."""
+def _carte_entete(c, all_kw):
+    """Propriétés, texte, types de créature, règle brisée et mots-clés de la carte."""
     L = [
         "---",
         f'carte: "{c["name"]}"',
@@ -446,39 +484,50 @@ def card_note(c, decks, side_decks, all_kw, played, pindex, rulings=None, in_cod
     ck = card_keywords(c, all_kw)
     if ck:
         L += ["**Mots-clés** : " + " · ".join(f"[[Mots-cles/{safe(k)}|{k}]]" for k in ck), ""]
-    if not c.get("custom"):
-        arts = print_arts(played, pindex)
-        if arts:
-            L += [" ".join(arts), ""]
-        top = Counter(played.values()).most_common(1)
+    return L
+
+
+def _carte_scryfall(c, played, pindex, rulings):
+    """Ce qui vient de Scryfall et d'EDHREC : illustrations jouées, liens, saltiness, decks officiels, rulings."""
+    if c.get("custom"):
+        return ["_Carte personnalisée._", ""]
+    L = []
+    arts = print_arts(played, pindex)
+    if arts:
+        L += [" ".join(arts), ""]
+    top = Counter(played.values()).most_common(1)
+    L += [
+        (
+            f"[Scryfall + rulings]({scry_url(c, *top[0][0]) if top else scry_url(c)}) · "
+            f"[EDHREC]({edhrec_url(c['name'])})"
+        ),
+        "",
+    ]
+    if c.get("salt") is not None:
         L += [
-            (
-                f"[Scryfall + rulings]({scry_url(c, *top[0][0]) if top else scry_url(c)}) · "
-                f"[EDHREC]({edhrec_url(c['name'])})"
-            ),
+            f"**Saltiness EDHREC** : {c['salt']:.2f} (0 à ~3, médiane 0.13 : frustration ressentie par la table)",
             "",
         ]
-        if c.get("salt") is not None:
-            L += [
-                f"**Saltiness EDHREC** : {c['salt']:.2f} (0 à ~3, médiane 0.13 : frustration ressentie par la table)",
-                "",
-            ]
-        off = c.get("decks_officiels") or []
-        if off:
-            # Sol Ring, Command Tower : une centaine de decks ; les plus récents suffisent
-            shown = off if len(off) <= 10 else off[-5:]
-            L += (
-                ["## Decks Commander officiels", ""]
-                + ([f"{len(off)} decks ; les 5 plus récents :", ""] if len(off) > 10 else [])
-                + [f"- {n} ({code}, {date[:4]})" for n, code, date in reversed(shown)]
-                + [""]
-            )
-        if rulings:
-            L += ["## Rulings", ""] + [f"- **{x['date']}** : {x['text']}" for x in rulings] + [""]
-        elif rulings == []:
-            L += ["## Rulings", "", "_Aucun ruling._", ""]
-    else:
-        L += ["_Carte personnalisée._", ""]
+    off = c.get("decks_officiels") or []
+    if off:
+        # Sol Ring, Command Tower : une centaine de decks ; les plus récents suffisent
+        shown = off if len(off) <= 10 else off[-5:]
+        L += (
+            ["## Decks Commander officiels", ""]
+            + ([f"{len(off)} decks ; les 5 plus récents :", ""] if len(off) > 10 else [])
+            + [f"- {n} ({code}, {date[:4]})" for n, code, date in reversed(shown)]
+            + [""]
+        )
+    if rulings:
+        L += ["## Rulings", ""] + [f"- **{x['date']}** : {x['text']}" for x in rulings] + [""]
+    elif rulings == []:
+        L += ["## Rulings", "", "_Aucun ruling._", ""]
+    return L
+
+
+def _carte_code_et_commentaires(c, in_code, commentaires):
+    """Endroits du code qui citent la carte, et ses commentaires par deck."""
+    L = []
     if in_code:
         L += (
             ["## Dans le code", ""]
@@ -492,11 +541,27 @@ def card_note(c, decks, side_decks, all_kw, played, pindex, rulings=None, in_cod
         L += ["## Commentaires", ""]
         for d, textes in commentaires.items():
             L += [f"### [[Decks/{safe(d)}|{d}]]", ""] + [f"- {t}" for t in textes] + [""]
+    return L
+
+
+def _carte_decks(c, decks, side_decks, played, pindex):
+    """Decks qui jouent la carte (sideboard à part), avec l'impression jouée."""
     imp = {d: f" · {print_label(played[d], pindex)}" for d in played if not c.get("custom")}
     rows = [f"- [[Decks/{safe(d)}|{d}]]{imp.get(d, '')}" for d in sorted(decks)] + [
         f"- [[Decks/{safe(d)}|{d}]] (sideboard){imp.get(d, '')}" for d in sorted(side_decks)
     ]
-    L += ["## Decks", ""] + (rows or ["_Dans aucun deck : note créée pour les liens depuis le code._"]) + [""]
+    return ["## Decks", ""] + (rows or ["_Dans aucun deck : note créée pour les liens depuis le code._"]) + [""]
+
+
+def card_note(c, decks, side_decks, all_kw, played, pindex, rulings=None, in_code=None, commentaires=None):
+    """Texte de la note Cartes/<carte>.md. decks / side_decks : decks qui la jouent (sideboard seul à part) ;
+    played : {deck : (set, num)} ; rulings : liste, [] (aucun) ou None (non demandés ou indisponibles) ;
+    in_code : [(module, ligne, raison)] des commentaires [[Cartes/...]] du code, ou None ; commentaires : {deck :
+    commentaires} de config/commentaires.json."""
+    L = _carte_entete(c, all_kw)
+    L += _carte_scryfall(c, played, pindex, rulings)
+    L += _carte_code_et_commentaires(c, in_code, commentaires)
+    L += _carte_decks(c, decks, side_decks, played, pindex)
     return "\n".join(L)
 
 
@@ -541,9 +606,8 @@ def _names(ns, n=8, *, lien_carte):
     return ", ".join(ns)
 
 
-def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc, *, lien_carte=None):
-    """Texte de présentation généré : archétype, plan de jeu, wincon, type de jeu, points d'attention."""
-    arch = detect_archetypes(allc, ccards, deck_kw)
+def _plan_de_jeu(arch, ccards, lien_carte):
+    """Archétypes détectés et plan de jeu."""
     keys = [a[0] for a in arch]
     L = []
     if not arch:
@@ -588,7 +652,12 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
             L.append(f"- **{k.capitalize()}** ({n}) : {_names(ns, lien_carte=lien_carte)}")
         if arch[:3] and any(k != "mutation" for k, _, _ in arch[:3]):
             L.append("")
-    # condition de victoire
+    return L
+
+
+def _victoire(ccards, allc, arch, lien_carte):
+    """(lignes de la condition de victoire, finisseurs reconnus [(catégorie, noms)])."""
+    keys = [a[0] for a in arch]
     win = []
     ct = "\n".join(c["text"] for c in ccards)
     mw = re.search(
@@ -610,9 +679,7 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
             "(dégâts de combat + valeur), en gardant les créatures en vie."
         )
     total_cards = sum(q for q, n, c in allc)
-    kf = known_finishers(allc, ccards)
-    FINISHER_TAGS[stem] = [(cat, ns) for cat, ns in kf if not (cat == "voltron" and "voltron" not in keys)]
-    kf = FINISHER_TAGS[stem]
+    kf = [(cat, ns) for cat, ns in known_finishers(allc, ccards) if not (cat == "voltron" and "voltron" not in keys)]
     if kf:
         win.append("**Finisseurs reconnus** (les plus puissants d'abord) :")
         for cat, ns in kf:
@@ -663,9 +730,11 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
         )
     if not win:
         win.append("Dégâts de combat des créatures du deck, soutenus par les synergies ci-dessus.")
-    L += ["### Condition de victoire", ""] + [w if w.startswith("  - ") else f"- {w}" for w in win] + [""]
-    # type de jeu
-    rolecount = {r: len(ns) for r, ns in roles}
+    return ["### Condition de victoire", ""] + [w if w.startswith("  - ") else f"- {w}" for w in win] + [""], kf
+
+
+def _type_de_jeu(rolecount, spells, nspell, comp, total_gc):
+    """Style du deck : ramp, courbe, créatures, protection, Game Changers."""
     ramp, prot = rolecount.get("Ramp", 0), rolecount.get("Protection", 0)
     mv = (sum(q * c["cmc"] for q, n, c in spells) / nspell) if nspell else 0
     ncr = comp.get("Creature", 0)
@@ -677,7 +746,7 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
     elif nspell and ncr / nspell <= 0.25:
         style.append("peu de créatures")
     style.append("protection importante" if prot >= 8 else "protection faible" if prot < 3 else "protection correcte")
-    L += [
+    return [
         "### Type de jeu",
         "",
         "- " + " · ".join(style),
@@ -685,7 +754,11 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
         + (" (compatible avec un bracket 2)" if not total_gc else " (bracket 3 ou plus)"),
         "",
     ]
-    # points d'attention
+
+
+def _points_attention(keys, rolecount, allc):
+    """Faiblesses du plan : protection, pioche, interaction."""
+    prot = rolecount.get("Protection", 0)
     att = []
     if "mutation" in keys:
         att.append(
@@ -704,14 +777,25 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
         att.append(f"Peu de pioche ({rolecount.get('Pioche', 0)} carte(s)) : risque de manquer de ressources.")
     if rolecount.get("Suppression ciblée", 0) + rolecount.get("Balayage", 0) < 3:
         att.append("Peu d'interaction directe : le deck dépend de sa protection et de sa vitesse.")
-    if att:
-        L += ["### Points d'attention", ""] + [f"- {a}" for a in att] + [""]
-    return L
+    return ["### Points d'attention", ""] + [f"- {a}" for a in att] + [""] if att else []
 
 
-def presentation_block(stem, ccards, groups, deck_kw, raw=None, *, lien_carte=None):
+def generate_plan(ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc, *, lien_carte=None):
+    """Présentation générée : (lignes de l'archétype, du plan de jeu, de la wincon, du type de jeu et des points
+    d'attention ; finisseurs reconnus, pour les tags de la note)."""
+    arch = detect_archetypes(allc, ccards, deck_kw)
+    rolecount = {r: len(ns) for r, ns in roles}
+    win, finishers = _victoire(ccards, allc, arch, lien_carte)
+    L = _plan_de_jeu(arch, ccards, lien_carte) + win
+    L += _type_de_jeu(rolecount, spells, nspell, comp, total_gc)
+    L += _points_attention([a[0] for a in arch], rolecount, allc)
+    return L, finishers
+
+
+def presentation_block(ccards, groups, deck_kw, raw=None, *, lien_carte=None):
     """Présentation du deck GÉNÉRÉE automatiquement (archétype, plan de jeu, wincon, type de jeu,
-    points d'attention) ; raw : texte de config/presentations/<deck>.md (notes personnelles ajoutées), ou None."""
+    points d'attention) ; raw : texte de config/presentations/<deck>.md (notes personnelles ajoutées), ou None.
+    Renvoie (lignes, finisseurs reconnus du plan généré ; aucun si le texte rédigé le remplace)."""
     L = ["## Présentation", ""]
     allc = [(q, n, c) for items in groups.values() for q, n, c, _s, _nm in items if c]
     spells = [(q, n, c) for q, n, c in allc if "Land" not in c["type"]]
@@ -724,10 +808,14 @@ def presentation_block(stem, ccards, groups, deck_kw, raw=None, *, lien_carte=No
         fm = re.match(r"\A---\n(.*?)\n---\s*", raw, flags=re.DOTALL)
         replace = bool(fm and re.search(r"^mode:\s*remplace", fm.group(1), re.MULTILINE))
         manual = re.sub(r"\A---.*?---\s*", "", raw, flags=re.DOTALL).strip()
+    finishers = []
     if manual and replace:  # texte rédigé : remplace le texte généré
         L += [manual, ""]
     else:
-        L += generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc, lien_carte=lien_carte)
+        plan, finishers = generate_plan(
+            ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc, lien_carte=lien_carte
+        )
+        L += plan
         if manual:
             L += ["### Notes personnelles", "", manual, ""]
 
@@ -741,7 +829,7 @@ def presentation_block(stem, ccards, groups, deck_kw, raw=None, *, lien_carte=No
             "> " + (ccard["text"] or "").replace("\n", "\n> "),
             "",
         ]
-    return L
+    return L, finishers
 
 
 def keyword_notes(kw_cards, kw_decks, with_cards, cr=None):
@@ -783,6 +871,20 @@ def keyword_notes(kw_cards, kw_decks, with_cards, cr=None):
     return notes
 
 
+def _note_de_type(proprietes, titre, quoi, cards, with_cards):
+    """Texte d'une note Types/ ou Types-creatures/ : decks (nombre de cartes du type dans chacun) et cartes.
+    cards : [(nom, decks)]."""
+    per_deck = {}
+    for _, decks in cards:
+        for x in decks:
+            per_deck[x] = per_deck.get(x, 0) + 1
+    L = ["---", *proprietes, "---", "", f"# {titre}", "", f"{len(cards)} carte(s) différente(s) {quoi} dans tes decks."]
+    L += ["", "## Decks", ""] + [f"- [[Decks/{safe(x)}|{x}]] ({n})" for x, n in sorted(per_deck.items())]
+    L += ["", "## Cartes", ""]
+    L += [(f"- [[Cartes/{safe(n)}|{n}]]" if with_cards else f"- {n}") for n, _ in sorted(cards)] + [""]
+    return "\n".join(L)
+
+
 def type_notes(card_decks, find, with_cards):
     """{nom de fichier : texte} : une note par type de carte (Types/<type>.md), decks et cartes de ce type, d'après
     le type principal (main_type) des cartes de toutes les decklists (card_decks : {nom Scryfall: decks})."""
@@ -790,27 +892,9 @@ def type_notes(card_decks, find, with_cards):
     for name, decks in card_decks.items():
         by_type.setdefault(main_type(find(name)), []).append((name, decks))
     for t, cards in by_type.items():
-        per_deck = {}
-        for _, decks in cards:
-            for x in decks:
-                per_deck[x] = per_deck.get(x, 0) + 1
-        L = [
-            "---",
-            f'typecarte: "{t}"',
-            f"tags: [type, {TYPE_TAG[t]}]",
-            "---",
-            "",
-            f"# {TYPE_FR[t]}",
-            "",
-            f"{len(cards)} carte(s) différente(s) de ce type dans tes decks.",
-            "",
-            "## Decks",
-            "",
-        ]
-        L += [f"- [[Decks/{safe(x)}|{x}]] ({n})" for x, n in sorted(per_deck.items())]
-        L += ["", "## Cartes", ""]
-        L += [(f"- [[Cartes/{safe(n)}|{n}]]" if with_cards else f"- {n}") for n, _ in sorted(cards)] + [""]
-        notes[f"{safe(TYPE_FR[t])}.md"] = "\n".join(L)
+        notes[f"{safe(TYPE_FR[t])}.md"] = _note_de_type(
+            [f'typecarte: "{t}"', f"tags: [type, {TYPE_TAG[t]}]"], TYPE_FR[t], "de ce type", cards, with_cards
+        )
     return notes
 
 
@@ -822,25 +906,7 @@ def creature_type_notes(card_decks, find, with_cards):
         for t in creature_types(find(name)):
             by_type.setdefault(t, []).append((name, decks))
     for t, cards in by_type.items():
-        per_deck = {}
-        for _, decks in cards:
-            for x in decks:
-                per_deck[x] = per_deck.get(x, 0) + 1
-        L = [
-            "---",
-            f'typecreature: "{t}"',
-            "tags: [creature-type]",
-            "---",
-            "",
-            f"# {t}",
-            "",
-            f"{len(cards)} carte(s) différente(s) de ce type de créature dans tes decks.",
-            "",
-            "## Decks",
-            "",
-        ]
-        L += [f"- [[Decks/{safe(x)}|{x}]] ({n})" for x, n in sorted(per_deck.items())]
-        L += ["", "## Cartes", ""]
-        L += [(f"- [[Cartes/{safe(n)}|{n}]]" if with_cards else f"- {n}") for n, _ in sorted(cards)] + [""]
-        notes[f"{safe(t)}.md"] = "\n".join(L)
+        notes[f"{safe(t)}.md"] = _note_de_type(
+            [f'typecreature: "{t}"', "tags: [creature-type]"], t, "de ce type de créature", cards, with_cards
+        )
     return notes

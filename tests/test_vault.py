@@ -214,7 +214,7 @@ class Presentation(unittest.TestCase):
 
     def bloc(self, *cartes):
         groups = {"Sorcery": [(1, c["name"], c, None, None) for c in cartes]}
-        return "\n".join(vn.presentation_block("test", [], groups, {}, cv.read_presentation("test", self._cfg.name)))
+        return "\n".join(vn.presentation_block([], groups, {}, cv.read_presentation("test", self._cfg.name))[0])
 
     def test_carte_d_origine_non_modifiee(self):
         self.bloc(LOAM)
