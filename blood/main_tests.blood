@@ -1,10 +1,10 @@
 namespace mtg
 
-/// Garde ce qui est écrit sur la sortie d'erreur.
+/// Garde ce qui est écrit sur les deux sorties.
 layer Journal(vu: std.sync.Shared<std.sync.Mutex<str>>): std.sys.Stdio {
     fn read_in(mut _into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
     fn read_in_max(mut _into: std.bytes.Bytes, _max_bytes: u64) -> u64 fails { std.sys.IoError } { 0 }
-    fn write_out(_b: [u8]) fails { std.sys.IoError } {}
+    fn write_out(b: [u8]) fails { std.sys.IoError } { let t = std.text.from_utf8_lossy(b); std.sync.Shared.with_mutex<str, ()>(vu, |mut x: str| -> () { x.push(t) }) }
     fn write_err_bytes(_b: [u8]) fails { std.sys.IoError } {}
     fn eprintln(s: str) { std.sync.Shared.with_mutex<str, ()>(vu, |mut t: str| -> () { t.push("$s\n") }) }
     fn is_tty(_fd: i32) -> bool { false }
@@ -150,5 +150,47 @@ test "chaine d'un seul deck : les fichiers des autres ne bougent pas, le vault g
         assert chaine("/s", 1, mtg.chaine.Choix { seulement: ["Une"], sauf: [] })? == 1
         let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
         assert dit.contains("absents du vault : Deux, Trois\n") && dit.contains("Aucun deck de ce nom : Une.")
+    }
+}
+
+test "les options d'un deck valent partout : commande par la base ou par un fichier, page, chaîne" {
+    let vu: std.sync.Shared<std.sync.Mutex<str>> = std.sync.Shared.new_mutex<str>("")
+    defer { std.sync.Shared.release_mutex<str>(move vu) }
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory, Journal(vu) } {
+        mtg.base.migrer()?
+        let laiton = carte("Laiton", "Land")
+        laiton.texte = "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add {G}."
+        laiton.produit = "G"
+        let foret = carte("Forest", "Basic Land — Forest")
+        foret.produit = "G"
+        let verger = carte("Verger", "Land")
+        verger.texte = "{T}: Add {G}."
+        verger.produit = "G"
+        let chef = carte("Chef", "Legendary Creature")
+        chef.identite = "G"
+        chef.cout = "{G}"
+        mtg.base.remplacer(.Scryfall, [chef, foret, laiton, carte("Ours", "Creature"), verger])?
+        for i in 0..5 {
+            let _ = sql"INSERT INTO impressions VALUES($i, 'ess', $i, '2025', '', '', '', '', '', 0, 0, 0, 0, '')".exec()?
+        }
+        let _ = sql.exec("INSERT INTO decks VALUES('Un')", [])?
+        let _ = sql.exec("INSERT INTO deck_commandants VALUES('Un', 0, 'Chef')", [])?
+        let _ = sql.exec("INSERT INTO lignes VALUES('Un', 0, 37, 'Forest', '', ''), ('Un', 1, 1, 'Laiton', '', ''), ('Un', 2, 61, 'Ours', '', '')", [])?
+        std.sys.Fs.write_atomic("Un.txt", mtg.liste.texte("Un")?)?
+        for avec in [false, true] {
+            if avec { let _ = sql.exec("INSERT INTO deck_options VALUES('Un', 0, '--sans-degats')", [])? }
+            for source in ["Un", "Un.txt"] {
+                std.sync.Shared.with_mutex<str, ()>(vu, |mut t: str| -> () { t = "" })
+                assert terrains(source, .None, 10)? == 0
+                assert std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() }).contains("- Laiton") == avec
+            }
+            std.sys.Fs.write_atomic("Autre.txt", mtg.liste.texte("Un")?)?
+            assert terrains("Autre.txt", .Some("Chef"), 10)? == 0
+            assert std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() }).contains("Aucun deck « Autre »")
+            let page = false
+            for e in mtg.conseil.deck("Un")?.terrains.echanges { if e.retire.nom == "Laiton" { page = true } }
+            assert page == avec
+            assert chaine("/s", 10, tous())? == 0 && std.sys.Fs.read_text("/s/Listes/Un.txt")?.contains("Laiton") != avec
+        }
     }
 }

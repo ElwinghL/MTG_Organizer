@@ -649,6 +649,8 @@ fn preparer(liste: str, commandant: Option<str>) -> Option<Prepare>
     // sur la sortie d'erreur : « mtg impressions » écrit une liste seule sur la sortie standard
     let noms: Vec<str> = []
     for n in (commandant ?? "").split(";") { if !n.trim().is_empty() { noms.push(n.trim()) } }
+    // un fichier renommé perdrait sinon les réglages de son deck sans un mot
+    if sql"SELECT count(*) FROM decks WHERE nom = $nom".scalar<i64>()? == 0 { std.sys.Stdio.eprintln("Aucun deck « $nom » dans la base : calcul sans ses options, buts ni choix. Donner au fichier le nom du deck pour les reprendre.") }
     let r = mtg.reglages.lire(nom)?
     if noms.is_empty() { noms = r.commandant.clone() }
     if noms.len() > 0 { std.sys.Stdio.eprintln("Commandant : ${std.text.join(noms, " ; ")}") }
