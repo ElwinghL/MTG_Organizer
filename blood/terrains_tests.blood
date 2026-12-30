@@ -9,7 +9,7 @@ fn carte(nom: str, cout: str, mv: f64, types: str, identite: str, texte: str, ra
 
 fn libre() -> Contraintes {
     Contraintes {
-        bannis: [], jamais: [], gardes: [], liberes: [], imposes: [], bracket: 0, planchers: Map.new(), famille: "", sans_basiques: false,
+        bannis: [], jamais: [], gardes: [], liberes: [], imposes: [], bracket: 0, planchers: Map.new(), famille: "", sans_basiques: false, avec_basiques: false, libre: false, sans_degats: false,
         prix_max: .None, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
     }
 }
@@ -302,4 +302,68 @@ test "terrain imposé sans terrain à échanger : ajouté s'il en manque, sinon 
     assert peu.echanges.is_empty() && peu.ajouts[0] == "Yavimaya, Cradle of Growth" && peu.ajouts.len() == peu.conseilles - 10
     let plein = impose("40 Forest\n59 Sort\n", k)
     assert plein.ajouts.is_empty() && plein.sans_place.len() == 1 && plein.texte().contains("Terrain imposé pas proposé : Yavimaya")
+}
+
+/// Deck bleu-vert : deux terrains qui font mal, un terrain à effet, un double neutre et une fetch dans la base.
+fn mode(liste: str, k: Contraintes, max: u64) -> Resultat {
+    let cartes: Vec<mtg.carte.Carte> = [
+        carte("Chef", "{G}{U}", 2.0, "Legendary Creature", "GU", "", 1),
+        carte("Forest", "", 0.0, "Basic Land — Forest", "G", "({T}: Add {G}.)", 1),
+        carte("Island", "", 0.0, "Basic Land — Island", "U", "({T}: Add {U}.)", 1),
+        carte("Laiton", "", 0.0, "Land", "", "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.", 1),
+        carte("Confluence", "", 0.0, "Land", "", "{T}, Pay 1 life: Add one mana of any color.", 2),
+        carte("Tour", "", 0.0, "Land", "", "{T}: Add {C}.\nYou have no maximum hand size.", 3),
+        carte("Reliquary Tower", "", 0.0, "Land", "", "You have no maximum hand size.\n{T}: Add {C}.", 3),
+        carte("Temple of the False God", "", 0.0, "Land", "", "{T}: Add {C}{C}. Activate only if you control five or more lands.", 3),
+        carte("Double", "", 0.0, "Land", "GU", "({T}: Add {G} or {U}.)", 9),
+        carte("Farseek", "{1}{G}", 2.0, "Sorcery", "G", "Search your library for a Plains, Island, Swamp, or Mountain card, put it onto the battlefield tapped, then shuffle.", 4),
+        carte("Moisson", "{G}", 1.0, "Sorcery", "G", "Search your library for up to two basic land cards, then shuffle.", 10),
+        carte("Sort", "{G}{U}", 2.0, "Instant", "GU", "", 5),
+    ]
+    let c = mtg.catalogue.Catalogue.new(cartes.clone())
+    let d = mtg.analyse.relier(c, mtg.deck.lire(liste), ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    optimiser(c, d, cartes, k, max)
+}
+
+test "sans dégâts : ces terrains partent et ne sont plus proposés, sauf le coeur" {
+    let k = libre()
+    k.sans_degats = true
+    let r = mode("19 Forest\n19 Island\n1 Laiton\n60 Sort\n", k, 10)
+    assert r.echanges[0].retire == "Laiton" && r.echanges[0].ajoute == "Double" && r.echanges[0].banni
+    for e in r.echanges { assert e.ajoute != "Confluence" }
+    k.gardes = ["laiton"]
+    for e in mode("19 Forest\n19 Island\n1 Laiton\n60 Sort\n", k, 10).echanges { assert e.retire != "Laiton" }
+}
+
+test "libre : un terrain à effet peut partir, un terrain du coeur reste" {
+    let liste = "3 Forest\n3 Island\n1 Tour\n33 Double\n59 Sort\n"
+    assert mode(liste, libre(), 10).echanges.is_empty()
+    let k = libre()
+    k.libre = true
+    assert mode(liste, k, 10).echanges[0].retire == "Tour"
+    k.gardes = ["tour"]
+    assert mode(liste, k, 10).echanges.is_empty()
+}
+
+test "libre garde Reliquary Tower et Temple of the False God, sauf libérés un par un" {
+    let liste = "3 Forest\n3 Island\n1 Reliquary Tower\n1 Temple of the False God\n32 Double\n59 Sort\n"
+    let k = libre()
+    k.libre = true
+    assert mode(liste, k, 10).echanges.is_empty()
+    k.liberes = ["reliquary tower"]
+    let r = mode(liste, k, 10)
+    assert r.echanges.len() == 1 && r.echanges[0].retire == "Reliquary Tower"
+}
+
+test "sans basiques tout seul : aucun au deck, et des sorts qui cherchent par type" {
+    let r = mode("20 Double\n2 Farseek\n70 Sort\n", libre(), 0)
+    assert !r.remarque.is_empty() && r.texte().contains("avec-basiques")
+    for n in r.ajouts { assert n != "Forest" && n != "Island" }
+    let k = libre()
+    k.avec_basiques = true
+    let avec = mode("20 Double\n2 Farseek\n70 Sort\n", k, 0)
+    assert avec.remarque.is_empty() && avec.ajouts.contains("Forest")
+    // un terrain de base au deck, ou des sorts qui cherchent des terrains de base : pas de règle
+    assert mode("1 Forest\n20 Double\n2 Farseek\n70 Sort\n", libre(), 0).remarque.is_empty()
+    assert mode("20 Double\n2 Farseek\n2 Moisson\n70 Sort\n", libre(), 0).remarque.is_empty()
 }

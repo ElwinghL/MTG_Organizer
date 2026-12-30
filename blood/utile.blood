@@ -27,7 +27,7 @@ pub fn choisir(tous: Vec<mtg.carte.Carte>, identite: str, presents: Vec<str>, ga
         let .Some(rang) = x.rang else { continue }
         if !mtg.analyse.permise(x.identite, identite) || (!k.famille.is_empty() && !x.types.contains(k.famille)) { continue }
         let cle = mtg.catalogue.cle(x.nom)
-        if presents.contains(cle) || k.bannis.contains(cle) || k.jamais.contains(cle) { continue }
+        if presents.contains(cle) || k.bannis.contains(cle) || k.jamais.contains(cle) || (k.sans_degats && mtg.terrain.fait_mal(x)) { continue }
         // rien que du mana : l'optimiseur le propose déjà s'il est utile
         let f = mtg.terrain.lire(x)
         if (f.simple && f.fiable) || mtg.generation.inutile(x, identite, tribal) { continue }

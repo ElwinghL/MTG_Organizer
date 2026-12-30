@@ -95,7 +95,8 @@ pub fn contraintes(deck: str, r: mtg.reglages.Reglages) -> mtg.terrains.Contrain
     let k = mtg.terrains.Contraintes {
         bannis: noms(deck, "terrain_banni")?, jamais: noms(deck, "terrain_exclu")?, gardes: noms(deck, "coeur")?,
         liberes: noms(deck, "terrain_libre")?, imposes: noms(deck, "terrain_impose")?, bracket: limites.bracket, planchers: Map.new(), famille: "",
-        sans_basiques: options.contains("--sans-basiques"), prix_max: .None,
+        sans_basiques: options.contains("--sans-basiques"), avec_basiques: options.contains("--avec-basiques"),
+        libre: options.contains("--libre"), sans_degats: options.contains("--sans-degats"), prix_max: .None,
         sans_plafond: styles.contains("landfall"), landfall: styles.contains("landfall"), gain_vie: styles.contains("lifegain"),
         perte_vie: styles.contains("lifeloss"), sans_tribal, themes: if sans_tribal { mtg.theme.sans_tribus(themes) } else { themes },
     }

@@ -24,7 +24,7 @@ pub struct Couleur { pub nom: str, pub avant: u64, pub apres: u64 }
 pub struct Terrains { pub avant: f64, pub apres: f64, pub echanges: Vec<Echange>, pub couleurs: Vec<Couleur>,
     pub n: u64, pub conseilles: u64, pub ajouts: Vec<Vignette>, pub retraits: Vec<Vignette>, pub utiles: Vec<Utile>,
     /// Terrains imposés qui n'ont pas pu être proposés : « nom : raison ».
-    pub sans_place: Vec<str> }
+    pub sans_place: Vec<str>, pub remarque: str }
 
 @derive(std.Json)
 pub struct Proposition { pub carte: Vignette, pub fonctions: Vec<str>, pub themes: Vec<str> }
@@ -144,7 +144,7 @@ pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
 }
 
 priv fn terrains(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, t: mtg.terrains.Resultat) -> Terrains needs { sql.Db } fails { sql.Error } {
-    let out = Terrains { avant: t.avant, apres: t.apres, echanges: [], couleurs: [], n: t.terrains, conseilles: t.conseilles, ajouts: [], retraits: [], utiles: [], sans_place: [] }
+    let out = Terrains { avant: t.avant, apres: t.apres, echanges: [], couleurs: [], n: t.terrains, conseilles: t.conseilles, ajouts: [], retraits: [], utiles: [], sans_place: [], remarque: t.remarque.clone() }
     for m in t.sans_place { out.sans_place.push("${m.nom} : ${m.raison}") }
     for u in t.utiles { out.utiles.push(Utile { carte: vignette(u.nom, "", "")?, raison: u.raison.clone() }) }
     for nom in t.ajouts { out.ajouts.push(vignette(nom, "", "")?) }

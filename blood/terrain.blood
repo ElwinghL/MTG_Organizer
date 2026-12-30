@@ -72,6 +72,17 @@ pub fn bases_cherchees(c: mtg.carte.Carte) -> [bool; 5] {
 /// Sort ou permanent, terrains à part, qui cherche un terrain de base.
 pub fn cherche_base(c: mtg.carte.Carte) -> bool { !c.est_terrain() && c.texte.contains("earch your library") && c.texte.contains("basic ") }
 
+/// Sort ou permanent, terrains à part, qui cherche un terrain par son type (Farseek) : un terrain de base n'y est pas nécessaire.
+pub fn cherche_type(c: mtg.carte.Carte) -> bool { !c.est_terrain() && !cherche_base(c) && c.texte.contains("earch your library") && contient(c.texte, TYPES) }
+
+/// Fait payer son mana en points de vie à chaque usage (City of Brass, Mana Confluence) ; pas une fetch ni un shock, qui ne
+/// coûtent qu'une fois.
+pub fn fait_mal(c: mtg.carte.Carte) -> bool {
+    if c.texte.contains("damage to you") { return true }
+    for l in c.texte.lines() { if l.starts_with("{T}, Pay ") && l.contains(" life: Add ") { return true } }
+    false
+}
+
 /// Types de terrain dont la carte se sert, un seul suffit : Farseek, fetchs, check lands, domaine.
 pub fn demandes(c: mtg.carte.Carte) -> [bool; 5] {
     let out: [bool; 5] = [false; 5]

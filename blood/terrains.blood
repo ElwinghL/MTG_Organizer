@@ -16,6 +16,12 @@ pub struct Contraintes {
     /// `Gate`, `Desert`... : ces terrains restent, et eux seuls sont proposés avec les basiques.
     pub famille: str,
     pub sans_basiques: bool,
+    /// Empêche `sans_basiques` de se mettre seul.
+    pub avec_basiques: bool,
+    /// Tous les terrains à effet du deck peuvent être échangés, sauf `JAMAIS_LIBRES`, pas seulement ceux de `liberes`.
+    pub libre: bool,
+    /// Aucun terrain qui fait payer son mana en points de vie.
+    pub sans_degats: bool,
     /// Prix à partir duquel un terrain dégagé de deux couleurs ou plus est écarté.
     pub prix_max: Option<f64>,
     /// Un deck « landfall » veut plus de terrains que son mana n'en demande.
@@ -49,6 +55,8 @@ pub struct Resultat {
     pub utiles: Vec<mtg.utile.Utile>,
     /// Imposés que rien ne peut laisser entrer, avec la raison.
     pub sans_place: Vec<mtg.impose.Impose>,
+    /// Règle appliquée sans avoir été demandée ; vide sinon.
+    pub remarque: str,
 }
 
 /// Terrains de plus que le conseil avant d'en proposer au retrait : les decks réels mesurés en jouent jusque-là de plus
@@ -68,6 +76,13 @@ priv const GAIN_ATOUT: f64 = COUT_ENGAGE
 priv const PERTES_UTILES: [str; 5] = ["whenever you lose", "you lost life", "life you lost", "you've lost life", "whenever a player loses life"]
 /// Sous ce gain, un échange ne vaut pas la carte à trouver. Estimation à mesurer.
 priv const GAIN_MIN: f64 = 0.0005
+/// Gardés malgré `libre` : leur effet vaut plus que les couleurs, seules comptées ici. Un par un, `liberes` les laisse partir.
+priv const JAMAIS_LIBRES: [str; 2] = [
+    // [[Cartes/Reliquary Tower]] : sans limite de main, un deck qui pioche beaucoup ne défausse pas
+    "reliquary tower",
+    // [[Cartes/Temple of the False God]] : deux manas pour un terrain, dès le cinquième
+    "temple of the false god",
+]
 /// Un terrain banni part avant tout autre échange.
 priv const COUT_BANNI: f64 = 1.0
 /// À gain égal, le terrain qui donne le plus de couleurs : bien plus petit que tout gain réel.
@@ -203,8 +218,8 @@ priv fn decrire(x: mtg.carte.Carte, k: Contraintes, tr: [[bool; 5]; 2]) -> Terra
     let couleurs = donne(if f.couleurs.is_empty() { x.couleurs() } else { f.couleurs.clone() })
     limiter(mut couleurs, f.cherche, tr)
     Terrain {
-        nom: x.nom.clone(), qte: 0, donne: couleurs, lent: lenteur(f.entree), banni: k.bannis.contains(cle) && !impose,
-        fixe: k.gardes.contains(cle) || famille || impose || (!f.simple && !k.liberes.contains(cle) && !(k.sans_tribal && x.texte.contains("creature type"))),
+        nom: x.nom.clone(), qte: 0, donne: couleurs, lent: lenteur(f.entree), banni: !impose && (k.bannis.contains(cle) || (k.sans_degats && !k.gardes.contains(cle) && mtg.terrain.fait_mal(x))),
+        fixe: k.gardes.contains(cle) || famille || impose || (!f.simple && !(k.libre && !JAMAIS_LIBRES.to_vec().contains(cle)) && !k.liberes.contains(cle) && !(k.sans_tribal && x.texte.contains("creature type"))),
         mini: 0, de_base: f.cherche == .DeBase, basique: est_basique(x), types: mtg.terrain.types(x), atout: sert(x, f.cherche, k), cle,
     }
 }
@@ -266,7 +281,7 @@ priv fn proposables(tous: Vec<mtg.carte.Carte>, identite: str, k: Contraintes, t
         let cle = mtg.catalogue.cle(x.nom)
         if hors || k.bannis.contains(cle) || k.jamais.contains(cle) { continue }
         let base = est_basique(x)
-        if base && k.sans_basiques { continue }
+        if (base && k.sans_basiques) || (k.sans_degats && mtg.terrain.fait_mal(x)) { continue }
         if !k.famille.is_empty() && !base && !x.types.contains(k.famille) { continue }
         let f = mtg.terrain.lire(x)
         if !f.simple || !f.fiable { continue }
@@ -305,6 +320,13 @@ pub fn optimiser(
         sans.perte_vie = false
         return optimiser(c, d, tous, sans, max)
     }
+    if !k.sans_basiques && !k.avec_basiques && se_passe_de_basiques(c, d) {
+        let sans = k.clone()
+        sans.sans_basiques = true
+        let r = optimiser(c, d, tous, sans, max)
+        r.remarque = "Aucun terrain de base proposé : le deck n'en a pas, et ses sorts cherchent des types de terrain. Option « avec-basiques » pour en proposer."
+        return r
+    }
     let r = essayer(c, d, tous, k, max)
     // un deck à court de terrains ne doit pas en échanger un pour le reprendre ensuite : il le garde
     let repris: Vec<str> = []
@@ -313,6 +335,21 @@ pub fn optimiser(
     let suite = k.clone()
     for n in repris { suite.gardes.push(n.clone()) }
     optimiser(c, d, tous, suite, max)
+}
+
+/// Un deck qui a des terrains mais aucun de base, et dont les sorts en cherchent par type : c'est voulu.
+priv fn se_passe_de_basiques(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> bool {
+    let terrains = false
+    let par_base: u64 = 0
+    let par_type: u64 = 0
+    for p in d.cartes {
+        let x: view mtg.carte.Carte = c.cartes[p.carte]
+        if est_basique(x) { return false }
+        if x.est_terrain() { terrains = true }
+        if mtg.terrain.cherche_base(x) { par_base += p.qte }
+        if mtg.terrain.cherche_type(x) { par_type += p.qte }
+    }
+    terrains && par_base <= 1 && par_type >= 2
 }
 
 priv fn profite(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> bool {
@@ -355,7 +392,7 @@ priv fn essayer(
         if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, terrains)) }
     }
     let actuelle = chance(sorts, sources)
-    let r = Resultat { avant: actuelle, apres: actuelle, sources_avant: sources, sources_apres: sources, echanges: [], terrains, conseilles: 0, ajouts: [], retraits: [], utiles: [], sans_place: [] }
+    let r = Resultat { avant: actuelle, apres: actuelle, sources_avant: sources, sources_apres: sources, echanges: [], terrains, conseilles: 0, ajouts: [], retraits: [], utiles: [], sans_place: [], remarque: "" }
     // les imposés d'abord, chacun contre le terrain qui manquera le moins, même à perte
     let reste: Vec<(Terrain, str)> = []
     let noms_imposes: Vec<str> = []
@@ -603,6 +640,7 @@ fn Resultat.texte_nombre(r: Resultat) -> str {
 pub fn Resultat.texte(r: Resultat) -> str {
     let out = "Couleurs à temps (moyenne des sorts, terrains seuls) : ${points(r.avant)} % -> ${points(r.apres)} %\n"
     out.push(r.texte_nombre())
+    if !r.remarque.is_empty() { out.push("${r.remarque}\n") }
     for m in r.sans_place { out.push("Terrain imposé pas proposé : ${m.nom} (${m.raison})\n") }
     if !r.utiles.is_empty() { out.push("Terrains à effet utile pour ce deck, à choisir soi-même\n") }
     for u in r.utiles { out.push("  ? ${u.nom} (${u.raison})\n") }
@@ -610,7 +648,7 @@ pub fn Resultat.texte(r: Resultat) -> str {
     out.push("\nÉchanges, du plus utile au moins utile\n")
     for e in r.echanges {
         let impose = if e.impose.is_empty() { "" } else { " (imposé : ${e.impose})" }
-        let note = if e.banni { " (terrain banni)" } else if e.plus_rapide { " (arrive plus souvent dégagé)" } else { "" }
+        let note = if e.banni { " (terrain écarté par tes choix)" } else if e.plus_rapide { " (arrive plus souvent dégagé)" } else { "" }
         let types = if e.type_perdu { " (perd un type cherché par le deck)" } else { "" }
         let atout = if e.atout { " (sert le style du deck)" } else { "" }
         out.push("  - ${e.retire}  + ${e.ajoute} : ${points(e.gain)} pt$impose$note$atout$types\n")
