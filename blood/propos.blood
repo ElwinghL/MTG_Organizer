@@ -1,0 +1,46 @@
+/// Textes de l'utilisateur sur ses decks : commentaires par carte et présentation.
+namespace mtg.propos
+
+pub struct Commentaire { pub carte: str, pub texte: str }
+
+pub struct Propos { pub commentaires: Vec<Commentaire>, pub presentation: str }
+
+/// Remplace tous les textes ; à appeler dans une transaction.
+pub fn remplacer(commentaires: Map<str, Map<str, Vec<str>>>, presentations: Map<str, str>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM commentaires".exec()?
+    let _ = sql"DELETE FROM presentations".exec()?
+    for deck in commentaires.keys_view() {
+        let .Some(cartes) = commentaires.get_view(deck) else { continue }
+        for c in cartes.keys_view() {
+            let .Some(textes) = cartes.get_view(c) else { continue }
+            for i in 0..textes.len() {
+                let _ = sql"INSERT INTO commentaires VALUES($deck, $c, ${i.to_i64()}, ${textes[i]})".exec()?
+            }
+        }
+    }
+    for deck in presentations.keys_view() {
+        let _ = sql"INSERT INTO presentations VALUES($deck, ${sans_entete(presentations.lookup(deck) ?? "")})".exec()?
+    }
+}
+
+/// Texte après l'en-tête `---` (« mode: remplace »), qui ne concerne que l'ancien outil.
+fn sans_entete(texte: str) -> str {
+    if !texte.starts_with("---\n") { return texte.trim() }
+    let parts = texte.split("\n---\n")
+    if parts.len() < 2 { return texte.trim() }
+    texte[parts[0].len() + 5..texte.len()].trim()
+}
+
+@derive(sql.Row)
+struct Ligne { carte: str, texte: str }
+@derive(sql.Row)
+struct Presentation { texte: str }
+
+pub fn lire(deck: str) -> Propos needs { sql.Db } fails { sql.Error } {
+    let p = Propos { commentaires: [], presentation: "" }
+    for l in sql"SELECT carte, texte FROM commentaires WHERE deck = $deck ORDER BY carte, rang".query_as<Ligne>()? {
+        p.commentaires.push(Commentaire { carte: l.carte.clone(), texte: l.texte.clone() })
+    }
+    for l in sql"SELECT texte FROM presentations WHERE deck = $deck".query_as<Presentation>()? { p.presentation = l.texte.clone() }
+    p
+}

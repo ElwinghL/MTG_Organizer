@@ -4,7 +4,7 @@ namespace mtg.fonction
 fn f(types: str, texte: str) -> str {
     let x = lire(mtg.carte.Carte {
         nom: "T", alias: [], cout: "", mv: 0.0, types: types.clone(), texte: texte.clone(), identite: "", produit: "",
-        legale: true, game_changer: false, rang: .None, prix: .None,
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
     })
     let out = ""
     let lettres: [str; 4] = ["R", "P", "C", "B"]

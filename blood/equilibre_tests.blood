@@ -3,7 +3,7 @@ namespace mtg.equilibre
 fn carte(nom: str, types: str, identite: str, texte: str, rang: Option<i64>) -> mtg.carte.Carte {
     mtg.carte.Carte {
         nom: nom.clone(), alias: [], cout: "", mv: 2.0, types: types.clone(), texte: texte.clone(), identite: identite.clone(),
-        produit: "", legale: true, game_changer: false, rang, prix: .None,
+        produit: "", legale: true, game_changer: false, rang, prix: .None, mots_cles: [],
     }
 }
 

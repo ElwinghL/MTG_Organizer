@@ -45,6 +45,12 @@ CREATE TABLE styles(famille TEXT NOT NULL, edition TEXT NOT NULL, critere TEXT N
 CREATE TABLE favoris_famille(famille TEXT NOT NULL, rang INTEGER NOT NULL, editions TEXT NOT NULL,
     conditions TEXT NOT NULL, PRIMARY KEY(famille, rang)) WITHOUT ROWID;
 """ },
+        sql.Migration { version: 5, name: "textes_du_vault", up: """
+ALTER TABLE cartes ADD COLUMN mots_cles TEXT NOT NULL DEFAULT '';
+CREATE TABLE commentaires(deck TEXT NOT NULL, carte TEXT NOT NULL, rang INTEGER NOT NULL, texte TEXT NOT NULL,
+    PRIMARY KEY(deck, carte, rang)) WITHOUT ROWID;
+CREATE TABLE presentations(deck TEXT NOT NULL PRIMARY KEY, texte TEXT NOT NULL) WITHOUT ROWID;
+""" },
     ])?
 }
 
@@ -65,7 +71,7 @@ pub fn remplacer(o: Origine, cartes: Vec<mtg.carte.Carte>) needs { sql.Db } fail
     for i in 0..cartes.len() {
         let c: view mtg.carte.Carte = cartes[i]
         let id = ident(o, i)
-        let _ = sql"INSERT INTO cartes VALUES($id, ${c.nom}, ${c.cout}, ${c.mv}, ${c.types}, ${c.texte}, ${c.identite}, ${c.produit}, ${c.legale}, ${c.game_changer}, $maison, ${c.rang}, ${c.prix})".exec()?
+        let _ = sql"INSERT INTO cartes VALUES($id, ${c.nom}, ${c.cout}, ${c.mv}, ${c.types}, ${c.texte}, ${c.identite}, ${c.produit}, ${c.legale}, ${c.game_changer}, $maison, ${c.rang}, ${c.prix}, ${std.text.join(c.mots_cles, ";")})".exec()?
         nommer(o, c.nom, id)?
     }
     // après tous les vrais noms : un alias ne masque jamais une carte
@@ -83,14 +89,16 @@ priv fn nommer(o: Origine, nom: str, id: i64) needs { sql.Db } fails { sql.Error
 @derive(sql.Row)
 struct Ligne {
     id: i64, nom: str, cout: str, mv: f64, types: str, texte: str, identite: str, produit: str,
-    legale: bool, game_changer: bool, rang: Option<i64>, prix: Option<f64>,
+    legale: bool, game_changer: bool, rang: Option<i64>, prix: Option<f64>, mots_cles: str,
 }
 
 priv fn Ligne.carte(l: Ligne) -> mtg.carte.Carte {
+    let mots: Vec<str> = []
+    for m in l.mots_cles.split(";") { if !m.is_empty() { mots.push(m.clone()) } }
     mtg.carte.Carte {
         nom: l.nom.clone(), alias: [], cout: l.cout.clone(), mv: l.mv, types: l.types.clone(),
         texte: l.texte.clone(), identite: l.identite.clone(), produit: l.produit.clone(),
-        legale: l.legale, game_changer: l.game_changer, rang: l.rang, prix: l.prix,
+        legale: l.legale, game_changer: l.game_changer, rang: l.rang, prix: l.prix, mots_cles: mots,
     }
 }
 

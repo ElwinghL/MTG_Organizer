@@ -134,12 +134,16 @@ priv fn sort(mut b: Bilan, x: mtg.carte.Carte) {
 
 priv fn pour_cent(p: f64) -> u64 { (p * 100.0).round().to_u64() }
 
+/// Nombre positif, à la française.
+pub fn deux_decimales(x: f64) -> str {
+    let m = (x * 100.0).round().to_u64()
+    let zero = if m % 100 < 10 { "0" } else { "" }
+    "${m / 100},$zero${m % 100}"
+}
+
 pub fn Bilan.texte(b: Bilan) -> str {
-    let m = (b.moyenne() * 100.0).round().to_u64()
-    let r = m % 100
-    let zero = if r < 10 { "0" } else { "" }
     let out = "${b.taille} cartes, ${b.terrains} terrains, ${b.autres_mana} autres sources de mana"
-    out.push(", valeur de mana moyenne ${m / 100},$zero$r\n\nCourbe (sorts par valeur de mana)\n")
+    out.push(", valeur de mana moyenne ${deux_decimales(b.moyenne())}\n\nCourbe (sorts par valeur de mana)\n")
     for i in 0..8u64 {
         let plus = if i == 7 { "+" } else { " " }
         out.push("  $i$plus ")

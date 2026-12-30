@@ -31,6 +31,14 @@ enum Commande {
         /// Nom du commandant ; par défaut, celui des réglages importés
         @cli.Command(long: "commandant") commandant: Option<str>,
     },
+    /// Écrit un vault Obsidian (decks, cartes, types, mots-clés) ; n'écrase jamais un fichier qu'il n'a pas créé
+    Vault {
+        @cli.Command(positional: true) base: str,
+        /// Dossier des listes, une par deck
+        @cli.Command(positional: true) listes: str,
+        /// Dossier du vault, créé s'il manque
+        @cli.Command(positional: true) sortie: str,
+    },
     /// Analyse une liste au format Moxfield
     Deck {
         @cli.Command(positional: true) base: str,
@@ -75,11 +83,24 @@ fn importer(projet: str) -> u8
     let texte = std.sys.Fs.read_text(std.path.join(projet, "config/decks.json"))?
     let decks = std.json.decode<Map<str, mtg.reglages.Reglages>>(texte)?
     let choix = std.json.decode<mtg.choix.Choix>(std.sys.Fs.read_text(std.path.join(projet, "config/choix_cartes.json"))?)?
+    let commentaires: Map<str, Map<str, Vec<str>>> = Map.new()
+    let chemin = std.path.join(projet, "config/commentaires.json")
+    // créé au premier commentaire : son absence est normale
+    if std.sys.Fs.exists(chemin)? { commentaires = std.json.decode<Map<str, Map<str, Vec<str>>>>(std.sys.Fs.read_text(chemin)?)? }
+    let presentations: Map<str, str> = Map.new()
+    let notes = std.path.join(projet, "config/presentations")
+    if std.sys.Fs.exists(notes)? {
+        for f in std.sys.Fs.list(notes)? {
+            if !f.name.ends_with(".md") || f.name.starts_with("_") { continue }
+            presentations.insert(f.name.replace(".md", ""), std.sys.Fs.read_text(std.path.join(notes, f.name))?)
+        }
+    }
     let (gouts, jetons) = mtg.gout.lire(std.sys.Fs.read_text(std.path.join(projet, "config/sets_config.json"))?)?
     sql.tx_write(|mut tx: sql.Tx| -> () {
         provide { sql.InTx(tx.id()) } {
             mtg.gout.remplacer(gouts, jetons)?
             mtg.choix.remplacer(choix)?
+            mtg.propos.remplacer(commentaires, presentations)?
             mtg.base.remplacer(.Maison, cartes)?
             mtg.reglages.remplacer(decks)?
         }
@@ -168,6 +189,28 @@ fn impressions(liste: str, commandant: Option<str>) -> u8
     0
 }
 
+fn vault(listes: str, sortie: str) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db }
+    fails { mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    let noms: Vec<str> = []
+    for f in std.sys.Fs.list(listes)? { if f.name.ends_with(".txt") { noms.push(f.name.clone()) } }
+    noms.sort()
+    if noms.is_empty() {
+        std.sys.Stdio.eprintln("Aucune liste dans $listes : rien n'a été écrit.")
+        return 1
+    }
+    let decks: Vec<mtg.vault.Fiche> = []
+    for n in noms {
+        let .Some(p) = preparer(std.path.join(listes, n), .None)? else { return 1 }
+        let Prepare { nom, l, c, d, r } = p
+        let propos = mtg.propos.lire(nom)?
+        decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos })
+    }
+    let r = mtg.ecriture.ecrire(sortie, mtg.vault.notes(decks))?
+    std.sys.Stdio.write_out("${decks.len()} decks : ${r.ecrites} notes écrites, ${r.inchangees} inchangées, ${r.retirees} retirées\n")?
+    0
+}
+
 fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { std.sys.IoError, std.Malformed, sql.Error } {
@@ -179,7 +222,7 @@ fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
 
 fn lancer(c: Commande) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
-    fails { mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    fails { mtg.ecriture.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
     match c {
         .Cartes { base, bulk } => {
             provide { sql.sqlite.Open(base, .{}) } {
@@ -215,6 +258,13 @@ fn lancer(c: Commande) -> u8
                 impressions(liste, commandant)?
             }
         },
+        .Vault { base, listes, sortie } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                vault(listes, sortie)?
+            }
+        },
         .Terrains { base, liste, commandant, max } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
@@ -242,6 +292,10 @@ pub fn main() -> u8 fails { std.json.Bad, std.Malformed, std.compress.gzip.Error
             }
             mtg.gout.Invalide { cle } => {
                 std.sys.Stdio.eprintln("sets_config.json : réglage inconnu ou mal écrit, « $cle ». Rien n'a été importé.")
+                1
+            }
+            mtg.ecriture.Refus { raison } => {
+                std.sys.Stdio.eprintln("$raison Rien n'a été écrit.")
                 1
             }
             sql.Error.Busy | sql.Error.Timeout => {

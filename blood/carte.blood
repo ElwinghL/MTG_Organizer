@@ -19,6 +19,8 @@ pub struct Carte {
     pub rang: Option<i64>,
     /// Prix de l'impression la moins chère, en dollars.
     pub prix: Option<f64>,
+    /// Mots-clés officiels de Scryfall (Landfall, Flying...).
+    pub mots_cles: Vec<str>,
 }
 
 @derive(std.Json)
@@ -48,6 +50,7 @@ struct Impression {
     oracle_text: Option<str>,
     flavor_name: Option<str>,
     color_identity: Vec<str>,
+    keywords: Option<Vec<str>>,
     produced_mana: Option<Vec<str>>,
     legalities: Legalites,
     game_changer: Option<bool>,
@@ -92,6 +95,7 @@ pub fn lire(ligne: [u8]) -> Option<Lue> fails { std.json.Bad, Malformed } {
         game_changer: i.game_changer ?? false,
         rang: i.edhrec_rank,
         prix: .None,
+        mots_cles: i.keywords ?? [],
     }
     if i.prices is .Some(p) {
         if p.usd is .Some(u) { c.prix = .Some(std.num.parse_f64(u)?) }

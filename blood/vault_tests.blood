@@ -1,0 +1,63 @@
+namespace mtg.vault
+
+fn carte(nom: str, types: str, texte: str, mots: Vec<str>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "{G}", mv: 1.0, types: types.clone(), texte: texte.clone(), identite: "G", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: mots.clone(),
+    }
+}
+
+fn fiche(nom: str, liste: str) -> Fiche {
+    let c = mtg.catalogue.Catalogue.new([
+        carte("Chef", "Legendary Creature — Bear Druid", "", []),
+        carte("Growing Rites // Itlimoc", "Legendary Enchantment // Legendary Land", "Un.\n//\nDeux.", ["Transform"]),
+        carte("Roche", "Artifact", "{T}: Add {C}.", []),
+        carte("Forest", "Basic Land — Forest", "", []),
+    ])
+    let l = mtg.deck.lire(liste)
+    let d = mtg.analyse.relier(c, l, ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    Fiche {
+        nom: nom.clone(), l, c, d, r: mtg.reglages.Reglages { commandant: [], buts: [], options: [] },
+        propos: mtg.propos.Propos {
+            commentaires: [
+                mtg.propos.Commentaire { carte: "roche", texte: "à garder\nvraiment" },
+                mtg.propos.Commentaire { carte: "Partie", texte: "souvenir" },
+            ],
+            presentation: "Mon plan.",
+        },
+    }
+}
+
+fn note(ns: Vec<mtg.ecriture.Note>, chemin: str) -> str {
+    for n in ns { if n.chemin == chemin { return n.texte.clone() } }
+    ""
+}
+
+test "notes reliées entre decks, cartes, types et mots-clés" {
+    let ns = notes([fiche("Un", "3 Forest\n1 Roche (CMM) 703\n1 Growing Rites / Itlimoc\n"), fiche("Deux", "1 Roche\n")])
+    let deck = note(ns, "Decks/Un.md")
+    assert deck.contains("**Commandant** : [[Cartes/Chef|Chef]]")
+    assert deck.contains("Mon plan.")
+    assert deck.contains("- **Ramp** (1, conseillé 10 à 12) : [[Cartes/Roche|Roche]]")
+    assert deck.contains("### Terrains (3)\n\n- 3 [[Cartes/Forest|Forest]]")
+    assert deck.contains("- 1 [[Cartes/Roche|Roche]] · [CMM 703](https://scryfall.com/card/cmm/703)")
+    assert deck.contains("[[Cartes/Roche|Roche]] : à garder vraiment")
+    // la carte est sortie du deck, le commentaire reste
+    assert deck.contains("- Partie (plus dans le deck) : souvenir")
+    let roche = note(ns, "Cartes/Roche.md")
+    assert roche.contains("[[Decks/Un|Un]] · [CMM 703]")
+    assert roche.contains("- [[Decks/Deux|Deux]]\n")
+    assert roche.contains("## Commentaires")
+    assert note(ns, "Cartes/Growing Rites -- Itlimoc.md").contains("[[Mots-cles/Transform|Transform]]")
+    assert note(ns, "Types/Enchantements.md").contains("[[Cartes/Growing Rites -- Itlimoc|Growing Rites // Itlimoc]]")
+    assert note(ns, "Types-creatures/Bear.md").contains("[[Cartes/Chef|Chef]]")
+}
+
+test "adresse EDHREC et nom de fichier" {
+    assert edhrec("Karador, Ghost Chieftain") == "https://edhrec.com/cards/karador-ghost-chieftain"
+    assert edhrec("Kodama's Reach // X") == "https://edhrec.com/cards/kodamas-reach"
+    assert edhrec("Lim-Dûl's Vault") == "https://edhrec.com/cards/lim-duls-vault"
+    assert edhrec("Éomer, Marshal of Rohan") == "https://edhrec.com/cards/eomer-marshal-of-rohan"
+    assert fichier("Who? What: \"A\"") == "Who- What- -A-"
+    assert yaml("a \"b\"") == "\"a \\\"b\\\"\""
+}

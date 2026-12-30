@@ -3,7 +3,7 @@ namespace mtg.base
 fn carte(nom: str, alias: Vec<str>) -> mtg.carte.Carte {
     mtg.carte.Carte {
         nom: nom.clone(), alias: alias.clone(), cout: "{G}", mv: 0.5, types: "Creature", texte: "l'ours \"dort\"",
-        identite: "G", produit: "", legale: true, game_changer: false, rang: .None, prix: .None,
+        identite: "G", produit: "", legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
     }
 }
 

@@ -1,0 +1,21 @@
+namespace mtg.propos
+
+test "textes gardés tels quels, en-tête de l'ancien outil retiré" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let cartes: Map<str, Vec<str>> = Map.new()
+        cartes.insert("Sol Ring", ["un", "deux"])
+        let c: Map<str, Map<str, Vec<str>>> = Map.new()
+        c.insert("Deck", cartes)
+        let p: Map<str, str> = Map.new()
+        p.insert("Deck", "---\nmode: remplace\n---\n### Plan\n\n---\nsuite")
+        remplacer(c, p)?
+        remplacer(c, p)?
+        let r = lire("Deck")?
+        assert r.commentaires.len() == 2
+        assert r.commentaires[1].texte == "deux"
+        assert r.presentation == "### Plan\n\n---\nsuite"
+        assert lire("Autre")?.presentation.is_empty()
+    }
+    assert sans_entete("## Plan") == "## Plan"
+}

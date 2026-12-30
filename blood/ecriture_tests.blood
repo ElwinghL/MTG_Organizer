@@ -1,0 +1,48 @@
+namespace mtg.ecriture
+
+fn note(chemin: str, texte: str) -> Note { Note { chemin: chemin.clone(), texte: texte.clone() } }
+
+test "écrit, laisse l'inchangé, retire seulement ses propres notes" {
+    provide { std.sys.MemFs } {
+        let b = ecrire("/v", [note("Decks/A.md", "a"), note("Cartes/B.md", "b")])?
+        assert b.ecrites == 2
+        std.sys.Fs.write_atomic("/v/Cartes/Perso.md", "à moi")?
+        let c = ecrire("/v", [note("Decks/A.md", "a2")])?
+        assert c.ecrites == 1 && c.retirees == 1
+        assert std.sys.Fs.read_text("/v/Decks/A.md")? == "a2"
+        assert !std.sys.Fs.exists("/v/Cartes/B.md")?
+        assert std.sys.Fs.read_text("/v/Cartes/Perso.md")? == "à moi"
+        assert ecrire("/v", [note("Decks/A.md", "a2")])?.inchangees == 1
+    }
+}
+
+test "refuse un fichier étranger sans rien écrire" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/v/Decks")?
+        std.sys.Fs.write_atomic("/v/Decks/A.md", "ancien outil")?
+        let refuse = false
+        let _ = ecrire("/v", [note("Cartes/B.md", "b"), note("Decks/A.md", "a")]) catch {
+            Refus { .. } => { refuse = true; Bilan { ecrites: 0, inchangees: 0, retirees: 0 } }
+            _ => ?
+        }
+        assert refuse
+        assert !std.sys.Fs.exists("/v/Cartes/B.md")?
+        assert !std.sys.Fs.exists("/v/.mtg-blood")?
+        assert std.sys.Fs.read_text("/v/Decks/A.md")? == "ancien outil"
+    }
+}
+
+test "registre abîmé : aucune suppression hors du dossier" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/v")?
+        std.sys.Fs.write_atomic("/precieux.md", "x")?
+        std.sys.Fs.write_atomic("/v/.mtg-blood", "../precieux.md")?
+        let refuse = false
+        let _ = ecrire("/v", [note("Decks/A.md", "a")]) catch {
+            Refus { .. } => { refuse = true; Bilan { ecrites: 0, inchangees: 0, retirees: 0 } }
+            _ => ?
+        }
+        assert refuse
+        assert std.sys.Fs.exists("/precieux.md")?
+    }
+}

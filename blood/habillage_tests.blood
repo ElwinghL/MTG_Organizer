@@ -19,7 +19,7 @@ fn gouts() -> mtg.gout.Gouts {
 fn carte(nom: str, types: str, produit: str) -> mtg.carte.Carte {
     mtg.carte.Carte {
         nom: nom.clone(), alias: [], cout: "", mv: 0.0, types: types.clone(), texte: "", identite: "", produit: produit.clone(),
-        legale: true, game_changer: false, rang: .None, prix: .None,
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
     }
 }
 

@@ -3,7 +3,7 @@ namespace mtg.terrains
 fn carte(nom: str, cout: str, mv: f64, types: str, identite: str, texte: str, rang: i64) -> mtg.carte.Carte {
     mtg.carte.Carte {
         nom: nom.clone(), alias: [], cout: cout.clone(), mv, types: types.clone(), texte: texte.clone(),
-        identite: identite.clone(), produit: "", legale: true, game_changer: false, rang: .Some(rang), prix: .Some(20.0),
+        identite: identite.clone(), produit: "", legale: true, game_changer: false, rang: .Some(rang), prix: .Some(20.0), mots_cles: [],
     }
 }
 

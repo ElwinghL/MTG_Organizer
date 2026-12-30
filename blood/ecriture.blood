@@ -1,0 +1,72 @@
+/// Écriture d'un dossier de notes. Un registre liste les fichiers créés : tout autre fichier appartient à
+/// l'utilisateur et n'est ni écrasé ni supprimé.
+namespace mtg.ecriture
+
+pub struct Note { pub chemin: str, pub texte: str }
+
+@derive(Show)
+pub struct Refus { pub raison: str }
+
+@derive(Copy)
+pub struct Bilan { pub ecrites: u64, pub inchangees: u64, pub retirees: u64 }
+
+priv const REGISTRE: str = ".mtg-blood"
+
+priv fn registre(dossier: str) -> Vec<str> needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } {
+    let out: Vec<str> = []
+    let chemin = std.path.join(dossier, REGISTRE)
+    if !std.sys.Fs.exists(chemin)? { return out }
+    for l in std.sys.Fs.read_text(chemin)?.lines() {
+        if l.is_empty() { continue }
+        // le registre commande des suppressions : jamais hors du dossier
+        if l.starts_with("/") || l.contains("..") || !l.ends_with(".md") {
+            fail Refus { raison: "Registre $chemin abîmé : ligne « $l »." }
+        }
+        out.push(l.clone())
+    }
+    out
+}
+
+/// Vérifie tout avant la première écriture, puis écrit les notes changées et retire celles qui n'existent plus.
+pub fn ecrire(dossier: str, notes: Vec<Note>) -> Bilan
+    needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } {
+    let avant = registre(dossier)?
+    let connues: Map<str, bool> = Map.new()
+    for a in avant { connues.insert(a.clone(), true) }
+    let voulues: Map<str, bool> = Map.new()
+    for n in notes {
+        if voulues.contains(n.chemin) { fail Refus { raison: "Deux notes pour le même fichier ${n.chemin}." } }
+        voulues.insert(n.chemin.clone(), true)
+        if !connues.contains(n.chemin) && std.sys.Fs.exists(std.path.join(dossier, n.chemin))? {
+            fail Refus { raison: "${std.path.join(dossier, n.chemin)} existe et ne vient pas de cet outil : choisir un autre dossier." }
+        }
+    }
+    // d'abord l'union : après une coupure, chaque fichier créé reste reconnu
+    let tout: Vec<str> = []
+    for a in avant { tout.push(a.clone()) }
+    for n in notes { if !connues.contains(n.chemin) { tout.push(n.chemin.clone()) } }
+    std.sys.Fs.make_dir_all(dossier)?
+    std.sys.Fs.write_atomic(std.path.join(dossier, REGISTRE), std.text.join(tout, "\n"))?
+    let b = Bilan { ecrites: 0, inchangees: 0, retirees: 0 }
+    let faits: Vec<str> = []
+    for n in notes {
+        let chemin = std.path.join(dossier, n.chemin)
+        let parts = n.chemin.split("/")
+        if parts.len() == 2 && !faits.contains(parts[0]) {
+            std.sys.Fs.make_dir_all(std.path.join(dossier, parts[0]))?
+            faits.push(parts[0].clone())
+        }
+        if std.sys.Fs.exists(chemin)? && std.sys.Fs.read_text(chemin)? == n.texte { b.inchangees += 1; continue }
+        std.sys.Fs.write_atomic(chemin, n.texte)?
+        b.ecrites += 1
+    }
+    let reste: Vec<str> = []
+    for n in notes { reste.push(n.chemin.clone()) }
+    for a in avant {
+        if voulues.contains(a) { continue }
+        let chemin = std.path.join(dossier, a)
+        if std.sys.Fs.exists(chemin)? { std.sys.Fs.remove(chemin)?; b.retirees += 1 }
+    }
+    std.sys.Fs.write_atomic(std.path.join(dossier, REGISTRE), std.text.join(reste, "\n"))?
+    b
+}

@@ -46,7 +46,7 @@ priv fn valeur_du_champ(l: str, debut: u64) -> str {
 pub fn lire(texte: str) -> mtg.carte.Carte fails { Refus } {
     let c = mtg.carte.Carte {
         nom: "", alias: [], cout: "", mv: 0.0, types: "", texte: "", identite: "", produit: "",
-        legale: true, game_changer: false, rang: .None, prix: .None,
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
     }
     let identite: Option<str> = .None
     let regles: Vec<str> = []
