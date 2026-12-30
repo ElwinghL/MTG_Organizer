@@ -156,7 +156,7 @@ const DEMANDES: [str; 28] = [
     r#"{"Ajouter":{"deck":"Colle","carte":"Bojuka Bog","nombre":1,"impression":{"edition":"LTC","numero":"358"}}}"#,
     r#"{"Changer":{"deck":"Colle","carte":"bojuka bog","de":{"edition":"ltc","numero":"358"},"nombre":2,"vers":{"edition":"new","numero":"1"}}}"#,
     r#"{"Changer":{"deck":"Colle","carte":"Ours","de":{"edition":"","numero":""},"nombre":0,"vers":null}}"#,
-    r#"{"Appliquer":{"deck":"Colle","empreinte":"EMPREINTE","retenues":{"echanges":[],"ajouts":["Ours"],"retraits":["Bojuka Bog"],"impressions":[{"carte":"Bojuka Bog","edition":"ltc","numero":"358"}]},"ecartees":{"echanges":[],"ajouts":["Chef"],"retraits":[],"impressions":[]}}}"#,
+    r#"{"Appliquer":{"deck":"Colle","empreinte":"EMPREINTE","retenues":{"echanges":[],"ajouts":["Ours"],"retraits":["Bojuka Bog"],"impressions":[{"carte":"Bojuka Bog","edition":"ltc","numero":"358"}],"terrains_ajoutes":[],"terrains_retires":[]},"ecartees":{"echanges":[],"ajouts":["Chef"],"retraits":[],"impressions":[],"terrains_ajoutes":[],"terrains_retires":[]}}}"#,
     r#"{"Regler":{"deck":"Été","nouveau":false,"retirer":false,"reglages":[{"Option":{"nom":"favoriser-type","valeur":"instant"}},{"But":{"sorte":"style","nom":"landfall"}}]}}"#,
     r#"{"Regler":{"deck":"Été","nouveau":false,"retirer":true,"reglages":[{"But":{"sorte":"tribal","nom":"Bear"}}]}}"#,
     r#"{"Presenter":{"deck":"Été","texte":"Mon plan"}}"#,
@@ -273,7 +273,7 @@ test "demande refusée ou mal écrite : raison donnée, rien de changé" {
                 (r#"{"Creer":{"deck":"Neuf","commandants":["Absente"],"buts":[],"liste":"1 Ours"}}"#, 409, "Carte inconnue"),
                 (r#"{"ImporterListe":{"deck":"Été","texte":"1 Ours","remplacer":false}}"#, 409, "déjà une liste"),
                 (r#"{"Changer":{"deck":"Été","carte":"Ours","de":{"edition":"new","numero":"1"},"nombre":1,"vers":null}}"#, 409, "n'est pas dans la liste"),
-                (r#"{"Appliquer":{"deck":"Été","empreinte":"vieille","retenues":{"echanges":[],"ajouts":[],"retraits":["Ours"],"impressions":[]},"ecartees":{"echanges":[],"ajouts":[],"retraits":[],"impressions":[]}}}"#, 409, "a changé depuis"),
+                (r#"{"Appliquer":{"deck":"Été","empreinte":"vieille","retenues":{"echanges":[],"ajouts":[],"retraits":["Ours"],"impressions":[],"terrains_ajoutes":[],"terrains_retires":[]},"ecartees":{"echanges":[],"ajouts":[],"retraits":[],"impressions":[],"terrains_ajoutes":[],"terrains_retires":[]}}}"#, 409, "a changé depuis"),
                 (r#"{"Restaurer":{"texte":"","remplacer":true}}"#, 400, "mal écrite"),
                 ("", 400, "mal écrite"), ("[", 400, "mal écrite"),
             ] {

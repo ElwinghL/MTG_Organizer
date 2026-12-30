@@ -490,9 +490,14 @@ function propositions(titre, liste, sorte) {
   if (!liste.length) return [];
   const s = copie("modele-rayon");
   s.querySelector("h3").replaceWith(el("h4", titre));
-  const verbe = sorte === "ajouts" ? "Ajouter" : "Retirer";
+  const verbe = sorte === "ajouts" || sorte === "terrains_ajoutes" ? "Ajouter" : "Retirer";
   s.querySelector("ul").append(...liste.map((p) => prendre(proposition(p), verbe, p.carte.nom, (r) => r[sorte].push(p.carte.nom))));
   return [s];
+}
+
+/** Un exemplaire par proposition : trois Forest donnent trois cases. */
+function poses(titre, vignettes, sorte) {
+  return propositions(titre, vignettes.map((v) => ({ carte: v, fonctions: [], themes: [] })), sorte);
 }
 
 const pareille = (h) => h.avant.edition === h.apres.edition && h.avant.numero === h.apres.numero;
@@ -512,6 +517,8 @@ function vuePropositions(k) {
     ? `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)} aujourd'hui, ${pourcent(t.apres)} avec ces échanges.`
     : `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)}. Aucun échange utile.`;
   a.querySelector(".terrains .echanges").append(...t.echanges.map((e) => prendre(echange(e.retire, e.ajoute, effetTerrain(e)), "Échanger", `${e.retire.nom} contre ${e.ajoute.nom}`, (r) => r.echanges.push({ retire: e.retire.nom, ajoute: e.ajoute.nom }))));
+  a.querySelector(".nombre").textContent = t.conseilles ? `${t.n} terrains, ${t.conseilles} conseillés pour les sorts de ce deck.` : "Aucun sort : rien ne dit combien de terrains il faut.";
+  a.querySelector(".manque").append(...poses("Terrains à ajouter", t.ajouts, "terrains_ajoutes"), ...poses("Terrains à retirer", t.retraits, "terrains_retires"));
   a.querySelector(".couleurs").textContent = `Terrains par couleur : ${t.couleurs.map((c) => `${c.nom} ${c.avant === c.apres ? c.avant : `${c.avant} → ${c.apres}`}`).join(", ")}.`;
 
   a.querySelector("tbody").append(...k.fonctions.map(fonction));
@@ -529,7 +536,7 @@ function vuePropositions(k) {
 }
 
 function retenues(a, cochees = true) {
-  const r = { echanges: [], ajouts: [], retraits: [], impressions: [] };
+  const r = { echanges: [], ajouts: [], retraits: [], impressions: [], terrains_ajoutes: [], terrains_retires: [] };
   for (const c of a.querySelectorAll(".prendre input")) if (c.checked === cochees) c.retenir(r);
   return r;
 }
@@ -539,8 +546,8 @@ function appliquer(k, a) {
   const f = a.querySelector(".appliquer");
   const compter = () => {
     const r = retenues(a);
-    const n = r.echanges.length + r.ajouts.length + r.retraits.length + r.impressions.length;
-    const apres = total + r.ajouts.length - r.retraits.length;
+    const n = r.echanges.length + r.ajouts.length + r.retraits.length + r.impressions.length + r.terrains_ajoutes.length + r.terrains_retires.length;
+    const apres = total + r.ajouts.length - r.retraits.length + r.terrains_ajoutes.length - r.terrains_retires.length;
     f.querySelector(".compte").textContent = n ? `${n} coché${n > 1 ? "s" : ""} ; le deck aura ${apres} cartes${apres === 100 ? "" : ", au lieu de 100"}.` : "Rien de coché.";
     f.querySelector("button").disabled = !n;
   };

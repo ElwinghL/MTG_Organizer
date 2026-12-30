@@ -233,6 +233,7 @@ async function essayer(adresse, p) {
   await voir("carte plus proposée", `!${trouver(".ajouts .titre")} || ![...document.querySelectorAll(".ajouts .titre")].some((x) => x.textContent === fenetre.querySelector("h2").textContent)`);
 
   await clic("#fenetre form[method=dialog] button");
+  await voir("nombre de terrains conseillé, avec de quoi l'atteindre", `/^\\d+ terrains, \\d+ conseillés/.test(document.querySelector(".nombre").textContent) && document.querySelectorAll(".manque .prendre").length > 0`);
   await voir("rien de coché : bouton inactif", `document.querySelector(".appliquer button").disabled && ${present(".compte", "Rien de coché")}`);
   await clic(".ajouts .prendre input");
   await voir("effet annoncé", `!document.querySelector(".appliquer button").disabled && ${present(".compte", "1 coché ; le deck aura 14 cartes, au lieu de 100")}`);

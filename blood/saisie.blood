@@ -52,7 +52,8 @@ pub enum Action {
 
 /// Un exemplaire de chaque carte ; une impression vaut pour tous les exemplaires de sa carte.
 @derive(std.Json)
-pub struct Retenues { pub echanges: Vec<Troc>, pub ajouts: Vec<str>, pub retraits: Vec<str>, pub impressions: Vec<Rhabillee> }
+pub struct Retenues { pub echanges: Vec<Troc>, pub ajouts: Vec<str>, pub retraits: Vec<str>, pub impressions: Vec<Rhabillee>,
+    pub terrains_ajoutes: Vec<str>, pub terrains_retires: Vec<str> }
 
 @derive(std.Json)
 pub struct Troc { pub retire: str, pub ajoute: str }
@@ -250,7 +251,7 @@ priv fn de_la_carte(lignes: Vec<mtg.deck.Ligne>, nom: str, de: Option<mtg.liste.
 }
 
 priv fn retenir(lignes: Vec<mtg.deck.Ligne>, r: Retenues, commandants: Vec<str>) -> Vec<mtg.deck.Ligne> needs { sql.Db } fails { Refus, sql.Error } {
-    if r.echanges.is_empty() && r.ajouts.is_empty() && r.retraits.is_empty() && r.impressions.is_empty() { fail Refus { raison: "Aucune proposition cochée." } }
+    if r.echanges.is_empty() && r.ajouts.is_empty() && r.retraits.is_empty() && r.impressions.is_empty() && r.terrains_ajoutes.is_empty() && r.terrains_retires.is_empty() { fail Refus { raison: "Aucune proposition cochée." } }
     let out = lignes.clone()
     // avant les échanges, qui peuvent retirer un exemplaire de la même carte
     for x in r.impressions {
@@ -273,6 +274,12 @@ priv fn retenir(lignes: Vec<mtg.deck.Ligne>, r: Retenues, commandants: Vec<str>)
     }
     for x in r.echanges { retirer_un(mut out, x.retire)?; ajouter_un(mut out, x.ajoute)? }
     for n in r.retraits { retirer_un(mut out, n)? }
+    for n in r.terrains_retires { retirer_un(mut out, n)? }
+    for n in r.terrains_ajoutes {
+        let c = carte_connue(n)?
+        if !c.types.contains("Basic") && !de_la_carte(out, c.nom, .None).is_empty() { fail Refus { raison: "$n est déjà dans la liste." } }
+        ajouter_un(mut out, n)?
+    }
     for n in r.ajouts {
         if !de_la_carte(out, carte_connue(n)?.nom, .None).is_empty() { fail Refus { raison: "$n est déjà dans la liste." } }
         ajouter_un(mut out, n)?
@@ -287,6 +294,8 @@ priv fn noter(deck: str, retenues: Retenues, ecartees: Retenues) needs { std.sys
     let suggestions: Vec<(str, str, bool)> = []
     for (r, coche) in [(retenues.clone(), true), (ecartees.clone(), false)] {
         for x in r.echanges { terrains.push((x.retire.clone(), "retrait", coche)); terrains.push((x.ajoute.clone(), "ajout", coche)) }
+        for n in r.terrains_ajoutes { terrains.push((n.clone(), "ajout", coche)) }
+        for n in r.terrains_retires { terrains.push((n.clone(), "retrait", coche)) }
         for n in r.ajouts { suggestions.push((n.clone(), "ajout", coche)) }
         for n in r.retraits { suggestions.push((n.clone(), "retrait", coche)) }
     }

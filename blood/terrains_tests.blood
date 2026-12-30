@@ -10,7 +10,7 @@ fn carte(nom: str, cout: str, mv: f64, types: str, identite: str, texte: str, ra
 fn libre() -> Contraintes {
     Contraintes {
         bannis: [], jamais: [], gardes: [], liberes: [], planchers: Map.new(), famille: "", sans_basiques: false,
-        prix_max: .None,
+        prix_max: .None, sans_plafond: false,
     }
 }
 
@@ -116,4 +116,40 @@ test "un triome cherché reste, le terrain sans type part à sa place" {
     assert !r.echanges[0].type_perdu
     // Three Visits ne trouve pas ce triome : aucun type perdu, l'ordre des terrains décide
     assert triome("Three Visits").echanges[0].retire == "Raffine's Tower"
+}
+
+test "nombre conseillé : ajouts sous le conseil, retraits au-delà de la marge" {
+    let peu = essai(libre(), 0)
+    assert peu.terrains == 16 && peu.conseilles > 20 && peu.ajouts.len() == peu.conseilles - 16 && peu.retraits.is_empty()
+    // les terrains uniques une fois chacun, puis des basiques
+    let duals: u64 = 0
+    for n in peu.ajouts { if n == "Dual" { duals += 1 }; assert n != "Volcan" && n != "Utility" }
+    assert duals == 1 && peu.ajouts[0] != "Forest"
+    let trop = avec("40 Forest\n10 Island\n1 Utility\n24 Sort\n", libre(), 0)
+    assert trop.ajouts.is_empty() && trop.retraits.len() == 51 - trop.conseilles - MARGE
+    // le deck manque de bleu : les Forest partent
+    for n in trop.retraits { assert n == "Forest" }
+    let k = libre()
+    k.sans_plafond = true
+    assert avec("40 Forest\n10 Island\n1 Utility\n24 Sort\n", k, 0).retraits.is_empty()
+    k.planchers.insert("forest", 40)
+    k.sans_plafond = false
+    assert !avec("40 Forest\n10 Island\n1 Utility\n24 Sort\n", k, 0).retraits.contains("Forest")
+    // aucun sort : pas de conseil
+    assert avec("12 Forest\n", libre(), 0).conseilles == 0
+}
+
+test "un terrain échangé n'est pas ajouté une seconde fois" {
+    let r = essai(libre(), 20)
+    for e in r.echanges { if e.ajoute != "Island" { assert !r.ajouts.contains(e.ajoute) } }
+    assert r.texte().contains("Nombre de terrains : 16, conseillé ${r.conseilles}")
+}
+
+test "un terrain échangé n'est pas repris par les ajouts" {
+    let liste = "8 Forest\n3 Island\n1 Lent\n24 Sort\n"
+    for max in [0u64, 1, 20] {
+        let r = avec(liste, libre(), max)
+        for e in r.echanges { assert e.retire != "Lent" }
+        assert !r.ajouts.contains("Lent")
+    }
 }

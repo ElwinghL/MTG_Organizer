@@ -87,6 +87,10 @@ pub fn hors_bracket(bracket: u64, n: u64) -> str {
     "$n Game Changers : ${permis(bracket)} au plus en bracket $bracket"
 }
 
+/// Cartes voulues sans les commandants : un deck Commander en a 100 avec eux, un grand format joue tout ce qu'il a.
+pub fn visee(taille: u64, commandants: u64) -> u64 { if taille + commandants < GRAND_FORMAT { 100 - commandants } else { taille } }
+priv const GRAND_FORMAT: u64 = 150
+
 /// Écart aux règles, signalé sans rien refuser. `carte` vide : le deck entier.
 @derive(Eq, Show)
 pub struct Alerte { pub carte: str, pub raison: str }

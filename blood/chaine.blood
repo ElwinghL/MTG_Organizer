@@ -4,19 +4,39 @@ namespace mtg.chaine
 /// Liste après les échanges, un exemplaire chacun ; `c` doit connaître toutes les cartes de `l`.
 pub fn echanger(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, echanges: Vec<mtg.terrains.Echange>) -> mtg.deck.Liste {
     let out = mtg.deck.Liste { lignes: l.lignes.clone(), ignorees: l.ignorees.clone() }
-    for e in echanges {
-        let i = place(c, out.lignes, e.retire)
-        // les échanges viennent de cette liste
-        assert i < out.lignes.len()
-        out.lignes[i].qte -= 1
-        let j = place(c, out.lignes, e.ajoute)
-        if j < out.lignes.len() { out.lignes[j].qte += 1 }
-            else { out.lignes.push(mtg.deck.Ligne { qte: 1, nom: e.ajoute.clone(), edition: "", numero: "" }) }
-    }
+    for e in echanges { retirer(c, mut out.lignes, e.retire); ajouter(c, mut out.lignes, e.ajoute) }
+    presentes(mut out)
+    out
+}
+
+/// Ajouts et retraits de terrains, seulement s'ils rapprochent le deck de sa taille ; les autres demandent de changer un
+/// sort, ce qui reste à l'utilisateur. Rend aussi leur nombre.
+pub fn completer(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, t: mtg.terrains.Resultat, taille: u64, visee: u64) -> (mtg.deck.Liste, u64, u64) {
+    let out = mtg.deck.Liste { lignes: l.lignes.clone(), ignorees: l.ignorees.clone() }
+    let plus = if visee > taille { std.num.min(visee - taille, t.ajouts.len()) } else { 0 }
+    let moins = if taille > visee { std.num.min(taille - visee, t.retraits.len()) } else { 0 }
+    for i in 0..plus { ajouter(c, mut out.lignes, t.ajouts[i]) }
+    for i in 0..moins { retirer(c, mut out.lignes, t.retraits[i]) }
+    presentes(mut out)
+    (out, plus, moins)
+}
+
+priv fn retirer(c: mtg.catalogue.Catalogue, mut lignes: Vec<mtg.deck.Ligne>, nom: str) {
+    let i = place(c, lignes, nom)
+    // les propositions viennent de cette liste
+    assert i < lignes.len()
+    lignes[i].qte -= 1
+}
+
+priv fn ajouter(c: mtg.catalogue.Catalogue, mut lignes: Vec<mtg.deck.Ligne>, nom: str) {
+    let j = place(c, lignes, nom)
+    if j < lignes.len() { lignes[j].qte += 1 } else { lignes.push(mtg.deck.Ligne { qte: 1, nom: nom.clone(), edition: "", numero: "" }) }
+}
+
+priv fn presentes(mut out: mtg.deck.Liste) {
     let reste: Vec<mtg.deck.Ligne> = []
     for x in out.lignes { if x.qte > 0 { reste.push(x.clone()) } }
     out.lignes = reste
-    out
 }
 
 /// Ligne de la carte, sous n'importe lequel de ses noms ; la longueur de la liste si elle n'y est pas.
@@ -52,8 +72,11 @@ pub fn passer(sortie: str, max: u64) -> Passage
     let refus: Vec<str> = []
     for nom in noms {
         let p = mtg.conseil.preparer(nom, false) catch { mtg.conseil.Refus { raison } => { refus.push("$nom : $raison"); continue }, _ => ? }
-        let t = mtg.terrains.optimiser(p.c, p.d, tous, mtg.choix.contraintes(nom, p.r.options)?, max)
-        let l = echanger(p.c, p.l, t.echanges)
+        let t = mtg.terrains.optimiser(p.c, p.d, tous, mtg.choix.contraintes(nom, p.r)?, max)
+        let avant: u64 = 0
+        for x in p.d.cartes { avant += x.qte }
+        let (l, plus, moins) = completer(p.c, echanger(p.c, p.l, t.echanges), t, avant, mtg.analyse.visee(avant, p.d.commandants.len()))
+        let faits = if plus > 0 { ", $plus terrain(s) ajouté(s)" } else if moins > 0 { ", $moins terrain(s) retiré(s)" } else { "" }
         let (c, d) = mtg.conseil.charger(l, p.r.commandant) catch { mtg.generation.Refus { raison } => fail mtg.conseil.Refus { raison: "$nom : $raison" }, _ => ? }
         let h = mtg.conseil.habiller(c, d, l, p.r.options)?
         let taille: u64 = 0
@@ -64,9 +87,9 @@ pub fn passer(sortie: str, max: u64) -> Passage
         let compte = if total == 100 { "100 cartes" } else { "$total cartes (attention : 100 attendues, commandant compris)" }
         fichiers.push(mtg.ecriture.Note {
             chemin: "Rapports/$nom.txt",
-            texte: "$nom : $compte\n\nTERRAINS (échanges déjà faits dans la liste)\n${t.texte()}\nANALYSE\n${bilan(c, d, taille, p.r.options).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n",
+            texte: "$nom : $compte\n\nTERRAINS (déjà fait dans la liste : ${t.echanges.len()} échange(s)$faits)\n${t.texte()}\nANALYSE\n${bilan(c, d, taille, p.r.options).texte()}\nÉQUILIBRE (propositions, rien n'est changé)\n${e.texte()}\nIMPRESSIONS\n${h.bilan()}\n",
         })
-        out.decks.push("$nom : $compte, ${t.echanges.len()} échange(s) de terrains")
+        out.decks.push("$nom : $compte, ${t.echanges.len()} échange(s) de terrains$faits")
         let finale = mtg.deck.lire(h.liste())
         let jetons = jetons(c, d, finale)?
         let tts = mtg.tts.exporter(c, p.r.commandant, finale.lignes, jetons)?

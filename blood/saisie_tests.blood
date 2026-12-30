@@ -138,7 +138,7 @@ test "choisir : pris en compte par les calculs, puis annulé" {
         ok(choix("terrain-banni", "Barrow-Downs", "", false))?
         ok(choix("suggestion-bannie", "Opt", "D", false))?
         ok(choix("suggestion-bannie", "Opt", "D", false))?
-        assert mtg.choix.contraintes("D", [])?.bannis == ["bojuka bog"]
+        assert mtg.choix.contraintes("D", mtg.reglages.lire("D")?)?.bannis == ["bojuka bog"]
         assert mtg.choix.preferences("D", mtg.reglages.lire("D")?)?.bannies == ["opt"]
         assert mtg.choix.preferences("E", mtg.reglages.lire("E")?)?.bannies.is_empty()
         assert refus(choix("terrain-exclu", "Opt", "D", false))?.contains("pas un terrain")
@@ -166,7 +166,7 @@ test "régler un deck, puis tout retirer" {
         ok(regle(false, .Plancher { terrain: "Forest", minimum: 4 }))?
         let r = mtg.reglages.lire("D")?
         assert r.commandant == ["Forest"]
-        let k = mtg.choix.contraintes("D", r.options)?
+        let k = mtg.choix.contraintes("D", r)?
         assert k.famille == "Gate" && k.prix_max == .Some(2.5) && k.planchers.lookup("forest") == .Some(4)
         assert mtg.choix.preferences("D", r)?.types == ["instant", "artifact"]
         assert mtg.vue.deck("D")?.contains("Options : favoriser-type instant favoriser-type artifact gate bilands-engages 2.5")
@@ -394,7 +394,7 @@ test "liste : ajouter, changer et retirer une carte, une ligne à la fois" {
 }
 
 fn retenues(echanges: Vec<(str, str)>, ajouts: Vec<str>, retraits: Vec<str>, impressions: Vec<str>) -> Retenues {
-    let r = Retenues { echanges: [], ajouts: ajouts.clone(), retraits: retraits.clone(), impressions: [] }
+    let r = Retenues { echanges: [], ajouts: ajouts.clone(), retraits: retraits.clone(), impressions: [], terrains_ajoutes: [], terrains_retires: [] }
     for (retire, ajoute) in echanges { r.echanges.push(Troc { retire: retire.clone(), ajoute: ajoute.clone() }) }
     for carte in impressions { r.impressions.push(Rhabillee { carte: carte.clone(), edition: "AAA", numero: "1" }) }
     r
@@ -406,7 +406,9 @@ fn appliquer_a(r: Retenues) -> Action needs { sql.Db } fails { sql.Error } { .Ap
 test "propositions cochées : toutes ou aucune, et seulement sur la liste qui a servi au calcul" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         mtg.base.migrer()?
-        mtg.base.remplacer(.Scryfall, [carte("Chef", []), carte("Forest", []), carte("Swamp", []), carte("Tour", []), carte("Neuve", [])])?
+        let base = carte("Forest", [])
+        base.types = "Basic Land — Forest"
+        mtg.base.remplacer(.Scryfall, [carte("Chef", []), base, carte("Swamp", []), carte("Tour", []), carte("Neuve", [])])?
         let _ = sql.exec("INSERT INTO decks VALUES('D')", [])?
         let _ = sql.exec("INSERT INTO deck_commandants VALUES('D', 0, 'Chef')", [])?
         let _ = sql.exec("INSERT INTO impressions SELECT id, 'aaa', '1', '2025', '', '', '', '', '', 0, 0, 0, 0, '' FROM cartes", [])?
@@ -430,5 +432,13 @@ test "propositions cochées : toutes ou aucune, et seulement sur la liste qui a 
         let notes = ""
         for x in mtg.journal.du_deck("D")? { notes.push("${x.seance} ${x.ecran} ${x.sens} ${x.carte} ${x.action};") }
         assert notes == "mtg-2 suggestions ajout Neuve cochee;mtg-2 suggestions retrait Tour cochee;mtg-2 suggestions ajout Refusée ignoree;mtg-1 terrains retrait Forest cochee;mtg-1 terrains ajout Swamp cochee;mtg-1 terrains retrait Forest cochee;mtg-1 terrains ajout Swamp cochee;"
+        let t = retenues([], [], [], [])
+        t.terrains_ajoutes = ["Forest", "Tour"]
+        t.terrains_retires = ["Swamp"]
+        ok(appliquer_a(t)?)?
+        assert mtg.liste.texte("D")? == "1 Chef (AAA) 1\n2 Forest (AAA) 1\n2 Swamp\n1 Neuve\n1 Tour\n"
+        // un terrain autre que de base est unique
+        t.terrains_retires = []
+        assert refus(appliquer_a(t)?)?.contains("déjà dans la liste")
     }
 }

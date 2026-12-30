@@ -17,7 +17,8 @@ pub struct Couleur { pub nom: str, pub avant: u64, pub apres: u64 }
 
 /// `avant` et `apres` : chance moyenne d'avoir les couleurs d'un sort à temps, de 0 à 1.
 @derive(std.Json)
-pub struct Terrains { pub avant: f64, pub apres: f64, pub echanges: Vec<Echange>, pub couleurs: Vec<Couleur> }
+pub struct Terrains { pub avant: f64, pub apres: f64, pub echanges: Vec<Echange>, pub couleurs: Vec<Couleur>,
+    pub n: u64, pub conseilles: u64, pub ajouts: Vec<Vignette>, pub retraits: Vec<Vignette> }
 
 @derive(std.Json)
 pub struct Proposition { pub carte: Vignette, pub fonctions: Vec<str>, pub themes: Vec<str> }
@@ -108,7 +109,7 @@ pub fn chercher(nom: str, texte: str) -> Recherche needs { sql.Db } fails { Refu
 
 pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
     let Pret { l, r, c, d } = preparer(nom, false)?
-    let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, mtg.choix.contraintes(nom, r.options)?, 10)
+    let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, mtg.choix.contraintes(nom, r)?, 10)
     let e = mtg.equilibre.equilibrer(c, d, mtg.base.sorts()?, mtg.choix.preferences(nom, r)?)
     let k = Conseils {
         empreinte: mtg.liste.empreinte(l.lignes),
@@ -128,7 +129,12 @@ pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
 }
 
 priv fn terrains(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, t: mtg.terrains.Resultat) -> Terrains needs { sql.Db } fails { sql.Error } {
-    let out = Terrains { avant: t.avant, apres: t.apres, echanges: [], couleurs: [] }
+    let out = Terrains { avant: t.avant, apres: t.apres, echanges: [], couleurs: [], n: t.terrains, conseilles: t.conseilles, ajouts: [], retraits: [] }
+    for nom in t.ajouts { out.ajouts.push(vignette(nom, "", "")?) }
+    for nom in t.retraits {
+        let (edition, numero) = actuelle(c, l, nom)
+        out.retraits.push(vignette(nom, edition, numero)?)
+    }
     for x in t.echanges {
         let (edition, numero) = actuelle(c, l, x.retire)
         out.echanges.push(Echange {
@@ -184,7 +190,7 @@ pub fn generer(chefs: Vec<mtg.carte.Carte>, voulues: Vec<mtg.carte.Carte>, r: mt
     let p = mtg.choix.preferences("", r)?
     let x = mtg.generation.choisir(chefs, voulues, mtg.base.sorts()?, p, taille)?
     let (c, d) = charger(x.liste(chefs), r.commandant)?
-    let k = mtg.choix.contraintes("", r.options)?
+    let k = mtg.choix.contraintes("", r)?
     // imposés pour ce deck : aucun échange ne les retire, même bannis d'habitude
     for t in x.imposes { k.gardes.push(mtg.catalogue.cle(t)) }
     let bannis: Vec<str> = []

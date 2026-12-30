@@ -1,5 +1,5 @@
-/// Optimiseur de terrains : des échanges un pour un, chacun choisi pour son gain exact. Aucun tirage : même deck,
-/// mêmes propositions.
+/// Optimiseur de terrains : des échanges un pour un, chacun choisi pour son gain exact, puis de quoi approcher le nombre
+/// de terrains conseillé. Aucun tirage : même deck, mêmes propositions.
 namespace mtg.terrains
 
 /// Ce que l'utilisateur impose ; noms sous la forme de `mtg.catalogue.cle`.
@@ -14,6 +14,8 @@ pub struct Contraintes {
     pub sans_basiques: bool,
     /// Prix à partir duquel un terrain dégagé de deux couleurs ou plus est écarté.
     pub prix_max: Option<f64>,
+    /// Un deck « landfall » veut plus de terrains que son mana n'en demande.
+    pub sans_plafond: bool,
 }
 
 pub struct Echange { pub retire: str, pub ajoute: str, pub gain: f64, pub banni: bool, pub plus_rapide: bool, pub type_perdu: bool }
@@ -24,7 +26,16 @@ pub struct Resultat {
     pub sources_avant: [u64; 5],
     pub sources_apres: [u64; 5],
     pub echanges: Vec<Echange>,
+    pub terrains: u64,
+    pub conseilles: u64,
+    /// Après les échanges, un nom par exemplaire, le plus utile d'abord. L'un des deux est vide.
+    pub ajouts: Vec<str>,
+    pub retraits: Vec<str>,
 }
+
+/// Terrains de plus que le conseil avant d'en proposer au retrait : les decks réels mesurés en jouent jusque-là de plus
+/// que le calcul (mesures/generation.md).
+priv const MARGE: u64 = 3
 
 /// Une carte qui se sert d'un type de terrain (Farseek, fetch, check land) et que l'échange prive d'une cible : en
 /// probabilité moyenne, pour un deck de 100 cartes. Estimation à mesurer : une carte vaut un échange moyen.
@@ -186,8 +197,25 @@ priv fn proposables(tous: Vec<mtg.carte.Carte>, identite: str, k: Contraintes, t
     out
 }
 
-/// Propose au plus `max` échanges ; le nombre de terrains ne change pas.
+/// Propose au plus `max` échanges, puis des ajouts ou des retraits vers le nombre conseillé.
 pub fn optimiser(
+    c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, tous: Vec<mtg.carte.Carte>, k: Contraintes, max: u64,
+) -> Resultat {
+    let r = essayer(c, d, tous, k, max)
+    // un deck à court de terrains ne doit pas en échanger un pour le reprendre ensuite : il le garde
+    let repris: Vec<str> = []
+    for e in r.echanges { if r.ajouts.contains(e.retire) && !basique(c, e.retire) { repris.push(mtg.catalogue.cle(e.retire)) } }
+    if repris.is_empty() { return r }
+    let suite = k.clone()
+    for n in repris { suite.gardes.push(n.clone()) }
+    optimiser(c, d, tous, suite, max)
+}
+
+priv fn basique(c: mtg.catalogue.Catalogue, nom: str) -> bool {
+    if c.cherche(nom) is .Some(i) { est_basique(c.cartes[i]) } else { false }
+}
+
+priv fn essayer(
     c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, tous: Vec<mtg.carte.Carte>, k: Contraintes, max: u64,
 ) -> Resultat {
     let identite = ""
@@ -217,7 +245,7 @@ pub fn optimiser(
         if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, terrains)) }
     }
     let actuelle = chance(sorts, sources)
-    let r = Resultat { avant: actuelle, apres: actuelle, sources_avant: sources, sources_apres: sources, echanges: [] }
+    let r = Resultat { avant: actuelle, apres: actuelle, sources_avant: sources, sources_apres: sources, echanges: [], terrains, conseilles: 0, ajouts: [], retraits: [] }
     while r.echanges.len() < max {
         let meilleur: f64 = GAIN_MIN
         let choix: Option<(u64, u64)> = .None
@@ -262,7 +290,68 @@ pub fn optimiser(
     }
     r.apres = actuelle
     r.sources_apres = sources
+    nombre(mut r, c, d, mut deck, mut offre, k, demandes, bases)
     r
+}
+
+/// Ajouts ou retraits qui approchent le nombre conseillé, un terrain à la fois.
+priv fn nombre(
+    mut r: Resultat, c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, mut deck: Vec<Terrain>, mut offre: Vec<Terrain>, k: Contraintes,
+    demandes: Vec<Demande>, bases: u64,
+) {
+    let valeurs: Vec<f64> = []
+    let presentes: u64 = 0
+    for p in d.cartes {
+        presentes += p.qte
+        if !c.cartes[p.carte].est_terrain() { for _ in 0..p.qte { valeurs.push(c.cartes[p.carte].mv) } }
+    }
+    // sans sort, rien ne dit combien de terrains il faut
+    if valeurs.is_empty() { return }
+    let visee = mtg.analyse.visee(presentes, d.commandants.len())
+    r.conseilles = mtg.generation.conseilles(valeurs, visee)
+    let taille = std.num.max(presentes, visee)
+    let max = std.num.max(r.terrains, r.conseilles)
+    let sorts: Vec<Sort> = []
+    for i in d.commandants { sorts.push(sort(c.cartes[i], POIDS_COMMANDANT, taille, max)) }
+    for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, max)) } }
+    let rien = Terrain { cle: "", nom: "", qte: 0, donne: [false; 5], lent: 0.0, banni: false, fixe: true, mini: 0, de_base: false, types: [false; 5] }
+    let sources = r.sources_apres
+    let chercheurs: u64 = 0
+    for t in deck { if t.de_base { chercheurs += t.qte } }
+    for _ in r.terrains..r.conseilles {
+        let choix: Option<u64> = .None
+        let meilleur = 0.0
+        for j in 0..offre.len() {
+            let b: view Terrain = offre[j]
+            if b.qte == 0 || present(deck, b) || (b.de_base && (chercheurs + 1) * BASES_PAR_CHERCHEUR > bases) { continue }
+            let note = chance(sorts, echanger(sources, rien, b)) - b.lent * COUT_ENGAGE + service(demandes, b)
+            for w in 0..5u64 { if b.donne[w] { note += BONUS_COULEUR } }
+            if choix is .None || note > meilleur { choix = .Some(j); meilleur = note }
+        }
+        let .Some(j) = choix else { break }
+        sources = echanger(sources, rien, offre[j])
+        if offre[j].de_base { chercheurs += 1 }
+        r.ajouts.push(offre[j].nom.clone())
+        offre[j].qte -= 1
+        ajouter(mut deck, offre[j])
+    }
+    if k.sans_plafond { return }
+    for _ in r.conseilles + MARGE..r.terrains {
+        let choix: Option<u64> = .None
+        let meilleur = 0.0
+        for i in 0..deck.len() {
+            let a: view Terrain = deck[i]
+            if a.qte == 0 || (!a.banni && (a.fixe || a.qte <= a.mini)) { continue }
+            let note = chance(sorts, echanger(sources, a, rien)) + a.lent * COUT_ENGAGE - service(demandes, a)
+            for w in 0..5u64 { if a.donne[w] { note -= BONUS_COULEUR } }
+            if a.banni { note += COUT_BANNI }
+            if choix is .None || note > meilleur { choix = .Some(i); meilleur = note }
+        }
+        let .Some(i) = choix else { break }
+        sources = echanger(sources, deck[i], rien)
+        r.retraits.push(deck[i].nom.clone())
+        deck[i].qte -= 1
+    }
 }
 
 /// Valeur des types d'un terrain pour les cartes qui s'en servent.
@@ -306,8 +395,31 @@ priv fn points(x: f64) -> str {
     "$signe${n / 10},${n % 10}"
 }
 
+/// Exemplaires réunis : `Command Tower ; 3 Forest`.
+priv fn reunis(noms: Vec<str>) -> str {
+    let vus: Vec<str> = []
+    let out: Vec<str> = []
+    for n in noms {
+        if vus.contains(n) { continue }
+        vus.push(n.clone())
+        let combien: u64 = 0
+        for x in noms { if x == n { combien += 1 } }
+        out.push(if combien > 1 { "$combien $n" } else { n.clone() })
+    }
+    std.text.join(out, " ; ")
+}
+
+fn Resultat.texte_nombre(r: Resultat) -> str {
+    if r.conseilles == 0 { return "" }
+    let out = "Nombre de terrains : ${r.terrains}, conseillé ${r.conseilles}\n"
+    if !r.ajouts.is_empty() { out.push("  à ajouter (${r.ajouts.len()}) : ${reunis(r.ajouts)}\n") }
+    if !r.retraits.is_empty() { out.push("  à retirer (${r.retraits.len()}) : ${reunis(r.retraits)}\n") }
+    out
+}
+
 pub fn Resultat.texte(r: Resultat) -> str {
     let out = "Couleurs à temps (moyenne des sorts, terrains seuls) : ${points(r.avant)} % -> ${points(r.apres)} %\n"
+    out.push(r.texte_nombre())
     if r.echanges.is_empty() { out.push("Aucun échange utile.\n"); return out }
     out.push("\nÉchanges, du plus utile au moins utile\n")
     for e in r.echanges {
