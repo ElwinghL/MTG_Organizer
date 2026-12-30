@@ -1,0 +1,153 @@
+namespace mtg.carte
+
+/// Champs obligatoires d'une impression du bulk, sans le nom ni la forme.
+const FOND: str = r#""color_identity":["G","W"],"set":"cmm","collector_number":"7","released_at":"2023-08-04","border_color":"black","frame":"2015","full_art":false,"textless":false,"digital":false"#
+
+/// Ces champs obligatoires prennent cette valeur, sauf si la ligne en donne une.
+const DEFAUTS: [(str, str); 4] = [
+    ("finishes", r#"["nonfoil"]"#), ("lang", r#""en""#), ("set_type", r#""expansion""#), ("legalities", r#"{"commander":"legal"}"#),
+]
+
+fn impression(champs: str) -> str {
+    let out = "{\"id\":\"imp\",$FOND,$champs"
+    for (cle, valeur) in DEFAUTS { if !champs.contains("\"$cle\"") { out.push(",\"$cle\":$valeur") } }
+    out.push("}")
+    out
+}
+
+/// La carte lue, ou une carte vide si la ligne n'en est pas une.
+fn lue(champs: str) -> Lue fails { std.json.Bad, Malformed } {
+    match lire(impression(champs))? {
+        .Carte { lue } => lue,
+        _ => { assert false; Lue { id: "", carte: lire_vide(), tirage: tirage_vide(), anglaise: false, collection: false, jetons: [] } }
+    }
+}
+
+fn lire_vide() -> Carte {
+    Carte { nom: "", alias: [], cout: "", mv: 0.0, types: "", texte: "", identite: "", produit: "", legale: false, game_changer: false, rang: .None, prix: .None, mots_cles: [] }
+}
+
+fn tirage_vide() -> mtg.tirage.Tirage {
+    mtg.tirage.Tirage {
+        edition: "", numero: "", date: "", bordure: "", cadre: "", effets: "", promos: "", type_edition: "", full_art: false,
+        textless: false, numerique: false, foil_seul: false, scryfall_id: "",
+    }
+}
+
+fn sorte(champs: str) -> str fails { std.json.Bad, Malformed } {
+    match lire(impression(champs))? { .Carte { .. } => "carte", .Jeton { .. } => "jeton", .Autre => "autre" }
+}
+
+test "carte simple : champs, prix, mots-clés et impression" {
+    let l = lue(r#""oracle_id":"o1","name":"Selesnya Charm","layout":"normal","mana_cost":"{G}{W}","cmc":2.0,"type_line":"Instant","oracle_text":"Choose one —","keywords":["Fuse"],"edhrec_rank":120,"game_changer":true,"prices":{"usd":"0.25"},"finishes":["nonfoil","foil"],"frame_effects":["inverted","legendary"]"#)?
+    assert l.id == "o1" && l.anglaise && !l.collection
+    let c = l.carte
+    assert c.nom == "Selesnya Charm" && c.cout == "{G}{W}" && c.mv == 2.0
+    assert c.identite == "GW" && c.legale && c.game_changer
+    assert c.rang == .Some(120) && c.prix == .Some(0.25)
+    assert c.mots_cles.len() == 1 && c.mots_cles[0] == "Fuse"
+    assert c.alias.is_empty()
+    assert l.tirage.edition == "cmm" && l.tirage.numero == "7" && l.tirage.effets == "inverted legendary"
+    assert !l.tirage.foil_seul && l.tirage.scryfall_id == "imp"
+}
+
+test "champs absents : valeurs vides, pas d'erreur" {
+    let c = lue(r#""oracle_id":"o2","name":"Rien","layout":"normal","finishes":["foil"]"#)?
+    assert c.carte.cout.is_empty() && c.carte.texte.is_empty() && c.carte.types.is_empty()
+    assert c.carte.mv == 0.0 && c.carte.rang is .None && c.carte.prix is .None && !c.carte.game_changer
+    assert c.tirage.foil_seul
+}
+
+test "carte non légale, autre langue, produit de collection" {
+    let l = lue(r#""oracle_id":"o3","name":"Black Lotus","layout":"normal","legalities":{"commander":"banned"},"lang":"fr","set_type":"memorabilia""#)?
+    assert !l.carte.legale && !l.anglaise && l.collection
+}
+
+test "carte double : faces en alias, coût et texte de la face avant" {
+    let l = lue(r#""oracle_id":"o4","name":"Fire // Ice","layout":"split","type_line":"Instant // Instant","card_faces":[{"name":"Fire","mana_cost":"{1}{R}","oracle_text":"Feu."},{"name":"Ice","mana_cost":"{1}{U}","oracle_text":"Glace."}]"#)?
+    let c = l.carte
+    assert c.nom == "Fire // Ice"
+    assert c.alias.contains("Fire") && c.alias.contains("Ice")
+    assert c.cout == "{1}{R}"
+    assert c.texte == "Feu.\n//\nGlace."
+}
+
+test "texte et coût du dessus gardés, nom de saveur en alias" {
+    let l = lue(r#""oracle_id":"o5","name":"Bojuka Bog","flavor_name":"Barrow-Downs","layout":"adventure","mana_cost":"{B}","oracle_text":"Dessus.","card_faces":[{"name":"Bojuka Bog","mana_cost":"{2}","oracle_text":"Face.","flavor_name":"Tumulus"}]"#)?
+    let c = l.carte
+    assert c.cout == "{B}" && c.texte == "Dessus."
+    // la face qui porte le nom de la carte n'est pas un alias, son nom de saveur si
+    assert c.alias.len() == 2 && c.alias.contains("Barrow-Downs") && c.alias.contains("Tumulus")
+}
+
+test "accents gardés dans le nom et le texte" {
+    let c = lue(r#""oracle_id":"o6","name":"Lórien Revealed","layout":"normal","oracle_text":"Éphémère à côté.""#)?.carte
+    assert c.nom == "Lórien Revealed" && c.texte == "Éphémère à côté."
+}
+
+test "jetons et cartes associées notés, liste de contrôle écartée" {
+    let l = lue(r#""oracle_id":"o7","name":"Chef","layout":"normal","all_parts":[{"id":"soi","component":"combo_piece","name":"Chef","type_line":"Creature"},{"id":"ours","component":"token","name":"Bear","type_line":"Token Creature — Bear"},{"id":"emb","component":"combo_piece","name":"Chef Emblem","type_line":"Emblem — Chef"},{"id":"don","component":"combo_piece","name":"Undercity","type_line":"Dungeon — Undercity"},{"id":"ini","component":"combo_piece","name":"The Initiative","type_line":"Card"},{"id":"chk","component":"combo_piece","name":"Innistrad Checklist","type_line":"Card"}]"#)?
+    assert l.jetons.len() == 4
+    assert l.jetons[0] == "ours" && l.jetons[1] == "emb" && l.jetons[2] == "don" && l.jetons[3] == "ini"
+}
+
+test "jetons, emblèmes et cartes hors jeu triés à part" {
+    assert sorte(r#""oracle_id":"t","name":"Bear","layout":"token","type_line":"Token Creature — Bear""#)? == "jeton"
+    assert sorte(r#""oracle_id":"t","name":"Chef Emblem","layout":"emblem","type_line":"Emblem — Chef""#)? == "jeton"
+    assert sorte(r#""oracle_id":"t","name":"Wicked // Cursed","layout":"normal","type_line":"Token Enchantment — Role // Token Enchantment — Role""#)? == "jeton"
+    assert sorte(r#""oracle_id":"t","name":"Art","layout":"art_series""#)? == "autre"
+    assert sorte(r#""oracle_id":"t","name":"Plan","layout":"planar""#)? == "autre"
+    // sans identifiant Oracle (carte réversible) : l'impression normale suffit
+    assert sorte(r#""name":"Réversible","layout":"reversible_card""#)? == "autre"
+    assert sorte(r#""oracle_id":"t","name":"Ours","layout":"normal","type_line":"Creature — Bear""#)? == "carte"
+}
+
+test "jeton lu : force, couleurs et textes des faces" {
+    let r = lire(impression(r#""oracle_id":"tj","name":"Bear","layout":"token","type_line":"Token Creature — Bear","colors":["G"],"power":"2","toughness":"2","oracle_text":"Haut.","card_faces":[{"name":"A","oracle_text":"Bas."}]"#))?
+    assert r is .Jeton { .. }
+    if r is .Jeton { jeton: j } {
+        assert j.oracle == "tj" && j.force == "2/2" && j.couleurs == "G" && j.texte == "Haut. // Bas."
+        assert j.edition == "cmm" && j.numero == "7" && !j.numerique
+    }
+}
+
+test "prix illisible : refusé" {
+    let r: Option<Ligne> = try lire(impression(r#""oracle_id":"o8","name":"Cher","layout":"normal","prices":{"usd":"beaucoup"}"#))
+    assert r is .None
+}
+
+test "terrain : face avant seulement" {
+    let c = lire_vide()
+    assert !c.est_terrain()
+    c.types = "Land — Forest"
+    assert c.est_terrain()
+    c.types = "Artifact Land"
+    assert c.est_terrain()
+    c.types = "Sorcery // Land"
+    assert !c.est_terrain()
+    c.types = "Land // Sorcery"
+    assert c.est_terrain()
+}
+
+test "couleurs d'un terrain : son mana, ou les basiques qu'il cherche" {
+    let c = lire_vide()
+    c.produit = "BG"
+    assert c.couleurs() == "BG"
+    c.produit = ""
+    c.texte = "{T}, Sacrifice: Search your library for a basic land card, put it onto the battlefield tapped."
+    assert c.couleurs() == "WUBRG"
+    c.texte = "Pay 1 life, Sacrifice: Search your library for a Forest or Plains card."
+    assert c.couleurs() == "WG"
+    c.texte = "{T}: Add {C}."
+    assert c.couleurs() == ""
+    c.texte = ""
+    assert c.couleurs() == ""
+}
+
+test "symboles d'une couleur, première moitié seulement" {
+    assert symboles("{2}{G}{G}", "G") == 2
+    assert symboles("{G/W}{G/P}{2/G}", "G") == 0
+    assert symboles("{R} // {G}{G}", "G") == 0
+    assert symboles("", "G") == 0
+    assert symboles("{W}", "G") == 0
+}

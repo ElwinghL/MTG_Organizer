@@ -1,0 +1,27 @@
+namespace mtg.historique
+
+test "réglages historiques : un fichier de réglages complet et valide" {
+    let (g, jetons) = mtg.gout.lire(REGLAGES)?
+    assert jetons.is_empty()
+    assert g.favoris.len() == 3 && g.favoris[0] == "sta"
+    assert g.terrains.len() == 1 && g.terrains[0] == "sos"
+    // chaque impression imposée est rangée sous le nom complet de sa carte
+    assert g.imposees.lookup(mtg.catalogue.cle("Yavimaya, Cradle of Growth")) == .Some(("ltc", "377"))
+    assert g.imposees.lookup(mtg.catalogue.cle("Commander's Sphere")) == .Some(("cmm", "655"))
+    assert g.styles.lookup("cartes//cadre/future") == .Some((mtg.gout.JAMAIS, 0))
+    assert g.favoris_de(.Cailloux).len() == 5
+}
+
+test "réglages de départ : ni carte numérique, ni cadre futuriste, rien d'autre" {
+    let (g, _) = mtg.gout.lire(DEPART)?
+    assert g.favoris.is_empty() && g.deconseilles.is_empty() && g.imposees.is_empty()
+    assert g.styles.lookup("cartes//numerique/oui") == .Some((mtg.gout.JAMAIS, 0))
+    assert g.styles.lookup("cartes//cadre/future") == .Some((mtg.gout.JAMAIS, 0))
+    assert g.styles.len() == 2
+}
+
+test "fichier vide : les réglages de départ s'appliquent" {
+    let (g, _) = mtg.gout.lire("{}")?
+    assert g.styles.lookup("cartes//numerique/oui") == .Some((mtg.gout.JAMAIS, 0))
+    assert g.favoris.is_empty()
+}

@@ -1,0 +1,118 @@
+namespace mtg.completion
+
+fn fiche(nom: str, types: str, rang: i64, legale: bool) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "", mv: 1.0, types: types.clone(), texte: "", identite: "", produit: "",
+        legale, game_changer: false, rang: .Some(rang), prix: .None, mots_cles: [],
+    }
+}
+
+fn les_noms(v: Vec<Nom>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in v { out.push(n.nom.clone()) }
+    out
+}
+
+test "sorte inconnue, ou carte sans début : rien" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [fiche("Sol Ring", "Artifact", 1, true)])?
+        assert noms("deck", "sol")?.is_empty()
+        assert noms("carte", "")?.is_empty()
+        assert noms("carte", "   ")?.is_empty()
+        assert noms("commandant", "")?.is_empty()
+    }
+}
+
+test "base vide : aucune proposition, sauf les styles" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        assert noms("carte", "ring")?.is_empty()
+        assert noms("tribal", "")?.is_empty()
+        assert noms("mot-cle", "")?.is_empty()
+        assert noms("style", "")?.len() == mtg.theme.STYLES.len()
+    }
+}
+
+test "cartes qui contiennent le texte, sans casse, les plus jouées d'abord" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [
+            fiche("Ringleader", "Legendary Creature — Goblin", 9, true),
+            fiche("Sol Ring", "Artifact", 1, true),
+            fiche("Ring of Valkas", "Artifact", 5, true),
+            fiche("Grizzly Bears", "Creature — Bear", 2, true),
+        ])?
+        assert les_noms(noms("carte", "RING")?) == ["Sol Ring", "Ring of Valkas", "Ringleader"]
+        assert les_noms(noms("carte", " ring ")?) == ["Sol Ring", "Ring of Valkas", "Ringleader"]
+        // sans données MTGJSON, pas de nom français
+        assert noms("carte", "sol")?[0].aide == ""
+    }
+}
+
+test "commandants : seulement les cartes qui peuvent commander" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let partenaire = fiche("Ring Bearer", "Artifact", 3, true)
+        partenaire.texte = "Ring Bearer can be your commander."
+        mtg.base.remplacer(.Scryfall, [
+            fiche("Ringleader", "Legendary Creature — Goblin", 9, true),
+            fiche("Sol Ring", "Artifact", 1, true),
+            fiche("Ring Wraith // Ring", "Legendary Creature — Wraith // Sorcery", 4, true),
+            partenaire,
+        ])?
+        assert les_noms(noms("commandant", "ring")?) == ["Ring Bearer", "Ring Wraith // Ring", "Ringleader"]
+    }
+}
+
+test "au plus vingt cartes" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let toutes: Vec<mtg.carte.Carte> = []
+        for i in 0..25u64 { toutes.push(fiche("Ours $i", "Creature — Bear", i.to_i64() + 1, true)) }
+        mtg.base.remplacer(.Scryfall, toutes)?
+        assert noms("carte", "ours")?.len() == 20
+    }
+}
+
+test "carte au nom anglais accentué retrouvée sans l'accent" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [fiche("Éowyn, Fearless Knight", "Legendary Creature — Human Knight", 1, true), fiche("Lórien Revealed", "Sorcery", 2, true)])?
+        assert les_noms(noms("carte", "Lórien")?) == ["Lórien Revealed"]
+        // à la frappe, l'accent manque souvent : le nom français est déjà cherché sans accent
+        assert les_noms(noms("carte", "lorien")?) == ["Lórien Revealed"]
+        assert les_noms(noms("commandant", "eowyn")?) == ["Éowyn, Fearless Knight"]
+    }
+}
+
+test "types de créature des cartes légales, cherchés aussi en français sans accent" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [
+            fiche("Ours", "Creature — Bear", 1, true),
+            fiche("Druidesse", "Legendary Creature — Elf Druid", 2, true),
+            fiche("Interdite", "Creature — Horror", 3, false),
+            fiche("Feu // Ours", "Instant // Creature — Bear", 4, true),
+        ])?
+        let _ = sql"INSERT INTO types_fr VALUES('elfe', 'Elfe', 'Elf', 3)".exec()?
+        let tous = les_noms(noms("tribal", "")?)
+        assert tous == ["Bear", "Druid", "Elf"]
+        let elfe = noms("tribal", "ÉLFE")?
+        assert elfe.len() == 1 && elfe[0].nom == "Elf" && elfe[0].aide == "Elfe"
+        assert les_noms(noms("tribal", "ea")?) == ["Bear"]
+    }
+}
+
+test "styles : texte au milieu du nom, sans casse, triés" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let v = les_noms(noms("style", "LAND")?)
+        assert v.contains("landfall")
+        for i in 0..v.len() {
+            assert v[i].contains("land")
+            if i > 0 { assert v[i - 1] < v[i] }
+        }
+        assert noms("style", "aucun style ne s'appelle ainsi")?.is_empty()
+    }
+}
