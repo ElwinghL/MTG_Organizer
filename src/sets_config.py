@@ -211,8 +211,8 @@ def set_token(cfg, key, set_code=None, num=None, name=""):
 def normalise_codes(codes):
     """Codes de set en minuscules, sans vide ni doublon, dans l'ordre donné."""
     out = []
-    for c in codes:
-        c = c.strip().lower()
+    for brut in codes:
+        c = brut.strip().lower()
         if c and c not in out:
             out.append(c)
     return out

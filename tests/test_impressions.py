@@ -206,7 +206,7 @@ class HomogeneisationSurUnIndexFactice(unittest.TestCase):
                 self.ORACLE,
                 {},
                 RG,
-                fuzzy=lambda n: cherches.append(n),
+                fuzzy=cherches.append,
                 dire=lambda *_: None,
             )
         fin = hs.bilan_final(res, RG)

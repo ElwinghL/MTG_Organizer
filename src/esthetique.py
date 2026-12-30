@@ -71,8 +71,8 @@ def _niveaux(data, quoi):
         if not isinstance(vals, list):
             raise ValueError(f"{quoi}.{niv} : liste de valeurs attendue")
         out[niv] = []
-        for v in vals:
-            v = _texte(v, f"{quoi}.{niv}")
+        for brut in vals:
+            v = _texte(brut, f"{quoi}.{niv}")
             if v in vu:
                 raise ValueError(f"{quoi} : « {v} » est à la fois {vu[v]} et {niv}")
             vu[v] = niv

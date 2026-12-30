@@ -26,8 +26,12 @@ def a_jour(fiche):
     if not any(b.get("sorte") in ANCIENS for b in fiche.get("buts", ())):
         return fiche
     buts = []
-    for b in fiche["buts"]:
-        b = {"sorte": "style", "nom": ANCIENS[b["sorte"]]} if b.get("sorte") in ANCIENS and set(b) == {"sorte"} else b
+    for ancien in fiche["buts"]:
+        b = (
+            {"sorte": "style", "nom": ANCIENS[ancien["sorte"]]}
+            if ancien.get("sorte") in ANCIENS and set(ancien) == {"sorte"}
+            else ancien
+        )
         if b not in buts:
             buts.append(b)
     return {**fiche, "buts": buts}
