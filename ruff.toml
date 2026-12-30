@@ -75,9 +75,6 @@ extend-ignore-names = ["L", "N", "K"]
 "src/equilibrage.py" = [
     "FBT002",  # transition, à retirer à l'étape 5 d'Agent principal
 ]
-"src/vault_obsidian.py" = [
-    "FBT002",  # transition : l'appelant controleurs/vault.py passe side en position, à retirer à l'étape 4 d'Agent principal
-]
 "src/controleurs/relance.py" = [
     "BLE001",  # relance de plusieurs decks : un bug sur un deck est affiché (trace) et le deck suivant est traité
 ]

@@ -12,7 +12,6 @@ import aide
 
 from controleurs import config, donnees
 from controleurs import vault as cv
-from vues import notes as vn
 
 LISTES = ("Decks", "Cartes", "Mots-cles", "Types", "Types-creatures")
 HORS_LISTE = ("Notes/n.md", "Projet/README.md", ".obsidian/app.json", ".historique.jsonl", "racine.md")
@@ -40,8 +39,7 @@ class ResetDuVault(unittest.TestCase):
         for p in (
             mock.patch.object(donnees, "get_token_index", return_value=({}, {})),
             mock.patch.object(cv, "moxfield_links", return_value={}),
-            mock.patch.object(vn, "FIND", vn.FIND),
-        ):  # main() le remplace : rendu après le test
+        ):
             p.start()
             self.addCleanup(p.stop)
 

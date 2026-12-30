@@ -42,7 +42,7 @@ def safe(name):
     return BAD_FILE.sub("-", name).strip()
 
 
-def deck_lines(text, side=False):
+def deck_lines(text, *, side=False):
     """Cartes du deck (q, nom, set, num), ou avec side=True celles après SIDEBOARD: / MAYBEBOARD: (hors du deck)."""
     cards, in_side = [], False
     for raw in text.splitlines():

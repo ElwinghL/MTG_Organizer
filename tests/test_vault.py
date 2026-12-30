@@ -343,13 +343,9 @@ class ListeDuDeck(unittest.TestCase):
     def test_lien_vers_la_note_au_nom_scryfall(self):
         # « Fangorn Forest » (nom de la decklist) : la note est celle de Yavimaya ; un lien vers une note
         # absente créait une note vide au clic (Cheerful Osteomancer / Raise Dead contre // Raise Dead)
-        ancien = vn.FIND
-        vn.FIND = find  # posé par le contrôleur avec --cartes
-        try:
-            self.assertEqual(vn.card_link("Fangorn Forest"), "[[Cartes/Yavimaya, Cradle of Growth|Fangorn Forest]]")
-            self.assertEqual(vn.card_link("Carte Inconnue"), "Carte Inconnue")
-        finally:
-            vn.FIND = ancien
+        self.assertEqual(vn.card_link("Fangorn Forest", find), "[[Cartes/Yavimaya, Cradle of Growth|Fangorn Forest]]")
+        self.assertEqual(vn.card_link("Carte Inconnue", find), "Carte Inconnue")
+        self.assertEqual(vn.card_link("Fangorn Forest", None), "Fangorn Forest")  # sans --cartes : pas de note
 
     def test_sections_de_la_note_de_deck_sont_des_types_connus(self):
         # un TYPE_ORDER redéfini en paires (nom, libellé) vidait la liste des notes de deck

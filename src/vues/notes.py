@@ -222,20 +222,18 @@ def synth_sets(data):
     return "\n".join(L) + "\n"
 
 
-FIND = None  # recherche de carte du lancement en cours avec --cartes (posée par controleurs/vault.py), pour card_link
-
-
-def card_link(name):
+def card_link(name, lien_carte):
     """Lien vers la note de la carte, nommée d'après le nom Scryfall : le nom de la decklist peut différer
     (Moxfield « A / B » contre « A // B », nom alternatif), et un lien vers une note absente crée une note
-    vide au clic dans Obsidian. Carte introuvable : pas de note, donc pas de lien."""
-    c = FIND(name) if FIND else None
+    vide au clic dans Obsidian. Carte introuvable : pas de note, donc pas de lien. lien_carte : recherche de carte
+    quand les notes de carte existent (--cartes), sinon None : pas de lien."""
+    c = lien_carte(name) if lien_carte else None
     return f"[[Cartes/{safe(c['name'])}|{name}]]" if c else name
 
 
-def card_line(q, name, c, st, num):
+def card_line(q, name, c, st, num, lien_carte):
     """Ligne de la liste d'un deck : quantité, nom (lien vers la note si --cartes), Scryfall, EDHREC."""
-    nm = card_link(name)
+    nm = card_link(name, lien_carte)
     if c and c.get("custom"):
         return f"- {q} {nm} · _carte personnalisée_"
     c0 = c or {"name": name, "prints": []}
@@ -298,10 +296,12 @@ def deck_note(
     report=None,
     tts=(),
     sortis=None,
+    lien_carte=None,
 ):
     """Lignes de la note Decks/<deck>.md. hist : lancements du deck (historique) ; presentation : texte de
     config/presentations/<deck>.md ou None ; report : nom de la note de rapport, ou None ; tts : section TTS ;
-    sortis : {carte : commentaires} des cartes commentées sorties du deck (config/commentaires.json)."""
+    sortis : {carte : commentaires} des cartes commentées sorties du deck (config/commentaires.json) ; lien_carte :
+    card_link."""
     missing = list(missing)
     L = [
         "---",
@@ -318,7 +318,8 @@ def deck_note(
     ]
     if commanders:
         L.append(
-            f"**Commandant{'s' if len(commanders) > 1 else ''}** : " + " ; ".join(card_link(n) for n in commanders)
+            f"**Commandant{'s' if len(commanders) > 1 else ''}** : "
+            + " ; ".join(card_link(n, lien_carte) for n in commanders)
         )
     if identity:
         L.append(f"**Identité** : {identity}" + ("" if ccards else " (déduite des cartes du deck)"))
@@ -335,8 +336,8 @@ def deck_note(
     warn = rs.warnings(ccards, [(q, c) for g in groups.values() for q, _n, c, _s, _nm in g if c])
     if warn:
         L += ["> [!warning] Hors règles (avertissement seulement : le deck reste tel quel)"]
-        L += [f"> - {card_link(n)} : {why}" for n, why in warn] + [""]
-    L += presentation_block(stem, ccards, groups, deck_kw, presentation)
+        L += [f"> - {card_link(n, lien_carte)} : {why}" for n, why in warn] + [""]
+    L += presentation_block(stem, ccards, groups, deck_kw, presentation, lien_carte=lien_carte)
     fk = FINISHER_TAGS.get(stem, [])
     if fk:
         tg = [
@@ -385,7 +386,10 @@ def deck_note(
             continue
         n = sum(q for q, *_ in groups[t])
         L += [f"### {TYPE_FR[t]} ({n})", ""]
-        L += [card_line(q, name, c, st, num) for q, name, c, st, num in sorted(groups[t], key=lambda x: x[1].lower())]
+        L += [
+            card_line(q, name, c, st, num, lien_carte)
+            for q, name, c, st, num in sorted(groups[t], key=lambda x: x[1].lower())
+        ]
         L.append("")
     if side:
         L += [
@@ -398,13 +402,13 @@ def deck_note(
             c = find(name)
             if c is None:
                 missing.append(name)
-            L.append(card_line(q, name, c, st, num))
+            L.append(card_line(q, name, c, st, num, lien_carte))
         L.append("")
     L += list(tts)
     if sortis:
         L += ["## Cartes commentées sorties du deck", "", "_Commentaires gardés dans config/commentaires.json._", ""]
         for carte, textes in sortis.items():
-            L += [f"- {card_link(carte)}"] + [f"  - {t}" for t in textes]
+            L += [f"- {card_link(carte, lien_carte)}"] + [f"  - {t}" for t in textes]
         L += [""]
     if missing:
         L += ["## Cartes introuvables dans l'index", ""] + [f"- {m}" for m in missing] + [""]
@@ -532,12 +536,12 @@ ARCH_DESC = {
 }
 
 
-def _names(ns, n=8):
-    ns = [card_link(x) for x in ns[:n]]
+def _names(ns, n=8, *, lien_carte):
+    ns = [card_link(x, lien_carte) for x in ns[:n]]
     return ", ".join(ns)
 
 
-def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc):
+def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc, *, lien_carte=None):
     """Texte de présentation généré : archétype, plan de jeu, wincon, type de jeu, points d'attention."""
     arch = detect_archetypes(allc, ccards, deck_kw)
     keys = [a[0] for a in arch]
@@ -548,7 +552,7 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
         # plan de jeu
         if "mutation" in keys:
             a = {k: (n, ns) for k, n, ns in arch}["mutation"]
-            plan = f"Deck de **mutation** : {ARCH_DESC['mutation']}. {a[0]} carte(s) y participent ({_names(a[1])})."
+            plan = f"Deck de **mutation** : {ARCH_DESC['mutation']}. {a[0]} carte(s) y participent ({_names(a[1], lien_carte=lien_carte)})."
         elif "landfall" in keys and ("gates" in keys or "dévotion" in keys):
             extra = [x for x in ("gates", "dévotion") if x in keys]
             tail = " et par la ".join(
@@ -581,7 +585,7 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
         for k, n, ns in arch[:3]:
             if k == "mutation":
                 continue
-            L.append(f"- **{k.capitalize()}** ({n}) : {_names(ns)}")
+            L.append(f"- **{k.capitalize()}** ({n}) : {_names(ns, lien_carte=lien_carte)}")
         if arch[:3] and any(k != "mutation" for k, _, _ in arch[:3]):
             L.append("")
     # condition de victoire
@@ -612,7 +616,7 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
     if kf:
         win.append("**Finisseurs reconnus** (les plus puissants d'abord) :")
         for cat, ns in kf:
-            win.append(f"  - *{cat}* ({len(ns)}) : " + _names(ns, 12))
+            win.append(f"  - *{cat}* ({len(ns)}) : " + _names(ns, 12, lien_carte=lien_carte))
     known_seen = {n for _, ns in kf for n in ns}
     # [[Cartes/Whtz, the Bibliophile]] : Rulebreaker, taille de deck libre
     if "no maximum deck size" in ct:
@@ -636,11 +640,14 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
         if mm:
             win.append(
                 "**Principale — mill** : vider la bibliothèque adverse"
-                + (f" ; finisseurs (≥ 10 cartes d'un coup) : {_names(fin, 10)}" if fin else "")
+                + (f" ; finisseurs (≥ 10 cartes d'un coup) : {_names(fin, 10, lien_carte=lien_carte)}" if fin else "")
                 + "."
             )
     for label, ns in win_groups(allc, ccards, known_seen):
-        win.append(f"**{label}** ({len(ns)}) : " + _names(ns, 40 if label.startswith("Victoire") else 12))
+        win.append(
+            f"**{label}** ({len(ns)}) : "
+            + _names(ns, 40 if label.startswith("Victoire") else 12, lien_carte=lien_carte)
+        )
     for _q, n, c in allc:
         mm_ = re.search(r"you have (\d+) or more cards in your library, you win", c["text"])
         if mm_ and total_cards >= int(mm_.group(1)):
@@ -651,7 +658,7 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
         vp = {k: ns for k, n, ns in arch}["voltron"]
         win.append(
             "**Voltron** : concentrer les dégâts sur une créature ; équipements / auras les plus efficaces : "
-            + _names(vp, 6)
+            + _names(vp, 6, lien_carte=lien_carte)
             + "."
         )
     if not win:
@@ -702,7 +709,7 @@ def generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, tota
     return L
 
 
-def presentation_block(stem, ccards, groups, deck_kw, raw=None):
+def presentation_block(stem, ccards, groups, deck_kw, raw=None, *, lien_carte=None):
     """Présentation du deck GÉNÉRÉE automatiquement (archétype, plan de jeu, wincon, type de jeu,
     points d'attention) ; raw : texte de config/presentations/<deck>.md (notes personnelles ajoutées), ou None."""
     L = ["## Présentation", ""]
@@ -720,7 +727,7 @@ def presentation_block(stem, ccards, groups, deck_kw, raw=None):
     if manual and replace:  # texte rédigé : remplace le texte généré
         L += [manual, ""]
     else:
-        L += generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc)
+        L += generate_plan(stem, ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc, lien_carte=lien_carte)
         if manual:
             L += ["### Notes personnelles", "", manual, ""]
 
