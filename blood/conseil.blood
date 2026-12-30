@@ -234,8 +234,6 @@ pub fn generer(chefs: Vec<mtg.carte.Carte>, voulues: Vec<mtg.carte.Carte>, coule
     let bannis: Vec<str> = []
     for t in k.bannis { if !k.gardes.contains(t) { bannis.push(t.clone()) } }
     k.bannis = bannis
-    // l'optimiseur ne compte que les couleurs : il échangerait les Wastes prévus pour « {C} »
-    for (nom, n) in x.bases { if nom == "Wastes" { k.planchers.insert("wastes", n) } }
     let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, k, ECHANGES)
     let l = mtg.chaine.echanger(c, x.liste(chefs), t.echanges)
     let (cf, df) = charger(l, r.commandant)?

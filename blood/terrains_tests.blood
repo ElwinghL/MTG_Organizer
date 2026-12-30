@@ -24,6 +24,7 @@ fn avec(liste: str, k: Contraintes, max: u64) -> Resultat {
         carte("Cherche", "", 0.0, "Land", "", "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield, then shuffle.", 0),
         carte("Snow-Covered Forest", "", 0.0, "Basic Snow Land — Forest", "G", "({T}: Add {G}.)", 8),
         carte("Wastes", "", 0.0, "Basic Land", "", "{T}: Add {C}.", 9),
+        carte("Vide", "{1}{C}{C}", 3.0, "Instant", "", "", 11),
         carte("Moisson", "{G}", 1.0, "Sorcery", "G", "Search your library for up to two basic land cards, then shuffle.", 10),
         carte("Volcan", "", 0.0, "Land — Island Mountain", "RU", "({T}: Add {U} or {R}.)", 7),
     ]
@@ -47,6 +48,23 @@ test "le terrain double d'abord, puis le basique manquant" {
         assert e.ajoute != "Volcan"
     }
     assert r.sources_apres[1] == 12
+}
+
+test "mana incolore : une source de plus quand un sort l'exige, sans effet sinon" {
+    // sans sort qui l'exige, les Wastes partent jusqu'à leur minimum
+    let partis: u64 = 0
+    for e in avec("3 Forest\n12 Island\n9 Wastes\n40 Sort\n", libre(), 20).echanges { if e.retire == "Wastes" { partis += 1 } }
+    assert partis == 6
+    // The Everforger : ces mêmes Wastes paient « {C}{C} », ils restent
+    for e in avec("3 Forest\n12 Island\n9 Wastes\n40 Vide\n", libre(), 20).echanges { assert e.retire != "Wastes" }
+    // une seule source au départ : des Wastes entrent, et la chance monte
+    let r = avec("8 Forest\n15 Island\n1 Wastes\n20 Sort\n20 Vide\n", libre(), 20)
+    let noms: Vec<str> = []
+    for e in r.echanges { noms.push(e.ajoute.clone()) }
+    assert noms.contains("Wastes") && r.apres > r.avant
+    assert exigences("{3}{C}{C}") == [([false; 5], 2u64)].to_vec()
+    assert donne_incolore(carte("Récif", "", 0.0, "Land", "GU", "{T}: Add {C}.\n{T}: Add {G} or {U}. This land deals 1 damage to you.", 12))
+    assert !donne_incolore(carte("Réservé", "", 0.0, "Land", "", "{T}: Add {C}. Spend this mana only to cast artifact spells.", 13))
 }
 
 test "bannis retirés d'abord, exclus et trop chers jamais proposés" {
@@ -477,7 +495,7 @@ test "un terrain qui fixe une seule couleur se partage entre celles du sort" {
     // un sort de cinq couleurs : le terrain triple en sert trois, l'autre une seule
     for e in cinq("5 Plains\n5 Island\n5 Swamp\n6 Mountain\n6 Forest\n1 Triple\n60 Sort\n", "{W}{U}{B}{R}{G}", [triple, wilds()], libre(), 9).echanges { assert e.retire != "Triple" }
     // deux couleurs : la moitié d'une source chacune ; une seule : une source entière
-    let t = Terrain { cle: "", nom: "", qte: 1, donne: [true; 5], sur: [false; 5], choix: 1, cible: [false; 5], permis: [true; 5], lent: 0.0, banni: false, fixe: false, mini: 0, de_base: true, basique: false, types: [false; 5], atout: false }
+    let t = Terrain { cle: "", nom: "", qte: 1, donne: [true; 5], sur: [false; 5], choix: 1, cible: [false; 5], permis: [true; 5], lent: 0.0, banni: false, fixe: false, mini: 0, de_base: true, basique: false, types: [false; 5], atout: false, incolore: false }
     let blanc: [bool; 5] = [true, false, false, false, false]
     let deux: [bool; 5] = [true, true, false, false, false]
     assert part(t, Mesure { sort: blanc, une: blanc }) == 1.0
