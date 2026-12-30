@@ -183,7 +183,7 @@ def is_land_card(c):
     return is_land(c) or c.get("mdfc_land", False)
 
 
-def categories(c, themes, impulse_draw=False):
+def categories(c, themes, *, impulse_draw=False):
     """impulse_draw : deck qui joue hors de la main (EXILE_DECK_RE), l'impulse draw compte en Pioche."""
     if is_land_card(c):
         # thème landfall (--style landfall) : une fetch déclenche deux fois le landfall pour une seule pose de terrain
@@ -204,7 +204,7 @@ def _counted(c, cmds):
     return not c.get("custom") and all(c["name"] != m["name"] for m in cmds)
 
 
-def bilan(deck, cmds, themes, size=99, impulse_draw=False, bracket=None, sans=()):
+def bilan(deck, cmds, themes, size=99, *, impulse_draw=False, bracket=None, sans=()):
     """{catégorie: {"n", "min", "max", "floor", "cartes"}} ; deck : [(qté, carte)]. Cartes maison et
     commandants (liste, partenaires compris) hors comptes. Sans thème, utilitaire sans bornes ; thème et cœur sans maximum.
     Fourchettes et planchers (ROOM_FLOOR) calés sur 99 cartes, multipliés par size / 99 (--taille),
@@ -231,7 +231,7 @@ def bilan(deck, cmds, themes, size=99, impulse_draw=False, bracket=None, sans=()
     for q, c in deck:
         if not _counted(c, cmds):
             continue
-        for k in categories(c, themes, impulse_draw):
+        for k in categories(c, themes, impulse_draw=impulse_draw):
             b[k]["n"] += q
             b[k]["cartes"].append(c["name"])
     return b
@@ -311,7 +311,7 @@ def tribal_types(opts):
     return [t.strip().lower() for t in opts.tribal if t.strip()]
 
 
-def suggest_synergy(spells, cmds, oracle, f, themes, impulse_draw=False, plan=(), traits=None, hist=None, tribal=()):
+def suggest_synergy(spells, cmds, oracle, f, themes, *, impulse_draw=False, plan=(), traits=None, hist=None, tribal=()):
     """« Cartes qui synergisent » : les SYNERGY_SHOWN cartes hors deck les plus liées au deck (synergie.relevance, dans
     les deux sens), classées par synergie puis rang EDHREC ; une carte maison (custom/), sans rang, y a sa place.
     spells : [(quantité, carte)] du deck, terrains compris (ignorés). f : FiltreAjouts. themes : motifs des catégories ; plan : thèmes
@@ -336,7 +336,7 @@ def suggest_synergy(spells, cmds, oracle, f, themes, impulse_draw=False, plan=()
             pool.append((-score, c.get("edhrec") or 10**9, c["name"], c, why))
     out = []
     for _, _, _, c, why in sorted(pool)[:SYNERGY_SHOWN]:
-        cats = categories(c, themes, impulse_draw) & set(SUGGESTED)
+        cats = categories(c, themes, impulse_draw=impulse_draw) & set(SUGGESTED)
         out.append(_proposition(c, sorted(cats), _asym(c, cats), syn=why, fav=[]))
     return out
 
@@ -353,7 +353,7 @@ def add_pool(oracle, f, themes, favored, impulse_draw, hist):
         deja.add(id(c))
         if c.get("custom") or not c.get("edhrec") or not _addable(c, f):
             continue
-        cats = categories(c, themes, impulse_draw) & set(SUGGESTED)
+        cats = categories(c, themes, impulse_draw=impulse_draw) & set(SUGGESTED)
         if cats:
             score = c["edhrec"] / (1 + 0.5 * (len(cats) - 1))
             asym = _asym(c, cats)
@@ -369,7 +369,7 @@ def add_pool(oracle, f, themes, favored, impulse_draw, hist):
     return pool
 
 
-def suggest_adds(b, oracle, f, themes, favored=(), free=0, impulse_draw=False, hist=None):
+def suggest_adds(b, oracle, f, themes, favored=(), free=0, *, impulse_draw=False, hist=None):
     """[{"name", "cats", "rank"}] : pour chaque catégorie sous son minimum, le manque + 2 cartes.
     f : FiltreAjouts (cartes proposables).
     favored : types de carte (CARD_TYPES) favorisés, le premier en priorité ; un type absent passe la barrière
@@ -424,7 +424,7 @@ def cut_candidates(deck, cmds, themes, keep, impulse_draw, hist):
         # decks de tournoi, le faisait partir en premier
         if not _counted(c, cmds) or is_land_card(c) or c["name"].lower() in keep or c.get("gc"):
             continue
-        cats = categories(c, themes, impulse_draw)
+        cats = categories(c, themes, impulse_draw=impulse_draw)
         cand.append((cats, c))
     # une seule fonction sans fourchette (jetons...) : retirée comme une carte du cœur ; balayage asymétrique
     # après les symétriques
@@ -443,7 +443,7 @@ def cut_candidates(deck, cmds, themes, keep, impulse_draw, hist):
     return cand
 
 
-def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), impulse_draw=False, hist=None):
+def suggest_cuts(b, deck, cmds, themes, n_needed, keep=frozenset(), *, impulse_draw=False, hist=None):
     """[{"name", "cats", "rank"}] : excédents d'abord, puis de quoi faire n_needed places sans faire
     passer une catégorie sous son minimum (plancher ROOM_FLOOR s'il y en a un), pour chacune des catégories
     de la carte. Cartes à une seule fonction d'abord (cœur en dernier), puis à plusieurs fonctions.
@@ -576,7 +576,7 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None, hist=N
     impulse = any(EXILE_DECK_RE.search(m["text"]) for m in cmds)
     if impulse:
         notes.append("Impulse draw compté en Pioche : le commandant joue des cartes hors de la main.")
-    b = bilan(deck, cmds, themes, target, impulse, opts.bracket, opts.sans_categorie)
+    b = bilan(deck, cmds, themes, target, impulse_draw=impulse, bracket=opts.bracket, sans=opts.sans_categorie)
     keys = {c["name"].lower() for _, c in deck} | {m["name"].lower() for m in cmds}
     # places libres (celles des sorts retirés d'office comprises) : servent avant tout retrait « pour faire de la place »
     free = max(0, target - total + len(starved))
@@ -589,12 +589,12 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None, hist=N
         rs.deck_rule(cmds),
         rs.mana_colors(cmds, [c for _, c in deck]),
     )
-    adds = suggest_adds(b, oracle, f, themes, opts.favoriser_type, free, impulse, hist)
+    adds = suggest_adds(b, oracle, f, themes, opts.favoriser_type, free, impulse_draw=impulse, hist=hist)
     syn.load_creature_types(oracle)
     # thèmes sans le tribal : la synergie a déjà son signal de type (sinon compté deux fois)
     plan = theme_patterns(argparse.Namespace(**{**vars(opts), "tribal": []}))
     synergy = suggest_synergy(
-        deck + homemade, cmds, oracle, f, themes, impulse, plan, hist=hist, tribal=tribal_types(opts)
+        deck + homemade, cmds, oracle, f, themes, impulse_draw=impulse, plan=plan, hist=hist, tribal=tribal_types(opts)
     )
     # une carte n'est que dans une des deux listes : la synergie d'abord
     adds = synergy + [a for a in adds if a["name"] not in {x["name"] for x in synergy}]
@@ -617,8 +617,8 @@ def analyse(entries, cmds, oracle, alias, opts, target, prefs, stem=None, hist=N
         themes,
         max(0, sum(_deficits(b).values()) - free) + over,
         {n.lower() for n in core},
-        impulse,
-        hist,
+        impulse_draw=impulse,
+        hist=hist,
     )
     for p in adds + cuts:
         if h := (hist or {}).get(p["name"].lower()):

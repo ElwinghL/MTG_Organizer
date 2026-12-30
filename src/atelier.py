@@ -435,9 +435,9 @@ def synergie(ctx, cartes):
         ctx["oracle"],
         f,
         ctx["themes"],
-        ctx["impulse"],
-        ctx["plan"],
-        ctx["traits"],
+        impulse_draw=ctx["impulse"],
+        plan=ctx["plan"],
+        traits=ctx["traits"],
         tribal=ctx["tribal"],
     )
 

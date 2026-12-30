@@ -31,7 +31,6 @@ ignore = [
     # Comptes au 2026-12-30 (main caa29ce). D : avec « Documentation du code ».
     # PLR0911-PLR0917/C901 attendent la tâche « Duplication et longueur du code ». Pas d'ignore pour de bon.
     # ANN : par fichier, dans per-file-ignores (motif inversé).
-    "ARG001", "ARG002",                                                     # 2
     "C901",                                                                 # 44
     "D100", "D101", "D102", "D103", "D105", "D106", "D107", "D212", "D400", "D415",  # 132
     "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",                  # 140
@@ -72,12 +71,6 @@ extend-ignore-names = ["L", "N", "K"]
 ]
 "src/controleurs/deck.py" = [
     "PLC0415",  # transition : 4 imports locaux, à remonter puis à retirer d'ici à l'étape 4 d'Agent principal (deck.py)
-]
-"src/manabase.py" = [
-    "FBT002", "FBT003",  # transition, à retirer à l'étape 5 d'Agent principal
-]
-"src/equilibrage.py" = [
-    "FBT002",  # transition, à retirer à l'étape 5 d'Agent principal
 ]
 "src/ordre.py" = [
     "ANN401",  # **k transmis tel quel à argparse.Action.__init__, dont chaque argument a son propre type

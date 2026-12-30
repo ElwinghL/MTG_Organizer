@@ -371,7 +371,7 @@ class JetonsTribaux(unittest.TestCase):
 class Exclusions(EtatGlobal):
     def test_terrain_banni(self):
         mb.BANNED_LANDS.add("arcane sanctum")
-        self.assertTrue(mb.land_exclusion(TRILAND, ctx(), True).startswith("interdit"))
+        self.assertTrue(mb.land_exclusion(TRILAND, ctx(), proposal=True).startswith("interdit"))
 
     def test_banni_meme_si_toujours_autorise(self):
         bog = carte(
@@ -380,23 +380,23 @@ class Exclusions(EtatGlobal):
             "This land enters tapped.\nWhen this land enters, exile target player's graveyard.\n{T}: Add {B}.",
             "B",
         )
-        self.assertIsNone(mb.land_exclusion(bog, ctx(), True))
+        self.assertIsNone(mb.land_exclusion(bog, ctx(), proposal=True))
         mb.BANNED_LANDS.add("bojuka bog")
-        self.assertIsNotNone(mb.land_exclusion(bog, ctx(), True))
+        self.assertIsNotNone(mb.land_exclusion(bog, ctx(), proposal=True))
 
     def test_donne_le_terrain_a_l_adversaire(self):
-        self.assertIn("adversaire", mb.land_exclusion(RAINBOW_VALE, ctx(), True))
+        self.assertIn("adversaire", mb.land_exclusion(RAINBOW_VALE, ctx(), proposal=True))
 
     def test_sans_degats(self):
-        self.assertIsNone(mb.land_exclusion(CITY, ctx(), True))
+        self.assertIsNone(mb.land_exclusion(CITY, ctx(), proposal=True))
         mb.NO_PAIN[0] = True
-        self.assertIn("--sans-degats", mb.land_exclusion(CITY, ctx(), True))
+        self.assertIn("--sans-degats", mb.land_exclusion(CITY, ctx(), proposal=True))
 
     def test_fetch_de_basiques_inutile_sans_basiques(self):
-        self.assertIsNone(mb.land_exclusion(WILDS, ctx(), True))
+        self.assertIsNone(mb.land_exclusion(WILDS, ctx(), proposal=True))
         mb.NO_BASICS[0] = True
-        self.assertIsNotNone(mb.land_exclusion(WILDS, ctx(), True))
-        self.assertIsNone(mb.land_exclusion(DELTA, ctx(), True))  # fetch typé : garde son intérêt
+        self.assertIsNotNone(mb.land_exclusion(WILDS, ctx(), proposal=True))
+        self.assertIsNone(mb.land_exclusion(DELTA, ctx(), proposal=True))  # fetch typé : garde son intérêt
 
 
 class TerrainsUtilitaires(EtatGlobal):

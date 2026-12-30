@@ -91,7 +91,7 @@ class CartesFabriquees(AvecIdentite):
             with self.subTest(identite=ident or "incolore"):
                 cid = self.regler(ident)
                 terrains, _ = mb.candidate_lands(cards, set(), cid, ctx(), SYN, False, False)
-                utils = mb.propose_utilities(cards, set(), cid, [], [], [], 10, False)
+                utils = mb.propose_utilities(cards, set(), cid, [], [], 10, False)
                 self.verifier_ajouts(ident, terrains, utils)
                 # exactement les terrains légaux de 2+ couleurs inclus dans l'identité
                 attendus = {f"Land {c}" for c in self.COMBOS if len(c) >= 2 and set(c) <= cid}
@@ -119,7 +119,7 @@ class CartesFabriquees(AvecIdentite):
         for ident in IDENTITES:
             with self.subTest(identite=ident or "incolore"):
                 cid = self.regler(ident)
-                utils = mb.propose_utilities(self.pool(), set(), cid, [], [], [], 10, False)
+                utils = mb.propose_utilities(self.pool(), set(), cid, [], [], 10, False)
                 self.assertEqual({c["name"] for c in utils}, {f"Rock {c}" for c in cid})
 
 
@@ -133,7 +133,7 @@ class IndexReel(AvecIdentite):
             with self.subTest(identite=ident or "incolore"):
                 cid = self.regler(ident)
                 terrains, _ = mb.candidate_lands(self.cards, set(), cid, ctx(), SYN, False, False)
-                utils = mb.propose_utilities(self.cards, set(), cid, [], [], [], 15, False)
+                utils = mb.propose_utilities(self.cards, set(), cid, [], [], 15, False)
                 self.verifier_ajouts(ident, terrains, utils)
                 if len(ident) >= 2:
                     self.assertTrue(terrains, "aucun terrain proposé pour une identité multicolore")

@@ -949,7 +949,7 @@ def is_strong_untapped_bi(c, seuil):
     return pr is not None and pr >= seuil
 
 
-def deals_damage_to_you(c, text):
+def deals_damage_to_you(text):
     """Painlands, Horizon lands, Ancient Tomb, City of Brass, Mana Confluence… : dégâts ou perte de vie en produisant du mana.
     Les shocklands / fastlands (payer 2 vies à l'entrée) ne sont pas concernés."""
     return bool(
@@ -961,7 +961,7 @@ def deals_damage_to_you(c, text):
     )
 
 
-def land_exclusion(c, ctx, proposal):
+def land_exclusion(c, ctx, *, proposal):
     """Raison d'exclusion d'un terrain, ou None. `proposal` : le terrain est
     candidat à l'ajout (la règle « famille inactive » ne s'applique alors qu'à
     lui ; un terrain déjà dans le deck n'est jamais verrouillé pour ça)."""
@@ -971,7 +971,7 @@ def land_exclusion(c, ctx, proposal):
         return "interdit (terrains_bannis des préférences)"
     if BI_ENGAGES[0] is not None and name not in FORCE_BILANDS and is_strong_untapped_bi(c, BI_ENGAGES[0]):
         return f"interdit (--bilands-engages) : bi-land non engagé trop cher / trop fort (≥ {BI_ENGAGES[0]:g} $)"
-    if NO_PAIN[0] and deals_damage_to_you(c, text):
+    if NO_PAIN[0] and deals_damage_to_you(text):
         return "interdit (--sans-degats) : inflige des dégâts / fait perdre de la vie"
     if name in ALWAYS_ALLOWED_LANDS:
         return None
@@ -1285,7 +1285,7 @@ def land_bonus(c, syn):
     if loses_life(c):
         if syn["lifeloss"]:
             b += LIFELOSS_BONUS * syn["lifeloss"]["scale"]
-        elif re.search(r"you may pay \d+ life", c["text"], re.IGNORECASE) and not deals_damage_to_you(c, c["text"]):
+        elif re.search(r"you may pay \d+ life", c["text"], re.IGNORECASE) and not deals_damage_to_you(c["text"]):
             pass  # shock : perte de PV optionnelle et unique, pas de malus
         elif len(land_colors(c, IDENTITY)) > MAX_COLORS_HURTING:
             b -= LIFELOSS_MALUS_3C  # autorisé, mais la perte de PV n'est pas voulue
@@ -1349,7 +1349,7 @@ def identity_ok(c, identity, legal, rule):
 
 
 def propose_utilities(
-    cards, deck_names, identity, spells, rocks, medallions, room, allow_gc, keywords=(), legal=None, rule=None
+    cards, deck_names, identity, spells, medallions, room, allow_gc, keywords=(), legal=None, rule=None
 ):
     """Propose jusqu'à `room` utilitaires de mana pertinents (cailloux, médaillons, Leyline).
     identity : couleurs servies ; legal : identité permise aux utilitaires (défaut : identity), élargie aux
@@ -1442,7 +1442,7 @@ def candidate_lands(cards, in_deck, identity, ctx, syn, allow_gc, no_type_dep, l
             continue
         if no_type_dep and type_dependent(c):
             continue
-        reason = land_exclusion(c, ctx, True) or proposal_rejection(c, ctx)
+        reason = land_exclusion(c, ctx, proposal=True) or proposal_rejection(c, ctx)
         if reason:
             excl[reason.split(" (")[0]] += 1
             continue
@@ -1486,7 +1486,7 @@ def utility_lands(cards, skip, legal, ctx, basic_counts=None):
         ramp = bool(re.search(r"search your library for (?:up to )?(?:two|three|\d+)", c["text"], re.IGNORECASE))
         if not c.get("mdfc_land") and is_fixing(c) and not ramp:
             continue
-        r = None if c.get("mdfc_land") else land_exclusion(c, ctx, True) or proposal_rejection(c, ctx)
+        r = None if c.get("mdfc_land") else land_exclusion(c, ctx, proposal=True) or proposal_rejection(c, ctx)
         if r and r.startswith("interdit"):
             continue
         # [[Cartes/Mountain Stronghold]] : identité incolore, mais ne sert que les créatures rouges
@@ -2114,7 +2114,7 @@ def run(
     libre_free = set()
     for key, (c, _q) in lands.items():
         if not is_basic(c):
-            reason = land_exclusion(c, ctx, False)
+            reason = land_exclusion(c, ctx, proposal=False)
             if reason:
                 locked_excluded[key] = reason
     # Terrains INTERDITS déjà dans le deck : on n'hésite pas à les remplacer (ils sont
@@ -2187,7 +2187,7 @@ def run(
             dire("muted", f"  Synergie neige ({n_snow} cartes) : {len(sl)} terrain(s) neige verrouillé(s).")
     locked, movable, snow_basic_q = split_lands(lands, locked_excluded, libre_free, args.libre, snow_lock, identity)
 
-    def add_opt(key, c, max_qty, allowed, basic=False):
+    def add_opt(key, c, max_qty, *, allowed, basic=False):
         card_of[key] = c
         cols = frozenset(land_colors(c, identity))
         opts.append(
@@ -2213,25 +2213,25 @@ def run(
                 nm,
                 movable[nm][0] if nm in movable else make_basic_card(col),
                 basics[nm] if nm in basics else 0 if NO_BASICS[0] else cap if nm in refuse else None,
-                True,
-                True,
+                allowed=True,
+                basic=True,
             )
     for key, (c, _q) in movable.items():
         if key in card_of:
             continue
         if is_basic(c):
-            add_opt(key, c, None, bool(land_colors(c, identity)), True)
+            add_opt(key, c, None, allowed=bool(land_colors(c, identity)), basic=True)
         else:
             add_opt(
                 key,
                 c,
                 1,
-                bool(land_colors(c, identity)) or bool(family_of(c) in ctx["families"]) or bool(keyword_hit(c)),
+                allowed=bool(land_colors(c, identity)) or bool(family_of(c) in ctx["families"]) or bool(keyword_hit(c)),
             )
     for c in candidates:
         key = c["name"].lower()
         if key not in card_of:
-            add_opt(key, c, 1, True)
+            add_opt(key, c, 1, allowed=True)
 
     orig_cfg = {k: q for k, (c, q) in movable.items()}
     if NO_BASICS[0]:  # les basiques « libres » du deck sont remplacés, pas conservés
@@ -2326,7 +2326,7 @@ def run(
                 dire("warn", f"Terrain imposé introuvable ou illégal : {fnm}")
                 continue
             if fnm not in card_of:
-                add_opt(fnm, fc, 1, True)
+                add_opt(fnm, fc, 1, allowed=True)
             min_cfg[fnm] = 1
             take_one_from_donor(init_cfg, min_cfg, fnm)
             init_cfg[fnm] = 1
@@ -2474,7 +2474,6 @@ def run(
             deck_names | set(refuse),
             identity,
             spells,
-            rocks,
             medallions,
             room,
             args.allow_game_changers,
