@@ -5,8 +5,9 @@ namespace mtg.theme
 @derive(Eq, Show)
 pub struct Theme { pub nom: str, mot: str, phrases: Vec<str>, tribu: bool }
 
-/// Phrases qui trahissent un style ; `*` : n'importe quoi dans la même phrase ; un style absent d'ici est cherché comme un mot.
-pub const STYLES: [(str, str); 10] = [
+/// Phrases qui trahissent un style, séparées par « | ». `*` : n'importe quoi dans la même phrase ; `=mot` : le mot entier,
+/// au singulier ou au pluriel ; `t:mot` : ce mot dans les types ; `c:{x}` : ce symbole dans le coût.
+pub const STYLES: [(str, str); 70] = [
     ("landfall", "landfall|land you control enters|land enters the battlefield under your control|land enters under your control|additional land|play lands from|land card from your graveyard|land cards from your graveyard|put a land card * onto the battlefield|search your library for * land card * onto the battlefield|search your library for * mountain * onto the battlefield|search your library for * forest * onto the battlefield"),
     ("lifegain", "you gain * life|gain life|lifelink"),
     ("lifeloss", "loses * life|lose * life|lost life"),
@@ -18,6 +19,66 @@ pub const STYLES: [(str, str); 10] = [
     ("blink", "exile * then return|to the battlefield under * owner's control|triggers an additional time"),
     ("counterspells", "counter target * spell|counter target spell|counter that spell"),
     ("theft", "gain control of target|gain control of * creature|gain control of all|you don't own"),
+    ("adventures", "=adventure|t:adventure|=foretell|foretold|=plot|plotted|cast * from exile"),
+    ("aristocrats", "sacrifice a creature|sacrifice another creature|whenever * creature * dies|whenever * creatures * die"),
+    ("artifacts", "t:artifact|artifacts you control|artifact you control|artifact spell|artifact card|=improvise|=metalcraft"),
+    ("auras", "t:aura|=aura|enchanted creature"),
+    ("big-creatures", "power * or greater|greatest power|total power|=ferocious"),
+    ("burn", "damage to any target|damage to target player|damage to target opponent|damage to each opponent|damage to each player|damage to that player"),
+    ("cascade", "=cascade|=discover"),
+    ("chaos", "at random|exchange control|=chaos|=planar"),
+    ("clones", "copy of target * creature|copy of target permanent|copy of any creature|enter as a copy|enters as a copy|becomes a copy of|become a copy of|token that's a copy of|tokens that are copies of"),
+    ("clues", "=clue|=investigate"),
+    ("coin-flip", "flip a coin|flips a coin|flip * coins|win a coin flip|win the flip|wins the flip|lose the flip|loses the flip"),
+    ("cycling", "cycling|you cycle|cycle or discard"),
+    ("devotion", "=devotion"),
+    ("dice", "roll a d|rolls a d|roll two d|roll x d|roll one or more dice|roll * dice|would roll"),
+    ("dilemma", "opponent chooses|opponents choose|opponent may choose|council's dilemma|=villainous"),
+    ("discard", "opponent discards|opponents discard|target player discards|each player discards"),
+    ("drain", "opponent loses * life|opponents lose * life|player loses * life and you gain"),
+    ("dungeons", "=dungeon|venture into|the initiative"),
+    ("edicts", "opponent sacrifices|opponents sacrifice|player sacrifices"),
+    ("enchantress", "t:enchantment|enchantments you control|enchantment you control|enchantment spell|enchantment card|=constellation|whenever * enchantment * enters"),
+    ("energy", "{e}|energy counter"),
+    ("equipment", "t:equipment|=equipment|=equip|equipped creature"),
+    ("etb", "exile * then return|triggers an additional time|whenever a creature enters|whenever a creature you control enters|whenever another creature enters|whenever another creature you control enters|whenever * nontoken creature * enters|whenever one or more * creatures * enter"),
+    ("extra-combats", "additional combat|untap all attacking creatures|untap all creatures that attacked"),
+    ("extra-turns", "extra turn"),
+    ("face-down", "face-down|battlefield face down|turned face up|=morph|=megamorph|=disguise|=manifest|=cloak"),
+    ("flash", "=flash"),
+    ("flying", "=flying"),
+    ("food", "=food"),
+    ("goad", "=goad|goaded|attack each combat if able|attack this turn if able|attack * other than you"),
+    ("graveyard-cast", "cast * from your graveyard|play * from your graveyard|cast * from * graveyard|=flashback|=escape|=jump-start|=retrace|=unearth|=embalm|=eternalize|=disturb"),
+    ("group-hug", "each player draws|each player may draw|each player may put|each player creates|each player adds|each player gains|each opponent draws|target opponent draws|target opponent creates|that player draws an additional card|that player adds"),
+    ("infect", "=infect|poison counter|=toxic|=poisonous|=proliferate"),
+    ("lands", "=landfall|lands you control|land you control enters|additional land|play lands from|land card from your graveyard|land cards from your graveyard"),
+    ("legends", "t:legendary|legendary creature|legendary spell|legendary permanent|=historic"),
+    ("madness", "=madness|whenever you discard|discard a card:|discard two cards:|discard x cards:|, discard a card"),
+    ("mill", "=mills"),
+    ("minus-counters", "-1/-1 counter|=wither|=infect|=persist"),
+    ("monarch", "=monarch|the initiative"),
+    ("mutate", "=mutate"),
+    ("ninjutsu", "=ninjutsu|unblocked|can't be blocked"),
+    ("pillow-fort", "can't attack you|attacks you * unless|attack you unless|attack you * unless|whenever * attacks you"),
+    ("politics", "opponent may|for each opponent who|tempting offer|join forces|gift a|choose an opponent"),
+    ("proliferate", "=proliferate|each kind of counter"),
+    ("punisher", "unless that player|unless they pay|unless they discard|unless they sacrifice|unless any player|unless an opponent|unless target opponent|unless * has you|unless * have you"),
+    ("reanimator", "creature card * graveyard * to the battlefield|creature card to the battlefield|permanent card * graveyard * to the battlefield|=unearth"),
+    ("sagas", "t:saga|=saga|lore counter"),
+    ("self-mill", "you mill|mill a card|mill two|mill three|mill four|mill five|mill x|=dredge|=surveil|cards in your graveyard"),
+    ("spell-copy", "new targets for the cop|copy that spell|copy target * spell|copy target instant|whenever you copy"),
+    ("spellslinger", "instant or sorcery|instant and sorcery|instants and sorceries|noncreature spell|=magecraft|=prowess"),
+    ("stax", "players can't|opponents can't|each opponent can't|each player can't|skip their|don't untap during|cost * more to cast"),
+    ("storm", "=storm|cast this turn|spells you cast cost * less|spells you cast * cost * less"),
+    ("superfriends", "t:planeswalker|planeswalkers you control|planeswalker you control|planeswalker spell|planeswalker card|loyalty|=proliferate"),
+    ("toughness-matters", "toughness rather than|equal to * toughness|=defender|toughness * or greater|greatest toughness|total toughness"),
+    ("treasures", "=treasure"),
+    ("vehicles", "t:vehicle|=vehicle|=crew"),
+    ("voltron", "t:equipment|=equip|equipped creature|enchanted creature gets +|enchanted creature has|commander damage"),
+    ("votes", "=vote|=votes|will of the council|council's dilemma"),
+    ("wheels", "discards their hand|discard their hand|discard your hand|shuffles their hand|shuffle their hand|shuffles * hand * graveyard * into|whenever an opponent draws"),
+    ("x-spells", "c:{x}"),
 ]
 
 /// Sous-types qui ne sont pas des types de créature : un changelin ne les a pas.
@@ -26,6 +87,12 @@ pub const AUTRES_TYPES: [str; 8] = ["aura", "curse", "equipment", "food", "saga"
 /// Vanquisher's Banner, Kindred Discovery : à part, car elles ne servent qu'un deck qui mise vraiment sur un type. Leur
 /// poids vient de celles que le deck joue déjà, pas de deux ou trois plantes.
 pub const AU_CHOIX: str = "type de créature au choix"
+
+/// Vrai si le style a ses phrases ; sinon, son nom serait cherché comme un mot, qui ne trouve souvent aucune carte.
+pub fn decrit(style: str) -> bool {
+    for (s, _) in STYLES { if s == style { return true } }
+    false
+}
 
 pub fn du_deck(r: mtg.reglages.Reglages) -> Vec<Theme> {
     let out: Vec<Theme> = []
@@ -59,7 +126,12 @@ pub fn servis(c: mtg.carte.Carte, themes: Vec<Theme>) -> Vec<str> {
         for face in std.text.lower(c.nom).split(" // ") { if cite(face, t.mot) { regles = regles.replace(face, "") } }
         let oui = cite(types, t.mot) || cite(regles, t.mot)
         for m in c.mots_cles { if std.text.lower(m) == t.mot { oui = true } }
-        for p in t.phrases { if dit(texte, p) { oui = true } }
+        for p in t.phrases {
+            if p.starts_with("=") { if cite(texte, p[1..p.len()]) { oui = true } }
+                else if p.starts_with("t:") { if cite(types, p[2..p.len()]) { oui = true } }
+                else if p.starts_with("c:") { if std.text.lower(c.cout).contains(p[2..p.len()]) { oui = true } }
+                else if dit(texte, p) { oui = true }
+        }
         if t.tribu && c.mots_cles.contains("Changeling") { oui = true }
         if oui { out.push(t.nom.clone()) }
     }

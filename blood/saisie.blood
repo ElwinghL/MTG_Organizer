@@ -393,7 +393,15 @@ priv fn anglais(sorte: str, nom: str) -> mtg.reglages.But needs { sql.Db } fails
 
 pub fn but(sorte: str, nom: str) -> mtg.reglages.But needs { sql.Db } fails { Refus, sql.Error } {
     if !contient(BUTS, sorte) || nom.is_empty() { fail Refus { raison: "But attendu : « tribal Bear », « mot-cle token » ou « style landfall »." } }
-    anglais(sorte, nom)?
+    if sorte != "style" { return anglais(sorte, nom)? }
+    let style = std.text.lower(nom)
+    if !mtg.theme.decrit(style) {
+        let noms: Vec<str> = []
+        for (s, _) in mtg.theme.STYLES { noms.push(s.clone()) }
+        noms.sort()
+        fail Refus { raison: "Style inconnu : $nom. Pour chercher un mot dans les cartes : but « mot-cle $nom ». Styles : ${std.text.join(noms, ", ")}." }
+    }
+    mtg.reglages.But { sorte: sorte.clone(), nom: style }
 }
 
 /// `a` suivi du reste : « style landfall » ; le reste est vide s'il manque.

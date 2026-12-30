@@ -65,3 +65,30 @@ test "un style décrit se lit dans ses phrases, pas dans son nom" {
         assert servis(carte("A", "Sorcery", texte, []), t).is_empty() != sert
     }
 }
+
+test "styles : mot entier, type et coût" {
+    for (style, types, texte, cout, sert) in [
+        ("flash", "Creature", "Flash", "", true), ("flash", "Sorcery", "Flashback {2}{R}", "", false),
+        ("equipment", "Artifact — Equipment", "", "", true), ("equipment", "Artifact", "{T}: Add {C}.", "", false),
+        ("x-spells", "Sorcery", "Draw X cards.", "{X}{U}", true), ("x-spells", "Sorcery", "Draw X cards, where X is two.", "{U}", false),
+        ("treasures", "Sorcery", "Create a Treasure token.", "", true), ("clues", "Instant", "Investigate twice.", "", true),
+        ("reanimator", "Sorcery", "Put target creature card from a graveyard onto the battlefield under your control.", "", true),
+        ("reanimator", "Creature", "Whenever a creature card is put into a graveyard from anywhere other than the battlefield, draw a card.", "", false),
+        ("mill", "Sorcery", "Target player mills three cards.", "", true), ("mill", "Sorcery", "You may mill three cards.", "", false),
+        ("face-down", "Enchantment", "Exile the top card of your library face down.", "", false),
+    ] {
+        let c = carte("A", types, texte, [])
+        c.cout = cout.clone()
+        let t = du_deck(mtg.reglages.Reglages { commandant: [], options: [], buts: [mtg.reglages.But { sorte: "style", nom: style.clone() }] })
+        assert (servis(c, t) == [style.clone()].to_vec()) == sert
+    }
+}
+
+test "chaque style n'est décrit qu'une fois, sans phrase vide" {
+    let vus: Vec<str> = []
+    for (s, p) in STYLES {
+        assert !vus.contains(s) && s == std.text.lower(s)
+        vus.push(s.clone())
+        for x in p.split("|") { assert x.trim().len() > 2 }
+    }
+}

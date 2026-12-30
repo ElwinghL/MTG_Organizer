@@ -359,6 +359,7 @@ fn importer(base: str, projet: str, remplacer: bool) -> u8
         let .Some(x) = lus.get_view(nom) else { continue }
         let (options, sans_effet) = mtg.saisie.traduire(x.options)
         if !sans_effet.is_empty() { ignorees.push("$nom : options gardées, mais sans effet dans cette version : ${std.text.join(sans_effet, ", ")}\n") }
+        for b in x.buts { if b.sorte == "style" && !mtg.theme.decrit(b.nom) { ignorees.push("$nom : style inconnu, gardé mais cherché comme un simple mot : ${b.nom}\n") } }
         decks.insert(nom.clone(), mtg.reglages.Reglages { commandant: x.commandant.clone(), buts: x.buts.clone(), options })
     }
     let choix = std.json.decode<mtg.choix.Choix>(std.sys.Fs.read_text(std.path.join(projet, "config/choix_cartes.json"))?)?

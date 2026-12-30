@@ -154,6 +154,7 @@ pub fn vocabulaire() -> Vocabulaire needs { sql.Db } fails { sql.Error } {
     }
     // appris en dernier : « Landfall » et « Mill » ont déjà leur style, qui trouve plus de cartes que le mot seul
     for m in cles { if !v.buts.contains(cle(m)) { v.apprendre(m, "mot-cle", m) } }
+    for (s, _) in mtg.theme.STYLES { if !v.buts.contains(cle(s)) { v.apprendre(s, "style", s) } }
     v
 }
 

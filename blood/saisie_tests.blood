@@ -201,6 +201,11 @@ test "régler un deck, puis tout retirer" {
         assert refus(regle(false, opt("gate", "3")))?.contains("Possibles")
         assert refus(regle(false, opt("bilands-engages", "cher")))?.contains("Possibles")
         assert refus(regle(false, .But { sorte: "stile", nom: "landfall" }))?.contains("But attendu")
+        let inconnu = refus(regle(false, .But { sorte: "style", nom: "bidule" }))?
+        assert inconnu.contains("Style inconnu : bidule") && inconnu.contains("adventures, aristocrats, ")
+        ok(regle(false, .But { sorte: "style", nom: "Voltron" }))?
+        assert mtg.reglages.lire("D")?.buts[1].nom == "voltron"
+        ok(regle(true, .But { sorte: "style", nom: "voltron" }))?
         assert refus(regle(false, .Plancher { terrain: "Bojuka Bog", minimum: 1 }))?.contains("terrain de base")
         // le premier réglage est bon, le second refusé : aucun des deux n'est gardé
         let milieu = mtg.sauvegarde.exporter()?
