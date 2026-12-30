@@ -60,7 +60,7 @@ priv fn noms(deck: str, sorte: str) -> Vec<str> needs { sql.Db } fails { sql.Err
 pub fn preferences(deck: str, r: mtg.reglages.Reglages) -> mtg.equilibre.Preferences needs { sql.Db } fails { sql.Error } {
     let types: Vec<str> = []
     for i in 1..r.options.len() { if r.options[i - 1] == "--favoriser-type" { types.push(r.options[i].clone()) } }
-    mtg.equilibre.Preferences { bannies: noms(deck, "suggestion_bannie")?, coeur: noms(deck, "coeur")?, types, themes: mtg.theme.du_deck(r), limites: limites(r.options) }
+    mtg.equilibre.Preferences { bannies: noms(deck, "suggestion_bannie")?, coeur: noms(deck, "coeur")?, delaissees: mtg.journal.delaissees(deck)?, types, themes: mtg.theme.du_deck(r), limites: limites(r.options) }
 }
 
 /// Limites lues dans les options d'un deck ; `saisie` a vérifié leurs valeurs.

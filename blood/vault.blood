@@ -271,7 +271,7 @@ priv fn note_deck(f: Fiche) -> str {
     if !f.propos.presentation.is_empty() { out.push("${f.propos.presentation}\n\n") }
     out.push("## Fonctions\n\n")
     let limites = mtg.choix.limites(f.r.options)
-    let e = mtg.equilibre.equilibrer(f.c, f.d, [], mtg.equilibre.Preferences { bannies: [], coeur: [], types: [], themes: [], limites })
+    let e = mtg.equilibre.equilibrer(f.c, f.d, [], mtg.equilibre.Preferences { bannies: [], coeur: [], delaissees: [], types: [], themes: [], limites })
     for k in 0..mtg.fonction.NOMBRE {
         let x: view mtg.equilibre.Etat = e.etats[k]
         out.push("- **${mtg.fonction.NOMS[k]}** (${x.n}, ${if x.ignoree { "ignorée" } else { "conseillé ${x.min} à ${x.max}" }})")

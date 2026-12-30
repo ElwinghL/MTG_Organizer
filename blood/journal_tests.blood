@@ -23,3 +23,20 @@ test "ancien journal : repris une fois, même importé deux fois ; une ligne ill
         assert j[0].action == "cochee" && j[1].action == "ignoree" && j[1].carte == "Opt"
     }
 }
+
+test "carte délaissée : laissée un autre jour, dans ce deck, et jamais cochée" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        // l'horloge fixe des essais est au 1970-01-01, y compris pour SQLite
+        let jour = "1969-12-31"
+        noter("Ours", "suggestions", jour, [("Sol Ring", "ajout", true), ("Opt", "ajout", false), ("Mind Stone", "ajout", false), ("Ours", "retrait", false)])?
+        // cochée une autre fois : plus délaissée, même le jour même
+        noter("Ours", "suggestions", "9999-01-01", [("Mind Stone", "ajout", true), ("Shock", "ajout", false)])?
+        noter("Ours", "terrains", jour, [("Forest", "ajout", true), ("Island", "ajout", false)])?
+        noter("Autre", "suggestions", jour, [("Sol Ring", "ajout", false), ("Shock", "ajout", true)])?
+        // séance sans rien de coché, comme l'ancien projet en gardait : l'utilisateur s'occupait d'autre chose
+        ajouter([Decision { seance: "a1", rang: 0, date: jour, deck: "Ours", ecran: "suggestions", sens: "ajout", carte: "Ponder", action: "ignoree", precochee: false }])?
+        assert delaissees("Ours")? == ["opt"].to_vec()
+        assert delaissees("Autre")? == ["sol ring"].to_vec() && delaissees("")?.is_empty()
+    }
+}

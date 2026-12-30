@@ -486,7 +486,7 @@ function prendre(li, titre, nom, retenir) {
 
 function proposition(p) {
   const li = carte(p.carte);
-  li.querySelector(".impression").textContent = [p.fonctions.join(", "), p.themes.length ? `thème : ${p.themes.join(", ")}` : ""].filter(Boolean).join(" ; ");
+  li.querySelector(".impression").textContent = [p.fonctions.join(", "), p.themes.length ? `thème : ${p.themes.join(", ")}` : "", p.delaissee ? "déjà laissée de côté pour ce deck" : ""].filter(Boolean).join(" ; ");
   return li;
 }
 

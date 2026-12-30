@@ -33,8 +33,9 @@ pub struct Terrains { pub avant: f64, pub apres: f64, pub echanges: Vec<Echange>
     pub sans_place: Vec<str>, pub remarque: str,
     pub chefs: Vec<Chef>, pub ecartes: Vec<Ecartes> }
 
+/// `delaissee` : déjà proposée pour ce deck et jamais prise, donc placée plus bas.
 @derive(std.Json)
-pub struct Proposition { pub carte: Vignette, pub fonctions: Vec<str>, pub themes: Vec<str> }
+pub struct Proposition { pub carte: Vignette, pub fonctions: Vec<str>, pub themes: Vec<str>, pub delaissee: bool }
 
 @derive(std.Json)
 pub struct Fonction {
@@ -120,28 +121,30 @@ pub fn chercher(nom: str, texte: str) -> Recherche needs { sql.Db } fails { Refu
     let Pret { r, c, d, .. } = preparer(nom, true)?
     let t = texte.trim()
     let cherchees: Option<Vec<mtg.carte.Carte>> = if t.is_empty() { .None } else { .Some(mtg.base.contenant(t)?) }
-    let tous = mtg.equilibre.classer(c, d, mtg.base.sorts()?, cherchees, mtg.choix.preferences(nom, r)?)
+    let p = mtg.choix.preferences(nom, r)?
+    let tous = mtg.equilibre.classer(c, d, mtg.base.sorts()?, cherchees, p)
     let n = std.num.min(tous.len(), MONTREES)
     let autres = tous.len() - n
     tous.truncate(n)
-    Recherche { cartes: propositions(tous)?, autres }
+    Recherche { cartes: propositions(tous, p.delaissees)?, autres }
 }
 
 pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
     let Pret { l, r, c, d } = preparer(nom, false)?
     let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, mtg.choix.contraintes(nom, r)?, 10)
-    let e = mtg.equilibre.ajuster(c, d, mtg.base.sorts()?, mtg.choix.preferences(nom, r)?, t.solde())
+    let p = mtg.choix.preferences(nom, r)?
+    let e = mtg.equilibre.ajuster(c, d, mtg.base.sorts()?, p, t.solde())
     let k = Conseils {
         empreinte: mtg.liste.empreinte(l.lignes),
-        terrains: terrains(c, l, t)?, fonctions: [], retraits: propositions(e.retraits)?, mortes: propositions(e.mortes)?,
-        complements: propositions(e.complements)?, surplus: propositions(e.surplus)?, plan: e.plan, autres: [], themes: [],
+        terrains: terrains(c, l, t)?, fonctions: [], retraits: propositions(e.retraits, [])?, mortes: propositions(e.mortes, [])?,
+        complements: propositions(e.complements, p.delaissees)?, surplus: propositions(e.surplus, [])?, plan: e.plan, autres: [], themes: [],
         editions: [], motif: "", changements: [], gardees: 0,
     }
     for i in 0..mtg.fonction.NOMBRE {
         let s: view mtg.equilibre.Etat = e.etats[i]
         k.fonctions.push(Fonction {
             nom: mtg.fonction.NOMS[i].clone(), ignoree: s.ignoree, n: s.n, min: s.min, max: s.max, tour: s.tour, chance: s.chance,
-            cartes: s.cartes.clone(), ajouts: propositions(e.ajouts[i])?,
+            cartes: s.cartes.clone(), ajouts: propositions(e.ajouts[i], p.delaissees)?,
         })
     }
     for a in e.autres { k.autres.push(Autre { nom: a.nom.clone(), n: a.n, cartes: a.cartes.clone() }) }
@@ -175,12 +178,12 @@ priv fn terrains(c: mtg.catalogue.Catalogue, l: mtg.deck.Liste, t: mtg.terrains.
     out
 }
 
-priv fn propositions(ajouts: Vec<mtg.equilibre.Ajout>) -> Vec<Proposition> needs { sql.Db } fails { sql.Error } {
+priv fn propositions(ajouts: Vec<mtg.equilibre.Ajout>, delaissees: Vec<str>) -> Vec<Proposition> needs { sql.Db } fails { sql.Error } {
     let out: Vec<Proposition> = []
     for a in ajouts {
         let fonctions: Vec<str> = []
         for i in 0..mtg.fonction.NOMBRE { if a.fonctions[i] { fonctions.push(mtg.fonction.NOMS[i].clone()) } }
-        out.push(Proposition { carte: vignette(a.nom, "", "")?, fonctions, themes: a.themes.clone() })
+        out.push(Proposition { carte: vignette(a.nom, "", "")?, fonctions, themes: a.themes.clone(), delaissee: delaissees.contains(mtg.catalogue.cle(a.nom)) })
     }
     out
 }

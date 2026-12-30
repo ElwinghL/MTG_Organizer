@@ -8,7 +8,8 @@ pub fn bornes(k: u64) -> (u64, u64) { (BORNES[k].0.to_u64(), BORNES[k].1.to_u64(
 
 /// Propositions en plus du manque, pour laisser le choix.
 priv const CHOIX_EN_PLUS: u64 = 2
-/// Rang EDHREC divisé d'autant pour un type favorisé, ou par fonction manquante en plus. Estimation à mesurer.
+/// Rang EDHREC divisé d'autant pour un type favorisé, ou par fonction manquante en plus ; multiplié
+/// d'autant pour une carte délaissée. Estimation à mesurer.
 priv const FAVEUR: f64 = 2.0
 
 /// Limites voulues pour un deck. `ignorees` : fonctions que le deck laisse de côté exprès, ni comblées ni allégées.
@@ -18,7 +19,8 @@ pub struct Limites { pub ignorees: [bool; 4], pub mv_min: f64, pub mv_max: f64, 
 
 pub fn sans_limite() -> Limites { Limites { ignorees: [false; 4], mv_min: 0.0, mv_max: 1000000.0, bracket: 0 } }
 
-pub struct Preferences { pub bannies: Vec<str>, pub coeur: Vec<str>, pub types: Vec<str>, pub themes: Vec<mtg.theme.Theme>, pub limites: Limites }
+/// `delaissees` : déjà proposées pour ce deck et jamais prises (`mtg.journal.delaissees`).
+pub struct Preferences { pub bannies: Vec<str>, pub coeur: Vec<str>, pub delaissees: Vec<str>, pub types: Vec<str>, pub themes: Vec<mtg.theme.Theme>, pub limites: Limites }
 
 /// `ignoree` : `min` et `max` ne comptent pas.
 pub struct Etat { pub ignoree: bool, pub n: u64, pub min: u64, pub max: u64, pub tour: u64, pub chance: f64, pub cartes: Vec<str> }
@@ -255,8 +257,10 @@ pub fn classer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.c
 
 priv fn candidate(x: mtg.carte.Carte, rang: i64, p: Preferences) -> Candidate {
     let fonctions = mtg.fonction.lire(x)
+    // descend sans disparaître ; le poids vient de mesures/journal.md
+    let recul = if p.delaissees.contains(mtg.catalogue.cle(x.nom)) { FAVEUR } else { 1.0 }
     Candidate {
-        nom: x.nom.clone(), types: std.text.lower(x.types), rang: rang.to_f64(), fonctions,
+        nom: x.nom.clone(), types: std.text.lower(x.types), rang: rang.to_f64() * recul, fonctions,
         themes: mtg.theme.servis(x, p.themes), sens_unique: sens_unique(x, fonctions),
     }
 }

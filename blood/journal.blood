@@ -1,5 +1,5 @@
 /// Journal des propositions cochées ou laissées de côté, pour savoir plus tard ce que l'utilisateur garde vraiment.
-/// Aucun calcul ne s'en sert.
+/// Une carte délaissée descend dans les suggestions du deck ; rien d'autre ne s'en sert.
 namespace mtg.journal
 
 @derive(Show)
@@ -70,3 +70,16 @@ pub fn noter(deck: str, ecran: str, date: str, choix: Vec<(str, str, bool)>) nee
 pub fn du_deck(deck: str) -> Vec<Decision> needs { sql.Db } fails { sql.Error } {
     sql"SELECT seance, rang, date, deck, ecran, sens, carte, action, precochee FROM journal WHERE deck = $deck ORDER BY date DESC, length(seance) DESC, seance DESC, rang".query_as<Decision>()?
 }
+
+/// Cartes proposées à l'ajout dans ce deck et jamais cochées, sous la forme de `mtg.catalogue.cle`. Seules comptent les
+/// séances où une suggestion a été cochée ; un autre deck ne dit rien de celui-ci. Un choix du jour ne compte pas encore :
+/// des suggestions prises une par une ne font pas bouger les autres à chaque fois.
+pub fn delaissees(deck: str) -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<str> = []
+    let vues = sql"SELECT carte, max(action = 'cochee') AS prise FROM journal j WHERE deck = $deck AND ecran = 'suggestions' AND sens = 'ajout' AND EXISTS(SELECT 1 FROM journal k WHERE k.seance = j.seance AND k.ecran = 'suggestions' AND k.action = 'cochee') AND (action = 'cochee' OR date < date('now')) GROUP BY carte ORDER BY carte".query_as<Vue>()?
+    for v in vues { if !v.prise { out.push(mtg.catalogue.cle(v.carte)) } }
+    out
+}
+
+@derive(sql.Row)
+struct Vue { carte: str, prise: bool }

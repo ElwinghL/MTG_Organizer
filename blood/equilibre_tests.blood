@@ -31,7 +31,7 @@ fn essai(p: Preferences) -> Resultat {
 }
 
 test "comptes, manques et ajouts classés" {
-    let r = essai(Preferences { limites: sans_limite(), bannies: [], coeur: [], types: [], themes: [] })
+    let r = essai(Preferences { limites: sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] })
     assert r.etats[0].n == 15 && r.etats[1].n == 1 && r.etats[2].n == 0 && r.plan == 44
     // Combat comble deux manques : son rang compte pour moitié ; Pacte est hors identité
     assert r.ajouts[0].is_empty()
@@ -45,7 +45,7 @@ test "comptes, manques et ajouts classés" {
 }
 
 test "coeur, bannies et types favorisés" {
-    let r = essai(Preferences { limites: sans_limite(), bannies: ["divination"], coeur: ["elfe"], types: ["creature"], themes: [] })
+    let r = essai(Preferences { limites: sans_limite(), bannies: ["divination"], coeur: ["elfe"], delaissees: [], types: ["creature"], themes: [] })
     assert r.ajouts[1][0].nom == "Mage"
     assert r.ajouts[1].len() == 2
     for a in r.retraits { assert a.nom != "Elfe" }
@@ -55,7 +55,7 @@ test "un thème suivi par le deck passe devant, et protège ses cartes" {
     let themes = mtg.theme.du_deck(mtg.reglages.Reglages {
         commandant: [], buts: [mtg.reglages.But { sorte: "tribal", nom: "Wizard" }], options: [],
     })
-    let r = essai(Preferences { limites: sans_limite(), bannies: [], coeur: [], types: [], themes })
+    let r = essai(Preferences { limites: sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes })
     assert r.themes == [("Wizard", 3), ("type de créature au choix", 0)]
     assert r.ajouts[1][0].nom == "Mage" && r.ajouts[1][0].themes == ["Wizard"]
     assert r.retraits[0].nom == "Roche"
@@ -77,11 +77,11 @@ test "cartes à ajouter : les plus jouées, le thème suivi d'abord ; par nom, m
     let offre = cartes()
     // seul sorcier parmi beaucoup de cartes : le thème du deck est rare ailleurs
     for i in 0..60u64 { offre.push(carte("Autre $i", "Sorcery", "G", "", .Some(1000 + i.to_i64()))) }
-    let sans = Preferences { limites: sans_limite(), bannies: ["divination"], coeur: [], types: [], themes: [] }
+    let sans = Preferences { limites: sans_limite(), bannies: ["divination"], coeur: [], delaissees: [], types: [], themes: [] }
     let ordre = classer(c, d, offre, .None, sans)
     assert ordre.len() == 65 && ordre[0].nom == "Colère" && ordre[1].nom == "Roche"
     for x in ordre { assert x.nom != "Divination" && x.nom != "Pacte" && x.nom != "Maison" }
-    let mages = Preferences { limites: sans_limite(), bannies: ["divination"], coeur: [], types: [], themes: mtg.theme.du_deck(mtg.reglages.Reglages { commandant: [], buts: [mtg.reglages.But { sorte: "tribal", nom: "Wizard" }], options: [] }) }
+    let mages = Preferences { limites: sans_limite(), bannies: ["divination"], coeur: [], delaissees: [], types: [], themes: mtg.theme.du_deck(mtg.reglages.Reglages { commandant: [], buts: [mtg.reglages.But { sorte: "tribal", nom: "Wizard" }], options: [] }) }
     let suivi = classer(c, d, offre, .None, mages)
     assert suivi[0].nom == "Elfe" && suivi[0].themes == ["Wizard"].to_vec()
     // nommées par l'utilisateur : bannie des propositions ou sans rang, elles restent trouvables
@@ -95,7 +95,7 @@ test "mesure de la recherche : chaque sort caché retrouve sa place, une carte b
     let d = mtg.analyse.relier(c, l, ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
     let offre = cartes()
     for i in 0..60u64 { offre.push(carte("Autre $i", "Sorcery", "G", "", .Some(1000 + i.to_i64()))) }
-    let mages = Preferences { limites: sans_limite(), bannies: ["divination"], coeur: [], types: [], themes: mtg.theme.du_deck(mtg.reglages.Reglages { commandant: [], buts: [mtg.reglages.But { sorte: "tribal", nom: "Wizard" }], options: [] }) }
+    let mages = Preferences { limites: sans_limite(), bannies: ["divination"], coeur: [], delaissees: [], types: [], themes: mtg.theme.du_deck(mtg.reglages.Reglages { commandant: [], buts: [mtg.reglages.But { sorte: "tribal", nom: "Wizard" }], options: [] }) }
     let xs = mtg.mesure.places(c, d, offre, mages)
     for x in xs { assert x.nom != "Divination" && x.nom != "Forest" }
     let vus: u64 = 0
@@ -106,7 +106,7 @@ test "mesure de la recherche : chaque sort caché retrouve sa place, une carte b
 test "limites d'un deck : fonction ignorée, coût des ajouts, bracket" {
     let limites = sans_limite()
     limites.ignorees = [true, true, false, false]
-    let r = essai(Preferences { limites, bannies: [], coeur: [], types: [], themes: [] })
+    let r = essai(Preferences { limites, bannies: [], coeur: [], delaissees: [], types: [], themes: [] })
     // Combat reste proposé pour détruire, plus pour piocher ; aucun ramp à retirer malgré l'excédent
     assert r.etats[0].ignoree && r.ajouts[1].is_empty() && r.ajouts[2][0].nom == "Combat" && r.retraits.is_empty()
     assert r.texte().contains("Ramp : 15 (10 à 12), ignorée")
@@ -120,12 +120,12 @@ test "limites d'un deck : fonction ignorée, coût des ajouts, bracket" {
     forte.mv = 4.0
     offre.push(forte)
     // tout coûte 2 sauf Forte, un Game Changer : sans bracket, elle n'est pas proposée
-    assert classer(c, d, offre, .None, Preferences { limites: chers, bannies: [], coeur: [], types: [], themes: [] }).is_empty()
+    assert classer(c, d, offre, .None, Preferences { limites: chers, bannies: [], coeur: [], delaissees: [], types: [], themes: [] }).is_empty()
     for (bracket, n) in [(2u64, 0u64), (3, 1), (5, 1)] {
         let l = sans_limite()
         l.mv_min = 3.0
         l.bracket = bracket
-        assert classer(c, d, offre, .None, Preferences { limites: l, bannies: [], coeur: [], types: [], themes: [] }).len() == n
+        assert classer(c, d, offre, .None, Preferences { limites: l, bannies: [], coeur: [], delaissees: [], types: [], themes: [] }).len() == n
     }
 }
 
@@ -140,7 +140,7 @@ fn taille(liste: str, terrains: i64, coeur: Vec<str>) -> Resultat {
     // toutes les fonctions ignorées : seule la taille joue
     let limites = sans_limite()
     limites.ignorees = [true; 4]
-    ajuster(c, d, offre, Preferences { limites, bannies: [], coeur: coeur.clone(), types: [], themes: [] }, terrains)
+    ajuster(c, d, offre, Preferences { limites, bannies: [], coeur: coeur.clone(), delaissees: [], types: [], themes: [] }, terrains)
 }
 
 test "deck trop court : de quoi le compléter, sans compter les terrains proposés à part" {
@@ -177,7 +177,7 @@ test "un balayage à sens unique passe avant un autre, et sort après" {
     xs.push(carte("Raz", "Sorcery", "U", "Destroy each creature you don't control.", .Some(18)))
     xs.push(carte("Fin", "Sorcery", "U", "Destroy all creatures.", .Some(17)))
     let c = mtg.catalogue.Catalogue.new(xs.clone())
-    let p = Preferences { limites: sans_limite(), bannies: [], coeur: [], types: [], themes: [] }
+    let p = Preferences { limites: sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] }
     let vide = mtg.analyse.relier(c, mtg.deck.lire("99 Forest\n"), ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
     // rang 18 divisé par 2 : devant Colère, rang 10
     assert equilibrer(c, vide, xs, p).ajouts[3][0].nom == "Raz"
@@ -192,6 +192,14 @@ test "autres fonctions comptées, commandant compris" {
     xs.push(carte("Seigneur", "Legendary Creature", "G", "Creatures you control get +1/+1.\nHexproof", .Some(5)))
     let c = mtg.catalogue.Catalogue.new(xs)
     let d = mtg.analyse.relier(c, mtg.deck.lire("97 Forest\n2 Garde\n"), ["Seigneur"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
-    let r = equilibrer(c, d, [], Preferences { limites: sans_limite(), bannies: [], coeur: [], types: [], themes: [] })
+    let r = equilibrer(c, d, [], Preferences { limites: sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] })
     assert r.texte().contains("  Protection : 3\n    Seigneur (commandant) ; Garde\n  Renfort d'équipe : 1\n")
+}
+
+test "carte délaissée : proposée après les autres, pas retirée" {
+    let r = essai(Preferences { limites: sans_limite(), bannies: [], coeur: [], delaissees: ["divination"], types: [], themes: [] })
+    // rang 200, compté 400 : derrière Mage, 300
+    let noms: Vec<str> = []
+    for a in r.ajouts[1] { noms.push(a.nom.clone()) }
+    assert noms == ["Combat", "Mage", "Divination"].to_vec()
 }
