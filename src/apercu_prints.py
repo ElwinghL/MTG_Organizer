@@ -4,14 +4,22 @@ controleurs/apercu.py lit les fichiers, sert la page et enregistre les choix."""
 
 import re
 from collections import Counter
+from collections.abc import Collection, Iterable
+from pathlib import Path
+from typing import Any
 
 import esthetique as es
 import homogeneise_sets as hs
 import sets_config as sc
 import vault_obsidian as vo
 
+# dicts de l'index (carte, jetons), de la config des sets et de la page (JSON servi au navigateur)
+type Dico = dict[str, Any]
+# (set, numéro) -> (nom du set, date de sortie, petite image, illustrations) : scryfall_bulk.build_prints
+type IndexImpressions = dict[tuple[str, str], tuple[Any, ...]]
 
-def classify(p, card, rg):
+
+def classify(p: Dico, card: Dico, rg: hs.Reglages) -> tuple[str, str]:
     """(classe CSS, libellé) d'une impression, selon les réglages de l'homogénéisation (rg : hs.reglages de la
     config, hs.classement)."""
     fam = es.famille(card["type"], produit_du_mana=bool(card.get("produced")))
@@ -25,7 +33,7 @@ def classify(p, card, rg):
     return "bad", f"{'jamais' if rang == es.RANG['jamais'] else 'à éviter'} ({raison})"
 
 
-def origin(key, set_code, num, cfg):
+def origin(key: str, set_code: str | None, num: str | None, cfg: Dico) -> str:
     """Origine de l'impression actuelle d'une carte (clé = nom Scryfall en minuscules)."""
     if not set_code:
         return "aucune"
@@ -39,9 +47,9 @@ def origin(key, set_code, num, cfg):
     return "algo"
 
 
-def card_prints(card, pindex, cfg):
+def card_prints(card: Dico, pindex: IndexImpressions, cfg: Dico) -> list[Dico]:
     """Impressions d'une carte groupées par set, du plus récent au plus ancien (pour la page)."""
-    sets = {}
+    sets: dict[str, Dico] = {}
     rg = hs.reglages(cfg)
     for p in card["prints"]:
         set_name, rel, img = pindex.get((p["set"], p["num"]), ("", "", ""))[:3]
@@ -62,7 +70,7 @@ def card_prints(card, pindex, cfg):
     return sorted(sets.values(), key=lambda s: (s["rel"], s["code"]), reverse=True)
 
 
-def tokens_page(tokens, prints, cfg):
+def tokens_page(tokens: dict[str, Dico], prints: dict[str, Dico], cfg: Dico) -> list[Dico]:
     """Mode Jetons, en données : un jeton par tuile, impression forcée (config) ou la plus choisie par l'algo."""
     forced = cfg.get("jetons", {})
     out = []
@@ -87,9 +95,9 @@ def tokens_page(tokens, prints, cfg):
     return out
 
 
-def token_prints(key, prints):
+def token_prints(key: str, prints: dict[str, Dico]) -> list[Dico]:
     """Impressions d'un jeton groupées par set (même forme que card_prints, sans état de set)."""
-    sets = {}
+    sets: dict[str, Dico] = {}
     for s, n in prints[key]["prints"]:
         sets.setdefault(s, {"code": s, "name": s.upper(), "rel": "", "state": None, "prints": []})["prints"].append(
             {"num": n, "img": prints[key].get("img", {}).get((s, n), ""), "cls": "ok", "lbl": ""}
@@ -97,7 +105,17 @@ def token_prints(key, prints):
     return sorted(sets.values(), key=lambda x: x["code"])
 
 
-def deck_page(deck, cards, pindex, cfg, commanders=(), side=frozenset(), tokens=(), tprints=None, commander_imgs=None):
+def deck_page(
+    deck: Path,
+    cards: Iterable[tuple[int, str, str | None, str | None, Dico | None]],
+    pindex: IndexImpressions,
+    cfg: Dico,
+    commanders: Iterable[str] = (),
+    side: Collection[str] = frozenset(),
+    tokens: Iterable[tuple[str, str, str, str]] = (),
+    tprints: dict[str, Dico] | None = None,
+    commander_imgs: dict[str, str] | None = None,
+) -> Dico:
     """Page d'un deck, en données : sections commandant, types (vo.SORT_ORDER), sideboard (side : noms en minuscules
     des cartes hors du deck), puis les jetons du deck [(clé, nom, set, num)].
     commanders : noms (un, ou deux partenaires) ; commander_imgs : {nom en minuscules : URL de son image
@@ -105,7 +123,7 @@ def deck_page(deck, cards, pindex, cfg, commanders=(), side=frozenset(), tokens=
     lows = {n.lower() for n in commanders}
     imgs = commander_imgs or {}
 
-    def section(e):
+    def section(e: tuple[int, str, str | None, str | None, Dico | None]) -> tuple[int, int, str]:
         name = e[1].lower()
         if name in lows:
             return 0, 0, "Commandant"
@@ -114,7 +132,7 @@ def deck_page(deck, cards, pindex, cfg, commanders=(), side=frozenset(), tokens=
         r = vo.type_rank(e[4])
         return 1, r, (vo.SORT_ORDER[r][1] if r < len(vo.SORT_ORDER) else "Autres")
 
-    sections = []
+    sections: list[Dico] = []
     for e in sorted(cards, key=lambda e: section(e)[:2]):
         q, name, set_code, num, card = e
         sec = section(e)
@@ -140,6 +158,7 @@ def deck_page(deck, cards, pindex, cfg, commanders=(), side=frozenset(), tokens=
             }
         )
     forced = cfg.get("jetons", {})
+    tprints = tprints or {}  # None : pas de jeton à afficher (tests) ; un jeton sans impressions arrête la page
     jetons = [
         {
             "key": key,
@@ -154,7 +173,7 @@ def deck_page(deck, cards, pindex, cfg, commanders=(), side=frozenset(), tokens=
     return {"deck": deck.stem, "sections": sections, "jetons": jetons}
 
 
-def page_esthetique(cfg, valeurs):
+def page_esthetique(cfg: Dico, valeurs: Dico) -> Dico:
     """Écran des réglages esthétiques : niveaux, familles (et leur parente), valeurs connues de chaque critère
     (esthetique.valeurs_connues) et réglages actuels de l'utilisateur."""
     return {"niveaux": list(es.NIVEAUX), "familles": es.FAMILLES, "criteres": valeurs, "reglages": cfg["esthetique"]}
