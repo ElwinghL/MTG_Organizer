@@ -142,6 +142,7 @@ class Actions:
     temporaire du serveur), relu par la page ; une action à la fois par deck."""
 
     def __init__(self) -> None:
+        """Journaux dans un dossier temporaire, effacé à l'arrêt du serveur ; aucune action en cours."""
         self.dossier = tempfile.TemporaryDirectory(prefix="atelier-web-")
         self.en_cours: dict[str, tuple[list[str], subprocess.Popen[bytes]]] = {}  # deck -> (ligne lancée, processus)
         self.verrou = threading.Lock()
@@ -150,6 +151,7 @@ class Actions:
         return Path(self.dossier.name) / f"{nom}.log"  # nom : deck de la liste (deck_connu), sans /
 
     def lancer(self, nom: str, cmd: list[str]) -> None:
+        """Lance lanceur.py cmd pour le deck nom, sortie dans son journal ; ValueError si une action du deck tourne encore."""
         with self.verrou:
             if nom in self.en_cours and self.en_cours[nom][1].poll() is None:
                 raise ValueError(f"une action tourne déjà pour {nom} : attends sa fin")
@@ -321,6 +323,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Entrée web : charge l'index puis sert l'atelier dans le navigateur ; les actions en cours sont arrêtées en sortant."""
     args = parser().parse_args(argv)
     ca.migrer_si_absent()
     vm.ecrire("Chargement de l'index (noms de cartes)...")
