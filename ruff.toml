@@ -53,7 +53,7 @@ extend-ignore-names = ["L", "N", "K"]
 [lint.per-file-ignores]
 # Typage (transition) : ANN vaut pour les modules annotés, vérifiés par mypy (mypy.ini) ; tous les autres l'ignorent.
 # Un groupe annoté entre dans ce motif et dans files de mypy.ini.
-"!src/{erreurs,ordre,roles,cartes_custom,controleurs/memoire,controleurs/presse_papier,journal_choix,styles,historique,fiche,controleurs/tts,mtgjson,scryfall_bulk,commentaires,choix_cartes,sets_config,apercu_prints,esthetique,generation,regles_speciales,controleurs/outils,controleurs/doc,controleurs/relance,controleurs/apercu,controleurs/serveur,doc_projet,vues/messages,vues/texte,doc_code,vues/doc_code}.py" = [
+"!src/{erreurs,ordre,roles,cartes_custom,controleurs/memoire,controleurs/presse_papier,journal_choix,styles,historique,fiche,controleurs/tts,mtgjson,scryfall_bulk,commentaires,choix_cartes,sets_config,apercu_prints,esthetique,generation,regles_speciales,controleurs/outils,controleurs/doc,controleurs/relance,controleurs/apercu,controleurs/serveur,doc_projet,vues/messages,vues/texte,doc_code,vues/doc_code,vues/notes}.py" = [
     "ANN001", "ANN002", "ANN003", "ANN201", "ANN202",
 ]
 "tests/*" = [
@@ -76,6 +76,9 @@ extend-ignore-names = ["L", "N", "K"]
 ]
 "src/atelier.py" = [
     "SLF001",  # argparse n'expose pas les actions d'un parseur : options affichées par l'atelier, options d'une fiche filtrées par parseur
+]
+"src/vues/notes.py" = [
+    "FBT001",  # transition : with_cards passé en position par controleurs/vault.py (étape 1 de la doc d'Agent principal) et tests/test_notes_deck.py ; à retirer en le passant par mot-clé
 ]
 "src/controleurs/relance.py" = [
     "BLE001",  # relance de plusieurs decks : un bug sur un deck est affiché (trace) et le deck suivant est traité

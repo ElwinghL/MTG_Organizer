@@ -7,6 +7,8 @@ import re
 import unicodedata
 import urllib.parse
 from collections import Counter
+from collections.abc import Callable, Collection, Iterable, Sequence
+from typing import Any
 
 import regles_speciales as rs
 import vues.texte as vt
@@ -26,6 +28,19 @@ from vault_obsidian import (
     tts_list,
     win_groups,
 )
+
+# carte de l'index partagé ; find(nom) : la carte ou None ; lien_carte : find quand les notes de carte existent
+type Carte = dict[str, Any]
+type Find = Callable[[str], Carte | None]
+# carte d'un groupe de la liste : (quantité, nom de la decklist, carte ou None, set, numéro)
+type Entree = tuple[int, str, Carte | None, str | None, str | None]
+type Groupes = dict[str, list[Entree]]
+# carte trouvée du deck : (quantité, nom, carte) ; archétype : (nom, cartes, noms) ; finisseurs : (catégorie, noms)
+type Jouee = tuple[int, str, Carte]
+type Archetype = tuple[str, int, list[str]]
+type Finisseurs = list[tuple[str, list[str]]]
+# (set, numéro) -> (nom du set, date, petite image, illustrations) : scryfall_bulk.build_prints
+type IndexImpressions = dict[tuple[str, str], tuple[Any, ...]]
 
 TYPE_ORDER = [
     "Commandant",
@@ -68,7 +83,18 @@ TYPE_TAG = {
 }
 
 
-def tts_block(identity, commanders, cards, find, urls, moxfield=None, stem=None, side=(), tokens=(), table=None):
+def tts_block(
+    identity: str | None,
+    commanders: Sequence[str],
+    cards: Sequence[Any],
+    find: Find,
+    urls: dict[str, str],
+    moxfield: str | None = None,
+    stem: str | None = None,
+    side: Sequence[Any] = (),
+    tokens: Sequence[Any] = (),
+    table: dict[str, Any] | None = None,
+) -> list[str]:
     """Section « Tabletop Simulator » de la note du deck : dos, playmat (urls, lues dans config/tts.json) et liste
     pour l'importeur."""
     L = ["## Tabletop Simulator", ""]
@@ -102,7 +128,7 @@ def tts_block(identity, commanders, cards, find, urls, moxfield=None, stem=None,
     return L
 
 
-def scry_url(card, setn=None, num=None):
+def scry_url(card: Carte, setn: str | None = None, num: str | None = None) -> str:
     if setn and num:
         return f"https://scryfall.com/card/{setn.lower()}/{num}"
     pr = card.get("prints") or []
@@ -111,16 +137,16 @@ def scry_url(card, setn=None, num=None):
     return "https://scryfall.com/search?q=" + urllib.parse.quote(f'!"{card["name"]}"')
 
 
-def edhrec_url(name):
-    slug = re.sub(r"[^a-z0-9 -]", "", name.split("//")[0].strip().lower().replace("'", ""))
+def edhrec_url(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9 -]", "", name.split("//", 1)[0].strip().lower().replace("'", ""))
     return "https://edhrec.com/cards/" + re.sub(r"\s+", "-", slug)
 
 
-def dshow(e):
+def dshow(e: dict[str, Any]) -> str:
     return e["date"][:16] if e["date"][:1].isdigit() else e["date"]
 
 
-def synth_manabase(data):
+def synth_manabase(data: dict[str, Any]) -> str:
     """Synthèse markdown du rapport de manabase, lue dans les données JSON (pas dans le texte)."""
     r = data["rapport"]
     v, x, t = r["vue"], r["echanges"], r["taille"]
@@ -197,7 +223,7 @@ def synth_manabase(data):
     return "\n".join(L) + "\n"
 
 
-def synth_sets(data):
+def synth_sets(data: dict[str, Any]) -> str:
     """Synthèse markdown de l'homogénéisation, lue dans rapports/<deck>.homogeneisation.json (pas dans le texte)."""
     r = data["rapport"]
     s = r["sets"]
@@ -221,7 +247,7 @@ def synth_sets(data):
     return "\n".join(L) + "\n"
 
 
-def card_link(name, lien_carte):
+def card_link(name: str, lien_carte: Find | None) -> str:
     """Lien vers la note de la carte, nommée d'après le nom Scryfall : le nom de la decklist peut différer
     (Moxfield « A / B » contre « A // B », nom alternatif), et un lien vers une note absente crée une note
     vide au clic dans Obsidian. Carte introuvable : pas de note, donc pas de lien. lien_carte : recherche de carte
@@ -230,7 +256,7 @@ def card_link(name, lien_carte):
     return f"[[Cartes/{safe(c['name'])}|{name}]]" if c else name
 
 
-def card_line(q, name, c, st, num, lien_carte):
+def card_line(q: int, name: str, c: Carte | None, st: str | None, num: str | None, lien_carte: Find | None) -> str:
     """Ligne de la liste d'un deck : quantité, nom (lien vers la note si --cartes), Scryfall, EDHREC."""
     nm = card_link(name, lien_carte)
     if c and c.get("custom"):
@@ -239,14 +265,21 @@ def card_line(q, name, c, st, num, lien_carte):
     return f"- {q} {nm} · [S]({scry_url(c0, st, num)}) · [E]({edhrec_url(name)})"
 
 
-def print_label(pr, pindex):
+def print_label(pr: tuple[str, str], pindex: IndexImpressions) -> str:
     """« Nom du set (SET #num) » relié à la page Scryfall de l'impression."""
     name = pindex[pr][0] if pr in pindex else ""
     code = f"{pr[0].upper()} #{pr[1]}"
     return f"[{name} ({code})]({scry_url({}, *pr)})" if name else f"[{code}]({scry_url({}, *pr)})"
 
 
-def report_note(stem, manabase=None, sets=None, *, old_manabase=False, old_sets=False):
+def report_note(
+    stem: str,
+    manabase: dict[str, Any] | None = None,
+    sets: dict[str, Any] | None = None,
+    *,
+    old_manabase: bool = False,
+    old_sets: bool = False,
+) -> str:
     """Note Decks/Rapports/<deck> - rapport.md : synthèses lues dans les rapports JSON (manabase, sets : données
     chargées) ; old_* : seul un rapport texte d'avant le JSON existe (pas de relecture du texte)."""
     body = [
@@ -278,7 +311,9 @@ def report_note(stem, manabase=None, sets=None, *, old_manabase=False, old_sets=
     return "\n".join(body)
 
 
-def _frontmatter_deck(stem, commanders, identity, total, finishers):
+def _frontmatter_deck(
+    stem: str, commanders: Sequence[str], identity: str, total: int, finishers: Finisseurs
+) -> list[str]:
     """Propriétés de la note du deck ; un tag finisher-<catégorie> par finisseur reconnu du plan généré."""
     tg = [
         re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFD", c.lower()).encode("ascii", "ignore").decode()).strip(
@@ -301,9 +336,11 @@ def _frontmatter_deck(stem, commanders, identity, total, finishers):
     ]
 
 
-def _resume_deck(commanders, ccards, identity, moxfield, lien_carte):
+def _resume_deck(
+    commanders: Sequence[str], ccards: Sequence[Carte], identity: str, moxfield: str | None, lien_carte: Find | None
+) -> list[str]:
     """Commandants, identité et lien Moxfield en tête de note."""
-    L = []
+    L: list[str] = []
     if commanders:
         L.append(
             f"**Commandant{'s' if len(commanders) > 1 else ''}** : "
@@ -316,9 +353,9 @@ def _resume_deck(commanders, ccards, identity, moxfield, lien_carte):
     return L
 
 
-def _regles_du_commandant(ccards, groups, lien_carte):
+def _regles_du_commandant(ccards: Sequence[Carte], groups: Groupes, lien_carte: Find | None) -> list[str]:
     """Règle spéciale du commandant (texte officiel) et cartes hors règles (avertissement)."""
-    L = []
+    L: list[str] = []
     for c in ccards:
         rule_line = next(
             (ln for ln in c["text"].splitlines() if rs.rule_of(c) and re.search(r"Rulebreaker|deck can include", ln)),
@@ -333,7 +370,7 @@ def _regles_du_commandant(ccards, groups, lien_carte):
     return L
 
 
-def _options_utilisees(hist):
+def _options_utilisees(hist: Sequence[dict[str, Any]]) -> list[str]:
     """Dernier lancement de chaque script sur ce deck (historique)."""
     L = ["## Options utilisées", ""]
     if not hist:
@@ -353,7 +390,7 @@ def _options_utilisees(hist):
     return [*L, "```", ""]
 
 
-def _mots_cles_du_deck(deck_kw):
+def _mots_cles_du_deck(deck_kw: dict[str, list[str]]) -> list[str]:
     if not deck_kw:
         return []
     return [
@@ -367,7 +404,7 @@ def _mots_cles_du_deck(deck_kw):
     ]
 
 
-def _liste(groups, lien_carte):
+def _liste(groups: Groupes, lien_carte: Find | None) -> list[str]:
     """Liste du deck, par type."""
     L = ["## Liste", "", "_Liens : **S** = page Scryfall de la carte (rulings en bas de page), **E** = EDHREC._", ""]
     for t in TYPE_ORDER + ["Autre"]:
@@ -383,7 +420,9 @@ def _liste(groups, lien_carte):
     return L
 
 
-def _sideboard(side, find, lien_carte):
+def _sideboard(
+    side: Sequence[tuple[int, str, str | None, str | None]], find: Find, lien_carte: Find | None
+) -> tuple[list[str], list[str]]:
     """(lignes du sideboard, cartes du sideboard introuvables dans l'index)."""
     if not side:
         return [], []
@@ -393,7 +432,7 @@ def _sideboard(side, find, lien_carte):
         "_Hors du deck : absent des comptes et de la présentation ; pile à part dans l'import TTS._",
         "",
     ]
-    missing = []
+    missing: list[str] = []
     for q, name, st, num in sorted(side, key=lambda x: x[1].lower()):
         c = find(name)
         if c is None:
@@ -403,7 +442,7 @@ def _sideboard(side, find, lien_carte):
     return L, missing
 
 
-def _sortis(sortis, lien_carte):
+def _sortis(sortis: dict[str, list[str]] | None, lien_carte: Find | None) -> list[str]:
     if not sortis:
         return []
     L = ["## Cartes commentées sorties du deck", "", "_Commentaires gardés dans config/commentaires.json._", ""]
@@ -413,24 +452,24 @@ def _sortis(sortis, lien_carte):
 
 
 def deck_note(
-    stem,
-    commanders,
-    ccards,
-    identity,
-    groups,
-    total,
-    missing,
-    side,
-    find,
-    deck_kw,
-    hist,
-    moxfield=None,
-    presentation=None,
-    report=None,
-    tts=(),
-    sortis=None,
-    lien_carte=None,
-):
+    stem: str,
+    commanders: Sequence[str],
+    ccards: Sequence[Carte],
+    identity: str,
+    groups: Groupes,
+    total: int,
+    missing: Iterable[str],
+    side: Sequence[tuple[int, str, str | None, str | None]],
+    find: Find,
+    deck_kw: dict[str, list[str]],
+    hist: Sequence[dict[str, Any]],
+    moxfield: str | None = None,
+    presentation: str | None = None,
+    report: str | None = None,
+    tts: Iterable[str] = (),
+    sortis: dict[str, list[str]] | None = None,
+    lien_carte: Find | None = None,
+) -> list[str]:
     """Lignes de la note Decks/<deck>.md. hist : lancements du deck (historique) ; presentation : texte de
     config/presentations/<deck>.md ou None ; report : nom de la note de rapport, ou None ; tts : section TTS ;
     sortis : {carte : commentaires} des cartes commentées sorties du deck (config/commentaires.json) ; lien_carte :
@@ -456,7 +495,7 @@ def deck_note(
     return L
 
 
-def _carte_entete(c, all_kw):
+def _carte_entete(c: Carte, all_kw: Iterable[str]) -> list[str]:
     """Propriétés, texte, types de créature, règle brisée et mots-clés de la carte."""
     L = [
         "---",
@@ -487,11 +526,13 @@ def _carte_entete(c, all_kw):
     return L
 
 
-def _carte_scryfall(c, played, pindex, rulings):
+def _carte_scryfall(
+    c: Carte, played: dict[str, tuple[str, str]], pindex: IndexImpressions, rulings: list[dict[str, str]] | None
+) -> list[str]:
     """Ce qui vient de Scryfall et d'EDHREC : illustrations jouées, liens, saltiness, decks officiels, rulings."""
     if c.get("custom"):
         return ["_Carte personnalisée._", ""]
-    L = []
+    L: list[str] = []
     arts = print_arts(played, pindex)
     if arts:
         L += [" ".join(arts), ""]
@@ -525,9 +566,11 @@ def _carte_scryfall(c, played, pindex, rulings):
     return L
 
 
-def _carte_code_et_commentaires(c, in_code, commentaires):
+def _carte_code_et_commentaires(
+    c: Carte, in_code: Sequence[tuple[str, int, str]] | None, commentaires: dict[str, list[str]] | None
+) -> list[str]:
     """Endroits du code qui citent la carte, et ses commentaires par deck."""
-    L = []
+    L: list[str] = []
     if in_code:
         L += (
             ["## Dans le code", ""]
@@ -544,7 +587,13 @@ def _carte_code_et_commentaires(c, in_code, commentaires):
     return L
 
 
-def _carte_decks(c, decks, side_decks, played, pindex):
+def _carte_decks(
+    c: Carte,
+    decks: Iterable[str],
+    side_decks: Iterable[str],
+    played: dict[str, tuple[str, str]],
+    pindex: IndexImpressions,
+) -> list[str]:
     """Decks qui jouent la carte (sideboard à part), avec l'impression jouée."""
     imp = {d: f" · {print_label(played[d], pindex)}" for d in played if not c.get("custom")}
     rows = [f"- [[Decks/{safe(d)}|{d}]]{imp.get(d, '')}" for d in sorted(decks)] + [
@@ -553,7 +602,17 @@ def _carte_decks(c, decks, side_decks, played, pindex):
     return ["## Decks", ""] + (rows or ["_Dans aucun deck : note créée pour les liens depuis le code._"]) + [""]
 
 
-def card_note(c, decks, side_decks, all_kw, played, pindex, rulings=None, in_code=None, commentaires=None):
+def card_note(
+    c: Carte,
+    decks: Iterable[str],
+    side_decks: Iterable[str],
+    all_kw: Iterable[str],
+    played: dict[str, tuple[str, str]],
+    pindex: IndexImpressions,
+    rulings: list[dict[str, str]] | None = None,
+    in_code: Sequence[tuple[str, int, str]] | None = None,
+    commentaires: dict[str, list[str]] | None = None,
+) -> str:
     """Texte de la note Cartes/<carte>.md. decks / side_decks : decks qui la jouent (sideboard seul à part) ;
     played : {deck : (set, num)} ; rulings : liste, [] (aucun) ou None (non demandés ou indisponibles) ;
     in_code : [(module, ligne, raison)] des commentaires [[Cartes/...]] du code, ou None ; commentaires : {deck :
@@ -601,15 +660,15 @@ ARCH_DESC = {
 }
 
 
-def _names(ns, n=8, *, lien_carte):
-    ns = [card_link(x, lien_carte) for x in ns[:n]]
-    return ", ".join(ns)
+def _names(ns: Sequence[str], n: int = 8, *, lien_carte: Find | None) -> str:
+    liens = [card_link(x, lien_carte) for x in ns[:n]]
+    return ", ".join(liens)
 
 
-def _plan_de_jeu(arch, ccards, lien_carte):
+def _plan_de_jeu(arch: Sequence[Archetype], ccards: Sequence[Carte], lien_carte: Find | None) -> list[str]:
     """Archétypes détectés et plan de jeu."""
     keys = [a[0] for a in arch]
-    L = []
+    L: list[str] = []
     if not arch:
         L += ["**Archétype** : non déterminé automatiquement (peu de synergies détectées).", ""]
     else:
@@ -655,10 +714,12 @@ def _plan_de_jeu(arch, ccards, lien_carte):
     return L
 
 
-def _victoire(ccards, allc, arch, lien_carte):
+def _victoire(
+    ccards: Sequence[Carte], allc: Sequence[Jouee], arch: Sequence[Archetype], lien_carte: Find | None
+) -> tuple[list[str], Finisseurs]:
     """(lignes de la condition de victoire, finisseurs reconnus [(catégorie, noms)])."""
     keys = [a[0] for a in arch]
-    win = []
+    win: list[str] = []
     ct = "\n".join(c["text"] for c in ccards)
     mw = re.search(
         r"if you control (\w+) (Gates?)[^.]*devotion to each of the five colors is (\w+) or greater[^.]*you win the game",
@@ -670,8 +731,8 @@ def _victoire(ccards, allc, arch, lien_carte):
             f"**Principale** : contrôler **{NUM_WORDS[mw.group(1).lower()]} Gates** et avoir une **dévotion ≥ "
             f"{NUM_WORDS.get(mw.group(3).lower(), mw.group(3))} dans chacune des 5 couleurs** (condition du commandant)."
         )
-    elif re.search(r"you win the game", ct):
-        m2 = re.search(r"([^.\n]*you win the game[^.\n]*)", ct)
+    # le second motif trouve le texte dès que « you win the game » y est : un seul test
+    elif m2 := re.search(r"([^.\n]*you win the game[^.\n]*)", ct):
         win.append(f"**Principale** : condition du commandant — « {m2.group(1).strip()} ».")
     if "mutation" in keys:
         win.append(
@@ -733,7 +794,9 @@ def _victoire(ccards, allc, arch, lien_carte):
     return ["### Condition de victoire", ""] + [w if w.startswith("  - ") else f"- {w}" for w in win] + [""], kf
 
 
-def _type_de_jeu(rolecount, spells, nspell, comp, total_gc):
+def _type_de_jeu(
+    rolecount: dict[str, int], spells: Sequence[Jouee], nspell: int, comp: dict[str, int], total_gc: int
+) -> list[str]:
     """Style du deck : ramp, courbe, créatures, protection, Game Changers."""
     ramp, prot = rolecount.get("Ramp", 0), rolecount.get("Protection", 0)
     mv = (sum(q * c["cmc"] for q, n, c in spells) / nspell) if nspell else 0
@@ -756,7 +819,7 @@ def _type_de_jeu(rolecount, spells, nspell, comp, total_gc):
     ]
 
 
-def _points_attention(keys, rolecount, allc):
+def _points_attention(keys: Sequence[str], rolecount: dict[str, int], allc: Sequence[Jouee]) -> list[str]:
     """Faiblesses du plan : protection, pioche, interaction."""
     prot = rolecount.get("Protection", 0)
     att = []
@@ -780,7 +843,18 @@ def _points_attention(keys, rolecount, allc):
     return ["### Points d'attention", ""] + [f"- {a}" for a in att] + [""] if att else []
 
 
-def generate_plan(ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc, *, lien_carte=None):
+def generate_plan(
+    ccards: Sequence[Carte],
+    allc: Sequence[Jouee],
+    spells: Sequence[Jouee],
+    nspell: int,
+    comp: dict[str, int],
+    roles: Sequence[tuple[str, list[str]]],
+    deck_kw: dict[str, list[str]],
+    total_gc: int,
+    *,
+    lien_carte: Find | None = None,
+) -> tuple[list[str], Finisseurs]:
     """Présentation générée : (lignes de l'archétype, du plan de jeu, de la wincon, du type de jeu et des points
     d'attention ; finisseurs reconnus, pour les tags de la note)."""
     arch = detect_archetypes(allc, ccards, deck_kw)
@@ -792,7 +866,14 @@ def generate_plan(ccards, allc, spells, nspell, comp, roles, deck_kw, total_gc, 
     return L, finishers
 
 
-def presentation_block(ccards, groups, deck_kw, raw=None, *, lien_carte=None):
+def presentation_block(
+    ccards: Sequence[Carte],
+    groups: Groupes,
+    deck_kw: dict[str, list[str]],
+    raw: str | None = None,
+    *,
+    lien_carte: Find | None = None,
+) -> tuple[list[str], Finisseurs]:
     """Présentation du deck GÉNÉRÉE automatiquement (archétype, plan de jeu, wincon, type de jeu,
     points d'attention) ; raw : texte de config/presentations/<deck>.md (notes personnelles ajoutées), ou None.
     Renvoie (lignes, finisseurs reconnus du plan généré ; aucun si le texte rédigé le remplace)."""
@@ -808,7 +889,7 @@ def presentation_block(ccards, groups, deck_kw, raw=None, *, lien_carte=None):
         fm = re.match(r"\A---\n(.*?)\n---\s*", raw, flags=re.DOTALL)
         replace = bool(fm and re.search(r"^mode:\s*remplace", fm.group(1), re.MULTILINE))
         manual = re.sub(r"\A---.*?---\s*", "", raw, flags=re.DOTALL).strip()
-    finishers = []
+    finishers: Finisseurs = []
     if manual and replace:  # texte rédigé : remplace le texte généré
         L += [manual, ""]
     else:
@@ -832,10 +913,12 @@ def presentation_block(ccards, groups, deck_kw, raw=None, *, lien_carte=None):
     return L, finishers
 
 
-def keyword_notes(kw_cards, kw_decks, with_cards, cr=None):
+def keyword_notes(
+    kw_cards: dict[str, Collection[str]], kw_decks: dict[str, Iterable[str]], with_cards: bool, cr: str | None = None
+) -> dict[str, str]:
     """{nom de fichier : texte} des notes Mots-cles/. cr : texte des Comprehensive Rules (règle de chaque mot-clé
     recopiée dans sa note), None si indisponible."""
-    notes = {}
+    notes: dict[str, str] = {}
     for k, names in kw_cards.items():
         q = urllib.parse.quote(f"keyword:{k}")
         L = [
@@ -871,10 +954,12 @@ def keyword_notes(kw_cards, kw_decks, with_cards, cr=None):
     return notes
 
 
-def _note_de_type(proprietes, titre, quoi, cards, with_cards):
+def _note_de_type(
+    proprietes: list[str], titre: str, quoi: str, cards: list[tuple[str, list[str]]], *, with_cards: bool
+) -> str:
     """Texte d'une note Types/ ou Types-creatures/ : decks (nombre de cartes du type dans chacun) et cartes.
     cards : [(nom, decks)]."""
-    per_deck = {}
+    per_deck: dict[str, int] = {}
     for _, decks in cards:
         for x in decks:
             per_deck[x] = per_deck.get(x, 0) + 1
@@ -885,28 +970,34 @@ def _note_de_type(proprietes, titre, quoi, cards, with_cards):
     return "\n".join(L)
 
 
-def type_notes(card_decks, find, with_cards):
+def type_notes(card_decks: dict[str, list[str]], find: Find, with_cards: bool) -> dict[str, str]:
     """{nom de fichier : texte} : une note par type de carte (Types/<type>.md), decks et cartes de ce type, d'après
     le type principal (main_type) des cartes de toutes les decklists (card_decks : {nom Scryfall: decks})."""
-    notes, by_type = {}, {}
+    notes: dict[str, str] = {}
+    by_type: dict[str, list[tuple[str, list[str]]]] = {}
     for name, decks in card_decks.items():
         by_type.setdefault(main_type(find(name)), []).append((name, decks))
     for t, cards in by_type.items():
         notes[f"{safe(TYPE_FR[t])}.md"] = _note_de_type(
-            [f'typecarte: "{t}"', f"tags: [type, {TYPE_TAG[t]}]"], TYPE_FR[t], "de ce type", cards, with_cards
+            [f'typecarte: "{t}"', f"tags: [type, {TYPE_TAG[t]}]"],
+            TYPE_FR[t],
+            "de ce type",
+            cards,
+            with_cards=with_cards,
         )
     return notes
 
 
-def creature_type_notes(card_decks, find, with_cards):
+def creature_type_notes(card_decks: dict[str, list[str]], find: Find, with_cards: bool) -> dict[str, str]:
     """{nom de fichier : texte} : une note par type de créature présent dans les decks (Types-creatures/<type>.md),
     decks et cartes de ce type. Les notes de carte y renvoient : chaque type devient un nœud du graphe."""
-    notes, by_type = {}, {}
+    notes: dict[str, str] = {}
+    by_type: dict[str, list[tuple[str, list[str]]]] = {}
     for name, decks in card_decks.items():
         for t in creature_types(find(name)):
             by_type.setdefault(t, []).append((name, decks))
     for t, cards in by_type.items():
         notes[f"{safe(t)}.md"] = _note_de_type(
-            [f'typecreature: "{t}"', "tags: [creature-type]"], t, "de ce type de créature", cards, with_cards
+            [f'typecreature: "{t}"', "tags: [creature-type]"], t, "de ce type de créature", cards, with_cards=with_cards
         )
     return notes
