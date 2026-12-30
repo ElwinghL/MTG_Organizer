@@ -50,13 +50,48 @@ pub fn exporter() -> str needs { sql.Db } fails { sql.Error } {
     out
 }
 
+/// Vrai si la base n'a aucune donnée de l'utilisateur.
+pub fn vide() -> bool needs { sql.Db } fails { sql.Error } {
+    for (table, _, filtre) in TABLES { if !lignes(table, "1", filtre)?.is_empty() { return false } }
+    true
+}
+
+/// Efface les données de l'utilisateur, les détails avant `decks` ; à appeler dans une transaction.
+pub fn vider() needs { sql.Db } fails { sql.Error } {
+    for i in 0..TABLES.len() {
+        let (table, _, filtre) = TABLES[TABLES.len() - 1 - i]
+        let ou = if filtre.is_empty() { "" } else { " WHERE $filtre" }
+        let _ = sql.frag("DELETE FROM $table$ou").exec()?
+    }
+}
+
+/// Écrit `texte` dans un nouveau fichier de `dossier` et rend son chemin ; rien de nouveau si la dernière sauvegarde
+/// a le même contenu.
+pub fn ecrire(dossier: str, texte: str) -> str
+    needs { std.sys.Fs, std.sys.Clock } fails { Refus, std.sys.IoError, std.Malformed } {
+    std.sys.Fs.make_dir_all(dossier)?
+    let derniere = ""
+    for f in std.sys.Fs.list(dossier)? {
+        if f.name.starts_with("mtg-") && f.name.ends_with(".jsonl") && f.name > derniere { derniere = f.name.clone() }
+    }
+    if !derniere.is_empty() {
+        let chemin = std.path.join(dossier, derniere)
+        if std.sys.Fs.read_text(chemin)? == texte { return chemin }
+    }
+    let date = std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%Y-%m-%d-%H%M%S")
+    // toujours un numéro : dans la même seconde, l'ordre des noms reste celui des sauvegardes
+    for n in 1..1000u64 {
+        let chemin = std.path.join(dossier, "mtg-$date-${n / 100}${n / 10 % 10}${n % 10}.jsonl")
+        if std.sys.Fs.exists(chemin)? { continue }
+        std.sys.Fs.write_atomic(chemin, texte)?
+        return chemin
+    }
+    fail Refus { raison: "Trop de sauvegardes dans la même seconde ($date)." }
+}
+
 /// Remplit une base qui n'a encore aucune donnée de l'utilisateur ; à appeler dans une transaction.
 pub fn restaurer(texte: str) -> u64 needs { sql.Db } fails { Refus, sql.Error } {
-    for (table, _, filtre) in TABLES {
-        if !lignes(table, "1", filtre)?.is_empty() {
-            fail Refus { raison: "La base contient déjà des données ($table) : restaurer dans une base neuve." }
-        }
-    }
+    if !vide()? { fail Refus { raison: "La base contient déjà des données : restaurer dans une base neuve, ou ajouter --remplacer." } }
     let ls = texte.split("\n")
     if ls[0] != FORMAT { fail Refus { raison: "Ce fichier n'est pas une sauvegarde de cette version (« $FORMAT » attendu)." } }
     let n: u64 = 0

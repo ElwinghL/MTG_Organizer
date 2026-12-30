@@ -36,6 +36,14 @@ struct Ligne { carte: str, texte: str }
 @derive(sql.Row)
 struct Presentation { texte: str }
 
+/// Commentaire avec sa place, pour le modifier.
+@derive(sql.Row)
+pub struct Range { pub carte: str, pub rang: i64, pub texte: str }
+
+pub fn ranges(deck: str) -> Vec<Range> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT carte, rang, texte FROM commentaires WHERE deck = $deck ORDER BY carte, rang".query_as<Range>()?
+}
+
 pub fn lire(deck: str) -> Propos needs { sql.Db } fails { sql.Error } {
     let p = Propos { commentaires: [], presentation: "" }
     for l in sql"SELECT carte, texte FROM commentaires WHERE deck = $deck ORDER BY carte, rang".query_as<Ligne>()? {

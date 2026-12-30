@@ -1,0 +1,89 @@
+/// Seul passage pour changer les données de l'utilisateur : sauvegarde d'abord, puis tout ou rien.
+namespace mtg.saisie
+
+@derive(Show)
+pub struct Refus { pub raison: str }
+
+/// Données reprises de l'ancien projet.
+pub struct Importation {
+    pub gouts: mtg.gout.Gouts,
+    pub jetons: Map<str, Vec<str>>,
+    pub choix: mtg.choix.Choix,
+    pub commentaires: Map<str, Map<str, Vec<str>>>,
+    pub presentations: Map<str, str>,
+    pub cartes: Vec<mtg.carte.Carte>,
+    pub decks: Map<str, mtg.reglages.Reglages>,
+}
+
+pub enum Action {
+    Importer { donnees: Importation, remplacer: bool },
+    Restaurer { texte: str, remplacer: bool },
+    Commenter { deck: str, carte: str, texte: str },
+    /// `numero` : place affichée par `mtg commenter`, à partir de 1
+    RetirerCommentaire { deck: str, carte: str, numero: u64 },
+}
+
+/// Dossier des sauvegardes automatiques d'une base.
+pub fn dossier(base: str) -> str { "$base.sauvegardes" }
+
+/// La sauvegarde est écrite en entier avant la première modification, et sous le verrou d'écriture : c'est l'état exact
+/// que l'action va changer. Un échec, d'elle ou de l'action, annule tout.
+pub fn modifier(base: str, a: Action)
+    needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { Refus, mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } {
+        if !mtg.sauvegarde.vide()? { let _ = mtg.sauvegarde.ecrire(dossier(base), mtg.sauvegarde.exporter()?)? }
+        appliquer(a)?
+    } })?
+}
+
+priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refus, sql.Error } {
+    match a {
+        .Importer { donnees: d, remplacer } => {
+            if !remplacer && !mtg.sauvegarde.vide()? {
+                fail Refus { raison: "La base contient déjà des données, que l'importation remplacerait toutes : ajouter --remplacer pour l'accepter." }
+            }
+            mtg.gout.remplacer(d.gouts, d.jetons)?
+            mtg.choix.remplacer(d.choix)?
+            mtg.propos.remplacer(d.commentaires, d.presentations)?
+            mtg.base.remplacer(.Maison, d.cartes)?
+            mtg.reglages.remplacer(d.decks)?
+        },
+        .Restaurer { texte, remplacer } => {
+            if remplacer { mtg.sauvegarde.vider()? }
+            let _ = mtg.sauvegarde.restaurer(texte)?
+        },
+        .Commenter { deck, carte, texte } => {
+            if texte.trim().is_empty() { fail Refus { raison: "Commentaire vide." } }
+            let (nom, deja) = commentaires(deck, carte)?
+            let rang: i64 = 0
+            // le nom déjà utilisé peut être un autre nom de la même carte
+            let sous = nom.clone()
+            for x in deja { sous = x.carte.clone(); if x.rang >= rang { rang = x.rang + 1 } }
+            let _ = sql"INSERT INTO commentaires VALUES($deck, $sous, $rang, ${texte.trim()})".exec()?
+        },
+        .RetirerCommentaire { deck, carte, numero } => {
+            let (nom, deja) = commentaires(deck, carte)?
+            if numero == 0 || numero > deja.len() { fail Refus { raison: "$nom n'a pas de commentaire n° $numero dans $deck." } }
+            let x: view mtg.propos.Range = deja[numero - 1]
+            let _ = sql"DELETE FROM commentaires WHERE deck = $deck AND carte = ${x.carte} AND rang = ${x.rang}".exec()?
+        },
+    }
+}
+
+@derive(sql.Row)
+struct Deck { nom: str }
+
+/// Nom exact de la carte et ses commentaires dans un deck.
+pub fn commentaires(deck: str, carte: str) -> (str, Vec<mtg.propos.Range>) needs { sql.Db } fails { Refus, sql.Error } {
+    let connus: Vec<str> = []
+    for d in sql"SELECT nom FROM decks ORDER BY nom".query_as<Deck>()? { connus.push(d.nom.clone()) }
+    if !connus.contains(deck) { fail Refus { raison: "Deck inconnu : $deck. Decks de la base : ${std.text.join(connus, ", ")}." } }
+    let tous = mtg.propos.ranges(deck)?
+    let noms: Vec<str> = [carte.clone()]
+    for x in tous { noms.push(x.carte.clone()) }
+    let c = mtg.base.charger(noms)?
+    let .Some(i) = c.cherche(carte) else { fail Refus { raison: "Carte inconnue de la base : $carte." } }
+    let out: Vec<mtg.propos.Range> = []
+    for x in tous { if c.cherche(x.carte) == .Some(i) { out.push(x.clone()) } }
+    (c.cartes[i].nom.clone(), out)
+}

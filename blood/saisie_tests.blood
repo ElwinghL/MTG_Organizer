@@ -1,0 +1,104 @@
+namespace mtg.saisie
+
+fn carte(nom: str, alias: Vec<str>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: alias.clone(), cout: "", mv: 0.0, types: "Land", texte: "", identite: "B", produit: "B",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+    }
+}
+
+fn preparer() needs { sql.Db } fails { sql.Error } {
+    mtg.base.migrer()?
+    mtg.base.remplacer(.Scryfall, [carte("Bojuka Bog", ["Barrow-Downs"]), carte("Forest", [])])?
+    let _ = sql.exec("INSERT INTO decks VALUES('D')", [])?
+}
+
+fn donnees() -> Importation {
+    let choix = mtg.choix.Choix { }
+    let decks: Map<str, mtg.reglages.Reglages> = Map.new()
+    decks.insert("Neuf", mtg.reglages.Reglages { commandant: [], buts: [], options: [] })
+    Importation {
+        gouts: mtg.gout.Gouts.new(), jetons: Map.new(), choix, commentaires: Map.new(), presentations: Map.new(),
+        cartes: [], decks,
+    }
+}
+
+/// Raison du refus, vide si l'action passe.
+fn refus(a: Action) -> str needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { std.sys.IoError, std.Malformed, sql.Error } {
+    try { modifier("/b.db", a)?; "" } catch {
+        Refus { raison } => raison.clone(), mtg.sauvegarde.Refus { raison } => raison.clone(), _ => ?
+    }
+}
+
+fn commentaire(carte: str, texte: str) -> Action { .Commenter { deck: "D", carte: carte.clone(), texte: texte.clone() } }
+
+test "commenter, retirer, et revenir à la sauvegarde d'avant" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        modifier("/b.db", commentaire("Barrow-Downs", "un"))?
+        let avant = mtg.sauvegarde.exporter()?
+        modifier("/b.db", commentaire("bojuka bog", " deux "))?
+        let (nom, l) = commentaires("D", "Barrow-Downs")?
+        assert nom == "Bojuka Bog" && l.len() == 2 && l[1].texte == "deux"
+        // la dernière sauvegarde est l'état d'avant la dernière saisie
+        let f = std.sys.Fs.list("/b.db.sauvegardes")?
+        assert f.len() == 2
+        let noms = [f[0].name.clone(), f[1].name.clone()]
+        let dernier = if noms[0] > noms[1] { noms[0].clone() } else { noms[1].clone() }
+        let texte = std.sys.Fs.read_text(std.path.join("/b.db.sauvegardes", dernier))?
+        assert texte == avant
+        modifier("/b.db", .RetirerCommentaire { deck: "D", carte: "Bojuka Bog", numero: 2 })?
+        assert mtg.sauvegarde.exporter()? == avant
+        // retirer le premier puis ajouter : aucune place prise deux fois
+        modifier("/b.db", commentaire("Bojuka Bog", "trois"))?
+        modifier("/b.db", .RetirerCommentaire { deck: "D", carte: "Bojuka Bog", numero: 1 })?
+        modifier("/b.db", commentaire("Bojuka Bog", "quatre"))?
+        assert commentaires("D", "Bojuka Bog")?.1.len() == 2
+        modifier("/b.db", .Restaurer { texte, remplacer: true })?
+        assert mtg.sauvegarde.exporter()? == avant
+    }
+}
+
+test "une saisie refusée ne change rien" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        modifier("/b.db", commentaire("Forest", "un"))?
+        let avant = mtg.sauvegarde.exporter()?
+        assert refus(commentaire("Forêt", "x"))?.contains("Carte inconnue")
+        assert refus(.Commenter { deck: "E", carte: "Forest", texte: "x" })?.contains("Decks de la base : D")
+        assert refus(commentaire("Forest", " "))?.contains("vide")
+        assert refus(.RetirerCommentaire { deck: "D", carte: "Forest", numero: 2 })?.contains("n° 2")
+        assert refus(.Importer { donnees: donnees(), remplacer: false })?.contains("--remplacer")
+        assert refus(.Restaurer { texte: avant.clone(), remplacer: false })?.contains("--remplacer")
+        // celle-ci échoue après avoir tout effacé et déjà repris des lignes
+        assert refus(.Restaurer { texte: avant[0..avant.len() - 20].clone(), remplacer: true })?.contains("illisible")
+        assert mtg.sauvegarde.exporter()? == avant
+        modifier("/b.db", .Importer { donnees: donnees(), remplacer: true })?
+        assert commentaires("Neuf", "Forest")?.1.is_empty()
+    }
+}
+
+test "sans sauvegarde possible, aucune modification" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        let avant = mtg.sauvegarde.exporter()?
+        // un fichier à la place du dossier
+        std.sys.Fs.write_atomic("/b.db.sauvegardes", "")?
+        let bloque = try { modifier("/b.db", commentaire("Forest", "x"))?; false } catch { std.sys.IoError { .. } => true, _ => ? }
+        assert bloque
+        assert mtg.sauvegarde.exporter()? == avant
+    }
+}
+
+test "deux sauvegardes dans la même seconde, et contenu identique" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs } {
+        let a = mtg.sauvegarde.ecrire("/s", "a")?
+        let b = mtg.sauvegarde.ecrire("/s", "b")?
+        assert a < b
+        assert std.sys.Fs.read_text(a)? == "a" && std.sys.Fs.read_text(b)? == "b"
+        // comparé à la dernière seulement : revenir à « a » est un nouvel état
+        assert mtg.sauvegarde.ecrire("/s", "b")? == b
+        assert mtg.sauvegarde.ecrire("/s", "a")? > b
+        assert std.sys.Fs.list("/s")?.len() == 3
+    }
+}

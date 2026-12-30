@@ -9,7 +9,22 @@ enum Commande {
     /// Remplit la base de cartes depuis le bulk Scryfall (jsonl.gz)
     Cartes { @cli.Command(positional: true) base: str, @cli.Command(positional: true) bulk: str },
     /// Importe les cartes maison (custom/), les réglages des decks et les choix de cartes (config/), sans modifier ces fichiers
-    Importer { @cli.Command(positional: true) base: str, @cli.Command(positional: true) projet: str },
+    Importer {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) projet: str,
+        /// Accepte de remplacer les données déjà dans la base ; elles sont sauvegardées avant
+        @cli.Command(long: "remplacer") remplacer: bool,
+    },
+    /// Affiche les commentaires d'une carte dans un deck, en ajoute un ou en retire un
+    Commenter {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) deck: str,
+        @cli.Command(positional: true) carte: str,
+        /// Commentaire à ajouter, entre guillemets
+        @cli.Command(positional: true) texte: Option<str>,
+        /// Numéro du commentaire à retirer
+        @cli.Command(long: "retirer") retirer: Option<u64>,
+    },
     /// Propose des échanges de terrains pour mieux lancer les sorts à temps
     Terrains {
         @cli.Command(positional: true) base: str,
@@ -47,8 +62,13 @@ enum Commande {
         /// Dossier de la sauvegarde, créé s'il manque
         @cli.Command(positional: true) dossier: str,
     },
-    /// Reprend une sauvegarde dans une base sans données de l'utilisateur, créée si elle manque
-    Restaurer { @cli.Command(positional: true) base: str, @cli.Command(positional: true) fichier: str },
+    /// Reprend une sauvegarde ; crée la base si elle manque
+    Restaurer {
+        @cli.Command(positional: true) base: str,
+        @cli.Command(positional: true) fichier: str,
+        /// Accepte de remplacer les données déjà dans la base ; elles sont sauvegardées avant
+        @cli.Command(long: "remplacer") remplacer: bool,
+    },
     /// Analyse une liste au format Moxfield
     Deck {
         @cli.Command(positional: true) base: str,
@@ -80,9 +100,9 @@ fn telecharger(base: str) -> u8
     0
 }
 
-fn importer(projet: str) -> u8
-    needs { std.sys.Fs, std.sys.Stdio, sql.Db }
-    fails { mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, sql.Error } {
+fn importer(base: str, projet: str, remplacer: bool) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db }
+    fails { mtg.saisie.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, sql.Error } {
     let cartes: Vec<mtg.carte.Carte> = []
     let refus: u64 = 0
     let dossier = std.path.join(projet, "custom")
@@ -114,38 +134,39 @@ fn importer(projet: str) -> u8
         }
     }
     let (gouts, jetons) = mtg.gout.lire(std.sys.Fs.read_text(std.path.join(projet, "config/sets_config.json"))?)?
-    sql.tx_write(|mut tx: sql.Tx| -> () {
-        provide { sql.InTx(tx.id()) } {
-            mtg.gout.remplacer(gouts, jetons)?
-            mtg.choix.remplacer(choix)?
-            mtg.propos.remplacer(commentaires, presentations)?
-            mtg.base.remplacer(.Maison, cartes)?
-            mtg.reglages.remplacer(decks)?
-        }
-    })?
-    std.sys.Stdio.write_out("${cartes.len()} cartes maison, réglages de ${decks.len()} decks\n")?
+    let bilan = "${cartes.len()} cartes maison, réglages de ${decks.len()} decks\n"
+    let donnees = mtg.saisie.Importation { gouts, jetons, choix, commentaires, presentations, cartes, decks }
+    mtg.saisie.modifier(base, .Importer { donnees, remplacer })?
+    std.sys.Stdio.write_out(bilan)?
     0
 }
 
 fn sauvegarder(dossier: str) -> u8
-    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db } fails { mtg.ecriture.Refus, std.sys.IoError, sql.Error } {
-    let date = std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%Y-%m-%d-%H%M%S")
-    let chemin = std.path.join(dossier, "mtg-$date.jsonl")
-    // une sauvegarde n'en remplace jamais une autre
-    if std.sys.Fs.exists(chemin)? { fail mtg.ecriture.Refus { raison: "$chemin existe déjà." } }
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db } fails { mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
     // une transaction : toutes les tables au même instant
     let texte = sql.tx(|mut tx: sql.Tx| -> str { provide { sql.InTx(tx.id()) } { mtg.sauvegarde.exporter()? } })?
-    std.sys.Fs.make_dir_all(dossier)?
-    std.sys.Fs.write_atomic(chemin, texte)?
+    let chemin = mtg.sauvegarde.ecrire(dossier, texte)?
     std.sys.Stdio.write_out("$chemin\n")?
     0
 }
 
-fn restaurer(fichier: str) -> u8
-    needs { std.sys.Fs, std.sys.Stdio, sql.Db } fails { mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
-    let texte = std.sys.Fs.read_text(fichier)?
-    let n = sql.tx_write(|mut tx: sql.Tx| -> u64 { provide { sql.InTx(tx.id()) } { mtg.sauvegarde.restaurer(texte)? } })?
-    std.sys.Stdio.write_out("$n lignes reprises\n")?
+fn restaurer(base: str, fichier: str, remplacer: bool) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db }
+    fails { mtg.saisie.Refus, mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    mtg.saisie.modifier(base, .Restaurer { texte: std.sys.Fs.read_text(fichier)?, remplacer })?
+    std.sys.Stdio.write_out("Sauvegarde reprise\n")?
+    0
+}
+
+fn commenter(base: str, deck: str, carte: str, texte: Option<str>, retirer: Option<u64>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db }
+    fails { mtg.saisie.Refus, mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    if texte is .Some(_) && retirer is .Some(_) { fail mtg.saisie.Refus { raison: "Ajouter ou retirer, pas les deux." } }
+    if texte is .Some(t) { mtg.saisie.modifier(base, .Commenter { deck: deck.clone(), carte: carte.clone(), texte: t.clone() })? }
+    if retirer is .Some(n) { mtg.saisie.modifier(base, .RetirerCommentaire { deck: deck.clone(), carte: carte.clone(), numero: n })? }
+    let (nom, liste) = mtg.saisie.commentaires(deck, carte)?
+    std.sys.Stdio.write_out("$nom, $deck : ${liste.len()} commentaire(s)\n")?
+    for i in 0..liste.len() { std.sys.Stdio.write_out("  ${i + 1}. ${liste[i].texte}\n")? }
     0
 }
 
@@ -262,7 +283,7 @@ fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
 
 fn lancer(c: Commande) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process }
-    fails { mtg.scryfall.Refus, mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    fails { mtg.saisie.Refus, mtg.scryfall.Refus, mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
     match c {
         .Telecharger { base } => {
             provide { sql.sqlite.Open(base, .{}) } {
@@ -276,10 +297,10 @@ fn lancer(c: Commande) -> u8
                 cartes(bulk)?
             }
         },
-        .Importer { base, projet } => {
+        .Importer { base, projet, remplacer } => {
             provide { sql.sqlite.Open(base, .{}) } {
                 mtg.base.migrer()?
-                importer(projet)?
+                importer(base, projet, remplacer)?
             }
         },
         .Sauvegarder { base, dossier } => {
@@ -289,10 +310,17 @@ fn lancer(c: Commande) -> u8
                 sauvegarder(dossier)?
             }
         },
-        .Restaurer { base, fichier } => {
+        .Restaurer { base, fichier, remplacer } => {
             provide { sql.sqlite.Open(base, .{}) } {
                 mtg.base.migrer()?
-                restaurer(fichier)?
+                restaurer(base, fichier, remplacer)?
+            }
+        },
+        .Commenter { base, deck, carte, texte, retirer } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                commenter(base, deck, carte, texte, retirer)?
             }
         },
         .Deck { base, liste, commandant, taille } => {
@@ -361,8 +389,8 @@ pub fn main() -> u8 fails { std.json.Bad, std.Malformed, std.compress.gzip.Error
                 std.sys.Stdio.eprintln("$raison Les cartes n'ont pas changé.")
                 1
             }
-            mtg.sauvegarde.Refus { raison } => {
-                std.sys.Stdio.eprintln("$raison Rien n'a été repris.")
+            mtg.sauvegarde.Refus { raison } | mtg.saisie.Refus { raison } => {
+                std.sys.Stdio.eprintln("$raison Rien n'a été modifié.")
                 1
             }
             sql.Error.Busy | sql.Error.Timeout => {
