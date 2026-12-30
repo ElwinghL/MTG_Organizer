@@ -214,6 +214,14 @@ async function essayer(adresse, p) {
   console.log(`${p.requetes.length} requêtes, toutes vers ${adresse} ; aucune erreur de console ; listes inchangées`);
 }
 
+async function ranger() {
+  await Promise.all(programmes.map((p) => new Promise((r) => { if (p.exitCode !== null || !p.pid) return r(); p.once("exit", r); p.kill(); })));
+  fs.rmSync(dossier, { recursive: true, force: true, maxRetries: 5 });
+}
+
+// Ctrl+C ou limite de temps de la CI : `finally` ne passerait pas
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, async () => { await ranger(); process.exit(1); });
+
 if (!globalThis.WebSocket) throw new Error("Il faut Node 22, ou Node 20 avec --experimental-websocket.");
 try {
   preparer();
@@ -223,7 +231,6 @@ try {
   console.error(`RATÉ : ${e.message}`);
   process.exitCode = 1;
 } finally {
-  await Promise.all(programmes.map((p) => new Promise((r) => { if (p.exitCode !== null || !p.pid) return r(); p.once("exit", r); p.kill(); })));
-  fs.rmSync(dossier, { recursive: true, force: true, maxRetries: 5 });
+  await ranger();
 }
 process.exit();

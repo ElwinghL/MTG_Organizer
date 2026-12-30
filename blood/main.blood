@@ -350,8 +350,14 @@ struct Prepare { nom: str, l: mtg.deck.Liste, c: mtg.catalogue.Catalogue, d: mtg
 
 fn preparer(liste: str, commandant: Option<str>) -> Option<Prepare>
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
-    fails { std.sys.IoError, std.Malformed, sql.Error } {
-    let l = mtg.deck.lire(std.sys.Fs.read_text(liste)?)
+    fails { std.sys.IoError, sql.Error } {
+    let l = mtg.deck.lire(std.sys.Fs.read_text(liste) catch {
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("Liste mal écrite, à enregistrer en UTF-8 : $liste")
+            return .None
+        },
+        _ => ?
+    })
     for x in l.ignorees { std.sys.Stdio.eprintln("Ignoré dans la liste : $x") }
     let noms: Vec<str> = []
     for n in (commandant ?? "").split(";") { if !n.trim().is_empty() { noms.push(n.trim()) } }
@@ -380,7 +386,7 @@ fn relier(nom: str, l: mtg.deck.Liste, r: mtg.reglages.Reglages, commandants: Ve
 
 fn deck(liste: str, commandant: Option<str>, taille: Option<u64>) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
-    fails { std.sys.IoError, std.Malformed, sql.Error } {
+    fails { std.sys.IoError, sql.Error } {
     let .Some(p) = preparer(liste, commandant)? else { return 1 }
     for b in p.r.buts { std.sys.Stdio.write_out("But : ${b.sorte} ${b.nom}\n")? }
     let n = p.d.commandants.len()
@@ -391,7 +397,7 @@ fn deck(liste: str, commandant: Option<str>, taille: Option<u64>) -> u8
 /// Deck prêt à recevoir des propositions : il faut son commandant et les rangs EDHREC.
 fn preparer_choix(liste: str, commandant: Option<str>) -> Option<Prepare>
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
-    fails { std.sys.IoError, std.Malformed, sql.Error } {
+    fails { std.sys.IoError, sql.Error } {
     let .Some(p) = preparer(liste, commandant)? else { return .None }
     if p.d.commandants.is_empty() {
         std.sys.Stdio.eprintln("Commandant inconnu : le donner avec --commandant, il fixe les couleurs permises.")
@@ -407,7 +413,7 @@ fn preparer_choix(liste: str, commandant: Option<str>) -> Option<Prepare>
 
 fn equilibre(liste: str, commandant: Option<str>) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
-    fails { std.sys.IoError, std.Malformed, sql.Error } {
+    fails { std.sys.IoError, sql.Error } {
     let .Some(p) = preparer_choix(liste, commandant)? else { return 1 }
     let k = mtg.choix.preferences(p.nom, p.r)?
     std.sys.Stdio.write_out(mtg.equilibre.equilibrer(p.c, p.d, mtg.base.sorts()?, k).texte())?
@@ -422,7 +428,7 @@ fn impressions_presentes() -> bool needs { std.sys.Stdio, sql.Db } fails { sql.E
 
 fn impressions(liste: str, commandant: Option<str>) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
-    fails { std.sys.IoError, std.Malformed, sql.Error } {
+    fails { std.sys.IoError, sql.Error } {
     let .Some(p) = preparer(liste, commandant)? else { return 1 }
     if !impressions_presentes()? { return 1 }
     let r = mtg.conseil.habiller(p.c, p.d, p.l)?
@@ -485,12 +491,15 @@ fn vault(listes: str, sortie: str) -> u8
     let noms = listes_de(listes)?
     if noms.is_empty() { return 1 }
     let decks: Vec<mtg.vault.Fiche> = []
+    let refus = false
     for n in noms {
-        let .Some(p) = preparer(std.path.join(listes, n), .None)? else { return 1 }
+        // écrire sans ce deck retirerait ses notes du vault, comme s'il n'existait plus
+        let .Some(p) = preparer(std.path.join(listes, n), .None)? else { refus = true; continue }
         let Prepare { nom, l, c, d, r } = p
         let propos = mtg.propos.lire(nom)?
         decks.push(mtg.vault.Fiche { nom, l, c, d, r, propos })
     }
+    if refus { std.sys.Stdio.eprintln("Rien n'a été écrit."); return 1 }
     let r = mtg.ecriture.ecrire(sortie, mtg.ecriture.VAULT, mtg.vault.notes(decks))?
     std.sys.Stdio.write_out("${decks.len()} decks : ${r.ecrites} notes écrites, ${r.inchangees} inchangées, ${r.retirees} retirées\n")?
     0
@@ -498,7 +507,7 @@ fn vault(listes: str, sortie: str) -> u8
 
 fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
-    fails { std.sys.IoError, std.Malformed, sql.Error } {
+    fails { std.sys.IoError, sql.Error } {
     let .Some(p) = preparer_choix(liste, commandant)? else { return 1 }
     let k = mtg.choix.contraintes(p.nom, p.r.options)?
     std.sys.Stdio.write_out(mtg.terrains.optimiser(p.c, p.d, mtg.base.terrains()?, k, max).texte())?

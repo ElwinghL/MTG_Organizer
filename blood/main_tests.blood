@@ -1,0 +1,46 @@
+namespace mtg
+
+/// Garde ce qui est écrit sur la sortie d'erreur.
+layer Journal(vu: std.sync.Shared<std.sync.Mutex<str>>): std.sys.Stdio {
+    fn read_in(mut _into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
+    fn read_in_max(mut _into: std.bytes.Bytes, _max_bytes: u64) -> u64 fails { std.sys.IoError } { 0 }
+    fn write_out(_b: [u8]) fails { std.sys.IoError } {}
+    fn write_err_bytes(_b: [u8]) fails { std.sys.IoError } {}
+    fn eprintln(s: str) { std.sync.Shared.with_mutex<str, ()>(vu, |mut t: str| -> () { t.push("$s\n") }) }
+    fn is_tty(_fd: i32) -> bool { false }
+}
+
+fn carte(nom: str, types: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "", mv: 0.0, types: types.clone(), texte: "", identite: "", produit: "",
+        legale: true, game_changer: false, rang: .Some(1), prix: .None, mots_cles: [],
+    }
+}
+
+test "chaine et vault : une liste mal encodée est nommée, et rien n'est écrit" {
+    let vu: std.sync.Shared<std.sync.Mutex<str>> = std.sync.Shared.new_mutex<str>("")
+    defer { std.sync.Shared.release_mutex<str>(move vu) }
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory, Journal(vu) } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [carte("Chef", "Legendary Creature"), carte("Ours", "Creature")])?
+        for i in 0..2 {
+            let _ = sql"INSERT INTO impressions VALUES($i, 'ess', $i, '2025', '', '', '', '', '', 0, 0, 0, 0, '')".exec()?
+        }
+        for d in ["Bon", "Latin", "Zut"] {
+            let _ = sql"INSERT INTO decks VALUES($d)".exec()?
+            let _ = sql"INSERT INTO deck_commandants VALUES($d, 0, 'Chef')".exec()?
+        }
+        std.sys.Fs.make_dir_all("/listes")?
+        std.sys.Fs.write_atomic("/listes/Bon.txt", "1 Ours\n")?
+        // sans la liste fautive, les deux écrivent : c'est bien elle qui les arrête
+        assert chaine("/listes", "/temoin", 1)? == 0 && vault("/listes", "/vault")? == 0
+        assert std.sys.Fs.exists("/temoin")?
+        let avant = std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")?
+        // « è » en Latin-1
+        for d in ["Latin", "Zut"] { std.sys.Fs.write("/listes/$d.txt", [49, 32, 77, 121, 115, 116, 232, 114, 101])? }
+        assert chaine("/listes", "/sortie", 1)? == 1 && !std.sys.Fs.exists("/sortie")?
+        assert vault("/listes", "/vault")? == 1 && std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")? == avant
+        let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
+        for m in ["UTF-8 : /listes/Latin.txt\n", "UTF-8 : /listes/Zut.txt\n", "Rien n'a été écrit.\n"] { assert dit.split(m).len() == 3 }
+    }
+}
