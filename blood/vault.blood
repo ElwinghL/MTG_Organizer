@@ -192,8 +192,11 @@ priv fn note_groupe(g: Groupe, traductions: Vec<str>) -> str {
 priv fn note_carte(c: mtg.carte.Carte, v: Vue, rulings: Vec<mtg.ruling.Ruling>, plus: Option<mtg.mtgjson.Complement>) -> str {
     let (_, type_fr, tag) = TYPES[genre(c)]
     let nom_fr = if plus is .Some(p) { p.nom_fr.clone() } else { "" }
+    let tags: Vec<str> = ["card", tag.clone()]
+    // tag imbriqué : `#creature` trouve aussi les ours, et un type ne se confond pas avec un autre tag
+    for t in creatures(c) { tags.push("creature/${std.text.lower(t).replace("'", "")}") }
     let connu = nom_fr.is_empty() || nom_fr == c.nom
-    let out = "---\ncarte: ${yaml(c.nom)}\n${if connu { "" } else { aliases([nom_fr.clone()]) }}type: ${yaml(c.types)}\nmv: ${c.mv}\ntags: [card, $tag]\n---\n\n# ${c.nom}\n\n*${c.types}*"
+    let out = "---\ncarte: ${yaml(c.nom)}\n${if connu { "" } else { aliases([nom_fr.clone()]) }}type: ${yaml(c.types)}\nmv: ${c.mv}\ntags: [${std.text.join(tags, ", ")}]\n---\n\n# ${c.nom}\n\n*${c.types}*"
     if !c.cout.is_empty() { out.push(" · ${c.cout}") }
     out.push(" · ${lien("Types", type_fr)}\n\n")
     if !connu { out.push("**En français** : $nom_fr\n\n") }

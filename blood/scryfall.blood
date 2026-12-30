@@ -36,28 +36,40 @@ pub fn curl(url: str, options: Vec<str>) -> str needs { std.sys.Process } fails 
     }
 }
 
-/// Télécharge et remplace ce qui a changé. Les données de l'utilisateur ne changent pas.
+/// Télécharge et remplace ce qui a changé, ou tout si `force`. Les données de l'utilisateur ne changent pas.
 /// Les cartes sont enregistrées avant les rulings : un échec sur ceux-ci ne les perd pas.
-pub fn telecharger(base: str) -> Nouveau
+pub fn telecharger(base: str, force: bool) -> Nouveau
     needs { std.sys.Fs, std.sys.Process, sql.Db }
     fails { Refus, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
     let cartes: Option<Bilan> = .None
-    if nouveaute(base, CARTES)? is .Some((octets, d)) { cartes = .Some(remplir(octets, d)?) }
+    if nouveaute(base, CARTES, force)? is .Some((octets, d)) { cartes = .Some(remplir(octets, d)?) }
     let rulings: Option<u64> = .None
-    if nouveaute(base, RULINGS)? is .Some((octets, d)) { rulings = .Some(remplir_rulings(octets, d)?) }
+    if nouveaute(base, RULINGS, force)? is .Some((octets, d)) { rulings = .Some(remplir_rulings(octets, d)?) }
     Nouveau { cartes, rulings }
 }
 
-/// Fichier d'une source et sa version ; `.None` si la base a déjà cette version.
-priv fn nouveaute(base: str, source: str) -> Option<(Vec<u8>, str)>
-    needs { std.sys.Fs, std.sys.Process, sql.Db }
-    fails { Refus, std.sys.IoError, sql.Error } {
+/// Vrai si la base a la dernière version de cette source. Demande la fiche et l'en-tête du fichier, pas le fichier.
+pub fn verifier(source: str) -> bool needs { std.sys.Process, sql.Db } fails { Refus, std.sys.IoError, sql.Error } {
+    let v = decrire(source)?
+    let _ = curl(v.jsonl_download_uri, ["-I"])?
+    date(source)? == v.updated_at
+}
+
+priv fn decrire(source: str) -> Vrac needs { std.sys.Process } fails { Refus, std.sys.IoError } {
     let v = try { std.json.decode<Vrac>(curl("$FICHES$source", [])?)? } catch {
         std.json.Bad { .. } => fail Refus { raison: "Réponse de Scryfall illisible." }
         _ => ?
     }
     if !v.jsonl_download_uri.starts_with(FICHIERS) { fail Refus { raison: "Adresse inattendue : ${v.jsonl_download_uri}." } }
-    if date(source)? == v.updated_at { return .None }
+    v
+}
+
+/// Fichier d'une source et sa version ; `.None` si la base a déjà cette version, sauf si `force`.
+priv fn nouveaute(base: str, source: str, force: bool) -> Option<(Vec<u8>, str)>
+    needs { std.sys.Fs, std.sys.Process, sql.Db }
+    fails { Refus, std.sys.IoError, sql.Error } {
+    let v = decrire(source)?
+    if !force && date(source)? == v.updated_at { return .None }
     let octets = fichier(base, v.jsonl_download_uri)?
     if octets.len() != v.compressed_size { fail Refus { raison: "Téléchargement incomplet : ${octets.len()} octets sur ${v.compressed_size}." } }
     .Some((octets, v.updated_at))

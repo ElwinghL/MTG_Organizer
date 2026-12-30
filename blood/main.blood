@@ -5,7 +5,17 @@ namespace mtg
 @cli.Command(name: "mtg", about: "Analyse de decks Magic Commander")
 enum Commande {
     /// Télécharge les cartes de Scryfall si elles ont changé, et met la base à jour ; crée la base si elle manque
-    Telecharger { @cli.Command(positional: true) base: str },
+    Telecharger {
+        @cli.Command(positional: true) base: str,
+        /// Retélécharge tout, même ce qui n'a pas changé
+        @cli.Command(long: "forcer") forcer: bool,
+    },
+    /// Dit ce que la base contient des données téléchargées, et de quelle version
+    Donnees {
+        @cli.Command(positional: true) base: str,
+        /// Demande aussi à Scryfall et MTGJSON s'ils répondent et s'ils ont une autre version, sans rien télécharger
+        @cli.Command(long: "diagnostic") diagnostic: bool,
+    },
     /// Remplit la base de cartes depuis le bulk Scryfall (jsonl.gz)
     Cartes { @cli.Command(positional: true) base: str, @cli.Command(positional: true) bulk: str },
     /// Reprise de l'ancien projet, une seule fois : importe les cartes maison (custom/), les réglages des decks et les choix de cartes (config/), sans modifier ces fichiers
@@ -255,18 +265,26 @@ fn cartes(bulk: str) -> u8
     0
 }
 
-fn telecharger(base: str) -> u8
+fn telecharger(base: str, forcer: bool) -> u8
     needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, std.sys.Process, sql.Db }
     fails { mtg.scryfall.Refus, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
-    let n = mtg.scryfall.telecharger(base)?
+    let n = mtg.scryfall.telecharger(base, forcer)?
     std.sys.Stdio.write_out(if n.cartes is .Some(b) { "${b.cartes} cartes et ${b.impressions} impressions dans la base\n" }
         else { "Cartes déjà à jour (${mtg.scryfall.date(mtg.scryfall.CARTES)?})\n" })?
     std.sys.Stdio.write_out(if n.rulings is .Some(r) { "$r rulings dans la base\n" }
         else { "Rulings déjà à jour (${mtg.scryfall.date(mtg.scryfall.RULINGS)?})\n" })?
-    std.sys.Stdio.write_out(if mtg.mtgjson.telecharger(base)? is .Some(n) { "Noms français et saltiness de $n cartes dans la base\n" }
+    std.sys.Stdio.write_out(if mtg.mtgjson.telecharger(base, forcer)? is .Some(n) { "Noms français et saltiness de $n cartes dans la base\n" }
         else { "Noms français déjà à jour\n" })?
-    for (mot, n) in mtg.motif.telecharger()? { std.sys.Stdio.write_out("$n impressions avec « $mot » dans l'illustration\n")? }
+    for (mot, n) in mtg.motif.telecharger(forcer)? { std.sys.Stdio.write_out("$n impressions avec « $mot » dans l'illustration\n")? }
     0
+}
+
+fn donnees(diagnostic: bool) -> u8 needs { std.sys.Stdio, std.sys.Process, sql.Db } fails { std.sys.IoError, sql.Error } {
+    std.sys.Stdio.write_out(mtg.etat.resume()?)?
+    if !diagnostic { return 0 }
+    let (texte, bon) = mtg.etat.diagnostic()?
+    std.sys.Stdio.write_out("\n$texte")?
+    if bon { 0 } else { 1 }
 }
 
 /// Images de Tabletop Simulator de l'ancien projet ; vides si elles ne sont pas réglées.
@@ -642,7 +660,7 @@ fn relier(nom: str, l: mtg.deck.Liste, r: mtg.reglages.Reglages, commandants: Ve
     let c = mtg.base.charger(voulues)?
     let d = try { mtg.analyse.relier(c, l, commandants)? } catch {
         mtg.analyse.Inconnues { noms: absentes } => {
-            std.sys.Stdio.eprintln("$nom, cartes inconnues de la base : ${std.text.join(absentes, ", ")}")
+            std.sys.Stdio.eprintln("$nom, cartes inconnues de la base : ${mtg.proche.decrire(absentes)?}")
             return .None
         }
     }
@@ -857,10 +875,17 @@ fn lancer(c: Commande) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Random, std.sys.Net, std.sys.Poll }
     fails { http.RouteConflict, std.os.Errno, mtg.saisie.Refus, mtg.conseil.Refus, mtg.generation.Refus, mtg.scryfall.Refus, mtg.ecriture.Refus, mtg.sauvegarde.Refus, mtg.gout.Invalide, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
     match c {
-        .Telecharger { base } => {
+        .Donnees { base, diagnostic } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                donnees(diagnostic)?
+            }
+        },
+        .Telecharger { base, forcer } => {
             provide { sql.sqlite.Open(base, .{}) } {
                 mtg.base.migrer()?
-                telecharger(base)?
+                telecharger(base, forcer)?
             }
         },
         .Cartes { base, bulk } => {

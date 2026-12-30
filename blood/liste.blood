@@ -58,7 +58,7 @@ pub fn comprendre(deck: str, texte: str) -> Entree needs { sql.Db } fails { mtg.
         let .Some(i) = c.cherche(x.nom) else { absentes.push(x.nom.clone()); continue }
         out.lignes.push(mtg.deck.Ligne { qte: x.qte, nom: c.cartes[i].nom.clone(), edition: x.edition.clone(), numero: x.numero.clone() })
     }
-    if !absentes.is_empty() { fail mtg.saisie.Refus { raison: "cartes inconnues de la base : ${std.text.join(absentes, ", ")}." } }
+    if !absentes.is_empty() { fail mtg.saisie.Refus { raison: "cartes inconnues de la base : ${mtg.proche.decrire(absentes)?}." } }
     out
 }
 

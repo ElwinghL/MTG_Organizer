@@ -46,7 +46,7 @@ fn rulings(date: str, texte: str) needs { std.sys.Fs } fails { std.sys.IoError }
 
 fn refus() -> str needs { std.sys.Fs, std.sys.Process, sql.Db }
     fails { std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
-    try { let _ = telecharger("/b.db")?; "" } catch { Refus { raison } => raison.clone(), _ => ? }
+    try { let _ = telecharger("/b.db", false)?; "" } catch { Refus { raison } => raison.clone(), _ => ? }
 }
 
 test "télécharge une version nouvelle, pas deux fois la même" {
@@ -56,7 +56,7 @@ test "télécharge une version nouvelle, pas deux fois la même" {
         std.sys.Fs.write_atomic("/vrac", gz)?
         fiche("d1", "https://data.scryfall.io/x.jsonl.gz", gz.len())?
         rulings("r1", "$RULING\n$RULING\n")?
-        let fait = telecharger("/b.db")?
+        let fait = telecharger("/b.db", false)?
         assert fait.rulings == .Some(2)
         let .Some(b) = fait.cartes else { assert false; return }
         assert b.cartes == 1 && b.impressions == 1
@@ -64,8 +64,12 @@ test "télécharge une version nouvelle, pas deux fois la même" {
         assert !std.sys.Fs.exists("/b.db.telechargement")?
         // même version : le fichier n'est pas redemandé
         std.sys.Fs.remove("/vrac")?
-        let rien = telecharger("/b.db")?
+        let rien = telecharger("/b.db", false)?
         assert rien.cartes is .None && rien.rulings is .None
+        std.sys.Fs.write_atomic("/vrac", gz)?
+        let force = telecharger("/b.db", true)?
+        assert force.cartes is .Some(_) && force.rulings == .Some(2)
+        std.sys.Fs.remove("/vrac")?
         // version suivante, réseau coupé : les cartes restent, sans fichier partiel
         fiche("d2", "https://data.scryfall.io/x.jsonl.gz", gz.len())?
         assert refus()?.contains("503")
@@ -84,7 +88,7 @@ test "des rulings refusés gardent les anciens et les cartes nouvelles" {
         std.sys.Fs.write_atomic("/vrac", gz)?
         fiche("d1", "https://data.scryfall.io/x.jsonl.gz", gz.len())?
         rulings("r1", RULING)?
-        let _ = telecharger("/b.db")?
+        let _ = telecharger("/b.db", false)?
         let vus: Map<str, Vec<mtg.ruling.Ruling>> = Map.new()
         let c = mtg.base.charger(["Bojuka Bog"])?
         mtg.ruling.ajouter(mut vus, c)?

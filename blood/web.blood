@@ -34,6 +34,7 @@ struct Remarque { carte: str, texte: str }
 struct Fiche {
     nom: str, liste: bool, total: u64, cartes: Vec<Carte>,
     /// Cartes de la liste que la base n'a plus (carte maison retirée).
+    /// Cartes absentes de la base, avec les noms proches.
     inconnues: Vec<str>,
     /// Cartes en trop, interdites ou hors des couleurs : signalées, jamais refusées.
     alertes: Vec<str>,
@@ -122,7 +123,7 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
         if c.cherche(x.nom) is .Some(i) && chefs.contains(i) { continue }
         f.cartes.push(carte(c, x, "", propos)?)
     }
-    for x in f.cartes { if x.types.is_empty() { f.inconnues.push(x.nom.clone()) } }
+    for x in f.cartes { if x.types.is_empty() { f.inconnues.push(mtg.proche.decrire([x.nom.clone()])?) } }
     if f.inconnues.is_empty() {
         let d = mtg.analyse.relier(c, mtg.deck.Liste { lignes: lignes.clone(), ignorees: [] }, r.commandant) catch {
             mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] }

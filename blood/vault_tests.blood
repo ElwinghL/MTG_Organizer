@@ -78,6 +78,7 @@ test "notes reliées entre decks, cartes, types et mots-clés" {
     assert note(ns, "Types/Enchantements.md").contains("[[Cartes/Growing Rites -- Itlimoc|Growing Rites // Itlimoc]]")
     let double = notes([fiche("Un", "2 Roche\n")], annexes)
     assert note(double, "Decks/Un.md").contains("> [!warning] Hors des règles (simple avertissement)\n> - 3 cartes, commandant compris : un deck Commander en a 100\n> - [[Cartes/Roche|Roche]] : 2 exemplaires, 1 au plus\n")
+    assert note(ns, "Cartes/Chef.md").contains("\ntags: [card, creature, creature/bear, creature/druid]\n") && roche.contains("\ntags: [card, artifact]\n")
     let ours = note(ns, "Types-creatures/Bear.md")
     assert ours.contains("[[Cartes/Chef|Chef]]") && ours.contains("\naliases: [\"ours\"]\n") && !note(ns, "Types/Artefacts.md").contains("aliases")
 }

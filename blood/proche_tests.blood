@@ -1,0 +1,25 @@
+namespace mtg.proche
+
+fn nommee(nom: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "", mv: 0.0, types: "Artifact", texte: "", identite: "", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+    }
+}
+
+test "distance : une lettre ajoutée, retirée, changée ou échangée compte pour une" {
+    for (a, b, attendu) in [("ours", "ours", 0u64), ("ours", "our", 1), ("ours", "ourse", 1), ("ours", "ourt", 1), ("ring", "rign", 1), ("ours", "chat", 3), ("", "a", 1)] {
+        assert "$a $b ${distance(a, b, 2)}" == "$a $b $attendu"
+    }
+}
+
+test "noms proches : faute de frappe, nom incomplet, nom français ; rien quand rien ne ressemble" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [nommee("Sol Ring"), nommee("Atraxa, Praetors' Voice"), nommee("Lightning Bolt")])?
+        for q in ["INSERT OR REPLACE INTO oracles SELECT carte, 'b' FROM noms WHERE cle = 'lightning bolt'", "INSERT INTO noms_fr VALUES('foudre', 'b')"] { let _ = sql.exec(q, [])? }
+        assert decrire(["Sol Rign", "Atraxa", "Fourde", "Zzz"])? == "Sol Rign (peut-être Sol Ring), Atraxa (peut-être Atraxa, Praetors' Voice), Fourde (peut-être Lightning Bolt), Zzz"
+        assert decrire([])?.is_empty()
+        assert try { let _ = mtg.saisie.carte_connue("Sol Rnig")?; false } catch { mtg.saisie.Refus { raison } => raison.contains("peut-être Sol Ring"), _ => ? }
+    }
+}

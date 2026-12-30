@@ -50,14 +50,26 @@ pub fn plier(nom: str) -> str {
     out
 }
 
-/// Remplace les compléments s'ils ont changé et rend le nombre de cartes ; `.None` : déjà à jour.
-pub fn telecharger(base: str) -> Option<u64>
-    needs { std.sys.Fs, std.sys.Process, sql.Db }
-    fails { mtg.scryfall.Refus, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
-    // l'empreinte sert de version : elle ne change qu'avec le fichier
+/// Empreinte publiée du fichier ; elle sert de version, car elle ne change qu'avec lui.
+priv fn publiee() -> str needs { std.sys.Process } fails { mtg.scryfall.Refus, std.sys.IoError } {
     let empreinte = mtg.scryfall.curl("$FICHIER.sha256", [])?.trim().clone()
     if empreinte.len() != 64 { fail mtg.scryfall.Refus { raison: "Réponse de MTGJSON illisible." } }
-    if mtg.scryfall.date(SOURCE)? == empreinte { return .None }
+    empreinte
+}
+
+/// Vrai si la base a la dernière version. Demande l'empreinte et l'en-tête du fichier, pas le fichier.
+pub fn verifier() -> bool needs { std.sys.Process, sql.Db } fails { mtg.scryfall.Refus, std.sys.IoError, sql.Error } {
+    let empreinte = publiee()?
+    let _ = mtg.scryfall.curl(FICHIER, ["-I"])?
+    mtg.scryfall.date(SOURCE)? == empreinte
+}
+
+/// Remplace les compléments s'ils ont changé, ou si `force`, et rend le nombre de cartes ; `.None` : déjà à jour.
+pub fn telecharger(base: str, force: bool) -> Option<u64>
+    needs { std.sys.Fs, std.sys.Process, sql.Db }
+    fails { mtg.scryfall.Refus, std.sys.IoError, std.json.Bad, std.Malformed, std.compress.gzip.Error, sql.Error } {
+    let empreinte = publiee()?
+    if !force && mtg.scryfall.date(SOURCE)? == empreinte { return .None }
     let octets = mtg.scryfall.fichier(base, FICHIER)?
     if hexa(std.crypto.sha256(octets)) != empreinte { fail mtg.scryfall.Refus { raison: "Fichier de MTGJSON incomplet ou abîmé." } }
     .Some(remplir(octets, empreinte)?)

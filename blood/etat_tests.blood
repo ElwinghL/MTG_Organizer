@@ -1,0 +1,38 @@
+namespace mtg.etat
+
+const VRAC: str = "https://data.scryfall.io/x.jsonl.gz"
+
+/// Faux curl, sans réseau : tout répond, sauf les rulings. Aucun fichier ne doit être demandé en entier.
+layer FauxCurl: std.sys.Process {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        let n = cmd.args.len()
+        let url = cmd.args[n - 1].clone()
+        assert !cmd.args.contains("-o")
+        let ok = std.sys.Exit.Code { code: 0 }
+        if url.ends_with("/rulings") { return std.sys.Output { status: std.sys.Exit.Code { code: 22 }, stdout: "", stderr: "curl: (22) 503" } }
+        if url.ends_with("/default-cards") { return std.sys.Output { status: ok, stdout: "{\"updated_at\":\"d2\",\"jsonl_download_uri\":\"$VRAC\",\"compressed_size\":1}", stderr: "" } }
+        if url.ends_with(".sha256") { return std.sys.Output { status: ok, stdout: "0000000000000000000000000000000000000000000000000000000000000000\n", stderr: "" } }
+        if url.contains("/search?") { return std.sys.Output { status: ok, stdout: "{\"data\":[],\"has_more\":false}", stderr: "" } }
+        assert cmd.args[n - 2] == "-I" && (url == VRAC || url.ends_with("AtomicCards.json.gz"))
+        std.sys.Output { status: ok, stdout: "HTTP/2 200", stderr: "" }
+    }
+    fn self_path() -> str fails { std.sys.IoError } { fail std.sys.io(std.sys.IoKind.NotFound, "") }
+    fn pid() -> u32 { 1 }
+    fn kill(_pid: u64, _sig: i32) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ESRCH } }
+    fn ignore_sigpipe() {}
+    fn exit(_code: u8) {}
+}
+
+test "état des données, puis diagnostic : une source en panne est nommée, les autres essayées" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory, FauxCurl } {
+        mtg.base.migrer()?
+        assert resume()?.contains("Cartes : 0, et 0 maison ; version inconnue")
+        for (s, d) in [(mtg.scryfall.CARTES, "d2"), (mtg.mtgjson.SOURCE, "autre"), ("art:rien", "d2")] { mtg.scryfall.dater(s, d)? }
+        let r = resume()?
+        assert r.contains("version d2") && r.contains("Illustrations « rien » : 0 impressions")
+        let (texte, bon) = diagnostic()?
+        assert !bon
+        assert texte == "OK  Cartes de Scryfall : la base est à jour\nÉCHEC  Rulings de Scryfall : Téléchargement impossible. curl: (22) 503\nOK  Noms français de MTGJSON : une autre version existe, lancer « mtg telecharger »\nOK  Recherche de Scryfall : répond\n"
+        assert mtg.scryfall.date(mtg.mtgjson.SOURCE)? == "autre"
+    }
+}

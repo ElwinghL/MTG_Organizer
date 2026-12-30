@@ -30,14 +30,14 @@ pub fn du_deck(options: Vec<str>) -> str {
 @derive(sql.Row)
 struct Mot { mot: str }
 
-/// Cherche les mots choisis dans les decks, sauf ceux cherchés depuis le dernier changement des cartes.
+/// Cherche les mots choisis dans les decks, sauf ceux cherchés depuis le dernier changement des cartes ; tous si `force`.
 /// Rend chaque mot cherché et son nombre d'impressions.
-pub fn telecharger() -> Vec<(str, u64)>
+pub fn telecharger(force: bool) -> Vec<(str, u64)>
     needs { std.sys.Process, std.sys.Clock, sql.Db } fails { mtg.scryfall.Refus, std.sys.IoError, sql.Error } {
     let out: Vec<(str, u64)> = []
     let version = mtg.scryfall.date(mtg.scryfall.CARTES)?
     for l in sql"SELECT DISTINCT v.option AS mot FROM deck_options o JOIN deck_options v ON v.deck = o.deck AND v.rang = o.rang + 1 WHERE o.option = $OPTION ORDER BY 1".query_as<Mot>()? {
-        if cherche(l.mot)? && mtg.scryfall.date(source(l.mot))? == version { continue }
+        if !force && cherche(l.mot)? && mtg.scryfall.date(source(l.mot))? == version { continue }
         let trouvees = chercher(l.mot)?
         sql.tx_write(|mut tx: sql.Tx| -> () { provide { sql.InTx(tx.id()) } {
             let _ = sql"DELETE FROM motifs WHERE mot = ${l.mot}".exec()?
@@ -56,6 +56,15 @@ pub fn cherche(mot: str) -> bool needs { sql.Db } fails { sql.Error } {
     sql"SELECT count(*) FROM versions WHERE source = ${source(mot)}".scalar<i64>()? > 0
 }
 
+/// Échoue si la recherche de Scryfall ne répond plus, ou plus dans cette forme.
+pub fn verifier() needs { std.sys.Process } fails { mtg.scryfall.Refus, std.sys.IoError } {
+    let _ = lire_page(mtg.scryfall.curl("${RECHERCHE}q=art%3A%22black%20cat%22&unique=prints", [])?)?
+}
+
+priv fn lire_page(brut: str) -> Page fails { mtg.scryfall.Refus } {
+    std.json.decode<Page>(brut) catch { std.json.Bad { .. } => fail mtg.scryfall.Refus { raison: "Recherche de Scryfall illisible." } }
+}
+
 priv fn chercher(mot: str) -> Vec<Trouvee> needs { std.sys.Process, std.sys.Clock } fails { mtg.scryfall.Refus, std.sys.IoError } {
     let out: Vec<Trouvee> = []
     let url = "${RECHERCHE}q=art%3A%22${mot.replace(" ", "%20")}%22&unique=prints"
@@ -65,7 +74,7 @@ priv fn chercher(mot: str) -> Vec<Trouvee> needs { std.sys.Process, std.sys.Cloc
             mtg.scryfall.Refus { raison } => { if raison.contains("error: 404") { return out }; fail mtg.scryfall.Refus { raison: raison.clone() } }
             _ => ?
         }
-        let p = std.json.decode<Page>(brut) catch { std.json.Bad { .. } => fail mtg.scryfall.Refus { raison: "Recherche de Scryfall illisible." } }
+        let p = lire_page(brut)?
         for t in p.data { out.push(Trouvee { set: t.set.clone(), collector_number: t.collector_number.clone() }) }
         if !p.has_more { return out }
         url = p.next_page.clone() ?? ""

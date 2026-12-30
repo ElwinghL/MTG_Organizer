@@ -113,7 +113,7 @@ pub fn preparer(nom: str, vide: bool) -> Pret needs { sql.Db } fails { Refus, sq
     for x in l.lignes { voulues.push(x.nom.clone()) }
     let c = mtg.base.charger(voulues)?
     let d = try { mtg.analyse.relier(c, l, r.commandant)? } catch {
-        mtg.analyse.Inconnues { noms } => fail Refus { raison: "Cartes absentes de la base : ${std.text.join(noms, ", ")}. Les corriger dans la liste pour avoir des propositions." }
+        mtg.analyse.Inconnues { noms } => fail Refus { raison: "Cartes absentes de la base : ${mtg.proche.decrire(noms)?}. Les corriger dans la liste pour avoir des propositions." }
     }
     Pret { l, r, c, d }
 }
@@ -288,7 +288,7 @@ pub fn charger(l: mtg.deck.Liste, commandants: Vec<str>) -> (mtg.catalogue.Catal
     for x in l.lignes { noms.push(x.nom.clone()) }
     let c = mtg.base.charger(noms)?
     let d = mtg.analyse.relier(c, l, commandants) catch {
-        mtg.analyse.Inconnues { noms: absentes } => fail mtg.generation.Refus { raison: "Cartes absentes de la base : ${std.text.join(absentes, ", ")}." }
+        mtg.analyse.Inconnues { noms: absentes } => fail mtg.generation.Refus { raison: "Cartes absentes de la base : ${mtg.proche.decrire(absentes)?}." }
     }
     (c, d)
 }

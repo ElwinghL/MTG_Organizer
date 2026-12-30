@@ -1,0 +1,64 @@
+/// Noms proches d'un nom absent de la base : faute de frappe, ou nom incomplet.
+namespace mtg.proche
+
+/// Au plus, par nom absent.
+priv const PROPOSES: u64 = 3
+
+@derive(sql.Row)
+struct Nom { cle: str, nom: str }
+
+/// Noms absents, séparés par des virgules, chacun suivi des noms proches : « Sol Rign (peut-être Sol Ring) ».
+pub fn decrire(noms: Vec<str>) -> str needs { sql.Db } fails { sql.Error } {
+    if noms.is_empty() { return "" }
+    let tous = sql"SELECT n.cle, c.nom FROM noms n JOIN cartes c ON c.id = n.carte UNION ALL SELECT f.cle, c.nom FROM noms_fr f JOIN oracles o ON o.id = f.oracle JOIN cartes c ON c.id = o.carte".query_as<Nom>()?
+    let out: Vec<str> = []
+    for n in noms {
+        let p = proches(n, tous)
+        // aucune faute de frappe plausible : le début ou un morceau du nom, « Atraxa »
+        if p.is_empty() && n.trim().len() >= 4 {
+            for c in mtg.base.contenant(n)? { if p.len() < PROPOSES { p.push(c.nom.clone()) } }
+        }
+        out.push(if p.is_empty() { n.clone() } else { "$n (peut-être ${std.text.join(p, " ou ")})" })
+    }
+    std.text.join(out, ", ")
+}
+
+/// Les plus proches d'abord, à une faute près par tranche de sept lettres, trois au plus.
+priv fn proches(nom: str, tous: Vec<Nom>) -> Vec<str> {
+    let k = mtg.mtgjson.plier(nom)
+    let max = std.num.min(1 + k.len() / 7, 3)
+    let trouves: Vec<(u64, str)> = []
+    for x in tous {
+        let d = distance(k, x.cle, max)
+        if d <= max { trouves.push((d, x.nom.clone())) }
+    }
+    trouves.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    let out: Vec<str> = []
+    // une carte a plusieurs noms : la proposer une fois
+    for (_, n) in trouves { if out.len() < PROPOSES && !out.contains(n) { out.push(n.clone()) } }
+    out
+}
+
+/// Lettres à ajouter, retirer, changer, ou échanger avec leur voisine, pour passer de `a` à `b` ; `max + 1` dès que c'est plus que `max`.
+priv fn distance(a: str, b: str, max: u64) -> u64 {
+    let (n, m) = (a.len(), b.len())
+    if n > m + max || m > n + max { return max + 1 }
+    let avant: Vec<u64> = []
+    let ligne: Vec<u64> = []
+    for j in 0..m + 1 { ligne.push(j) }
+    for i in 1..n + 1 {
+        let suite: Vec<u64> = [i]
+        let bas = i
+        for j in 1..m + 1 {
+            let pareil = a.byte(i - 1) == b.byte(j - 1)
+            let d = std.num.min(std.num.min(ligne[j], suite[j - 1]) + 1, ligne[j - 1] + if pareil { 0 } else { 1 })
+            if i > 1 && j > 1 && a.byte(i - 1) == b.byte(j - 2) && a.byte(i - 2) == b.byte(j - 1) { d = std.num.min(d, avant[j - 2] + 1) }
+            suite.push(d)
+            bas = std.num.min(bas, d)
+        }
+        if bas > max { return max + 1 }
+        avant = ligne
+        ligne = suite
+    }
+    ligne[m]
+}

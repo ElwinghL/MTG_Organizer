@@ -423,7 +423,7 @@ pub fn couper(s: str) -> (str, str) {
 
 pub fn carte_connue(nom: str) -> mtg.carte.Carte needs { sql.Db } fails { Refus, sql.Error } {
     let c = mtg.base.charger([nom.clone()])?
-    let .Some(i) = c.cherche(nom) else { fail Refus { raison: "Carte inconnue de la base : $nom." } }
+    let .Some(i) = c.cherche(nom) else { fail Refus { raison: "Carte inconnue de la base : ${mtg.proche.decrire([nom.clone()])?}." } }
     c.cartes[i].clone()
 }
 
@@ -653,7 +653,7 @@ pub fn commentaires(deck: str, carte: str) -> (str, Vec<mtg.propos.Range>) needs
     let noms: Vec<str> = [carte.clone()]
     for x in tous { noms.push(x.carte.clone()) }
     let c = mtg.base.charger(noms)?
-    let .Some(i) = c.cherche(carte) else { fail Refus { raison: "Carte inconnue de la base : $carte." } }
+    let .Some(i) = c.cherche(carte) else { fail Refus { raison: "Carte inconnue de la base : ${mtg.proche.decrire([carte.clone()])?}." } }
     let out: Vec<mtg.propos.Range> = []
     for x in tous { if c.cherche(x.carte) == .Some(i) { out.push(x.clone()) } }
     (c.cartes[i].nom.clone(), out)

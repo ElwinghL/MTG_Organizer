@@ -1,0 +1,47 @@
+/// Ce que la base contient des données téléchargées, et si leurs sources répondent encore.
+namespace mtg.etat
+
+priv fn compter(table: str) -> i64 needs { sql.Db } fails { sql.Error } { sql"SELECT count(*) FROM ${sql.frag(table)}".scalar<i64>()? }
+
+@derive(sql.Row)
+struct Motif { mot: str, n: i64 }
+
+pub fn resume() -> str needs { sql.Db } fails { sql.Error } {
+    let out = "Cartes : ${sql"SELECT count(*) FROM cartes WHERE NOT maison".scalar<i64>()?}, et ${sql"SELECT count(*) FROM cartes WHERE maison".scalar<i64>()?} maison ; ${version(mtg.scryfall.CARTES)?}\n"
+    out.push("Impressions : ${compter("impressions")?} ; jetons : ${compter("jetons")?}\n")
+    out.push("Rulings : ${compter("rulings")?} ; ${version(mtg.scryfall.RULINGS)?}\n")
+    let sel = sql"SELECT count(*) FROM complements WHERE sel IS NOT NULL".scalar<i64>()?
+    out.push("Noms français : ${compter("noms_fr")?} ; saltiness : $sel cartes ; ${version(mtg.mtgjson.SOURCE)?}\n")
+    // un mot cherché sans résultat n'est que dans `versions`
+    for m in sql"SELECT substr(v.source, 5) AS mot, (SELECT count(*) FROM motifs m WHERE m.mot = substr(v.source, 5)) AS n FROM versions v WHERE v.source LIKE 'art:%' ORDER BY 1".query_as<Motif>()? {
+        out.push("Illustrations « ${m.mot} » : ${m.n} impressions\n")
+    }
+    out
+}
+
+priv fn version(source: str) -> str needs { sql.Db } fails { sql.Error } {
+    let d = mtg.scryfall.date(source)?
+    if d.is_empty() { "version inconnue" } else { "version ${d[0..std.num.min(d.len(), 16)]}" }
+}
+
+/// Interroge chaque source sans rien télécharger ni écrire. Une source en panne n'empêche pas d'essayer les autres.
+/// Rend le compte rendu, et vrai si toutes répondent.
+pub fn diagnostic() -> (str, bool) needs { std.sys.Process, sql.Db } fails { std.sys.IoError, sql.Error } {
+    let out = ""
+    let bon = true
+    for (nom, k) in [("Cartes de Scryfall", 0u64), ("Rulings de Scryfall", 1), ("Noms français de MTGJSON", 2), ("Recherche de Scryfall", 3)] {
+        let (etat, texte) = try { ("OK", source(k)?) } catch {
+            mtg.scryfall.Refus { raison } => ("ÉCHEC", raison.clone())
+            _ => ?
+        }
+        if etat != "OK" { bon = false }
+        out.push("$etat  $nom : $texte\n")
+    }
+    (out, bon)
+}
+
+priv fn source(k: u64) -> str needs { std.sys.Process, sql.Db } fails { mtg.scryfall.Refus, std.sys.IoError, sql.Error } {
+    if k == 3 { mtg.motif.verifier()?; return "répond" }
+    let a_jour = if k == 0 { mtg.scryfall.verifier(mtg.scryfall.CARTES)? } else if k == 1 { mtg.scryfall.verifier(mtg.scryfall.RULINGS)? } else { mtg.mtgjson.verifier()? }
+    if a_jour { "la base est à jour" } else { "une autre version existe, lancer « mtg telecharger »" }
+}

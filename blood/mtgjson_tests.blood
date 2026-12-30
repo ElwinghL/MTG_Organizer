@@ -94,11 +94,11 @@ test "téléchargé une fois, refusé s'il est abîmé" {
         let gz = std.compress.gzip.compress(DONNEES)
         std.sys.Fs.write_atomic("/vrac", gz)?
         std.sys.Fs.write_atomic("/empreinte", "${hexa(std.crypto.sha256(gz))}\n")?
-        assert telecharger("/b.db")? == .Some(5) && telecharger("/b.db")? is .None
+        assert telecharger("/b.db", false)? == .Some(5) && telecharger("/b.db", false)? is .None
         assert !std.sys.Fs.exists("/b.db.telechargement")?
         for e in ["<html>", "0000000000000000000000000000000000000000000000000000000000000000"] {
             std.sys.Fs.write_atomic("/empreinte", e)?
-            assert try { let _ = telecharger("/b.db")?; false } catch { mtg.scryfall.Refus { .. } => true, _ => ? }
+            assert try { let _ = telecharger("/b.db", false)?; false } catch { mtg.scryfall.Refus { .. } => true, _ => ? }
         }
         assert trouvee("Feu")? == "Fire // Ice"
     } }

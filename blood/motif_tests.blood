@@ -31,18 +31,19 @@ test "un mot cherché une fois par version des cartes" {
         mtg.base.migrer()?
         std.sys.Fs.write_atomic("/appels", "")?
         mtg.scryfall.dater(mtg.scryfall.CARTES, "v1")?
-        assert telecharger()?.is_empty() && !cherche("rien")?
+        assert telecharger(false)?.is_empty() && !cherche("rien")?
         choisir("A", "black cat")?
         choisir("B", "black cat")?
         choisir("C", "rien")?
-        assert telecharger()? == [("black cat", 2), ("rien", 0)]
+        assert telecharger(false)? == [("black cat", 2), ("rien", 0)]
         assert std.sys.Fs.read_text("/appels")? == "..."
-        assert telecharger()?.is_empty() && cherche("rien")? && std.sys.Fs.read_text("/appels")? == "..."
+        assert telecharger(false)?.is_empty() && cherche("rien")? && std.sys.Fs.read_text("/appels")? == "..."
         assert lire("black cat")?.contains("bbb/2★") && lire("rien")?.is_empty()
+        assert telecharger(true)?.len() == 2
         mtg.scryfall.dater(mtg.scryfall.CARTES, "v2")?
-        assert telecharger()?.len() == 2 && lire("black cat")?.len() == 2
+        assert telecharger(false)?.len() == 2 && lire("black cat")?.len() == 2
         choisir("C", "panne")?
-        assert try { let _ = telecharger()?; false } catch { mtg.scryfall.Refus { raison } => raison.contains("resolve host"), _ => ? }
+        assert try { let _ = telecharger(false)?; false } catch { mtg.scryfall.Refus { raison } => raison.contains("resolve host"), _ => ? }
         assert !cherche("panne")?
     } }
 }
