@@ -59,3 +59,15 @@ test "deux usages du même dossier ne s'effacent pas l'un l'autre" {
         assert ecrire("/v", CHAINE, [note("Listes/B.txt", "1 Forest")])?.retirees == 2
     }
 }
+
+test "ajouter : change ses fichiers, laisse les autres et refuse un nom qui abîmerait le registre" {
+    provide { std.sys.MemFs } {
+        let _ = ajouter("/l", LISTES, [note("A.txt", "1 a"), note("B.txt", "1 b")])?
+        let b = ajouter("/l", LISTES, [note("A.txt", "2 a")])?
+        assert b.ecrites == 1 && b.retirees == 0 && std.sys.Fs.read_text("/l/B.txt")? == "1 b"
+        // toujours reconnu comme sien
+        assert ajouter("/l", LISTES, [note("B.txt", "3 b")])?.ecrites == 1
+        let refuse = try { let _ = ajouter("/l", LISTES, [note("C..D.txt", "x")])?; false } catch { Refus { .. } => true, _ => ? }
+        assert refuse && ajouter("/l", LISTES, [note("A.txt", "2 a")])?.inchangees == 1
+    }
+}

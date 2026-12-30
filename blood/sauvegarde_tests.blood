@@ -18,6 +18,7 @@ fn remplir() needs { sql.Db } fails { sql.Error } {
     let _ = sql"INSERT INTO cartes(id, nom, cout, mv, types, texte, identite, produit, legale, game_changer, maison, rang) VALUES(-1, 'Chat Pelle', '{R}', 2.5, 'Creature', 'a', 'R', '', 1, 0, 1, NULL)".exec()?
     let _ = sql.exec("INSERT INTO noms VALUES('chat pelle', -1)", [])?
     let _ = sql.exec("INSERT INTO adresses VALUES('d', '', 'dos', 'https://exemple.org/a.png')", [])?
+    let _ = sql.exec("INSERT INTO lignes VALUES('Deck \"é\"', 0, 2, 'Fire // Ice', 'mh2', '290')", [])?
 }
 
 /// Raison du refus, vide si la restauration passe ; annule tout dans les deux cas, comme `mtg restaurer` en cas d'erreur.
@@ -38,7 +39,7 @@ test "aller-retour : tout revient, à côté des cartes de Scryfall" {
         mtg.base.migrer()?
         let _ = sql.exec("INSERT INTO cartes(id, nom, cout, mv, types, texte, identite, produit, legale, game_changer) VALUES(4, 'Chat Pelle', '', 0, '', '', '', '', 1, 0)", [])?
         let _ = sql.exec("INSERT INTO noms VALUES('chat pelle', 4)", [])?
-        assert restaurer(avant)? == 16
+        assert restaurer(avant)? == 17
         assert exporter()? == avant
         assert refuse(avant)?.contains("base neuve")
     }
@@ -49,18 +50,19 @@ struct Nom { nom: str }
 @derive(sql.Row)
 struct Colonne { name: str }
 
-test "une sauvegarde au premier format est encore lue" {
+test "les sauvegardes aux formats 1 et 2 sont encore lues" {
     let avant = ""
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } { remplir()?; avant = exporter()? }
-    let coupe = avant.find("{\"table\":\"adresses\"")?
-    let debut = avant[0..coupe].clone()
-    let ancienne = debut.replace("mtg-blood 2", "mtg-blood 1")
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
-        mtg.base.migrer()?
-        // la même, annoncée au format actuel, est une sauvegarde coupée
-        assert !refuse(debut)?.is_empty()
-        assert restaurer(ancienne)? == 15
-        assert exporter()?.starts_with(debut)
+    // première table que le format n'avait pas, et lignes de données qu'il gardait
+    for (format, absente, n) in [("mtg-blood 1", "adresses", 15u64), ("mtg-blood 2", "lignes", 16)] {
+        let debut = avant[0..avant.find("{\"table\":\"$absente\"")?].clone()
+        provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+            mtg.base.migrer()?
+            // la même, annoncée au format actuel, est une sauvegarde coupée
+            assert refuse(debut)?.contains("illisible")
+            assert restaurer(debut.replace(FORMAT, format))? == n
+            assert exporter()?.starts_with(debut)
+        }
     }
 }
 

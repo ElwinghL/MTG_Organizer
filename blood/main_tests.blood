@@ -44,3 +44,48 @@ test "chaine et vault : une liste mal encodée est nommée, et rien n'est écrit
         for m in ["UTF-8 : /listes/Latin.txt\n", "UTF-8 : /listes/Zut.txt\n", "Rien n'a été écrit.\n"] { assert dit.split(m).len() == 3 }
     }
 }
+
+test "importer-liste et exporter : les bons decks entrent, les refusés sont nommés, aucun .txt d'origine n'est touché" {
+    let vu: std.sync.Shared<std.sync.Mutex<str>> = std.sync.Shared.new_mutex<str>("")
+    defer { std.sync.Shared.release_mutex<str>(move vu) }
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory, Journal(vu) } {
+        mtg.base.migrer()?
+        let bog = carte("Bojuka Bog", "Land")
+        bog.alias = ["Barrow-Downs"]
+        mtg.base.remplacer(.Scryfall, [carte("Chef", "Legendary Creature"), carte("Ours", "Creature"), carte("Feu // Glace", "Instant"), bog])?
+        let _ = sql.exec("INSERT INTO decks VALUES('Bon')", [])?
+        let _ = sql.exec("INSERT INTO deck_commandants VALUES('Bon', 0, 'Chef')", [])?
+        std.sys.Fs.make_dir_all("/listes")?
+        let source = "Titre\n2x barrow-downs (LTC) 358 *F*\n1 Feu / Glace\nSIDEBOARD:\n1 Ours\n"
+        std.sys.Fs.write_atomic("/listes/Bon.txt", source)?
+        std.sys.Fs.write_atomic("/listes/Autre.txt", "3 Ours\n")?
+        std.sys.Fs.write_atomic("/listes/Moitie.txt", "1 Ours\n1 Mystère\n1 Énigme\n")?
+        std.sys.Fs.write_atomic("/listes/Vide.txt", "rien\n")?
+        std.sys.Fs.write("/listes/Latin.txt", [49, 32, 232])?
+        assert importer_liste("/b.db", "/listes", false)? == 1
+        assert mtg.liste.decks()? == ["Autre", "Bon"].to_vec()
+        let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
+        for m in ["Moitie : cartes inconnues de la base : Mystère, Énigme.", "Vide : aucune carte", "Latin : liste mal écrite"] { assert dit.contains(m) }
+        assert mtg.liste.lire("Bon")?[0] == mtg.deck.Ligne { qte: 2, nom: "Bojuka Bog", edition: "ltc", numero: "358" }
+        assert mtg.vue.deck("Bon")?.contains("Liste, 3 cartes\n  2 Bojuka Bog (LTC) 358\n")
+
+        // déjà là : refusée sans --remplacer
+        std.sys.Fs.write_atomic("/listes/Autre.txt", "4 Ours\n")?
+        assert importer_liste("/b.db", "/listes/Autre.txt", false)? == 1 && mtg.liste.lire("Autre")?[0].qte == 3
+        assert importer_liste("/b.db", "/listes/Autre.txt", true)? == 0 && mtg.liste.lire("Autre")?[0].qte == 4
+
+        // le dossier d'origine : ses fichiers ne viennent pas de l'outil
+        let refuse = try { let _ = exporter("/listes", .None)?; false } catch { mtg.ecriture.Refus { .. } => true, _ => ? }
+        assert refuse && std.sys.Fs.read_text("/listes/Bon.txt")? == source
+        assert exporter("/sortie", .None)? == 0 && exporter("/sortie", .Some("Absent"))? == 1
+        assert std.sys.Fs.read_text("/sortie/Bon.txt")? == "1 Chef\n2 Bojuka Bog (LTC) 358\n1 Feu / Glace\n"
+        // l'export se relit, et ne change plus
+        assert importer_liste("/b.db", "/sortie/Bon.txt", true)? == 0
+        assert mtg.liste.texte("Bon")? == std.sys.Fs.read_text("/sortie/Bon.txt")?
+
+        mtg.saisie.modifier("/b.db", .SupprimerDeck { deck: "Autre" })?
+        assert mtg.liste.decks()? == ["Bon"].to_vec()
+        // un seul deck exporté : le fichier de l'autre reste
+        assert exporter("/sortie", .Some("Bon"))? == 0 && std.sys.Fs.exists("/sortie/Autre.txt")?
+    }
+}

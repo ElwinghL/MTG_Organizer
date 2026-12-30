@@ -86,6 +86,10 @@ CREATE TABLE noms_fr(cle TEXT NOT NULL PRIMARY KEY, oracle TEXT NOT NULL) WITHOU
 CREATE TABLE types_fr(cle TEXT NOT NULL PRIMARY KEY, fr TEXT NOT NULL, en TEXT NOT NULL, n INTEGER NOT NULL) WITHOUT ROWID;
 CREATE INDEX oracles_id ON oracles(id);
 """ },
+        sql.Migration { version: 12, name: "lignes", up: """
+CREATE TABLE lignes(deck TEXT NOT NULL REFERENCES decks(nom), rang INTEGER NOT NULL, quantite INTEGER NOT NULL CHECK(quantite > 0),
+    carte TEXT NOT NULL, edition TEXT NOT NULL, numero TEXT NOT NULL, PRIMARY KEY(deck, rang)) WITHOUT ROWID;
+""" },
     ])?
 }
 

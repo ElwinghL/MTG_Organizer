@@ -53,6 +53,22 @@ enum Commande {
         /// Cartes à mettre à coup sûr, séparées par « ; »
         @cli.Command(long: "carte") cartes: Option<str>,
     },
+    /// Enregistre dans la base une liste .txt, ou toutes celles d'un dossier ; les fichiers ne sont pas modifiés
+    ImporterListe {
+        @cli.Command(positional: true) base: str,
+        /// Fichier ou dossier ; le nom du deck est celui du fichier, sans .txt
+        @cli.Command(positional: true) source: str,
+        /// Remplace les listes déjà dans la base ; elles sont sauvegardées avant
+        @cli.Command(long: "remplacer") remplacer: bool,
+    },
+    /// Écrit en .txt les listes de la base ; n'écrase jamais un fichier qu'il n'a pas créé
+    Exporter {
+        @cli.Command(positional: true) base: str,
+        /// Dossier des fichiers, créé s'il manque
+        @cli.Command(positional: true) dossier: str,
+        /// Un seul deck ; par défaut, tous
+        @cli.Command(long: "deck") deck: Option<str>,
+    },
     /// Compare chaque liste à un deck généré avec le même commandant et les mêmes buts ; tableau sur la sortie standard
     Mesurer {
         @cli.Command(positional: true) base: str,
@@ -116,7 +132,7 @@ enum Commande {
         /// Retire le but, l'option ou le minimum donné au lieu de l'ajouter
         @cli.Command(long: "retirer") retirer: bool,
     },
-    /// Retire de la base les réglages, choix, commentaires et présentation d'un deck ; son fichier de liste n'est pas touché
+    /// Retire de la base la liste, les réglages, choix, commentaires et présentation d'un deck ; son fichier de liste n'est pas touché
     SupprimerDeck { @cli.Command(positional: true) base: str, @cli.Command(positional: true) deck: str },
     /// Remplace la présentation d'un deck par le texte d'un fichier
     Presenter {
@@ -381,7 +397,7 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
 /// Ce que la modification ne change pas, et que l'utilisateur doit savoir.
 fn apres(c: Commande) -> str needs { std.sys.Fs, sql.Db } fails { std.sys.IoError, sql.Error } {
     match c {
-        .SupprimerDeck { .. } => "La liste .txt du deck n'est pas touchée.\n",
+        .SupprimerDeck { .. } => "Un fichier .txt du deck, s'il existe, n'est pas touché.\n",
         .CarteMaison { retirer: .Some(nom), listes, .. } => {
             let vues = if listes is .Some(d) { mtg.web.lues(d)? } else { mtg.web.Lues { listes: [], illisibles: [] } }
             let .Some(decks) = mtg.citation.decks([nom.clone()], vues.listes)?.lookup(mtg.catalogue.cle(nom)) else {
@@ -405,6 +421,60 @@ fn saisir(base: str, c: Commande) -> u8
     let suite = apres(c)?
     mtg.saisie.modifier(base, a)?
     std.sys.Stdio.write_out("Enregistré\n$suite")?
+    0
+}
+
+/// Un deck refusé n'empêche pas les autres d'entrer, et n'entre jamais à moitié.
+fn importer_liste(base: str, source: str, remplacer: bool) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, sql.Db }
+    fails { mtg.saisie.Refus, mtg.sauvegarde.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    let chemins: Vec<str> = []
+    if source.ends_with(".txt") { chemins.push(source.clone()) } else {
+        for n in listes_de(source)? { chemins.push(std.path.join(source, n)) }
+    }
+    if chemins.is_empty() { return 1 }
+    let prises: Vec<mtg.liste.Entree> = []
+    let refusees: Vec<str> = []
+    let bilan = ""
+    for f in chemins {
+        let nom = (std.path.file_name(f) ?? "").strip_suffix(".txt") ?? ""
+        if !remplacer && !mtg.liste.lire(nom)?.is_empty() { refusees.push("$nom : ${mtg.saisie.DEJA}"); continue }
+        let e = try { mtg.liste.comprendre(nom, std.sys.Fs.read_text(f)?)? } catch {
+            mtg.saisie.Refus { raison } => { refusees.push("$nom : $raison"); continue },
+            std.Malformed { .. } => { refusees.push("$nom : liste mal écrite, à enregistrer en UTF-8."); continue },
+            _ => ?
+        }
+        let n: u64 = 0
+        for x in e.lignes { n += x.qte }
+        bilan.push("$nom : $n cartes")
+        if mtg.reglages.lire(nom)?.commandant.is_empty() { bilan.push(", sans commandant (mtg regler)") }
+        bilan.push("\n")
+        for x in e.ignorees { bilan.push("  non repris : $x\n") }
+        prises.push(e)
+    }
+    if !prises.is_empty() {
+        let n = prises.len()
+        mtg.saisie.modifier(base, .ImporterListes { listes: prises, remplacer })?
+        std.sys.Stdio.write_out("${bilan}Enregistré : $n liste(s). Les calculs lisent encore les fichiers .txt.\n")?
+    }
+    if refusees.is_empty() { return 0 }
+    std.sys.Stdio.eprintln("Refusées, sans rien en enregistrer :\n  ${std.text.join(refusees, "\n  ")}")
+    1
+}
+
+fn exporter(dossier: str, deck: Option<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, sql.Db } fails { mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
+    let notes: Vec<mtg.ecriture.Note> = []
+    for n in mtg.liste.decks()? {
+        if deck is .Some(d) && d != n { continue }
+        notes.push(mtg.ecriture.Note { chemin: "$n.txt", texte: mtg.liste.texte(n)? })
+    }
+    if notes.is_empty() {
+        std.sys.Stdio.eprintln(if deck is .Some(d) { "$d n'a pas de liste dans la base : rien n'a été écrit." } else { "Aucune liste dans la base : rien n'a été écrit." })
+        return 1
+    }
+    let b = mtg.ecriture.ajouter(dossier, mtg.ecriture.LISTES, notes)?
+    std.sys.Stdio.write_out("${b.ecrites} listes écrites, ${b.inchangees} inchangées\n")?
     0
 }
 
@@ -750,6 +820,20 @@ fn lancer(c: Commande) -> u8
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?
                 generer(mtg.conseil.Voeu { commandant: commandant.clone(), buts: buts.clone() ?? "", description: description.clone() ?? "", cartes: cartes.clone() ?? "" })?
+            }
+        },
+        .ImporterListe { base, source, remplacer } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                importer_liste(base, source, remplacer)?
+            }
+        },
+        .Exporter { base, dossier, deck } => {
+            if !base_presente(base)? { return 1 }
+            provide { sql.sqlite.Open(base, .{ trusted: true }) } {
+                mtg.base.migrer()?
+                exporter(dossier, deck)?
             }
         },
         .Mesurer { base, listes } => {

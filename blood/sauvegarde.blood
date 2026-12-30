@@ -6,7 +6,7 @@ namespace mtg.sauvegarde
 pub struct Refus { pub raison: str }
 
 /// Table, colonnes, lignes à garder (vide : toutes). Dans l'ordre des références : `decks` avant ses détails.
-pub const TABLES: [(str, str, str); 15] = [
+pub const TABLES: [(str, str, str); 16] = [
     ("decks", "nom", ""),
     ("deck_commandants", "deck,rang,nom", ""),
     ("deck_buts", "deck,rang,sorte,nom", ""),
@@ -23,11 +23,12 @@ pub const TABLES: [(str, str, str); 15] = [
     ("cartes", "id,nom,cout,mv,types,texte,identite,produit,legale,game_changer,maison,rang,prix,mots_cles", "id < 0"),
     ("noms", "cle,carte", "carte < 0"),
     ("adresses", "deck,identite,sorte,url", ""),
+    ("lignes", "deck,rang,quantite,carte,edition,numero", ""),
 ]
 
-const FORMAT: str = "mtg-blood 2"
+const FORMAT: str = "mtg-blood 3"
 /// Formats lus, et combien de `TABLES` ils ont : une table nouvelle s'ajoute donc à la fin, avec un nouveau format.
-const FORMATS: [(str, u64); 2] = [("mtg-blood 1", 14), (FORMAT, 15)]
+const FORMATS: [(str, u64); 3] = [("mtg-blood 1", 14), ("mtg-blood 2", 15), (FORMAT, 16)]
 
 /// Début d'une table ; `lignes` permet de reconnaître un fichier coupé.
 @derive(std.Json)

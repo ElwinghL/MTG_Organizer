@@ -165,8 +165,7 @@ pub fn habiller(
 pub fn Resultat.liste(r: Resultat) -> str {
     let out = ""
     for h in r.habits {
-        out.push("${h.qte} ${h.nom.replace(" // ", " / ")}")
-        if !h.edition.is_empty() { out.push(" (${std.text.upper(h.edition)}) ${h.numero}") }
+        out.push(mtg.deck.Ligne { qte: h.qte, nom: h.nom.clone(), edition: h.edition.clone(), numero: h.numero.clone() }.texte())
         out.push("\n")
     }
     out

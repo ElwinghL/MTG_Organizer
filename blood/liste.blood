@@ -1,0 +1,70 @@
+/// Listes de cartes des decks, dans la base. Une liste `.txt` y entre par `mtg importer-liste` et n'est jamais réécrite.
+namespace mtg.liste
+
+/// Liste prête à enregistrer : chaque carte est connue, sous son nom complet.
+pub struct Entree { pub deck: str, pub lignes: Vec<mtg.deck.Ligne>,
+    /// Lignes du texte non reprises : titres et réserve.
+    pub ignorees: Vec<str>,
+}
+
+@derive(sql.Row)
+struct Rangee { quantite: i64, carte: str, edition: str, numero: str }
+
+@derive(sql.Row)
+struct Nom { nom: str }
+
+/// Decks qui ont une liste, par ordre de nom.
+pub fn decks() -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<str> = []
+    for l in sql"SELECT DISTINCT deck AS nom FROM lignes ORDER BY deck".query_as<Nom>()? { out.push(l.nom.clone()) }
+    out
+}
+
+/// Vide si le deck n'a pas de liste.
+pub fn lire(deck: str) -> Vec<mtg.deck.Ligne> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<mtg.deck.Ligne> = []
+    for l in sql"SELECT quantite, carte, edition, numero FROM lignes WHERE deck = $deck ORDER BY rang".query_as<Rangee>()? {
+        out.push(mtg.deck.Ligne { qte: l.quantite.to_u64(), nom: l.carte.clone(), edition: l.edition.clone(), numero: l.numero.clone() })
+    }
+    out
+}
+
+/// Texte au format Moxfield, à enregistrer pour `deck`. Une carte inconnue refuse tout le deck : il serait incomplet.
+pub fn comprendre(deck: str, texte: str) -> Entree needs { sql.Db } fails { mtg.saisie.Refus, sql.Error } {
+    let l = mtg.deck.lire(texte)
+    if l.lignes.is_empty() { fail mtg.saisie.Refus { raison: "aucune carte dans la liste." } }
+    let noms: Vec<str> = []
+    for x in l.lignes { noms.push(x.nom.clone()) }
+    let c = mtg.base.charger(noms)?
+    let out = Entree { deck: deck.clone(), lignes: [], ignorees: l.ignorees.clone() }
+    let absentes: Vec<str> = []
+    for x in l.lignes {
+        let .Some(i) = c.cherche(x.nom) else { absentes.push(x.nom.clone()); continue }
+        out.lignes.push(mtg.deck.Ligne { qte: x.qte, nom: c.cartes[i].nom.clone(), edition: x.edition.clone(), numero: x.numero.clone() })
+    }
+    if !absentes.is_empty() { fail mtg.saisie.Refus { raison: "cartes inconnues de la base : ${std.text.join(absentes, ", ")}." } }
+    out
+}
+
+/// Remplace la liste du deck ; à appeler dans une transaction.
+pub fn ecrire(deck: str, lignes: Vec<mtg.deck.Ligne>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM lignes WHERE deck = $deck".exec()?
+    for i in 0..lignes.len() {
+        let x: view mtg.deck.Ligne = lignes[i]
+        let _ = sql"INSERT INTO lignes VALUES($deck, ${i.to_i64()}, ${x.qte.to_i64()}, ${x.nom}, ${x.edition}, ${x.numero})".exec()?
+    }
+}
+
+/// Texte au format Moxfield ; les commandants en tête s'ils ne sont pas dans la liste, sans quoi le fichier ne dirait
+/// pas à qui est le deck.
+pub fn texte(deck: str) -> str needs { sql.Db } fails { sql.Error } {
+    let lignes = lire(deck)?
+    let out = ""
+    for n in mtg.reglages.lire(deck)?.commandant {
+        let la = false
+        for x in lignes { if mtg.catalogue.cle(x.nom) == mtg.catalogue.cle(n) { la = true } }
+        if !la { out.push(mtg.deck.Ligne { qte: 1, nom: n.clone(), edition: "", numero: "" }.texte()); out.push("\n") }
+    }
+    for x in lignes { out.push(x.texte()); out.push("\n") }
+    out
+}

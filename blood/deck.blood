@@ -16,6 +16,13 @@ pub struct Liste {
     pub ignorees: Vec<str>,
 }
 
+/// Comme Moxfield l'écrit et le relit.
+pub fn Ligne.texte(l: Ligne) -> str {
+    let out = "${l.qte} ${l.nom.replace(" // ", " / ")}"
+    if !l.edition.is_empty() { out.push(" (${std.text.upper(l.edition)}) ${l.numero}") }
+    out
+}
+
 /// Nom, édition et numéro, sans les marques ` *F*`.
 priv fn couper(s: str) -> (str, str, str) {
     let fin = s.len()

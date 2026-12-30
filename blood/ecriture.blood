@@ -13,6 +13,7 @@ pub struct Bilan { pub ecrites: u64, pub inchangees: u64, pub retirees: u64 }
 /// Un registre par usage : écrire un vault dans le dossier d'une chaîne n'en retire pas les listes.
 pub const VAULT: str = ".mtg-blood"
 pub const CHAINE: str = ".mtg-blood-chaine"
+pub const LISTES: str = ".mtg-blood-listes"
 
 priv fn registre(dossier: str, nom: str) -> Vec<str> needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } {
     let out: Vec<str> = []
@@ -31,12 +32,21 @@ priv fn registre(dossier: str, nom: str) -> Vec<str> needs { std.sys.Fs } fails 
 
 /// Vérifie tout avant la première écriture, puis écrit les notes changées et retire celles qui n'existent plus.
 pub fn ecrire(dossier: str, nom_registre: str, notes: Vec<Note>) -> Bilan
+    needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } { poser(dossier, nom_registre, notes, true)? }
+
+/// Comme `ecrire`, mais laisse les fichiers déjà créés qui ne sont pas dans `notes`.
+pub fn ajouter(dossier: str, nom_registre: str, notes: Vec<Note>) -> Bilan
+    needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } { poser(dossier, nom_registre, notes, false)? }
+
+priv fn poser(dossier: str, nom_registre: str, notes: Vec<Note>, retirer: bool) -> Bilan
     needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } {
     let avant = registre(dossier, nom_registre)?
     let connues: Map<str, bool> = Map.new()
     for a in avant { connues.insert(a.clone(), true) }
     let voulues: Map<str, bool> = Map.new()
     for n in notes {
+        // écrit dans le registre, ce nom le rendrait illisible au passage suivant
+        if n.chemin.starts_with("/") || n.chemin.contains("..") { fail Refus { raison: "Nom de fichier impossible : ${n.chemin}." } }
         if voulues.contains(n.chemin) { fail Refus { raison: "Deux notes pour le même fichier ${n.chemin}." } }
         voulues.insert(n.chemin.clone(), true)
         if !connues.contains(n.chemin) && std.sys.Fs.exists(std.path.join(dossier, n.chemin))? {
@@ -67,6 +77,7 @@ pub fn ecrire(dossier: str, nom_registre: str, notes: Vec<Note>) -> Bilan
     for n in notes { reste.push(n.chemin.clone()) }
     for a in avant {
         if voulues.contains(a) { continue }
+        if !retirer { reste.push(a.clone()); continue }
         let chemin = std.path.join(dossier, a)
         if std.sys.Fs.exists(chemin)? { std.sys.Fs.remove(chemin)?; b.retirees += 1 }
     }

@@ -219,7 +219,10 @@ test "une carte maison retirée rend son nom à la vraie carte" {
         ok(.Restaurer { texte: avant, remplacer: true })?
         assert mtg.base.charger(["forest"])?.cartes[0].texte.is_empty()
         ok(.AjouterCarte { carte: maison })?
+        ok(.ImporterListes { listes: [mtg.liste.comprendre("D", "1 Forest")?], remplacer: false })?
+        assert refus(.ImporterListes { listes: [mtg.liste.comprendre("D", "2 Forest")?], remplacer: false })?.contains("déjà une liste")
         ok(.Importer { donnees: donnees(), remplacer: true })?
+        assert mtg.liste.decks()?.is_empty()
         assert mtg.base.charger(["forest"])?.cartes[0].texte.is_empty()
     }
 }
@@ -272,6 +275,7 @@ test "supprimer un deck : rien n'en reste, les autres decks et la sauvegarde son
             let _ = sql"INSERT INTO commentaires VALUES($d, 'Forest', 0, 'garder')".exec()?
             let _ = sql"INSERT INTO presentations VALUES($d, 'plan')".exec()?
             let _ = sql"INSERT INTO adresses VALUES($d, '', 'dos', 'https://exemple.org/a.png')".exec()?
+            let _ = sql"INSERT INTO lignes VALUES($d, 0, 1, 'Forest', '', '')".exec()?
         }
         let _ = sql.exec("INSERT INTO choix VALUES('', 'coeur', 'forest')", [])?
         // toute table qui a une colonne `deck`, même ajoutée après ce test

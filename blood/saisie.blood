@@ -27,6 +27,8 @@ pub enum Action {
     Regler { deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage> },
     /// Retire de la base tout ce qui concerne ce deck ; son fichier de liste n'est pas touché
     SupprimerDeck { deck: str },
+    /// Enregistre des listes ; un deck absent de la base est créé
+    ImporterListes { listes: Vec<mtg.liste.Entree>, remplacer: bool },
     /// Texte vide : retire la présentation
     Presenter { deck: str, texte: str },
     AjouterCarte { carte: mtg.carte.Carte },
@@ -64,7 +66,7 @@ const BUTS: [str; 3] = ["tribal", "mot-cle", "style"]
 const TYPES: [str; 7] = ["artifact", "battle", "creature", "enchantment", "instant", "planeswalker", "sorcery"]
 
 /// Tables qui citent un deck dans une colonne `deck` ; un test refuse d'en oublier une.
-pub const PAR_DECK: [str; 8] = ["deck_commandants", "deck_buts", "deck_options", "choix", "planchers", "commentaires", "presentations", "adresses"]
+pub const PAR_DECK: [str; 9] = ["deck_commandants", "deck_buts", "deck_options", "choix", "planchers", "commentaires", "presentations", "adresses", "lignes"]
 
 /// Dossier des sauvegardes automatiques d'une base.
 pub fn dossier(base: str) -> str { "$base.sauvegardes" }
@@ -89,6 +91,8 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
             mtg.choix.remplacer(d.choix)?
             mtg.propos.remplacer(d.commentaires, d.presentations)?
             mtg.base.remplacer(.Maison, d.cartes)?
+            // les listes tiennent aux decks, que la ligne suivante remplace tous
+            let _ = sql"DELETE FROM lignes".exec()?
             mtg.reglages.remplacer(d.decks)?
             for x in d.adresses { bonne(x)? }
             mtg.adresse.remplacer(d.adresses)?
@@ -118,6 +122,12 @@ priv fn appliquer(a: Action) needs { sql.Db } fails { Refus, mtg.sauvegarde.Refu
             deck_connu(deck)?
             for t in PAR_DECK { let _ = sql"DELETE FROM ${sql.frag(t)} WHERE deck = $deck".exec()? }
             let _ = sql"DELETE FROM decks WHERE nom = $deck".exec()?
+        },
+        .ImporterListes { listes, remplacer } => for x in listes {
+            nommable(x.deck)?
+            if !remplacer && !mtg.liste.lire(x.deck)?.is_empty() { fail Refus { raison: "${x.deck} : $DEJA" } }
+            let _ = sql"INSERT OR IGNORE INTO decks VALUES(${x.deck})".exec()?
+            mtg.liste.ecrire(x.deck, x.lignes)?
         },
         .Presenter { deck, texte } => {
             deck_connu(deck)?
@@ -241,9 +251,16 @@ priv fn choisir(sorte: str, carte: str, deck: str, retirer: bool) needs { sql.Db
 
 priv fn ou(deck: str) -> str { if deck.is_empty() { " pour tous les decks" } else { " dans $deck" } }
 
+pub const DEJA: str = "ce deck a déjà une liste dans la base ; ajouter --remplacer pour la changer."
+
+/// Le nom d'un deck devient celui de fichiers.
+priv fn nommable(deck: str) fails { Refus } {
+    if deck.trim().is_empty() || deck.contains("/") { fail Refus { raison: "Nom de deck impossible : « $deck »." } }
+}
+
 priv fn regler(deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage>) needs { sql.Db } fails { Refus, sql.Error } {
     if nouveau {
-        if deck.trim().is_empty() || deck.contains("/") { fail Refus { raison: "Nom de deck impossible : « $deck »." } }
+        nommable(deck)?
         if sql"INSERT OR IGNORE INTO decks VALUES($deck)".exec()? == 0 { fail Refus { raison: "Le deck $deck existe déjà." } }
     }
     deck_connu(deck)?
