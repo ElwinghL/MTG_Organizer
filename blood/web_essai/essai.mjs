@@ -301,8 +301,11 @@ async function essayer(adresse, p) {
   await clic(".objectifs li.etiquette button");
   await voir("objectif retiré : valeur de départ", present(".objectifs li", "Pioche : 10 à 12 (valeur de départ)"));
   await js(`{ const c = document.querySelector(".nombres [name=cle]"); c.value = "gain-echange"; c.dispatchEvent(new Event("change")); }`);
-  await voir("calculs : bornes et aide du réglage choisi", `document.querySelector(".nombres [name=valeur]").max === "5" && ${present(".nombres form .note", "moins d'échanges")}`);
-  await ecrire(".nombres [name=valeur]", "0.25");
+  await voir("calculs : bornes et aide du réglage choisi", `document.querySelector(".nombres [name=valeur]").value === "0,05" && ${present(".nombres form .note", "De 0 à 5")} && ${present(".nombres form .note", "moins d'échanges")}`);
+  await ecrire(".nombres [name=valeur]", "9");
+  await clic(".nombres form button");
+  await voir("calcul hors des bornes : bornes rappelées", `etat.textContent.includes("de 0 à 5") && ${absent(".nombres li.etiquette")}`);
+  await ecrire(".nombres [name=valeur]", "0,25");
   await clic(".nombres form button");
   await voir("calcul réglé pour tous les decks", present(".nombres li.etiquette", "0,25"));
   await clic(".nombres li.etiquette button");

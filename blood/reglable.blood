@@ -39,8 +39,8 @@ pub fn nombres() -> Vec<Nombre> {
     ]
 }
 
-/// « 20 », pas « 20.0 ».
-pub fn ecrit(x: f64) -> str { if x == x.round() { "${x.to_u64()}" } else { "$x" } }
+/// « 20 », pas « 20.0 » ; « 0,5 », avec une virgule.
+pub fn ecrit(x: f64) -> str { if x == x.round() { "${x.to_u64()}" } else { "$x".replace(".", ",") } }
 
 /// Valeur écrite par l'utilisateur, si elle est permise.
 pub fn lire(n: Nombre, texte: str) -> Option<f64> {

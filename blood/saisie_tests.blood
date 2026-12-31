@@ -232,9 +232,19 @@ test "régler un deck, puis tout retirer" {
         ok(regle(true, opt("objectif", "pioche")))?
         for v in ["pioche", "ramp"] { ok(tous(true, opt("objectif", v)))? }
         assert mtg.sauvegarde.exporter()? == sans_limites
-        assert refus(regle(false, opt("gates", "")))?.contains("Possibles")
-        assert refus(regle(false, opt("gate", "3")))?.contains("Possibles")
-        assert refus(regle(false, opt("bilands-engages", "cher")))?.contains("Possibles")
+        // chaque refus dit ce qui ne va pas
+        for (nom, valeur, dit) in [
+            ("gates", "", "gate"), ("terrains-a-tems", "0.9", "terrains-a-temps"), ("nimporte", "", "Possibles"), ("terrains-a-temps", "92%", "0,5 à 0,99"),
+            ("theme-min", "6,5", "sans virgule"), ("objectif", "draw 8-14", "pioche"), ("objectif", "pioche 14-8", "minimum"), ("gate", "3", "sans valeur"), ("bilands-engages", "cher", "prix"),
+        ] { assert refus(regle(false, opt(nom, valeur)))?.contains(dit) }
+        // pas « seules ces options valent pour tous les decks » : celle-ci n'existe pour aucun
+        let faute = refus(tous(false, opt("terrains-a-tems", "0.9")))?
+        assert faute.contains("terrains-a-temps") && !faute.contains("tous les decks")
+        // la virgule vaut le point, et c'est le point qui est gardé
+        for (nom, valeur, garde) in [("terrains-a-temps", "0,8", "0.8"), ("cout-max", "4,5", "4.5"), ("bilands-engages", "2,5", "2.5")] {
+            assert option([], nom, valeur, false)? == ["--$nom", garde.clone()].to_vec()
+        }
+        assert refus(regle(true, opt("favoriser-type", "")))?.contains("instant, artifact")
         assert refus(regle(false, .But { sorte: "stile", nom: "landfall" }))?.contains("But attendu")
         let inconnu = refus(regle(false, .But { sorte: "style", nom: "bidule" }))?
         assert inconnu.contains("Style inconnu : bidule") && inconnu.contains("adventures, aristocrats, ")

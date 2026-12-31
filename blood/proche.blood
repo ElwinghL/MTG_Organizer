@@ -23,6 +23,13 @@ pub fn decrire(noms: Vec<str>) -> str needs { sql.Db } fails { sql.Error } {
     std.text.join(out, ", ")
 }
 
+/// Ceux de `noms` à une faute de frappe de `nom`.
+pub fn parmi(nom: str, noms: Vec<str>) -> Vec<str> {
+    let tous: Vec<Nom> = []
+    for n in noms { tous.push(Nom { cle: mtg.mtgjson.plier(n), nom: n.clone() }) }
+    proches(nom, tous)
+}
+
 /// Les plus proches d'abord, à une faute près par tranche de sept lettres, trois au plus.
 priv fn proches(nom: str, tous: Vec<Nom>) -> Vec<str> {
     let k = mtg.mtgjson.plier(nom)

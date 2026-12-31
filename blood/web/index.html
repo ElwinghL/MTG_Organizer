@@ -71,11 +71,11 @@
   <option value="sans-fonction removal">Fonction à ignorer</option>
   <option value="sans-fonction balayage">Fonction à ignorer</option>
   <option value="objectif pioche 8-14">Nombre de cartes voulu pour une fonction : ramp, pioche, removal ou balayage</option>
-  <option value="terrains-a-temps 0.9">Part des sorts à lancer à temps, de 0.5 à 0.99 : fixe le nombre de terrains conseillé</option>
+  <option value="terrains-a-temps 0,9">Part des sorts à lancer à temps, de 0,5 à 0,99 : fixe le nombre de terrains conseillé</option>
   <option value="terrains-en-plus 3">Terrains tolérés au-dessus du conseil</option>
   <option value="basiques-par-couleur 3">Terrains de base gardés par couleur</option>
   <option value="echanges-max 10">Échanges de terrains au plus</option>
-  <option value="gain-echange 0.05">Gain minimum d'un échange de terrain, en points de %</option>
+  <option value="gain-echange 0,05">Gain minimum d'un échange de terrain, en points de %</option>
   <option value="poids-commandant 5">Poids du commandant dans le choix des terrains</option>
   <option value="theme-min 6">Cartes voulues pour chaque but du deck</option>
   <option value="faveur 2">Avantage d'une carte qui sert plusieurs besoins, de 1 à 10</option>
@@ -279,11 +279,11 @@
       <ul class="etiquettes"></ul>
       <form>
         <label>Réglage <select name="cle"></select></label>
-        <label>Valeur <input name="valeur" type="number" required></label>
+        <label>Valeur <input name="valeur" inputmode="decimal" autocomplete="off" required></label>
         <button>Changer</button>
         <p class="note"></p>
       </form>
-      <p class="note">Un deck peut avoir ses propres valeurs : option « terrains-a-temps 0.9 », par exemple, dans ses réglages.</p>
+      <p class="note">Un deck peut avoir ses propres valeurs : option « terrains-a-temps 0,9 », par exemple, dans ses réglages.</p>
     </section>
     <section class="choix">
       <h3>Choix de cartes</h3>

@@ -10,7 +10,7 @@ test "chaque nombre a une clé à lui et un départ permis" {
     for c in [A_TEMPS, EN_PLUS, BASIQUES, ECHANGES, GAIN, COMMANDANT, FAVEUR, THEME] { assert vues.contains(c) }
 }
 
-test "bornes écrites sans virgule inutile" { assert ecrit(20.0) == "20" && ecrit(0.0) == "0" && ecrit(0.99) == "0.99" }
+test "bornes écrites sans virgule inutile" { assert ecrit(20.0) == "20" && ecrit(0.0) == "0" && ecrit(0.99) == "0,99" }
 
 test "bornes, entiers, et dernière valeur lue" {
     let .Some(n) = trouver(EN_PLUS) else { assert false; return }

@@ -415,7 +415,7 @@ function commun(k) {
   choisirDans(calcul.elements.cle, Object.fromEntries(k.nombres.map(({ nombre: n }) => [n.cle, n.titre])));
   const montrerNombre = () => {
     const { nombre: n, valeur } = k.nombres.find((x) => x.nombre.cle === calcul.elements.cle.value);
-    Object.assign(calcul.elements.valeur, { min: n.min, max: n.max, step: n.entier ? 1 : "any", value: valeur });
+    Object.assign(calcul.elements.valeur, { value: String(valeur).replace(".", ",") });
     calcul.querySelector(".note").textContent = `${n.aide} De ${n.min.toLocaleString("fr-FR")} à ${n.max.toLocaleString("fr-FR")}.`;
   };
   calcul.elements.cle.addEventListener("change", montrerNombre);

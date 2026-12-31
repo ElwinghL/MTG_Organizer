@@ -489,6 +489,7 @@ priv fn regler_tous(retirer: bool, reglages: Vec<Reglage>) needs { sql.Db } fail
         let commune = false
         if x is .Option { nom, valeur } {
             if communes.contains(nom) { commune = true; options = option(options, nom, valeur, retirer)? }
+            else if !noms_options().contains(nom) { fail Refus { raison: "Option refusée : $nom. ${inconnue(nom)}" } }
         }
         if !commune { fail Refus { raison: "Seules ces options valent pour tous les decks : ${std.text.join(communes, ", ")}. Pour un autre réglage, donner le nom du deck." } }
     }
@@ -593,6 +594,44 @@ pub fn traduire(anciennes: Vec<str>) -> (Vec<str>, Vec<str>) {
     (out, sans_effet)
 }
 
+/// Options sans valeur, hors familles de terrains.
+const SEULES: [str; 6] = ["sans-basiques", "avec-basiques", "basiques-seuls", "sans-degats", "libre", "no-tribal"]
+
+priv fn chiffree(nom: str) -> bool { ["cout-min", "cout-max", "bilands-engages"].to_vec().contains(nom) || mtg.reglable.trouver(nom) is .Some(_) }
+
+priv fn noms_options() -> Vec<str> {
+    let out: Vec<str> = ["favoriser-type", "sans-fonction", "objectif", "cout-min", "cout-max", "bracket", "illustration", "bilands-engages"]
+    for n in SEULES { out.push(n.clone()) }
+    for n in mtg.reglable.nombres() { out.push(n.cle.clone()) }
+    for (f, _) in mtg.choix.FAMILLES { out.push(f[2..f.len()].clone()) }
+    out
+}
+
+priv fn inconnue(nom: str) -> str {
+    let noms = noms_options()
+    let p = mtg.proche.parmi(nom, noms)
+    if p.is_empty() { "Nom inconnu. Possibles : ${std.text.join(noms, ", ")}." } else { "Nom inconnu, peut-être ${std.text.join(p, " ou ")}." }
+}
+
+/// Ce qui empêche l'option, dit à l'utilisateur ; `.None` si elle est bonne.
+priv fn defaut(nom: str, valeur: str) -> Option<str> {
+    let prix = std.num.parse_f64(valeur) catch { Malformed { .. } => -1.0 }
+    let fonctions = "Fonctions possibles : ${std.text.join(mtg.fonction.CLES.to_vec(), ", ")}."
+    let (bonne, attendu) = match nom {
+        "favoriser-type" => (contient(TYPES, valeur), "Types possibles : ${std.text.join(TYPES.to_vec(), ", ")}."),
+        "bilands-engages" => (valeur.is_empty() || prix >= 0.0, "Attendu : un prix à partir de 0, ou rien."),
+        "sans-fonction" => (contient(mtg.fonction.CLES, valeur), fonctions),
+        "objectif" => (mtg.choix.objectif(valeur) is .Some(_), if contient(mtg.fonction.CLES, couper(valeur).0) { "Attendu, par exemple : objectif pioche 8-14 ; le minimum d'abord, 99 au plus." } else { fonctions }),
+        "cout-min" | "cout-max" => (prix >= 0.0, "Attendu : un nombre à partir de 0."),
+        "bracket" => (["1", "2", "3", "4", "5"].to_vec().contains(valeur), "Attendu : un nombre de 1 à 5, sans virgule."),
+        "illustration" => (!mtg.motif.mot(valeur).is_empty(), "Attendu : un mot anglais, en lettres sans accent, chiffres, espaces ou tirets."),
+        _ => if mtg.reglable.trouver(nom) is .Some(n) {
+            (mtg.reglable.lire(n, valeur) is .Some(_), "Attendu : un nombre de ${mtg.reglable.ecrit(n.min)} à ${mtg.reglable.ecrit(n.max)}${if n.entier { ", sans virgule" } else { "" }}.")
+        } else if noms_options().contains(nom) { (valeur.is_empty(), "Elle s'écrit sans valeur.") } else { (false, inconnue(nom)) },
+    }
+    if bonne { .None } else { .Some(attendu) }
+}
+
 /// Options après l'ajout ou le retrait de l'une d'elles. Une valeur suit son option dans la liste.
 pub fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str> fails { Refus } {
     let o = "--$nom"
@@ -612,31 +651,21 @@ pub fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str>
         i += if v.is_empty() { 1 } else { 2 }
     }
     if retirer {
+        // plusieurs valeurs possibles : la seule option ne dit pas laquelle retirer
+        let valeurs: Vec<str> = []
+        for k in 1..avant.len() { if avant[k - 1] == o && ["favoriser-type", "sans-fonction", "objectif"].to_vec().contains(nom) { valeurs.push(avant[k].clone()) } }
+        if !trouvee && !valeurs.is_empty() { fail Refus { raison: "Option absente : ${"$nom $valeur".trim()}. Valeurs à retirer une par une : ${std.text.join(valeurs, ", ")}." } }
         if !trouvee { fail Refus { raison: "Option absente : ${"$nom $valeur".trim()}." } }
         return out
     }
-    let famille = false
-    let noms = "favoriser-type <type>, sans-fonction <${std.text.join(mtg.fonction.CLES.to_vec(), "|")}>, objectif <fonction> <minimum>-<maximum>, cout-min <n>, cout-max <n>, bracket <1 à 5>, illustration <mot anglais>, sans-basiques, avec-basiques, basiques-seuls, sans-degats, libre, no-tribal, bilands-engages [prix]"
-    for n in mtg.reglable.nombres() { noms.push(", ${n.cle} <${mtg.reglable.ecrit(n.min)} à ${mtg.reglable.ecrit(n.max)}>") }
-    for (f, _) in mtg.choix.FAMILLES { if f == o { famille = true }; noms.push(", ${f[2..f.len()]}") }
-    let prix = std.num.parse_f64(valeur) catch { Malformed { .. } => -1.0 }
-    let bonne = match nom {
-        "favoriser-type" => contient(TYPES, valeur),
-        "bilands-engages" => valeur.is_empty() || prix >= 0.0,
-        "sans-fonction" => mtg.fonction.CLES.to_vec().contains(valeur),
-        "objectif" => mtg.choix.objectif(valeur) is .Some(_),
-        "cout-min" | "cout-max" => prix >= 0.0,
-        "bracket" => ["1", "2", "3", "4", "5"].to_vec().contains(valeur),
-        "illustration" => !mtg.motif.mot(valeur).is_empty(),
-        "sans-basiques" | "avec-basiques" | "basiques-seuls" | "sans-degats" | "libre" | "no-tribal" => valeur.is_empty(),
-        _ => if mtg.reglable.trouver(nom) is .Some(n) { mtg.reglable.lire(n, valeur) is .Some(_) } else { famille && valeur.is_empty() },
-    }
-    if !bonne { fail Refus { raison: "Option refusée : ${"$nom $valeur".trim()}. Possibles : $noms." } }
+    // « 0,92 » : les nombres se tapent avec une virgule ou un point
+    let voulue = if chiffree(nom) { valeur.replace(",", ".") } else { valeur.clone() }
+    if defaut(nom, voulue) is .Some(raison) { fail Refus { raison: "Option refusée : ${"$nom $valeur".trim()}. $raison" } }
     for (a, b) in [("sans-basiques", "basiques-seuls"), ("basiques-seuls", "sans-basiques")] {
         if nom == a && out.contains("--$b") { fail Refus { raison: "Option refusée : $a. Elle contredit $b, à retirer d'abord." } }
     }
     out.push(o)
-    if nom == "illustration" { out.push(mtg.motif.mot(valeur)) } else if !valeur.is_empty() { out.push(valeur.clone()) }
+    if nom == "illustration" { out.push(mtg.motif.mot(valeur)) } else if !voulue.is_empty() { out.push(voulue) }
     let l = mtg.choix.limites(out)
     if l.mv_min > l.mv_max { fail Refus { raison: "Option refusée : $nom $valeur. Le coût minimum dépasserait le maximum." } }
     out
