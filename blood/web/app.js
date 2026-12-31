@@ -635,7 +635,7 @@ function vuePropositions(k) {
   const a = copie("modele-propositions");
   const t = k.terrains;
   a.querySelector(".chances").textContent = t.echanges.length
-    ? `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)} aujourd'hui, ${pourcent(t.apres)} avec ces échanges. « +1 point » sous un échange : de ${pourcent(t.avant)} à ${pourcent(Math.min(t.avant + 0.01, 1))}.`
+    ? `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)} aujourd'hui, ${pourcent(t.apres)} avec ces échanges. « +1 point » sous un échange : de ${pourcent(t.avant)} à ${pourcent(Math.min(t.avant + 0.01, 1))}. À couleurs et vitesse égales, le terrain le plus joué est proposé.`
     : `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)}. Aucun échange utile.`;
   a.querySelector(".chefs").append(...t.chefs.map((x) => el("li", `${x.nom}, au tour ${x.tour} : ${pourcent(x.avant, 0)} d'avoir ses couleurs${t.echanges.length ? `, ${pourcent(x.apres, 0)} avec ces échanges` : ""} ; ${pourcent(x.terrains, 0)} d'avoir un terrain par tour, sans compter le ramp${x.mana ? ` ; ${x.mana}` : ""}.`)));
   a.querySelector(".ecartes").hidden = !t.ecartes.length;

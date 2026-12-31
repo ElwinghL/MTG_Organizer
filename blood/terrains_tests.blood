@@ -295,11 +295,11 @@ fn style(k: Contraintes, sort: str) -> Resultat {
 }
 
 test "landfall, gain et perte de vie départagent des terrains équivalents" {
-    assert style(libre(), "").echanges.is_empty()
+    assert style(libre(), "").echanges.is_empty() && !style(libre(), "").texte().contains("le plus joué")
     let k = libre()
     k.gain_vie = true
     let r = style(k, "")
-    assert r.echanges[0].ajoute == "Repos" && r.echanges[0].atout() && r.texte().contains("(sert le style du deck)")
+    assert r.echanges[0].ajoute == "Repos" && r.echanges[0].atout() && r.texte().contains("(sert le style du deck)") && r.texte().contains("le plus joué")
     regler(mut k, ["--style-terrains", "0"])
     assert style(k, "").echanges.is_empty()
     k = libre()

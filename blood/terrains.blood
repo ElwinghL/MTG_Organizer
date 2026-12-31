@@ -1200,6 +1200,7 @@ pub fn Resultat.texte(r: Resultat) -> str {
         out.push("  ${x.nom}, tour ${x.tour} : ses couleurs ${points(x.avant)} % -> ${points(x.apres)} %, un terrain par tour ${points(x.terrains)} % (sans compter le ramp)$mana\n")
     }
     out.push(r.texte_nombre())
+    if r.echanges.len() + r.ajouts.len() > 0 { out.push("À couleurs et vitesse égales, le terrain le plus joué est proposé.\n") }
     if !r.remarque.is_empty() { out.push("${r.remarque}\n") }
     for m in r.sans_place { out.push("Terrain imposé pas proposé : ${m.nom} (${m.raison})\n") }
     if !r.utiles.is_empty() { out.push("Terrains à effet utile pour ce deck, à choisir soi-même\n") }

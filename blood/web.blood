@@ -520,7 +520,11 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
         match req.route_id() {
             0u32 => http.Response.json(200, decks(o)?),
             1u32 => http.Response.json(200, fiche(parametre(req, "nom")?)?),
-            2u32 => http.Response.json(200, mtg.conseil.deck(parametre(req, "nom")?)?),
+            2u32 => {
+                let nom = parametre(req, "nom")?
+                mtg.saisie.deck_connu(nom)?
+                http.Response.json(200, mtg.conseil.deck(nom)?)
+            },
             3u32 => http.Response.json(200, commun()?),
             ECRITURE => modifier(o.base, req.body_bytes())?,
             5u32 => http.Response.json(200, mtg.style.page(parametre(req, "famille")?)?),
@@ -544,7 +548,11 @@ priv fn choisir(o: Ouverture, req: http.Request) -> http.Response needs { std.sy
                 .None => http.Response.error_json(404, "image", "Pas d'image pour cette carte."),
             },
             14u32 => http.Response.json(200, tirages_jeton(parametre(req, "oracle")?)?),
-            16u32 => http.Response.json(200, portrait(parametre(req, "nom")?)?),
+            16u32 => {
+                let nom = parametre(req, "nom")?
+                mtg.saisie.deck_connu(nom)?
+                http.Response.json(200, portrait(nom)?)
+            },
             15u32 => http.Response.json(200, Noms { noms: mtg.completion.noms(parametre(req, "sorte")?, parametre(req, "debut")?)? }),
             10u32 => http.Response.json(200, tirages(parametre(req, "carte")?)?),
             6u32 => http.serve_file(std.path.OsPath.from_str(o.pages), "index.html", req),

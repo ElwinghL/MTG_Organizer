@@ -191,8 +191,11 @@ test "conseils : les mêmes que les commandes, et un refus clair quand il manque
             let _ = sql.exec("UPDATE cartes SET rang = 100", [])?
             assert demander("/api/conseils?nom=%C3%89t%C3%A9").body_text()?.contains("Mystère")
             assert demander("/api/conseils?nom=SansListe").status == 422
-            assert demander("/api/portrait?nom=SansListe").status == 422 && demander("/api/portrait?nom=absent").status == 422
-            assert demander("/api/conseils?nom=..%2Fsecret").status == 422
+            assert demander("/api/portrait?nom=SansListe").status == 422 && demander("/api/portrait?nom=absent").status == 404
+            assert demander("/api/conseils?nom=..%2Fsecret").status == 404
+            // paramètre mal nommé, puis deck mal tapé
+            assert demander("/api/portrait?deck=SansListe").status == 404
+            assert demander("/api/conseils?nom=sansliste").body_text()?.contains("Peut-être SansListe.")
             let _ = sql.exec("INSERT INTO choix VALUES('', 'terrain_banni', 'bojuka bog')", [])?
             let _ = sql.exec("DELETE FROM lignes WHERE carte IN ('Chef', 'Mystère')", [])?
             let avant = mtg.sauvegarde.exporter()?
