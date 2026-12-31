@@ -75,3 +75,20 @@ mana dépensé aux tours 1 à 8 contre les listes faites avec 5 (erreur type 0,0
 
 Le commandant d'Arzakon part à temps dans 27,0 % des parties avec 20, contre 25,4 % avec 5. Un seul deck sur neuf gagne
 nettement à 20 : la valeur de départ reste 5, et se règle deck par deck.
+
+## Terrains qui servent le style du deck (2026-12-31)
+
+`style-terrains` vaut 0,3 point au départ, au lieu d'une estimation à 0,15. Seul Karador (landfall, 13 cartes qui
+profitent d'une arrivée de terrain) change de liste. Même programme que la vérification indépendante, 30 000 parties,
+deux tirages, tours 1 à 8, contre la liste faite avec 0,15 ; une fetch compte pour deux arrivées :
+
+| Valeur | Arrivées de terrain | Mana dépensé | Mana perdu par arrivée gagnée |
+|---|---|---|---|
+| 0 | même liste | même liste | |
+| 0,3 | +0,44 | -0,15 | 0,3 |
+| 0,6 | +0,62 | -0,23 | 0,4 |
+| 1,2 | +0,74 | -0,83 | 1,1 |
+
+À 1,2, Command Tower, City of Brass et Mana Confluence partent pour des terrains engagés qui font gagner un point de vie,
+et le commandant est à temps dans 17 % des parties au lieu de 20 %. Aucun deck n'a permis de mesurer le gain ou la perte de
+vie seuls. Ce que vaut une arrivée dépend des cartes en jeu à ce moment : le choix entre 0,3 et 0,6 est affaire de goût.

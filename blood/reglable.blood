@@ -12,10 +12,11 @@ pub const BASIQUES: str = "basiques-par-couleur"
 pub const ECHANGES: str = "echanges-max"
 pub const GAIN: str = "gain-echange"
 pub const COMMANDANT: str = "poids-commandant"
+pub const STYLE: str = "style-terrains"
 pub const FAVEUR: str = "faveur"
 pub const THEME: str = "theme-min"
 
-/// Les départs sont ceux des mesures (mesures/generation.md) ou des estimations à mesurer.
+/// Les départs sont ceux des mesures (dossier mesures/) ou des estimations à mesurer.
 pub fn nombres() -> Vec<Nombre> {
     [
         // à 1, aucun nombre de terrains ne suffit
@@ -31,6 +32,9 @@ pub fn nombres() -> Vec<Nombre> {
             aide: "Gagner un point : passer de 80 à 81 % de chance, en moyenne, d'avoir à temps les couleurs d'un sort. Plus haut, moins d'échanges : seuls les plus utiles restent." },
         Nombre { cle: COMMANDANT.clone(), titre: "Poids du commandant dans le choix des terrains", min: 1.0, max: 50.0, depart: 5.0, entier: false,
             aide: "5 : le lancer à temps compte autant que cinq sorts." },
+        // mesuré sur un deck landfall (mesures/engages.md) : sous 0,2, aucun effet ; à 1,2, il chasse les terrains toutes couleurs
+        Nombre { cle: STYLE.clone(), titre: "Avantage d'un terrain qui sert le style du deck, en points de %", min: 0.0, max: 5.0, depart: 0.3, entier: false,
+            aide: "Pour un but landfall, une fetch ; pour un but lifegain ou lifeloss, un terrain qui fait gagner ou perdre des points de vie. À 0, seul le mana compte. Plus haut, plus de ces terrains, et un mana moins sûr." },
         Nombre { cle: FAVEUR.clone(), titre: "Avantage d'une carte qui sert plusieurs besoins", min: 1.0, max: 10.0, depart: 2.0, entier: false,
             aide: "Besoins : fonctions, buts et types favorisés. À 2, chaque besoin de plus fait passer une carte devant d'autres jusqu'à deux fois mieux classées par EDHREC ; à 5, cinq fois. À 1, seule la popularité compte." },
         // six cartes sur 99 : une chance sur deux d'en voir une avant le tour 4

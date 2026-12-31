@@ -38,6 +38,8 @@ pub struct Contraintes {
     pub gain_min: f64,
     /// Un commandant est toujours disponible : il compte autant que plusieurs sorts.
     pub poids_commandant: f64,
+    /// Ce que vaut un terrain qui sert le style du deck, en probabilité moyenne.
+    pub atout: f64,
     /// Un deck « landfall » veut plus de terrains que son mana n'en demande.
     pub sans_plafond: bool,
     /// Styles du deck qu'un terrain peut servir en plus de son mana.
@@ -52,7 +54,7 @@ pub struct Contraintes {
 pub fn sans_contrainte() -> Contraintes {
     let k = Contraintes {
         bannis: [], jamais: [], gardes: [], liberes: [], imposes: [], bracket: 0, planchers: Map.new(), famille: "", sans_basiques: false, avec_basiques: false, basiques_seuls: false, libre: false, sans_degats: false,
-        prix_max: .None, a_temps: mtg.generation.TERRAINS_A_TEMPS, marge: 0, basiques: 0, echanges: 0, gain_min: 0.0, poids_commandant: 0.0, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
+        prix_max: .None, a_temps: mtg.generation.TERRAINS_A_TEMPS, marge: 0, basiques: 0, echanges: 0, gain_min: 0.0, poids_commandant: 0.0, atout: 0.0, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
     }
     regler(mut k, [])
     k
@@ -66,6 +68,7 @@ pub fn regler(mut k: Contraintes, options: Vec<str>) {
     k.echanges = mtg.reglable.valeur(options, mtg.reglable.ECHANGES).to_u64()
     k.gain_min = mtg.reglable.valeur(options, mtg.reglable.GAIN) / 100.0
     k.poids_commandant = mtg.reglable.valeur(options, mtg.reglable.COMMANDANT)
+    k.atout = mtg.reglable.valeur(options, mtg.reglable.STYLE) / 100.0
 }
 
 /// Les écarts sont ceux du terrain ajouté moins ceux du terrain retiré : deux échanges qui se suivent s'additionnent.
@@ -143,11 +146,9 @@ struct Terrain { cle: str, nom: str, qte: u64, donne: [bool; 5], sur: [bool; 5],
 @derive(Copy)
 struct Demande { types: [bool; 5], poids: f64 }
 
-/// Un terrain qui sert le style du deck (fetch d'un deck landfall), en probabilité moyenne. Estimation à mesurer.
-priv const GAIN_ATOUT: f64 = 0.0015
-
-/// Ce que valent les terrains en plus des couleurs, en probabilité moyenne. `engage` : ce que coûte un terrain engagé.
-struct Prix { engage: f64, demandes: Vec<Demande> }
+/// Ce que valent les terrains en plus des couleurs, en probabilité moyenne. `engage` : ce que coûte un terrain engagé ;
+/// `atout` : ce que vaut un terrain qui sert le style du deck (fetch d'un deck landfall).
+struct Prix { engage: f64, atout: f64, demandes: Vec<Demande> }
 
 /// Un terrain engagé fait perdre un mana le tour où il est posé : mesuré sur neuf decks, `mesures/engages.md`. Plus cher avec
 /// peu de terrains, où chacun manque, et avec des sorts bon marché, qui dépensent le mana des premiers tours. `bas` : part
@@ -885,7 +886,7 @@ priv fn essayer(
         })
     }
     for t in deck { terrains += t.qte }
-    let prix = Prix { engage: cout_engage(terrains, taille, part_bas(c, d)), demandes }
+    let prix = Prix { engage: cout_engage(terrains, taille, part_bas(c, d)), atout: k.atout, demandes }
     let sorts: Vec<Sort> = []
     let mesures: Vec<Mesure> = []
     let pierres = cailloux(c, d)
@@ -986,7 +987,7 @@ priv fn agrements(prix: Prix, a: Terrain, b: Terrain) -> f64 {
     // une perte se paie, un type gagné ne rapporte rien : sinon la recherche court après les types
     note -= std.num.max(service(prix.demandes, a) - service(prix.demandes, b), 0.0)
     for w in 0..5u64 { if b.donne[w] { note += BONUS_COULEUR } }
-    note += atout(b) - atout(a)
+    note += atout(prix, b) - atout(prix, a)
     if a.banni { note += COUT_BANNI }
     note
 }
@@ -1012,7 +1013,7 @@ priv fn faire(
     r.echanges.push(Echange {
         retire: a.nom.clone(), ajoute: b.nom.clone(), gain: nouvelle - actuelle, banni: a.banni,
         lenteur: b.lent - a.lent, service: service(prix.demandes, b) - service(prix.demandes, a),
-        style: atout(b) - atout(a), impose: impose.clone(),
+        style: atout(prix, b) - atout(prix, a), impose: impose.clone(),
     })
     actuelle = nouvelle
 }
@@ -1043,7 +1044,7 @@ priv fn nombre(
     let taille = std.num.max(presentes, visee)
     let max = std.num.max(r.terrains, r.conseilles)
     // le deck une fois à sa taille : à moitié fait, un terrain engagé y paraîtrait bien plus cher
-    let prix = Prix { engage: cout_engage(max, taille, part_bas(c, d)), demandes: demandes.clone() }
+    let prix = Prix { engage: cout_engage(max, taille, part_bas(c, d)), atout: k.atout, demandes: demandes.clone() }
     let sorts: Vec<Sort> = []
     let mesures: Vec<Mesure> = []
     for i in d.commandants { sorts.push(sort(c.cartes[i], k.poids_commandant, taille, max, [], pierres, mut mesures)) }
@@ -1072,7 +1073,7 @@ priv fn nombre(
             let b: view Terrain = offre[j]
             if b.qte == 0 || present(deck, b) || (b.de_base && (chercheurs + 1) * BASES_PAR_CHERCHEUR > bases) || sans_cible(deck, rien, b) { continue }
             if bas && !sous_plancher(deck, b, k, base) { continue }
-            let note = chance(sorts, echanger(mesures, sources, rien, b)) - b.lent * prix.engage + service(prix.demandes, b) + atout(b)
+            let note = chance(sorts, echanger(mesures, sources, rien, b)) - b.lent * prix.engage + service(prix.demandes, b) + atout(prix, b)
             for w in 0..5u64 { if b.donne[w] { note += BONUS_COULEUR } }
             if choix is .None || note > meilleur { choix = .Some(j); meilleur = note }
         }
@@ -1090,7 +1091,7 @@ priv fn nombre(
         for i in 0..deck.len() {
             let a: view Terrain = deck[i]
             if a.qte == 0 || (!a.banni && (a.fixe || a.qte <= a.mini)) { continue }
-            let note = chance(sorts, echanger(mesures, sources, a, rien)) + a.lent * prix.engage - service(prix.demandes, a) - atout(a)
+            let note = chance(sorts, echanger(mesures, sources, a, rien)) + a.lent * prix.engage - service(prix.demandes, a) - atout(prix, a)
             for w in 0..5u64 { if a.donne[w] { note -= BONUS_COULEUR } }
             if a.banni { note += COUT_BANNI }
             if choix is .None || note > meilleur { choix = .Some(i); meilleur = note }
@@ -1111,7 +1112,7 @@ priv fn sans_place(mut r: Resultat, imposes: Vec<(Terrain, str)>, debut: u64) {
 /// Terrains que les propositions ajoutent, moins ceux qu'elles retirent.
 pub fn Resultat.solde(r: Resultat) -> i64 { r.ajouts.len().to_i64() - r.retraits.len().to_i64() }
 
-priv fn atout(t: Terrain) -> f64 { if t.atout { GAIN_ATOUT } else { 0.0 } }
+priv fn atout(prix: Prix, t: Terrain) -> f64 { if t.atout { prix.atout } else { 0.0 } }
 
 /// Valeur des types d'un terrain pour les cartes qui s'en servent.
 priv fn service(demandes: Vec<Demande>, t: Terrain) -> f64 {

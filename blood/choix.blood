@@ -129,7 +129,7 @@ pub fn contraintes(deck: str, r: mtg.reglages.Reglages) -> mtg.terrains.Contrain
         sans_basiques: options.contains("--sans-basiques"), avec_basiques: options.contains("--avec-basiques"), basiques_seuls: options.contains("--basiques-seuls"),
         libre: options.contains("--libre"), sans_degats: options.contains("--sans-degats"), prix_max: .None,
         // lus juste après, tous ensemble
-        a_temps: 0.0, marge: 0, basiques: 0, echanges: 0, gain_min: 0.0, poids_commandant: 0.0,
+        a_temps: 0.0, marge: 0, basiques: 0, echanges: 0, gain_min: 0.0, poids_commandant: 0.0, atout: 0.0,
         sans_plafond: styles.contains("landfall"), landfall: styles.contains("landfall"), gain_vie: styles.contains("lifegain"),
         perte_vie: styles.contains("lifeloss"), sans_tribal, themes: if sans_tribal { mtg.theme.sans_tribus(themes) } else { themes },
     }

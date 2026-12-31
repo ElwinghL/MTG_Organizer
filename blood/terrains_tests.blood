@@ -300,6 +300,8 @@ test "landfall, gain et perte de vie départagent des terrains équivalents" {
     k.gain_vie = true
     let r = style(k, "")
     assert r.echanges[0].ajoute == "Repos" && r.echanges[0].atout() && r.texte().contains("(sert le style du deck)")
+    regler(mut k, ["--style-terrains", "0"])
+    assert style(k, "").echanges.is_empty()
     k = libre()
     k.landfall = true
     assert style(k, "").echanges[0].ajoute == "Fetch"
