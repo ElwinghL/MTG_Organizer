@@ -345,8 +345,14 @@ async function essayer(adresse, p) {
   await js(`{ const x = ${bordure}; x.value = "favoriser"; x.dispatchEvent(new Event("change")); }`);
   await voir("style réglé", `${bordure}.classList.contains("propre")`);
 
-  // --- suppression d'un deck
+  // --- autre nom, puis suppression d'un deck
   await aller("#Sans_Reglages");
+  await ecrire(".renommer [name=vers]", "Life's Origin");
+  await clic(".renommer button");
+  await voir("deck renommé, sa page ouverte", `${present("#decks a", "Life's Origin")} && ${absent("#decks a", "Sans Reglages")} && location.hash === "#Life's%20Origin" && document.querySelector(".renommer [name=vers]")?.value === "Life's Origin"`);
+  await ecrire(".renommer [name=vers]", "Sans_Reglages");
+  await clic(".renommer button");
+  await voir("ancien nom rendu", present("#decks a", "Sans Reglages"));
   await voir("carte absente de la base signalée", present(".alertes p", "Cartes absentes de la base : Carte maison d'essai"));
   p.accepter = false;
   await clic(".supprimer");

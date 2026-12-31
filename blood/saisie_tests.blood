@@ -344,28 +344,34 @@ fn compter(table: str, deck: str) -> i64 needs { sql.Db } fails { sql.Error } {
     sql"SELECT count(*) FROM ${sql.frag(table)} WHERE deck = $deck".scalar<i64>()?
 }
 
+/// Decks D et Autre, avec une ligne dans chaque table qui a une colonne `deck`, même ajoutée après ces tests ; rend ces tables.
+fn deux_decks_complets() -> Vec<Table> needs { sql.Db } fails { sql.Error } {
+    let _ = sql.exec("INSERT INTO decks VALUES('Autre')", [])?
+    for d in ["D", "Autre"] {
+        let _ = sql"INSERT INTO deck_commandants VALUES($d, 0, 'Bojuka Bog')".exec()?
+        let _ = sql"INSERT INTO deck_buts VALUES($d, 0, 'style', 'landfall')".exec()?
+        let _ = sql"INSERT INTO deck_options VALUES($d, 0, '--sans-basiques')".exec()?
+        let _ = sql"INSERT INTO choix VALUES($d, 'coeur', 'forest')".exec()?
+        let _ = sql"INSERT INTO planchers VALUES($d, 'forest', 3)".exec()?
+        let _ = sql"INSERT INTO commentaires VALUES($d, 'Forest', 0, 'garder')".exec()?
+        let _ = sql"INSERT INTO presentations VALUES($d, 'plan')".exec()?
+        let _ = sql"INSERT INTO adresses VALUES($d, '', 'dos', 'https://exemple.org/a.png')".exec()?
+        let _ = sql"INSERT INTO lignes VALUES($d, 0, 1, 'Forest', '', '')".exec()?
+        mtg.journal.noter(d, "terrains", "2026-12-30", [("Forest", "ajout", true)])?
+    }
+    let _ = sql.exec("INSERT INTO choix VALUES('', 'coeur', 'forest')", [])?
+    // toute table qui a une colonne `deck`, même ajoutée après ce test
+    let tables: Vec<Table> = []
+    for t in sql"SELECT name AS nom FROM sqlite_master WHERE type = 'table'".query_as<Table>()? {
+        for c in sql"PRAGMA table_info(${sql.frag(t.nom)})".query_as<Colonne>()? { if c.name == "deck" { tables.push(t.clone()) } }
+    }
+    tables
+}
+
 test "supprimer un deck : rien n'en reste, les autres decks et la sauvegarde sont intacts" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         preparer()?
-        let _ = sql.exec("INSERT INTO decks VALUES('Autre')", [])?
-        for d in ["D", "Autre"] {
-            let _ = sql"INSERT INTO deck_commandants VALUES($d, 0, 'Bojuka Bog')".exec()?
-            let _ = sql"INSERT INTO deck_buts VALUES($d, 0, 'style', 'landfall')".exec()?
-            let _ = sql"INSERT INTO deck_options VALUES($d, 0, '--sans-basiques')".exec()?
-            let _ = sql"INSERT INTO choix VALUES($d, 'coeur', 'forest')".exec()?
-            let _ = sql"INSERT INTO planchers VALUES($d, 'forest', 3)".exec()?
-            let _ = sql"INSERT INTO commentaires VALUES($d, 'Forest', 0, 'garder')".exec()?
-            let _ = sql"INSERT INTO presentations VALUES($d, 'plan')".exec()?
-            let _ = sql"INSERT INTO adresses VALUES($d, '', 'dos', 'https://exemple.org/a.png')".exec()?
-            let _ = sql"INSERT INTO lignes VALUES($d, 0, 1, 'Forest', '', '')".exec()?
-            mtg.journal.noter(d, "terrains", "2026-12-30", [("Forest", "ajout", true)])?
-        }
-        let _ = sql.exec("INSERT INTO choix VALUES('', 'coeur', 'forest')", [])?
-        // toute table qui a une colonne `deck`, même ajoutée après ce test
-        let tables: Vec<Table> = []
-        for t in sql"SELECT name AS nom FROM sqlite_master WHERE type = 'table'".query_as<Table>()? {
-            for c in sql"PRAGMA table_info(${sql.frag(t.nom)})".query_as<Colonne>()? { if c.name == "deck" { tables.push(t.clone()) } }
-        }
+        let tables = deux_decks_complets()?
         assert tables.len() == PAR_DECK.len()
         for t in tables { assert compter(t.nom, "D")? == 1 }
         let avant = mtg.sauvegarde.exporter()?
@@ -382,6 +388,28 @@ test "supprimer un deck : rien n'en reste, les autres decks et la sauvegarde son
         let texte = std.sys.Fs.read_text(std.path.join("/b.db.sauvegardes", derniere))?
         ok(.Restaurer { texte, dossier: "/b.db.sauvegardes", sans_images: false, remplacer: true })?
         assert mtg.sauvegarde.exporter()? == avant
+    }
+}
+
+test "renommer un deck : tout le suit, rien ne change pour les autres" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        let tables = deux_decks_complets()?
+        let avant = mtg.sauvegarde.exporter()?
+        assert refus(.RenommerDeck { deck: "Absent", vers: "Neuf" })?.contains("Deck inconnu")
+        for (vers, raison) in [("Autre", "existe déjà"), ("D", "existe déjà"), (" ", "impossible"), ("a/b", "impossible"), ("d.txt", "impossible")] {
+            assert refus(.RenommerDeck { deck: "D", vers: vers.clone() })?.contains(raison)
+        }
+        assert mtg.sauvegarde.exporter()? == avant
+        ok(.RenommerDeck { deck: "D", vers: " Life's Origin " })?
+        for t in tables { assert compter(t.nom, "D")? == 0 && compter(t.nom, "Life's Origin")? == 1 && compter(t.nom, "Autre")? == 1 }
+        assert compter("choix", "")? == 1 && mtg.liste.decks()? == ["Autre", "Life's Origin"].to_vec()
+        // aller et retour : la base est la même
+        ok(.RenommerDeck { deck: "Life's Origin", vers: "D" })?
+        assert mtg.sauvegarde.exporter()? == avant
+        // des choix importés sous un nom qui n'est pas un deck
+        let _ = sql.exec("INSERT INTO choix VALUES('Orphelin', 'coeur', 'forest')", [])?
+        assert refus(.RenommerDeck { deck: "D", vers: "Orphelin" })?.contains("sans deck") && compter("lignes", "D")? == 1
     }
 }
 

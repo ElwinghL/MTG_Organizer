@@ -189,6 +189,8 @@ enum Commande {
     },
     /// Retire de la base la liste, les réglages, choix, commentaires et présentation d'un deck ; son fichier de liste n'est pas touché
     SupprimerDeck { @cli.Command(positional: true) base: str, @cli.Command(positional: true) deck: str },
+    /// Donne un autre nom à un deck ; sa liste, ses réglages, choix, commentaires et présentation le suivent
+    RenommerDeck { @cli.Command(positional: true) base: str, @cli.Command(positional: true) deck: str, @cli.Command(positional: true) vers: str },
     /// Remplace la présentation d'un deck par le texte d'un fichier
     Presenter {
         @cli.Command(positional: true) base: str,
@@ -494,6 +496,7 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
             .Regler { deck: deck.clone(), nouveau, retirer, reglages: rs }
         },
         .SupprimerDeck { deck, .. } => .SupprimerDeck { deck: deck.clone() },
+        .RenommerDeck { deck, vers, .. } => .RenommerDeck { deck: deck.clone(), vers: vers.clone() },
         .Ajouter { deck, carte, nombre, impression: i, .. } => .Ajouter { deck: deck.clone(), carte: carte.clone(), nombre, impression: impression(i)? },
         .Changer { deck, carte, nombre, impression: i, de, .. } => {
             if nombre is .None && i is .None { fail refus("Donner --nombre ou --impression.") }
@@ -533,6 +536,7 @@ fn action(c: Commande) -> mtg.saisie.Action needs { std.sys.Fs }
 /// Ce que la modification ne change pas, et que l'utilisateur doit savoir.
 fn apres(c: Commande) -> str needs { sql.Db } fails { sql.Error } {
     match c {
+        .RenommerDeck { deck, .. } => "Un fichier « $deck.txt », s'il existe, garde son nom : l'importer recréerait l'ancien deck.\n",
         .SupprimerDeck { .. } => "Un fichier .txt du deck, s'il existe, n'est pas touché.\n",
         .CarteMaison { retirer: .Some(nom), .. } => {
             let .Some(decks) = mtg.citation.decks([nom.clone()])?.lookup(mtg.catalogue.cle(nom)) else {
@@ -948,7 +952,7 @@ fn lancer(c: Commande) -> u8
                 0
             }
         },
-        .Choisir { base, .. } | .Ajouter { base, .. } | .Changer { base, .. } | .Regler { base, .. } | .SupprimerDeck { base, .. } | .Presenter { base, .. } | .CarteMaison { base, .. } | .Lier { base, .. } | .Edition { base, .. } | .Imposer { base, .. } => {
+        .Choisir { base, .. } | .Ajouter { base, .. } | .Changer { base, .. } | .Regler { base, .. } | .SupprimerDeck { base, .. } | .RenommerDeck { base, .. } | .Presenter { base, .. } | .CarteMaison { base, .. } | .Lier { base, .. } | .Edition { base, .. } | .Imposer { base, .. } => {
             if !base_presente(base)? { return 1 }
             provide { sql.sqlite.Open(base, .{ trusted: true }) } {
                 mtg.base.migrer()?

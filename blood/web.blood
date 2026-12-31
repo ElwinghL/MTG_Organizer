@@ -301,6 +301,7 @@ enum Saisie {
     Choisir { sorte: str, carte: str, deck: str, retirer: bool },
     Regler { deck: str, nouveau: bool, retirer: bool, reglages: Vec<mtg.saisie.Reglage> },
     SupprimerDeck { deck: str },
+    RenommerDeck { deck: str, vers: str },
     /// `liste` : au format Moxfield
     Creer { deck: str, commandants: Vec<str>, buts: Vec<mtg.reglages.But>, options: Vec<str>, liste: str },
     ImporterListe { deck: str, texte: str, remplacer: bool },
@@ -334,6 +335,7 @@ priv fn action(s: Saisie) -> mtg.saisie.Action needs { sql.Db } fails { mtg.sais
         .Choisir { sorte, carte, deck, retirer } => .Choisir { sorte: sorte.clone(), carte: carte.clone(), deck: deck.clone(), retirer },
         .Regler { deck, nouveau, retirer, reglages } => .Regler { deck: deck.clone(), nouveau, retirer, reglages: reglages.clone() },
         .SupprimerDeck { deck } => .SupprimerDeck { deck: deck.clone() },
+        .RenommerDeck { deck, vers } => .RenommerDeck { deck: deck.clone(), vers: vers.clone() },
         .Creer { deck, commandants, buts, options, liste } => {
             let reglages: Vec<mtg.saisie.Reglage> = [.Commandants { noms: commandants.clone() }]
             for b in buts { reglages.push(.But { sorte: b.sorte.clone(), nom: b.nom.clone() }) }

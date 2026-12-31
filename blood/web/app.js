@@ -228,6 +228,13 @@ function reglages(d, zone) {
   completer(zone.querySelector(".but [name=nom]"), (debut) => [sorteBut.value, debut, ""]);
   brancher(zone.querySelector(".but"), "submit", (v) => regler({ But: { sorte: v.sorte, nom: v.nom.trim() } }));
   brancher(zone.querySelector(".option"), "submit", (v) => regler(option(v.option)));
+  zone.querySelector("[name=vers]").value = d.nom;
+  brancher(zone.querySelector(".renommer"), "submit", async ({ vers }) => {
+    // sans modifier(), qui réafficherait l'ancien nom
+    await envoyer("/api/saisie", { RenommerDeck: { deck: d.nom, vers } });
+    donnees = null;
+    location.hash = `#${encodeURIComponent(vers.trim())}`;
+  });
   brancher(zone.querySelector(".supprimer"), "click", async () => {
     if (!confirm(`Supprimer le deck ${lisible(d.nom)} ? Liste, commandant, buts, options, choix, minimums, commentaires, présentation, adresses et journal des choix seront retirés. Une sauvegarde est faite avant.`)) return;
     // sans modifier(), qui réafficherait le deck qui n'existe plus

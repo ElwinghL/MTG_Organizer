@@ -35,6 +35,8 @@ pub enum Action {
     Regler { deck: str, nouveau: bool, retirer: bool, reglages: Vec<Reglage> },
     /// Retire de la base tout ce qui concerne ce deck, liste comprise
     SupprimerDeck { deck: str },
+    /// Donne un autre nom à un deck, avec tout ce qui le concerne
+    RenommerDeck { deck: str, vers: str },
     /// Enregistre des listes ; un deck absent de la base est créé
     ImporterListes { listes: Vec<mtg.liste.Entree>, remplacer: bool },
     /// Nouveau deck avec sa liste
@@ -158,6 +160,18 @@ priv fn appliquer(a: Action) needs { std.sys.Fs, std.sys.Clock, sql.Db } fails {
         .SupprimerDeck { deck } => {
             deck_connu(deck)?
             for t in PAR_DECK { let _ = sql"DELETE FROM ${sql.frag(t)} WHERE deck = $deck".exec()? }
+            let _ = sql"DELETE FROM decks WHERE nom = $deck".exec()?
+        },
+        .RenommerDeck { deck, vers } => {
+            deck_connu(deck)?
+            let nom = vers.trim()
+            nommable(nom)?
+            if sql"INSERT OR IGNORE INTO decks VALUES($nom)".exec()? == 0 { fail Refus { raison: "Le deck $nom existe déjà." } }
+            for t in PAR_DECK {
+                // une importation peut laisser des choix à un nom qui n'est pas un deck : les mélanger les fausserait
+                if sql"SELECT count(*) FROM ${sql.frag(t)} WHERE deck = $nom".scalar<i64>()? > 0 { fail Refus { raison: "Des données importées portent déjà le nom $nom, sans deck : choisir un autre nom." } }
+                let _ = sql"UPDATE ${sql.frag(t)} SET deck = $nom WHERE deck = $deck".exec()?
+            }
             let _ = sql"DELETE FROM decks WHERE nom = $deck".exec()?
         },
         .ImporterListes { listes, remplacer } => for x in listes {

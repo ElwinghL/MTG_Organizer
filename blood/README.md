@@ -76,6 +76,7 @@ Les fichiers cachés `.mtg-blood-*` et `..mtg-blood-*.lock` des dossiers de sort
 | Changer le nombre de cartes voulu pour une fonction | `./mtg regler donnees/mtg.db "" --option "objectif pioche 8-14"` (tous les decks ; ou le nom d'un deck à la place de `""`) |
 | Avoir plus ou moins de terrains conseillés | `./mtg regler donnees/mtg.db "" --option "terrains-a-temps 0,92"` (de 0,5 à 0,99, 0,89 au départ ; plus haut, plus de terrains ; virgule ou point) |
 | Régler les autres calculs | même commande : `terrains-en-plus 3`, `basiques-par-couleur 3`, `echanges-max 10`, `gain-echange 0,05`, `poids-commandant 5`, `style-terrains 0,3`, `faveur 2`, `theme-min 6` (valeurs de départ ; la page « Tous les decks » les explique) |
+| Renommer un deck | `./mtg renommer-deck donnees/mtg.db <deck> "<nouveau nom>"`, ou la page du deck |
 | Tout refaire | `./mtg chaine donnees/mtg.db donnees/sortie` (`--seulement <deck>`) |
 | Écrire le vault seul | `./mtg vault donnees/mtg.db <dossier>` |
 | Récupérer les listes en `.txt` | `./mtg exporter donnees/mtg.db <dossier>` |
@@ -93,6 +94,8 @@ Chaque modification est précédée d'une sauvegarde dans `donnees/mtg.db.sauveg
 `--remplacer` accepte de remplacer les données actuelles ; elles sont sauvegardées avant, elles aussi.
 
 Les images des cartes maison sont dans le dossier `images/`, à côté des sauvegardes : si tu copies une sauvegarde ailleurs, copie-le avec elle. Si des images manquent, `restaurer` le dit et ne change rien ; `--sans-images` reprend le reste.
+
+Renommer un deck garde tout : liste, réglages, choix, commentaires, historique. Au passage suivant de la chaîne, ses fichiers prennent le nouveau nom ; si tu as écrit dans sa note du vault, l'ancienne note reste aussi, à recopier. Ton fichier `.txt` d'origine garde l'ancien nom : l'importer recréerait l'ancien deck.
 
 Supprimer un deck efface aussi l'historique de tes choix pour ce deck. La sauvegarde faite juste avant les garde tous les deux.
 
