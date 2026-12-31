@@ -41,3 +41,71 @@ test "terrains ajoutés ou retirés seulement vers la taille du deck" {
     assert retires == 1 && b.lignes.len() == 1 && b.lignes[0].qte == 3
     assert mtg.analyse.visee(74, 1) == 99 && mtg.analyse.visee(110, 2) == 98 && mtg.analyse.visee(399, 1) == 399
 }
+
+fn sort(nom: str, types: str, cout: str, mv: f64) -> mtg.carte.Carte {
+    let c = carte(nom, [])
+    c.types = types.clone()
+    c.cout = cout.clone()
+    c.mv = mv
+    c.identite = if cout.contains("G") { "G" } else { "" }
+    c.rang = .Some(1)
+    c
+}
+
+/// Base de cartes, impressions, et decks `noms` : commandant Chef, une liste d'un Ours.
+fn base(noms: [str]) needs { sql.Db } fails { sql.Error } {
+    mtg.base.migrer()?
+    let foret = carte("Forest", [])
+    foret.types = "Basic Land — Forest"
+    foret.produit = "G"
+    foret.identite = "G"
+    foret.rang = .Some(1)
+    mtg.base.remplacer(.Scryfall, [sort("Chef", "Legendary Creature — Bear", "{G}", 1.0), sort("Ours", "Creature — Bear", "{1}{G}", 2.0), foret])?
+    for i in 0..3 { let _ = sql"INSERT INTO impressions VALUES($i, 'ess', $i, '2025', '', '', '', '', '', 0, 0, 0, 0, '')".exec()? }
+    for d in noms {
+        let _ = sql"INSERT INTO decks VALUES($d)".exec()?
+        let _ = sql"INSERT INTO deck_commandants VALUES($d, 0, 'Chef')".exec()?
+        let _ = sql"INSERT INTO lignes VALUES($d, 0, 1, 'Ours', '', '')".exec()?
+    }
+}
+
+fn tous() -> Choix { Choix { seulement: [], sauf: [] } }
+
+test "chaîne : taille annoncée, terrains ajoutés vers 100 cartes, dits dans la ligne du deck et le rapport" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        base(["Un"])?
+        let p = passer("/s", 1, tous())?
+        assert p.decks.len() == 1 && p.sautes.is_empty()
+        let ligne = p.decks[0].clone()
+        assert ligne.starts_with("Un : ") && ligne.contains("(attention : 100 attendues, commandant compris), 0 échange(s) de terrains, ")
+        assert ligne.ends_with(" terrain(s) ajouté(s)")
+        let rapport = std.sys.Fs.read_text("/s/Rapports/Un.txt")?
+        assert rapport.starts_with("Un : ") && rapport.contains("\n\nTERRAINS (déjà fait dans la liste : 0 échange(s), ")
+        assert std.sys.Fs.read_text("/s/Listes/Un.txt")?.contains("Forest")
+    }
+}
+
+test "chaîne relancée sans changement : rien n'est réécrit" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        base(["Un", "Deux"])?
+        let premier = passer("/s", 1, tous())?
+        assert premier.ecrites > 0
+        let second = passer("/s", 1, tous())?
+        assert second.ecrites == 0 && second.retirees == 0 && second.inchangees == premier.ecrites
+    }
+}
+
+test "deck laissé de côté dont la dernière liste ne se lit plus : rien n'est écrit, ses notes restent" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        base(["Un", "Deux"])?
+        let _ = passer("/s", 1, tous())?
+        let liste_un = std.sys.Fs.read_text("/s/Listes/Un.txt")?
+        let note_deux = std.sys.Fs.read_text("/s/Vault/Decks/Deux.md")?
+        std.sys.Fs.write_atomic("/s/Listes/Deux.txt", "1 Chef\n1 Inconnue\n")?
+        // Un changerait s'il était écrit
+        let _ = sql"UPDATE lignes SET quantite = 2 WHERE deck = 'Un'".exec()?
+        let raison = try { let _ = passer("/s", 1, Choix { seulement: ["Un"], sauf: [] })?; "" } catch { mtg.conseil.Refus { raison } => raison.clone(), _ => ? }
+        assert raison.starts_with("Deux, liste de son dernier passage : ")
+        assert std.sys.Fs.read_text("/s/Listes/Un.txt")? == liste_un && std.sys.Fs.read_text("/s/Vault/Decks/Deux.md")? == note_deux
+    }
+}

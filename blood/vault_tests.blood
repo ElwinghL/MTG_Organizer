@@ -115,3 +115,44 @@ test "une créature-terrain se range avec les terrains, un artefact-créature av
     // seule la face avant compte
     assert rayon(carte("Mage // Val", "Creature — Elf // Land", "", [])) == "Créatures"
 }
+
+fn vide() -> Annexes { Annexes { rulings: Map.new(), complements: Map.new(), types: Map.new() } }
+
+test "note de deck : identité, buts, playmat, Game Changers et bracket dépassé" {
+    let f = fiche("Un", "1 Roche\n1 Forest\n")
+    f.c.cartes[2].game_changer = true
+    f.r = mtg.reglages.Reglages { commandant: [], buts: [mtg.reglages.But { sorte: "tribal", nom: "Bear" }], options: ["--bracket", "2"] }
+    f.adresses.push(mtg.adresse.Adresse { deck: "Un", identite: "", sorte: "playmat", url: "https://exemple.org/tapis.png" })
+    let ns = notes([f], vide())
+    let deck = note(ns, "Decks/Un.md")
+    assert deck.starts_with("---\ndeck: \"Un\"\nidentite: \"G\"\ncartes: 2\ntags: [deck]\n---\n\n# Un\n\n")
+    assert deck.contains("**But** : tribal Bear\n\n")
+    assert deck.contains("> - 1 Game Changers : 0 au plus en bracket 2\n")
+    assert deck.contains("- Game Changers : [[Cartes/Roche|Roche]], donc bracket 3 au moins\n")
+    assert deck.contains("**Playmat**, à écrire dans le chat du jeu : `playmat https://exemple.org/tapis.png`\n\n![playmat|400](https://exemple.org/tapis.png)\n")
+    assert note(ns, "Cartes/Roche.md").contains("**Game Changer**\n\n") && !note(ns, "Cartes/Forest.md").contains("Game Changer")
+}
+
+test "note de carte : coût et rayon, fonctions des seuls sorts, une image tirée de la première impression donnée" {
+    let ns = notes([fiche("Un", "1 Roche\n1 Forest (M21) 281\n"), fiche("Deux", "1 Roche (CMM) 703\n"), fiche("Trois", "1 Roche (2XM) 300\n")], vide())
+    let roche = note(ns, "Cartes/Roche.md")
+    assert roche.contains("# Roche\n\n*Artifact* · {G} · [[Types/Artefacts|Artefacts]]\n\n{T}: Add {C}.\n\n**Fonctions** : Ramp\n\n")
+    // Un ne donne pas d'impression : l'image vient de Deux, et une seule
+    assert roche.contains("![|300](https://api.scryfall.com/cards/cmm/703?format=image&version=art_crop)\n\n[EDHREC]")
+    assert !roche.contains("cards/2xm/300?format=image")
+    assert roche.contains("## Decks\n\n- [[Decks/Un|Un]]\n- [[Decks/Deux|Deux]] · [CMM 703](https://scryfall.com/card/cmm/703)\n- [[Decks/Trois|Trois]] · [2XM 300](https://scryfall.com/card/2xm/300)\n")
+    let foret = note(ns, "Cartes/Forest.md")
+    assert !foret.contains("**Fonctions**") && foret.contains("![|300](https://api.scryfall.com/cards/m21/281?format=image&version=art_crop)")
+    assert !note(ns, "Cartes/Chef.md").contains("![|300]")
+}
+
+test "note de groupe : cartes par nom, decks par nombre de cartes du groupe puis par nom" {
+    let un = fiche("Un", "1 Forest\n")
+    let deux = fiche("Deux", "1 Roche\n1 Forest\n")
+    // Roche devient un ours dans les deux decks
+    un.c.cartes[2].types = "Artifact Creature — Bear"
+    deux.c.cartes[2].types = "Artifact Creature — Bear"
+    let ours = note(notes([un, deux], vide()), "Types-creatures/Bear.md")
+    assert ours.contains("## Cartes de tes decks (2)\n\n- [[Cartes/Chef|Chef]]\n- [[Cartes/Roche|Roche]]\n")
+    assert ours.contains("## Decks\n\n- [[Decks/Deux|Deux]] (2)\n- [[Decks/Un|Un]] (1)\n")
+}
