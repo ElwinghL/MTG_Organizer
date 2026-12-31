@@ -57,3 +57,21 @@ terrains conditionnels et fetchs, 40 000 parties par liste. Le changement paie s
 Go-Shintai +0,34 mana, Everforger +0,24, Karador +0,21, Arzakon +0,13 (son commandant à temps passe de 22,8 à 25,6 %).
 Codie perd 0,11 sur son seul échange, Path of Ancestry contre Misty Rainforest : une source de cinq couleurs y vaut plus
 que le tour gagné. Le changement est gardé.
+
+Défaut connu de la simulation des tableaux ci-dessus : un terrain qui choisit sa couleur en arrivant (Thriving Bluff,
+Cliffgate) y donne les cinq pendant toute la partie. Les parts de couleurs et de commandant y sont donc trop hautes, et
+les listes qui ont plus de ces terrains, avantagées. La vérification indépendante leur fait choisir une couleur.
+
+## Poids du commandant (2026-12-31)
+
+`poids-commandant` vaut 5 au départ. Même programme que la vérification indépendante, 30 000 parties par liste, écart de
+mana dépensé aux tours 1 à 8 contre les listes faites avec 5 (erreur type 0,03 à 0,05) ; les autres decks ne changent pas :
+
+| Poids | Arzakon | Go-Shintai | Karador |
+|---|---|---|---|
+| 1 | même liste | -0,19 | +0,05 |
+| 10 | 0,00 | -0,01 | même liste |
+| 20 | +0,02 | +0,16 | -0,03 |
+
+Le commandant d'Arzakon part à temps dans 27,0 % des parties avec 20, contre 25,4 % avec 5. Un seul deck sur neuf gagne
+nettement à 20 : la valeur de départ reste 5, et se règle deck par deck.
