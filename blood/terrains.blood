@@ -115,12 +115,6 @@ pub struct Resultat {
 /// Une carte qui se sert d'un type de terrain (Farseek, fetch, check land) et que l'échange prive d'une cible : en
 /// probabilité moyenne, pour un deck de 100 cartes. Estimation à mesurer : une carte vaut un échange moyen.
 priv const COUT_TYPE: f64 = 0.005
-/// Un terrain engagé fait perdre un mana le tour où il est posé : ce prix, en probabilité moyenne. Estimation
-/// à mesurer.
-priv const COUT_ENGAGE: f64 = 0.0015
-/// Un terrain qui sert le style du deck (fetch d'un deck landfall) vaut autant qu'un terrain qui arrive dégagé. Estimation à
-/// mesurer.
-priv const GAIN_ATOUT: f64 = COUT_ENGAGE
 /// Cartes qui profitent des points de vie que perd leur propre joueur : sans elles, un terrain qui en coûte n'aide pas.
 priv const PERTES_UTILES: [str; 5] = ["whenever you lose", "you lost life", "life you lost", "you've lost life", "whenever a player loses life"]
 /// Gardés malgré `libre` : leur effet vaut plus que les couleurs, seules comptées ici. Un par un, `liberes` les laisse partir.
@@ -147,6 +141,34 @@ struct Terrain { cle: str, nom: str, qte: u64, donne: [bool; 5], sur: [bool; 5],
 /// Cartes qui se servent d'un de ces types.
 @derive(Copy)
 struct Demande { types: [bool; 5], poids: f64 }
+
+/// Un terrain qui sert le style du deck (fetch d'un deck landfall), en probabilité moyenne. Estimation à mesurer.
+priv const GAIN_ATOUT: f64 = 0.0015
+
+/// Ce que valent les terrains en plus des couleurs, en probabilité moyenne. `engage` : ce que coûte un terrain engagé.
+struct Prix { engage: f64, demandes: Vec<Demande> }
+
+/// Un terrain engagé fait perdre un mana le tour où il est posé : mesuré sur neuf decks, `mesures/engages.md`. Plus cher avec
+/// peu de terrains, où chacun manque, et avec des sorts bon marché, qui dépensent le mana des premiers tours. `bas` : part
+/// des sorts de valeur 2 ou moins. Hors des parts de terrains mesurées, la plus proche.
+fn cout_engage(terrains: u64, taille: u64, bas: f64) -> f64 {
+    let n = taille.to_f64()
+    let part = std.num.min(std.num.max(terrains.to_f64() / n, 0.24), 0.41)
+    99.0 / n * (0.0121 - 0.0262 * part + 0.0066 * bas)
+}
+
+/// Part des sorts du deck de valeur 2 ou moins.
+priv fn part_bas(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> f64 {
+    let n: f64 = 0.0
+    let bas: f64 = 0.0
+    for p in d.cartes {
+        let x: view mtg.carte.Carte = c.cartes[p.carte]
+        if x.est_terrain() { continue }
+        n += p.qte.to_f64()
+        if x.mv <= 2.0 { bas += p.qte.to_f64() }
+    }
+    if n == 0.0 { 0.0 } else { bas / n }
+}
 
 /// Ce que le deck offre à fetcher : couleurs de ses terrains de base et leur nombre, puis types et couleurs de chaque terrain.
 struct Reserve { base: [bool; 5], bases: u64, cibles: Vec<([bool; 5], [bool; 5])> }
@@ -855,6 +877,7 @@ priv fn essayer(
         })
     }
     for t in deck { terrains += t.qte }
+    let prix = Prix { engage: cout_engage(terrains, taille, part_bas(c, d)), demandes }
     let sorts: Vec<Sort> = []
     let mesures: Vec<Mesure> = []
     let pierres = cailloux(c, d)
@@ -881,11 +904,11 @@ priv fn essayer(
         for i in 0..deck.len() {
             let a: view Terrain = deck[i]
             if r.echanges.len() >= max || a.qte == 0 || (!a.banni && (a.fixe || a.qte <= a.mini)) { continue }
-            let gain = interet(sorts, mesures, sources, demandes, a, b)
+            let gain = interet(sorts, mesures, sources, prix, a, b)
             if choix is .None || gain > meilleur { choix = .Some(i); meilleur = gain }
         }
         if choix is .Some(i) {
-            faire(mut r, sorts, mesures, demandes, mut deck, mut offre, i, b, mut sources, mut actuelle, raison)
+            faire(mut r, sorts, mesures, prix, mut deck, mut offre, i, b, mut sources, mut actuelle, raison)
         } else { reste.push((b, raison)) }
     }
     let refuses: Vec<(str, str)> = []
@@ -912,7 +935,7 @@ priv fn essayer(
                 if b.incolore { genre += 2000000000 }
                 if vus.contains(genre) { continue }
                 vus.push(genre)
-                let gain = interet(sorts, mesures, sources, demandes, a, b) - actuelle
+                let gain = interet(sorts, mesures, sources, prix, a, b) - actuelle
                 if gain > meilleur { meilleur = gain; choix = .Some((i, j)) }
             }
         }
@@ -920,10 +943,10 @@ priv fn essayer(
         let b = offre[j].clone()
         // le retrait d'une cible peut coûter plus aux fetchs que l'échange ne rapporte : il se reproposerait sans fin
         let essai = deck.clone()
-        if echange(sorts, mesures, mut essai, i, b) - actuelle + agrements(demandes, deck[i], b) <= k.gain_min { refuses.push((deck[i].cle.clone(), b.cle.clone())); continue }
+        if echange(sorts, mesures, mut essai, i, b) - actuelle + agrements(prix, deck[i], b) <= k.gain_min { refuses.push((deck[i].cle.clone(), b.cle.clone())); continue }
         refuses = []
         offre[j].qte -= 1
-        faire(mut r, sorts, mesures, demandes, mut deck, mut offre, i, b, mut sources, mut actuelle, "")
+        faire(mut r, sorts, mesures, prix, mut deck, mut offre, i, b, mut sources, mut actuelle, "")
     }
     r.apres = actuelle
     r.sources_apres = par_couleur(deck)
@@ -939,21 +962,21 @@ priv fn essayer(
     for n in noms_imposes { presents.push(n.clone()) }
     let permis = k.bracket > 0 && mtg.analyse.game_changers(c, d).len() < mtg.analyse.permis(k.bracket)
     r.utiles = mtg.utile.choisir(tous, droits, presents, permis, k)
-    nombre(mut r, c, d, mut deck, mut offre, k, demandes, aides_deck, reserve(deck).bases, reste)
+    nombre(mut r, c, d, mut deck, mut offre, k, prix.demandes, aides_deck, reserve(deck).bases, reste)
     r.ecartes = ecarter(tous, droits, presents, r, k, tr, veut_c)
     r
 }
 
 /// Valeur du deck après l'échange de `a` contre `b`, en probabilité moyenne.
-priv fn interet(sorts: Vec<Sort>, mesures: Vec<Mesure>, sources: Vec<f64>, demandes: Vec<Demande>, a: Terrain, b: Terrain) -> f64 {
-    chance(sorts, echanger(mesures, sources, a, b)) + agrements(demandes, a, b)
+priv fn interet(sorts: Vec<Sort>, mesures: Vec<Mesure>, sources: Vec<f64>, prix: Prix, a: Terrain, b: Terrain) -> f64 {
+    chance(sorts, echanger(mesures, sources, a, b)) + agrements(prix, a, b)
 }
 
 /// Ce que l'échange change en plus des couleurs.
-priv fn agrements(demandes: Vec<Demande>, a: Terrain, b: Terrain) -> f64 {
-    let note = (a.lent - b.lent) * COUT_ENGAGE
+priv fn agrements(prix: Prix, a: Terrain, b: Terrain) -> f64 {
+    let note = (a.lent - b.lent) * prix.engage
     // une perte se paie, un type gagné ne rapporte rien : sinon la recherche court après les types
-    note -= std.num.max(service(demandes, a) - service(demandes, b), 0.0)
+    note -= std.num.max(service(prix.demandes, a) - service(prix.demandes, b), 0.0)
     for w in 0..5u64 { if b.donne[w] { note += BONUS_COULEUR } }
     note += atout(b) - atout(a)
     if a.banni { note += COUT_BANNI }
@@ -970,7 +993,7 @@ priv fn echange(sorts: Vec<Sort>, mesures: Vec<Mesure>, mut deck: Vec<Terrain>, 
 }
 
 priv fn faire(
-    mut r: Resultat, sorts: Vec<Sort>, mesures: Vec<Mesure>, demandes: Vec<Demande>, mut deck: Vec<Terrain>, mut offre: Vec<Terrain>, i: u64, b: Terrain, mut sources: Vec<f64>,
+    mut r: Resultat, sorts: Vec<Sort>, mesures: Vec<Mesure>, prix: Prix, mut deck: Vec<Terrain>, mut offre: Vec<Terrain>, i: u64, b: Terrain, mut sources: Vec<f64>,
     mut actuelle: f64, impose: str,
 ) {
     let a = deck[i].clone()
@@ -980,7 +1003,7 @@ priv fn faire(
     sources = compter(mesures, deck)
     r.echanges.push(Echange {
         retire: a.nom.clone(), ajoute: b.nom.clone(), gain: nouvelle - actuelle, banni: a.banni,
-        lenteur: b.lent - a.lent, service: service(demandes, b) - service(demandes, a),
+        lenteur: b.lent - a.lent, service: service(prix.demandes, b) - service(prix.demandes, a),
         style: atout(b) - atout(a), impose: impose.clone(),
     })
     actuelle = nouvelle
@@ -1011,6 +1034,8 @@ priv fn nombre(
     r.conseilles = mtg.generation.conseilles(valeurs, ramp, visee, k.a_temps)
     let taille = std.num.max(presentes, visee)
     let max = std.num.max(r.terrains, r.conseilles)
+    // le deck une fois à sa taille : à moitié fait, un terrain engagé y paraîtrait bien plus cher
+    let prix = Prix { engage: cout_engage(max, taille, part_bas(c, d)), demandes: demandes.clone() }
     let sorts: Vec<Sort> = []
     let mesures: Vec<Mesure> = []
     for i in d.commandants { sorts.push(sort(c.cartes[i], k.poids_commandant, taille, max, [], pierres, mut mesures)) }
@@ -1039,7 +1064,7 @@ priv fn nombre(
             let b: view Terrain = offre[j]
             if b.qte == 0 || present(deck, b) || (b.de_base && (chercheurs + 1) * BASES_PAR_CHERCHEUR > bases) || sans_cible(deck, rien, b) { continue }
             if bas && !sous_plancher(deck, b, k, base) { continue }
-            let note = chance(sorts, echanger(mesures, sources, rien, b)) - b.lent * COUT_ENGAGE + service(demandes, b) + atout(b)
+            let note = chance(sorts, echanger(mesures, sources, rien, b)) - b.lent * prix.engage + service(prix.demandes, b) + atout(b)
             for w in 0..5u64 { if b.donne[w] { note += BONUS_COULEUR } }
             if choix is .None || note > meilleur { choix = .Some(j); meilleur = note }
         }
@@ -1057,7 +1082,7 @@ priv fn nombre(
         for i in 0..deck.len() {
             let a: view Terrain = deck[i]
             if a.qte == 0 || (!a.banni && (a.fixe || a.qte <= a.mini)) { continue }
-            let note = chance(sorts, echanger(mesures, sources, a, rien)) + a.lent * COUT_ENGAGE - service(demandes, a) - atout(a)
+            let note = chance(sorts, echanger(mesures, sources, a, rien)) + a.lent * prix.engage - service(prix.demandes, a) - atout(a)
             for w in 0..5u64 { if a.donne[w] { note -= BONUS_COULEUR } }
             if a.banni { note += COUT_BANNI }
             if choix is .None || note > meilleur { choix = .Some(i); meilleur = note }

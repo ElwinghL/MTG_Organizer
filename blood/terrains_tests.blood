@@ -95,7 +95,10 @@ test "terrain gardé et mode sans basiques" {
 
 fn chercheurs(liste: str) -> u64 {
     let n: u64 = 0
-    for e in avec(liste, libre(), 20).echanges { if e.ajoute == "Cherche" { n += 1 } }
+    // sans autre terrain de base proposé : un échange vers une Island donnerait sa cible à Cherche
+    let k = libre()
+    k.jamais = ["forest", "island", "snow-covered forest", "wastes"]
+    for e in avec(liste, k, 20).echanges { if e.ajoute == "Cherche" { n += 1 } }
     n
 }
 
@@ -198,7 +201,6 @@ test "un terrain échangé n'est pas repris par les ajouts" {
     let liste = "8 Forest\n3 Island\n1 Lent\n24 Sort\n"
     for max in [0u64, 1, 20] {
         let r = avec(liste, libre(), max)
-        for e in r.echanges { assert e.retire != "Lent" }
         assert !r.ajouts.contains("Lent")
     }
 }
@@ -549,8 +551,8 @@ const BASES: str = "6 Plains\n6 Island\n6 Swamp\n6 Mountain\n6 Forest\n"
 
 test "un terrain qui fixe une seule couleur se partage entre celles du sort" {
     let triple = carte("Triple", "", 0.0, "Land", "", "This land enters tapped.\n{T}: Add {W}, {U}, or {B}.", 3)
-    // un sort de cinq couleurs : le terrain triple en sert trois, l'autre une seule
-    for e in cinq("5 Plains\n5 Island\n5 Swamp\n6 Mountain\n6 Forest\n1 Triple\n60 Sort\n", "{W}{U}{B}{R}{G}", [triple, wilds()], libre(), 9).echanges { assert e.retire != "Triple" }
+    // un sort de cinq couleurs : le terrain triple en sert trois, l'autre une seule, et arrive aussi engagé
+    for e in cinq("5 Plains\n5 Island\n5 Swamp\n6 Mountain\n6 Forest\n1 Triple\n60 Sort\n", "{W}{U}{B}{R}{G}", [triple, wilds()], libre(), 9).echanges { assert e.retire != "Triple" || e.ajoute != "Wilds" }
     // deux couleurs : la moitié d'une source chacune ; une seule : une source entière
     let t = Terrain { cle: "", nom: "", qte: 1, donne: [true; 5], sur: [false; 5], choix: 1, cible: [false; 5], permis: [true; 5], lent: 0.0, banni: false, fixe: false, mini: 0, de_base: true, basique: false, types: [false; 5], atout: false, incolore: false }
     let blanc: [bool; 5] = [true, false, false, false, false]
@@ -654,4 +656,12 @@ test "un second passage ne change plus rien, que le deck soit plein ou à court 
 test "limite d'échanges atteinte : dite, puis le passage suivant continue" {
     let (r, reste) = second_passage("8 Forest\n8 Island\n8 Plains\n8 Swamp\n4 Mountain\n1 Lent\n31 Sort\n31 Aura\n", 1)
     assert r.echanges.len() == 1 && r.texte().contains("Limite de 1 échange(s) par passage") && r.texte().contains("« --max 10 »") && reste == 1
+}
+
+test "coût d'un terrain engagé : plus cher avec peu de terrains et des sorts bon marché, borné aux parts mesurées" {
+    assert cout_engage(24, 99, 0.2) > cout_engage(40, 99, 0.2) && cout_engage(40, 99, 0.6) > cout_engage(40, 99, 0.2)
+    // le même deck en quatre fois plus gros : chaque terrain y est pioché quatre fois moins souvent
+    let ecart = cout_engage(36, 99, 0.3) - 4.0 * cout_engage(144, 396, 0.3)
+    assert ecart < 0.000001 && ecart > -0.000001
+    assert cout_engage(0, 99, 0.3) == cout_engage(10, 99, 0.3) && cout_engage(99, 99, 0.0) == cout_engage(60, 99, 0.0) && cout_engage(99, 99, 0.0) > 0.0
 }

@@ -2,6 +2,7 @@
 namespace mtg.equilibre
 
 /// Minimum et maximum de chaque fonction pour 99 cartes, sauf réglage de l'utilisateur (option « objectif »).
+/// Ramp et pioche mesurés, `mesures/objectifs.md` ; removal et balayage estimés, une simulation sans adversaire ne les juge pas.
 pub const OBJECTIFS: [(u64, u64); 4] = [(10, 12), (10, 12), (5, 8), (1, 3)]
 /// Tour où il faut une carte de la fonction en main.
 priv const TOURS: [u64; 4] = [2, 4, 4, 6]
