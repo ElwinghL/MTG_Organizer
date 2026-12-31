@@ -74,7 +74,7 @@ function preparer() {
   // un pixel : l'image rangée à côté du fichier est reprise avec la carte
   fs.writeFileSync(path.join(dossier, "maison.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
   lancer("carte-maison", base, maison);
-  lancer("regler", base, "Essai_Ours", "--nouveau", "--commandant", "Ourse d'essai", "--but", "tribal Bear");
+  lancer("regler", base, "Essai_Ours", "--nouveau", "--commandant", "Ourse d'essai", "--but", "tribal Bear", "--option", "theme-min 60");
   lancer("importer-liste", base, path.join(ici, "listes"));
 }
 
@@ -259,6 +259,7 @@ async function essayer(adresse, p) {
   await voir("terrains écartés, avec la raison", present(".ecartes li", "Caverne d'essai"));
   await voir("terrain utile proposé avec sa raison", present(".utiles .impression", "type de créature au choix"));
   await voir("autres fonctions comptées", `!document.querySelector(".autres").hidden && document.querySelector(".autres li").textContent === "Protection (1) : Élan d'essai"`);
+  await voir("but trop peu servi : des cartes qui le servent", `[...document.querySelectorAll("h4")].some((x) => /^Ajouts possibles : but Bear \\(\\d+ cartes, \\d+ voulues\\)$/.test(x.textContent) && x.parentElement.querySelector(".prendre input"))`);
   await clic(".ajouts .modifier", "");
   await clic("#fenetre .cases button", "ne plus proposer");
   await voir("carte plus proposée", `!${trouver(".ajouts .titre")} || ![...document.querySelectorAll(".ajouts .titre")].some((x) => x.textContent === fenetre.querySelector("h2").textContent)`);

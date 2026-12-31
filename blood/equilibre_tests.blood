@@ -183,6 +183,24 @@ test "deck trop court : de quoi le compléter, sans compter les terrains propos�
     assert r.texte().contains("Pour compléter le deck (4)")
 }
 
+test "deck trop long : un Game Changer part en dernier, même peu joué" {
+    let xs = cartes()
+    let rare = carte("Rare", "Creature", "G", "", .Some(20000))
+    rare.game_changer = true
+    xs.push(rare)
+    let c = mtg.catalogue.Catalogue.new(xs.clone())
+    let l = sans_limite()
+    l.ignorees = [true; 4]
+    // une carte, puis trois de trop : 99 cartes voulues ; Ours a un moins bon rang que Roche, mais meilleur que Rare
+    for (liste, partis) in [("38 Forest\n1 Rare\n1 Ours\n60 Roche\n", "Ours"), ("38 Forest\n1 Rare\n1 Ours\n62 Roche\n", "Ours, Roche, Rare")] {
+        let d = mtg.analyse.relier(c, mtg.deck.lire(liste), ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+        let r = ajuster(c, d, xs, Preferences { limites: l.clone(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] }, 0)
+        let noms: Vec<str> = []
+        for a in r.surplus { noms.push(a.nom.clone()) }
+        assert std.text.join(noms, ", ") == partis
+    }
+}
+
 test "deck trop long : les moins jouées d'abord, jamais le coeur" {
     let r = taille("38 Forest\n59 Ours\n1 Ours 3\n1 Ours 7\n1 Ours 9\n", 1, ["ours 9"])
     assert r.complements.is_empty() && r.surplus.len() == 2

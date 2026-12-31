@@ -243,17 +243,18 @@ priv fn alleger(
 }
 
 /// Rangs dans `lues`, les cartes les moins jouées et hors des thèmes d'abord ; ni le cœur, ni les cartes sans rang.
+/// Les Game Changers en dernier : chacun est un choix délibéré, qui coûte une place dans le bracket.
 priv fn moins_utiles(c: mtg.catalogue.Catalogue, lues: Vec<([bool; 4], u64)>, servis: Vec<Vec<str>>, poids: Map<str, f64>, p: Preferences) -> Vec<u64> {
-    let ordre: Vec<(f64, u64)> = []
+    let ordre: Vec<(bool, f64, u64)> = []
     for i in 0..lues.len() {
         let x: view mtg.carte.Carte = c.cartes[lues[i].1]
         // sans rang : carte maison ou trop récente, rien ne dit qu'elle est moins bonne
         let .Some(rang) = x.rang else { continue }
-        if !p.coeur.contains(mtg.catalogue.cle(x.nom)) { ordre.push((divise(rang.to_f64(), servis[i], poids) / sens_unique(x, lues[i].0), i)) }
+        if !p.coeur.contains(mtg.catalogue.cle(x.nom)) { ordre.push((x.game_changer, divise(rang.to_f64(), servis[i], poids) / sens_unique(x, lues[i].0), i)) }
     }
-    ordre.sort_by { a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else { a.1.cmp(b.1) } }
+    ordre.sort_by { a, b => if a.0 != b.0 { if b.0 { .Less } else { .Greater } } else if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else { a.2.cmp(b.2) } }
     let out: Vec<u64> = []
-    for (_, i) in ordre { out.push(i) }
+    for (_, _, i) in ordre { out.push(i) }
     out
 }
 
