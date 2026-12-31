@@ -272,7 +272,7 @@ pub fn generer(chefs: Vec<mtg.carte.Carte>, voulues: Vec<mtg.carte.Carte>, coule
     let h = habiller(cf, df, l, r.options)?
     let b = mtg.analyse.analyser(cf, df, taille)
     let e = mtg.equilibre.equilibrer(cf, df, [], p)
-    let bilan = "${std.text.join(r.commandant, " ; ")} : ${chefs.len()} commandant(s), ${x.sorts.len()} sorts, ${b.terrains} terrains, valeur de mana moyenne ${mtg.analyse.deux_decimales(b.moyenne())}\n${x.texte()}\n${e.texte()}\nCouleurs à temps (moyenne des sorts, terrains et artefacts à mana) : ${(t.apres * 100.0).round().to_u64()} %\n"
+    let bilan = "${std.text.join(r.commandant, " ; ")} : ${chefs.len()} commandant(s), ${x.sorts.len()} sorts, ${b.terrains} terrains, valeur de mana moyenne ${mtg.analyse.deux_decimales(b.moyenne())}\n${x.texte()}\n${e.texte()}\nCouleurs à temps (moyenne des sorts, payés par les terrains et par les artefacts et créatures à mana) : ${(t.apres * 100.0).round().to_u64()} %\n"
     for a in b.alertes { bilan.push("À vérifier : ${a.carte} ${a.raison}\n") }
     if !b.game_changers.is_empty() { bilan.push("Game Changers imposés : ${std.text.join(b.game_changers, ", ")}\n") }
     Genere { liste: h.liste(), bilan, c: cf, d: df }

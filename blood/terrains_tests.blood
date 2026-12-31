@@ -494,9 +494,8 @@ test "artefact à mana : une source de plus pour les sorts lancés après lui" {
     let avec = mtg.analyse.sachant(99, 41, 9, 12, 5, 2)
     assert avec > sans && avec_caillou(bleu, "Artifact", "", "", 2.0) == sans
     assert avec_caillou(bleu, "Artifact", "{T}: Add {U}.", "U", 2.0) == avec && avec_caillou(bleu, "Artifact", "{T}: Add {U}.", "U", 3.0) == avec
-    // trop cher, d'une autre couleur, créature, à usage unique, réservé, sous condition
+    // trop cher, d'une autre couleur, à usage unique, réservé, sous condition
     assert avec_caillou(bleu, "Artifact", "{T}: Add {U}.", "U", 4.0) == sans
-    assert avec_caillou(bleu, "Artifact Creature — Myr", "{T}: Add {U}.", "U", 2.0) == sans
     assert avec_caillou(bleu, "Artifact", "{T}: Add {G}.", "G", 2.0) == sans
     for t in ["{T}, Sacrifice this artifact: Add {U}.", "{T}: Add {U}. Spend this mana only to cast artifact spells.", "Metalcraft — {T}: Add {U}. Activate only if you control three or more artifacts."] {
         assert avec_caillou(bleu, "Artifact", t, "U", 2.0) == sans
@@ -729,4 +728,33 @@ test "chance d'un sort à deux couleurs : celle des mains comptées une à une" 
     let juste = bons / mains
     let p = s.reussite(sources)
     assert p > juste - 0.03 && p < juste + 0.06
+}
+
+/// Chance du commandant, 30 Forest et 8 Island, avec cette créature.
+fn avec_creature(chef: str, cout: str, texte: str, produit: str) -> f64 {
+    let x = carte("Bête", cout, 2.0, "Creature — Elf // Land", "", texte, 5)
+    x.produit = produit.clone()
+    cinq("30 Forest\n8 Island\n60 Sort\n1 Bête\n", chef, [x], libre(), 0).chefs[0].avant
+}
+
+test "créature à mana : comptée si elle s'engage elle-même, selon la chance d'avoir ses propres couleurs" {
+    let bleu = "{3}{U}{U}"
+    let sans = mtg.analyse.sachant(99, 38, 8, 12, 5, 2)
+    let une = mtg.analyse.sachant(99, 39, 9, 12, 5, 2)
+    // sans couleur à payer, elle vaut un artefact ; verte, un peu moins ; bleue, presque jamais lancée à temps
+    assert avec_creature(bleu, "{2}", "{T}: Add {U}.", "U") == une
+    let verte = avec_creature(bleu, "{1}{G}", "{T}: Add {U}.", "U")
+    let bleue = avec_creature(bleu, "{1}{U}", "{T}: Add {U}.", "U")
+    assert sans < bleue && bleue < verte && verte < une
+    // elle ne trouve pas la première source de la couleur qu'elle demande
+    assert avec_creature("{4}{U}", "{1}{U}", "{T}: Add {U}.", "U") == mtg.analyse.sachant(99, 38, 8, 12, 5, 1)
+    // [[Cartes/The Beacon of Kahless]] : un artefact qui coûte une couleur suit la même règle
+    let phare = carte("Phare", "{2}{U}", 3.0, "Artifact", "", "{T}: Add {U}.", 5)
+    phare.produit = "U"
+    assert cinq("30 Forest\n8 Island\n60 Sort\n1 Phare\n", "{4}{U}", [phare], libre(), 0).chefs[0].avant == mtg.analyse.sachant(99, 38, 8, 12, 5, 1)
+    for t in [
+        "Whenever this creature attacks, add {U}.", "Creatures you control have \"{T}: Add {U}.\"", "{T}: Add {U}. Activate only if you control three creatures.",
+        "{T}: Add {U}. This mana can't be spent to cast spells from your hand.", "{T}: For each color among permanents you control, add one mana of that color.",
+        "Flying\n//\n{T}: Add {U}.",
+    ] { assert avec_creature(bleu, "{2}", t, "U") == sans }
 }
