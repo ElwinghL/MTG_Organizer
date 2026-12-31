@@ -279,3 +279,11 @@ test "terrains conseillés au seuil 0,87 : seul le ramp à 3 manas ou moins et m
     assert conseilles(deux, ramp(2.0), 99, 0.87) == 34 && conseilles(deux, [], 99, 0.87) == 34
     assert conseilles([], ramp(1.0), 99, 0.87) == 0
 }
+
+test "plus de cartes imposées que de places : le refus donne les deux nombres" {
+    let p = mtg.equilibre.Preferences { limites: mtg.equilibre.sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] }
+    let xs = offre()
+    let imposees: Vec<mtg.carte.Carte> = [prendre_dans(xs, "Ours 1"), prendre_dans(xs, "Ours 2"), prendre_dans(xs, "Ours 3")]
+    let r = try { let _ = choisir([prendre_dans(xs, "Chef")], imposees, xs, p, 2, "", .None)?; "" } catch { Refus { raison } => raison.clone() }
+    assert r.contains("3 pour 2 places")
+}

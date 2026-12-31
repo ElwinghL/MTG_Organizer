@@ -589,3 +589,41 @@ test "commandant changé : l'ancien sort de la liste, et l'utilisateur l'apprend
         assert effets(regle(false, .Commandants { noms: [] }))?.is_empty()
     }
 }
+
+test "retirer ce qui n'est pas réglé : le refus nomme ce qui manque, sans rien changer" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        let avant = mtg.sauvegarde.exporter()?
+        let absente = refus(ligne(.None, .Some(1), .None))?
+        assert absente.contains("Forest") && absente.contains(" D")
+        assert refus(ligne(.Some(mtg.liste.Impression { edition: "aaa", numero: "1" }), .Some(1), .None))?.contains("AAA 1")
+        let adresse = refus(adresser("D", "", "playmat", ""))?
+        assert adresse.contains("Playmat") && adresse.contains("D")
+        assert refus(choix("terrain-banni", "Barrow-Downs", "D", true))?.contains("Bojuka Bog")
+        assert refus(choix("terrain-banni", "Bojuka Bog", "", true))?.contains("tous les decks")
+        let but = refus(regle(true, .But { sorte: "mot-cle", nom: "token" }))?
+        assert but.contains("D") && but.contains("token")
+        let plancher = refus(regle(true, .Plancher { terrain: "forest", minimum: 0 }))?
+        assert plancher.contains("Forest") && plancher.contains("D")
+        assert refus(regle(true, opt("cout-max", "3")))?.contains("cout-max 3")
+        let niveau = refus(.Edition { niveau: "favori", code: "ltc", retirer: true })?
+        assert niveau.contains("LTC") && niveau.contains("favori")
+        assert mtg.sauvegarde.exporter()? == avant
+    }
+}
+
+test "réglage refusé : le refus dit quoi faire à la place" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
+        preparer()?
+        ok(regle(false, opt("cout-max", "2")))?
+        let avant = mtg.sauvegarde.exporter()?
+        assert refus(regle(true, .Commandants { noms: [] }))?.contains("--commandant")
+        // le minimum au-dessus du maximum ne laisserait aucun sort
+        let croises = refus(regle(false, opt("cout-min", "4")))?
+        assert croises.contains("cout-min 4") && croises.contains("maximum")
+        // une option propre à un deck, donnée pour tous : le refus cite celles qui valent pour tous
+        let commune = refus(tous(false, opt("cout-max", "3")))?
+        assert commune.contains("objectif") && commune.contains("nom du deck")
+        assert mtg.sauvegarde.exporter()? == avant
+    }
+}
