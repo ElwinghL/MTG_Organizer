@@ -699,7 +699,7 @@ struct Deck { nom: str }
 pub fn deck_connu(deck: str) needs { sql.Db } fails { Refus, sql.Error } {
     let connus: Vec<str> = []
     for d in sql"SELECT nom FROM decks ORDER BY nom".query_as<Deck>()? { connus.push(d.nom.clone()) }
-    if !connus.contains(deck) { fail Refus { raison: "Deck inconnu : $deck. Decks de la base : ${std.text.join(connus, ", ")}." } }
+    if !connus.contains(deck) { fail Refus { raison: "Deck inconnu : $deck.${mtg.proche.deck(deck, connus)} Decks de la base : ${std.text.join(connus, ", ")}." } }
 }
 
 /// Nom exact de la carte et ses commentaires dans un deck.

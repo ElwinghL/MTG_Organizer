@@ -95,6 +95,7 @@ pub struct Resultat {
     pub chefs: Vec<Chef>,
     pub avant: f64,
     pub apres: f64,
+    /// Terrains par couleur que le deck peut servir ; les autres sont à zéro.
     pub sources_avant: [u64; 5],
     pub sources_apres: [u64; 5],
     pub echanges: Vec<Echange>,
@@ -336,10 +337,17 @@ priv fn compter(mesures: Vec<Mesure>, deck: Vec<Terrain>) -> Vec<f64> {
     out
 }
 
-/// Terrains qui peuvent donner chaque couleur, pour l'affichage.
+/// Terrains qui peuvent donner chaque couleur.
 priv fn par_couleur(deck: Vec<Terrain>) -> [u64; 5] {
     let out: [u64; 5] = [0; 5]
     for t in deck { for w in 0..5u64 { if t.donne[w] { out[w] += t.qte } } }
+    out
+}
+
+/// Pour l'affichage : un terrain toutes couleurs ne donne pas de bleu à un deck qui n'en joue pas. Sans commandant, tout compte.
+priv fn affichees(deck: Vec<Terrain>, servies: str, chefs: u64) -> [u64; 5] {
+    let out = par_couleur(deck)
+    for w in 0..5u64 { if chefs > 0 && !servies.contains(mtg.analyse.COULEURS[w]) { out[w] = 0 } }
     out
 }
 
@@ -891,7 +899,7 @@ priv fn essayer(
         if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, terrains, aides_deck, pierres, mut mesures)) }
     }
     let sources = compter(mesures, deck)
-    let couleurs = par_couleur(deck)
+    let couleurs = affichees(deck, droits.servies, d.commandants.len())
     let actuelle = chance(sorts, sources)
     let r = Resultat { chefs: [], ecartes: [], avant: actuelle, apres: actuelle, sources_avant: couleurs, sources_apres: couleurs, echanges: [], terrains, conseilles: 0, ajouts: [], retraits: [], utiles: [], sans_place: [], remarque: "" }
     // les imposés d'abord, chacun contre le terrain qui manquera le moins, même à perte
@@ -949,7 +957,7 @@ priv fn essayer(
         faire(mut r, sorts, mesures, prix, mut deck, mut offre, i, b, mut sources, mut actuelle, "")
     }
     r.apres = actuelle
-    r.sources_apres = par_couleur(deck)
+    r.sources_apres = affichees(deck, droits.servies, d.commandants.len())
     for n in 0..d.commandants.len() {
         let x: view mtg.carte.Carte = c.cartes[d.commandants[n]]
         r.chefs.push(Chef {
@@ -1196,7 +1204,7 @@ pub fn Resultat.texte(r: Resultat) -> str {
     if !r.utiles.is_empty() { out.push("Terrains à effet utile pour ce deck, à choisir soi-même\n") }
     for u in r.utiles { out.push("  ? ${u.nom} (${u.raison})\n") }
     if r.echanges.is_empty() { out.push("Aucun échange utile.\n"); out.push(r.texte_ecartes()); return out }
-    out.push("\nÉchanges, les imposés et les bannis d'abord, puis du plus grand gain au plus petit ; 1 pt ferait passer de ${points(r.avant)} à ${points(r.avant + 0.01)} % de couleurs à temps\n")
+    out.push("\nÉchanges, les imposés et les bannis d'abord, puis du plus grand gain au plus petit ; 1 pt ferait passer de ${points(r.avant)} à ${points(std.num.min(r.avant + 0.01, 1.0))} % de couleurs à temps\n")
     for e in r.echanges {
         let impose = if e.impose.is_empty() { "" } else { " (imposé : ${e.impose})" }
         let note = if e.banni { " (terrain écarté par tes choix)" } else if e.plus_rapide() { " (arrive plus souvent dégagé)" } else { "" }

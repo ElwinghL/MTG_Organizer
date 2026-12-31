@@ -67,7 +67,7 @@ pub fn passer(sortie: str, max: Option<u64>, choix: Choix) -> Passage
     let out = Passage { decks: [], sautes: [], avertissements: [], ecrites: 0, inchangees: 0, retirees: 0 }
     let sans = mtg.liste.decks_sans_liste()?
     for liste in [choix.seulement.clone(), choix.sauf.clone()] {
-        for n in liste { if !noms.contains(n) { fail mtg.conseil.Refus { raison: if sans.contains(n) { "$n : aucune liste dans la base." } else { "Aucun deck de ce nom : $n. Decks : ${std.text.join(noms, ", ")}." } } } }
+        for n in liste { if !noms.contains(n) { fail mtg.conseil.Refus { raison: if sans.contains(n) { "$n : aucune liste dans la base." } else { "Aucun deck de ce nom : $n.${mtg.proche.deck(n, noms)} Decks : ${std.text.join(noms, ", ")}." } } } }
     }
     if !sans.is_empty() { out.avertissements.push("Sans liste dans la base, donc passés (mtg importer-liste) : ${std.text.join(sans, ", ")}") }
     let tous = mtg.base.terrains()?

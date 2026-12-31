@@ -23,3 +23,18 @@ test "noms proches : faute de frappe, nom incomplet, nom français ; rien quand 
         assert try { let _ = mtg.saisie.carte_connue("Sol Rnig")?; false } catch { mtg.saisie.Refus { raison } => raison.contains("peut-être Sol Ring"), _ => ? }
     }
 }
+
+test "deck inconnu : faute de frappe, casse, nom incomplet ; proposé, jamais pris" {
+    let noms = ["Ayula", "Go-Shintai", "Karador_Landfall"].to_vec()
+    for (tape, attendu) in [
+        ("Karador_Landfal", " Peut-être Karador_Landfall."), ("karador_landfall", " Peut-être Karador_Landfall."),
+        ("Karador", " Peut-être Karador_Landfall."), ("shintai", " Peut-être Go-Shintai."), ("Zzz", ""), ("", ""),
+    ] { assert deck(tape, noms) == attendu }
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        let _ = sql.exec("INSERT INTO decks VALUES('Karador_Landfall')", [])?
+        for tape in ["Karador_Landfal", "karador_landfall", "Karador"] {
+            assert try { mtg.saisie.deck_connu(tape)?; false } catch { mtg.saisie.Refus { raison } => raison.contains("Peut-être Karador_Landfall."), _ => ? }
+        }
+    }
+}

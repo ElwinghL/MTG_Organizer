@@ -53,6 +53,19 @@ test "un deck : impressions, rayons, commentaires, et rien de perdu en silence" 
             assert f.tts.liste == "Commander\n1 Chef (CMD) 9\n\nDeck\n2 Bojuka Bog (LTC) 358\n1 Ours\n" && f.tts.exclues == ["Mystère"].to_vec()
             assert f.remarques.len() == 1 && f.remarques[0].carte == "Partie"
             assert f.buts[0] == "tribal Bear" && f.choix[0].sorte == "suggestion-bannie"
+            // le vrai nom à l'écran, la clé pour retirer ; une carte sortie de la base garde sa clé
+            assert f.choix[0].cartes[0].cle == "ours" && f.choix[0].cartes[0].nom == "Ours"
+            let _ = sql.exec("INSERT INTO choix VALUES('Été', 'suggestion_bannie', 'partie')", [])?
+            assert choix("Été")?[0].cartes[1].nom == "partie"
+            let _ = sql.exec("DELETE FROM choix WHERE carte = 'partie'", [])?
+            // taille attendue : 100, sauf grand format ou commandant qui lève la limite
+            assert f.attendu == 100
+            for (ours, texte, attendu) in [(116i64, "", 100u64), (116, "A deck with this commander has no maximum deck size.", 120), (396, "", 400)] {
+                let _ = sql"UPDATE lignes SET quantite = $ours WHERE carte = 'Ours'".exec()?
+                let _ = sql"UPDATE cartes SET texte = $texte WHERE nom = 'Chef'".exec()?
+                assert fiche("Été")?.attendu == attendu
+            }
+            let _ = sql"UPDATE lignes SET quantite = 1 WHERE carte = 'Ours'".exec()?
             let tous = demander("/api/decks").json<Decks>()?
             assert tous.images && tous.decks.len() == 2
             assert tous.decks[0].nom == "SansListe" && !tous.decks[0].liste

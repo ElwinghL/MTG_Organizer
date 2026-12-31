@@ -71,11 +71,12 @@ test "une liste vient du fichier ou de la base, jamais de l'un pour l'autre, et 
         }
         // B.txt existe, mais c'est le deck B qui est demandé
         assert trouver_liste("B")? is .None
+        assert trouver_liste("a")? is .None
         // « è » en Latin-1
         std.sys.Fs.write("Latin.txt", [49, 32, 232])?
         assert trouver_liste("Latin.txt")? is .None
         let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
-        for m in ["Liste : base, deck A\n", "Liste : fichier A.txt, non enregistrée\n", "(foil)", "Titre", "B n'a pas de liste", "UTF-8 : Latin.txt"] { assert dit.contains(m) }
+        for m in ["Liste : base, deck A\n", "Liste : fichier A.txt, non enregistrée\n", "(foil)", "Titre", "B n'a pas de liste", "Peut-être A.", "UTF-8 : Latin.txt"] { assert dit.contains(m) }
     }
 }
 
@@ -175,7 +176,7 @@ test "chaine d'un seul deck : les fichiers des autres ne bougent pas, le vault g
         assert chaine("/s", .Some(1), mtg.chaine.Choix { seulement: ["Une"], sauf: [] })? == 1
         let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
         assert dit.contains("Decks sautés, à corriger puis à relancer :\nDeux : Commandant inconnu")
-        assert dit.contains("absents du vault : Deux, Trois\n") && dit.contains("Aucun deck de ce nom : Une.")
+        assert dit.contains("absents du vault : Deux, Trois\n") && dit.contains("Aucun deck de ce nom : Une. Peut-être Un.")
     }
 }
 

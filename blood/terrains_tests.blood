@@ -667,3 +667,15 @@ test "coût d'un terrain engagé : plus cher avec peu de terrains et des sorts b
     assert ecart < 0.000001 && ecart > -0.000001
     assert cout_engage(0, 99, 0.3) == cout_engage(10, 99, 0.3) && cout_engage(99, 99, 0.0) == cout_engage(60, 99, 0.0) && cout_engage(99, 99, 0.0) > 0.0
 }
+
+test "terrains par couleur : seulement celles que le deck peut servir" {
+    let cartes: Vec<mtg.carte.Carte> = [
+        carte("Chef", "{G}", 1.0, "Legendary Creature", "G", "", 1), carte("Ours", "{G}", 1.0, "Creature", "G", "", 2),
+        carte("Forest", "", 0.0, "Basic Land — Forest", "G", "({T}: Add {G}.)", 1),
+        carte("Arc", "", 0.0, "Land", "", "{T}: Add one mana of any color.", 3),
+    ]
+    let c = mtg.catalogue.Catalogue.new(cartes.clone())
+    let d = mtg.analyse.relier(c, mtg.deck.lire("30 Forest\n1 Arc\n68 Ours\n"), ["Chef"])?
+    let r = optimiser(c, d, cartes, libre(), 0)
+    assert r.sources_avant == [0, 0, 0, 0, 31] && r.sources_apres == [0, 0, 0, 0, 31]
+}

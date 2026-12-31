@@ -28,7 +28,7 @@ sh installer.sh ~/mtg-organizer
 ~/mtg-organizer/lancer.sh
 ```
 
-La première compilation prend deux à trois minutes et demande 2 Go de mémoire libre. Elle garde environ 320 Mo dans `~/.cache/blood`, pour que les suivantes aillent vite.
+La première compilation prend deux à quatre minutes et demande 2 Go de mémoire libre. Elle garde environ 320 Mo dans `~/.cache/blood`, pour que les suivantes aillent vite.
 
 Le premier démarrage télécharge les cartes (de quelques secondes à quelques minutes selon ta connexion), puis la page s'ouvre sur `http://127.0.0.1:8790`. Elle n'est visible que depuis ce PC. Ctrl+C dans le terminal l'arrête.
 
@@ -78,7 +78,7 @@ Les fichiers cachés `.mtg-blood-*` et `..mtg-blood-*.lock` des dossiers de sort
 | Écrire le vault seul | `./mtg vault donnees/mtg.db <dossier>` |
 | Récupérer les listes en `.txt` | `./mtg exporter donnees/mtg.db <dossier>` |
 
-`<deck>` est le nom du deck, ou un fichier `.txt`. Le programme n'écrase jamais un fichier qu'il n'a pas créé.
+`<deck>` (`<LISTE>` dans `--help`) est le nom du deck, ou un fichier `.txt`. Le programme n'écrase jamais un fichier qu'il n'a pas créé.
 
 ## Sauvegardes
 

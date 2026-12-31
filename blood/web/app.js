@@ -196,7 +196,7 @@ function rubrique(titre, etiquettes) {
 }
 
 function listeChoix(choix, deck) {
-  return choix.flatMap((c) => rubrique(CHOIX[c.sorte] ?? c.sorte, c.cartes.map((carte) => etiquette(carte, () => modifier("Choisir", { sorte: c.sorte, carte, deck, retirer: true }), "span"))));
+  return choix.flatMap((c) => rubrique(CHOIX[c.sorte] ?? c.sorte, c.cartes.map(({ cle, nom }) => etiquette(nom, () => modifier("Choisir", { sorte: c.sorte, carte: cle, deck, retirer: true }), "span"))));
 }
 
 const but = (texte) => { const [sorte, nom] = couper(texte); return { But: { sorte, nom } }; };
@@ -213,7 +213,7 @@ function reglages(d, zone) {
   zone.querySelector("dl").append(
     ...rubrique("Buts", d.buts.map((b) => etiquette(b, retrait(but(b)), "span"))),
     ...rubrique("Options", d.options.map((o) => etiquette(o, retrait(option(o)), "span"))),
-    ...rubrique("Minimums de terrains", d.planchers.map((p) => etiquette(`${p.terrain} ${p.minimum}`, retrait({ Plancher: p }), "span"))),
+    ...rubrique("Minimums de terrains", d.planchers.map(({ terrain, nom, minimum }) => etiquette(`${nom} ${minimum}`, retrait({ Plancher: { terrain, minimum } }), "span"))),
     ...rubrique("Adresses", d.adresses.map((a) => a.deck
       ? etiquette(`${ADRESSES[a.sorte]} : ${a.url}`, () => adresser(d.nom, "", a.sorte, ""), "span")
       : el("span", `${ADRESSES[a.sorte]}, selon les couleurs (${a.identite}) : ${a.url}`))),
@@ -351,7 +351,7 @@ function ouvrir(c) {
     const presente = fiche.cartes.find((x) => x.cle === cle);
     fenetre.querySelector(".commenter ul").replaceChildren(...(presente?.commentaires ?? []).map((texte) => etiquette(texte, async () => { await modifier("RetirerCommentaire", { deck, carte: cle, texte }); remplir(); })));
     fenetre.querySelector(".choisir ul").replaceChildren(...Object.entries(CHOIX).map(([sorte, titre]) => {
-      const pris = fiche.choix.some((x) => x.sorte === sorte && x.cartes.includes(cle));
+      const pris = fiche.choix.some((x) => x.sorte === sorte && x.cartes.some((y) => y.cle === cle));
       const li = el("li");
       const b = el("button", titre);
       b.type = "button";
@@ -451,7 +451,7 @@ function commun(k) {
 function alertes(d) {
   const out = [];
   if (!d.liste) out.push("Ce deck n'a pas encore de liste : ajoute des cartes, ou colle une liste.");
-  else if (d.total !== 100) out.push(`${d.total} cartes, commandant compris : un deck Commander en a 100.`);
+  else if (d.total !== d.attendu) out.push(`${d.total} cartes, commandant compris : un deck Commander en a ${d.attendu}.`);
   if (d.inconnues.length) out.push(`Cartes absentes de la base : ${d.inconnues.join(", ")}.`);
   out.push(...d.alertes.map((x) => `À vérifier, ${x}.`));
   if (!donnees.images) out.push("Images absentes de la base : lance « mtg telecharger » pour les obtenir.");
@@ -635,7 +635,7 @@ function vuePropositions(k) {
   const a = copie("modele-propositions");
   const t = k.terrains;
   a.querySelector(".chances").textContent = t.echanges.length
-    ? `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)} aujourd'hui, ${pourcent(t.apres)} avec ces échanges. « +1 point » sous un échange : de ${pourcent(t.avant)} à ${pourcent(t.avant + 0.01)}.`
+    ? `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)} aujourd'hui, ${pourcent(t.apres)} avec ces échanges. « +1 point » sous un échange : de ${pourcent(t.avant)} à ${pourcent(Math.min(t.avant + 0.01, 1))}.`
     : `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)}. Aucun échange utile.`;
   a.querySelector(".chefs").append(...t.chefs.map((x) => el("li", `${x.nom}, au tour ${x.tour} : ${pourcent(x.avant, 0)} d'avoir ses couleurs${t.echanges.length ? `, ${pourcent(x.apres, 0)} avec ces échanges` : ""} ; ${pourcent(x.terrains, 0)} d'avoir un terrain par tour, sans compter le ramp${x.mana ? ` ; ${x.mana}` : ""}.`)));
   a.querySelector(".ecartes").hidden = !t.ecartes.length;

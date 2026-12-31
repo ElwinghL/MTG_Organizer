@@ -22,10 +22,14 @@ struct Carte { nom: str,
     en_liste: bool }
 
 @derive(std.Json)
-struct Choix { sorte: str, cartes: Vec<str> }
+struct Choix { sorte: str, cartes: Vec<Choisie> }
+
+/// `cle` : le nom enregistré, en minuscules ; `nom` : celui de la carte, ou `cle` si la base ne l'a plus.
+@derive(std.Json, sql.Row)
+struct Choisie { cle: str, nom: str }
 
 @derive(std.Json, sql.Row)
-struct Plancher { terrain: str, minimum: i64 }
+struct Plancher { terrain: str, nom: str, minimum: i64 }
 
 @derive(std.Json)
 struct Remarque { carte: str, texte: str }
@@ -33,6 +37,8 @@ struct Remarque { carte: str, texte: str }
 @derive(std.Json)
 struct Fiche {
     nom: str, liste: bool, total: u64, cartes: Vec<Carte>,
+    /// Cartes que le deck doit avoir, commandant compris.
+    attendu: u64,
     /// Cartes de la liste que la base n'a plus (carte maison retirée).
     /// Cartes absentes de la base, avec les noms proches.
     inconnues: Vec<str>,
@@ -103,9 +109,9 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
     let f = Fiche {
         nom: deck.clone(), liste: presente, total: if presente { compter(r.commandant, lignes)? } else { 0 }, cartes: [],
         inconnues: [], alertes: [], game_changers: [], bracket: 0, commandants: r.commandant.clone(), buts: [], options: [], choix: [],
-        planchers: sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck ORDER BY terrain".query_as<Plancher>()?,
+        planchers: sql"SELECT terrain, coalesce((SELECT c.nom FROM noms n JOIN cartes c ON c.id = n.carte WHERE n.cle = terrain), terrain) AS nom, minimum FROM planchers WHERE deck = $deck ORDER BY terrain".query_as<Plancher>()?,
         presentation: propos.presentation.clone(), remarques: [], adresses: [], tts: mtg.tts.Export { liste: "", exclues: [] },
-        jetons: [], terrains: 0, courbe: [], moyenne: 0.0,
+        jetons: [], terrains: 0, courbe: [], moyenne: 0.0, attendu: 100,
     }
     let chefs: Vec<u64> = []
     let couleurs = ""
@@ -118,6 +124,11 @@ priv fn fiche(deck: str) -> Fiche needs { sql.Db } fails { mtg.saisie.Refus, sql
         let i = c.cherche(n)
         y.en_liste = for z in lignes { if i is .Some(_) && c.cherche(z.nom) == i { break true } } else { false }
         f.cartes.push(y)
+    }
+    if presente {
+        let n = r.commandant.len()
+        f.attendu = mtg.analyse.visee(f.total - n, n) + n
+        if f.total > f.attendu && mtg.regle.du_deck(c, mtg.analyse.Deck { cartes: [], commandants: chefs.clone() }).sans_maximum { f.attendu = f.total }
     }
     for x in lignes {
         if c.cherche(x.nom) is .Some(i) && chefs.contains(i) { continue }
@@ -173,7 +184,7 @@ priv fn noms_imposes() -> Vec<str> needs { sql.Db } fails { sql.Error } { noms(s
 priv fn choix(deck: str) -> Vec<Choix> needs { sql.Db } fails { sql.Error } {
     let out: Vec<Choix> = []
     for (ecrit, sorte) in mtg.saisie.SORTES {
-        let cartes = noms(sql"SELECT carte AS nom FROM choix WHERE deck = $deck AND sorte = $sorte ORDER BY carte")?
+        let cartes = sql"SELECT x.carte AS cle, coalesce((SELECT c.nom FROM noms n JOIN cartes c ON c.id = n.carte WHERE n.cle = x.carte), x.carte) AS nom FROM choix x WHERE x.deck = $deck AND x.sorte = $sorte ORDER BY x.carte".query_as<Choisie>()?
         if !cartes.is_empty() { out.push(Choix { sorte: ecrit.clone(), cartes }) }
     }
     out

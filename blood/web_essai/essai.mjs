@@ -199,7 +199,7 @@ async function essayer(adresse, p) {
   await ecrire(".plancher [name=terrain]", "Bois d'essai");
   await ecrire(".plancher [name=minimum]", "3");
   await clic(".plancher button");
-  await voir("minimum fixé", present(".reglages .etiquette", "bois d'essai 3"));
+  await voir("minimum fixé", present(".reglages .etiquette", "Bois d'essai 3"));
   await ecrire(".presentation textarea", "## Essai\n**gras** <i>brut</i>");
   await clic(".presentation form button");
   await voir("présentation mise en forme, HTML affiché comme du texte", `document.querySelector(".presentation .texte strong")?.textContent === "gras" && !document.querySelector(".presentation .texte i")`);

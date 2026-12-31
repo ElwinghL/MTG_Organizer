@@ -30,6 +30,17 @@ pub fn parmi(nom: str, noms: Vec<str>) -> Vec<str> {
     proches(nom, tous)
 }
 
+/// Suite d'un refus : « Peut-être Karador_Landfall. », précédée d'une espace, ou rien. Un nom incomplet compte aussi ; le
+/// deck n'est jamais pris à la place de l'utilisateur, même s'il est seul.
+pub fn deck(nom: str, noms: Vec<str>) -> str {
+    let p = parmi(nom, noms)
+    let k = mtg.mtgjson.plier(nom)
+    if p.is_empty() && !k.is_empty() {
+        for n in noms { if p.len() < PROPOSES && mtg.mtgjson.plier(n).contains(k) { p.push(n.clone()) } }
+    }
+    if p.is_empty() { "" } else { " Peut-être ${std.text.join(p, " ou ")}." }
+}
+
 /// Les plus proches d'abord, à une faute près par tranche de sept lettres, trois au plus.
 priv fn proches(nom: str, tous: Vec<Nom>) -> Vec<str> {
     let k = mtg.mtgjson.plier(nom)

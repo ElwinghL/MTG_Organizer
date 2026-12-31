@@ -618,7 +618,7 @@ fn exporter(dossier: str, deck: Option<str>) -> u8
         notes.push(mtg.ecriture.Note { chemin: "$n.txt", texte })
     }
     if notes.is_empty() {
-        std.sys.Stdio.eprintln(if deck is .Some(d) { "$d n'a pas de liste dans la base : rien n'a été écrit." } else { "Aucune liste dans la base : rien n'a été écrit." })
+        std.sys.Stdio.eprintln(if deck is .Some(d) { "$d n'a pas de liste dans la base : rien n'a été écrit.${mtg.proche.deck(d, mtg.liste.decks()?)}" } else { "Aucune liste dans la base : rien n'a été écrit." })
         return 1
     }
     let b = mtg.ecriture.ajouter(dossier, mtg.ecriture.LISTES, notes)?
@@ -631,7 +631,7 @@ fn trouver_liste(liste: str) -> Option<(str, mtg.deck.Liste)>
     needs { std.sys.Fs, std.sys.Stdio, sql.Db } fails { std.sys.IoError, sql.Error } {
     if !liste.ends_with(".txt") {
         let lignes = mtg.liste.lire(liste)?
-        if lignes.is_empty() { std.sys.Stdio.eprintln("$liste n'a pas de liste dans la base : « mtg importer-liste », ou donner un fichier .txt."); return .None }
+        if lignes.is_empty() { std.sys.Stdio.eprintln("$liste n'a pas de liste dans la base : « mtg importer-liste », ou donner un fichier .txt.${mtg.proche.deck(liste, mtg.liste.decks()?)}"); return .None }
         std.sys.Stdio.eprintln("Liste : base, deck $liste")
         return .Some((liste.clone(), mtg.deck.Liste { lignes, ignorees: [] }))
     }
@@ -658,7 +658,7 @@ fn preparer(liste: str, commandant: Option<str>) -> Option<Prepare>
     let noms: Vec<str> = []
     for n in (commandant ?? "").split(";") { if !n.trim().is_empty() { noms.push(n.trim()) } }
     // un fichier renommé perdrait sinon les réglages de son deck sans un mot
-    if sql"SELECT count(*) FROM decks WHERE nom = $nom".scalar<i64>()? == 0 { std.sys.Stdio.eprintln("Aucun deck « $nom » dans la base : calcul sans ses options, buts ni choix. Donner au fichier le nom du deck pour les reprendre.") }
+    if sql"SELECT count(*) FROM decks WHERE nom = $nom".scalar<i64>()? == 0 { std.sys.Stdio.eprintln("Aucun deck « $nom » dans la base : calcul sans ses options, buts ni choix. Donner au fichier le nom du deck pour les reprendre.${mtg.proche.deck(nom, mtg.liste.decks()?)}") }
     let r = mtg.reglages.lire(nom)?
     if noms.is_empty() { noms = r.commandant.clone() }
     if noms.len() > 0 { std.sys.Stdio.eprintln("Commandant : ${std.text.join(noms, " ; ")}") }

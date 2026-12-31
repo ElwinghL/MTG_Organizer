@@ -51,3 +51,9 @@ parties au lieu de 81 %.
 
 Cette simulation reprend la définition de « à temps » de la mesure et ignore les artefacts à mana. Si les listes paraissent
 moins bonnes en jeu, la mesure suivante est une vérification entièrement indépendante, artefacts compris.
+
+Cette vérification est faite (2026-12-31) : autre programme, mana dépensé aux tours 1 à 8, couleurs exactes, artefacts,
+terrains conditionnels et fetchs, 40 000 parties par liste. Le changement paie sur quatre des cinq decks touchés :
+Go-Shintai +0,34 mana, Everforger +0,24, Karador +0,21, Arzakon +0,13 (son commandant à temps passe de 22,8 à 25,6 %).
+Codie perd 0,11 sur son seul échange, Path of Ancestry contre Misty Rainforest : une source de cinq couleurs y vaut plus
+que le tour gagné. Le changement est gardé.
