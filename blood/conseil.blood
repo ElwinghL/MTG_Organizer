@@ -164,7 +164,8 @@ pub fn chercher(nom: str, texte: str) -> Recherche needs { sql.Db } fails { Refu
 
 pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
     let Pret { l, r, c, d } = preparer(nom, false)?
-    let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, mtg.choix.contraintes(nom, r)?, 10)
+    let contraintes = mtg.choix.contraintes(nom, r)?
+    let t = mtg.terrains.optimiser(c, d, mtg.base.terrains()?, contraintes, contraintes.echanges)
     let p = mtg.choix.preferences(nom, r)?
     let e = mtg.equilibre.ajuster(c, d, mtg.base.sorts()?, p, t.solde())
     let k = Conseils {
@@ -243,6 +244,7 @@ priv fn impressions(mut k: Conseils, c: mtg.catalogue.Catalogue, l: mtg.deck.Lis
 pub struct Genere { pub liste: str, pub bilan: str, pub c: mtg.catalogue.Catalogue, pub d: mtg.analyse.Deck }
 
 /// Échanges de terrains au plus : assez pour remplacer presque tous les terrains de base d'un deck à cinq couleurs.
+/// Un deck créé part de terrains de base : « echanges-max », fait pour un deck qu'on a déjà, ne vaut pas ici.
 priv const ECHANGES: u64 = 30
 
 /// Deck complet : sorts, puis terrains améliorés, puis impressions. Les cartes ont passé `mtg.generation.verifier`.

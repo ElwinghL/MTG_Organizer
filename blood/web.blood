@@ -241,9 +241,13 @@ struct Maison { nom: str, types: str, decks: Vec<str> }
 @derive(std.Json)
 struct Objectif { cle: str, nom: str, min: u64, max: u64, regle: bool }
 
+/// `regle` : `valeur` vient de l'utilisateur.
+@derive(std.Json)
+struct Reglable { nombre: mtg.reglable.Nombre, valeur: f64, regle: bool }
+
 /// Ce qui vaut pour tous les decks.
 @derive(std.Json)
-struct Commun { objectifs: Vec<Objectif>, a_temps: f64, a_temps_regle: bool, choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, jetons: Vec<JetonImpose>, maison: Vec<Maison>,
+struct Commun { objectifs: Vec<Objectif>, nombres: Vec<Reglable>, choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, jetons: Vec<JetonImpose>, maison: Vec<Maison>,
     /// Par identité de couleurs.
     adresses: Vec<mtg.adresse.Adresse>,
 }
@@ -260,8 +264,9 @@ priv fn commun() -> Commun needs { sql.Db } fails { sql.Error } {
     let maison: Vec<Maison> = []
     for m in ecrites { maison.push(Maison { nom: m.nom.clone(), types: m.types.clone(), decks: citees.lookup(mtg.catalogue.cle(m.nom)) ?? [] }) }
     let communes = mtg.reglages.communes()?
-    let limites = mtg.choix.limites(communes)
-    let voulus = limites.objectifs
+    let nombres: Vec<Reglable> = []
+    for n in mtg.reglable.nombres() { nombres.push(Reglable { valeur: mtg.reglable.valeur(communes, n.cle), regle: communes.contains("--${n.cle}"), nombre: n.clone() }) }
+    let voulus = mtg.choix.limites(communes).objectifs
     let objectifs: Vec<Objectif> = []
     for k in 0..mtg.fonction.NOMBRE {
         let regle = false
@@ -269,7 +274,7 @@ priv fn commun() -> Commun needs { sql.Db } fails { sql.Error } {
         objectifs.push(Objectif { cle: mtg.fonction.CLES[k].clone(), nom: mtg.fonction.NOMS[k].clone(), min: voulus[k].0, max: voulus[k].1, regle })
     }
     Commun {
-        objectifs, a_temps: limites.a_temps, a_temps_regle: communes.contains("--terrains-a-temps"), choix: choix("")?, editions,
+        objectifs, nombres, choix: choix("")?, editions,
         imposees: sql"SELECT cle AS carte, edition, numero FROM impressions_imposees WHERE jeton = '' ORDER BY cle".query_as<Imposee>()?,
         jetons: sql"SELECT cle AS oracle, jeton AS nom, edition, numero FROM impressions_imposees WHERE jeton != '' ORDER BY jeton, cle".query_as<JetonImpose>()?,
         maison, adresses: mtg.adresse.des_identites()?,
@@ -376,7 +381,7 @@ priv fn chaine(sortie: str, corps: [u8]) -> http.Response
     needs { std.sys.Fs, sql.Db } fails { mtg.conseil.Refus, std.sys.IoError, std.Malformed, sql.Error } {
     if sortie.is_empty() { return http.Response.error_json(409, "chaine", "Aucun dossier de sortie : relancer « mtg web » avec --sortie <dossier>.") }
     let x = std.json.decode_bytes<Refaire>(corps) catch { std.json.Bad => return http.Response.error_json(400, "chaine", "Demande mal écrite.") }
-    try { http.Response.json(200, mtg.chaine.passer(sortie, mtg.chaine.ECHANGES, mtg.chaine.Choix { seulement: x.decks ?? [], sauf: [] })?) } catch {
+    try { http.Response.json(200, mtg.chaine.passer(sortie, .None, mtg.chaine.Choix { seulement: x.decks ?? [], sauf: [] })?) } catch {
         mtg.ecriture.Refus { raison } => http.Response.error_json(409, "chaine", raison),
         _ => ?
     }

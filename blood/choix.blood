@@ -64,7 +64,11 @@ pub fn preferences(deck: str, r: mtg.reglages.Reglages) -> mtg.equilibre.Prefere
 }
 
 /// Options qui ont un sens pour tous les decks : une valeur, que celle d'un deck remplace.
-pub const COMMUNES: [str; 2] = ["objectif", "terrains-a-temps"]
+pub fn communes() -> Vec<str> {
+    let out = ["objectif"].to_vec()
+    for n in mtg.reglable.nombres() { out.push(n.cle.clone()) }
+    out
+}
 
 /// Options communes puis celles du deck : la dernière valeur lue l'emporte.
 pub fn en_vigueur(options: Vec<str>) -> Vec<str> needs { sql.Db } fails { sql.Error } {
@@ -94,13 +98,14 @@ pub fn limites(options: Vec<str>) -> mtg.equilibre.Limites {
         match options[i - 1] {
             "--sans-fonction" => for k in 0..mtg.fonction.NOMBRE { if mtg.fonction.CLES[k] == v { l.ignorees[k] = true } },
             "--objectif" => if objectif(v) is .Some((k, min, max)) { l.objectifs[k] = (min, max) },
-            "--terrains-a-temps" => l.a_temps = std.num.parse_f64(v) catch { Malformed { .. } => l.a_temps },
             "--cout-min" => l.mv_min = std.num.parse_f64(v) catch { Malformed { .. } => l.mv_min },
             "--cout-max" => l.mv_max = std.num.parse_f64(v) catch { Malformed { .. } => l.mv_max },
             "--bracket" => for b in 1..6u64 { if v == "$b" { l.bracket = b } },
             _ => {},
         }
     }
+    l.a_temps = mtg.reglable.valeur(options, mtg.reglable.A_TEMPS)
+    l.faveur = mtg.reglable.valeur(options, mtg.reglable.FAVEUR)
     l
 }
 
@@ -111,21 +116,23 @@ pub const FAMILLES: [(str, str); 6] = [
 
 /// Contraintes de terrains d'un deck : choix de l'utilisateur et options de ses réglages.
 pub fn contraintes(deck: str, r: mtg.reglages.Reglages) -> mtg.terrains.Contraintes needs { sql.Db } fails { sql.Error } {
-    let options: view Vec<str> = r.options
+    let options = en_vigueur(r.options)?
     let styles: Vec<str> = []
     for b in r.buts { if b.sorte != "tribal" { styles.push(b.nom.clone()) } }
     let sans_tribal = options.contains("--no-tribal")
     let themes = mtg.theme.du_deck(r)
-    let limites = limites(en_vigueur(options)?)
+    let limites = limites(options)
     let k = mtg.terrains.Contraintes {
         bannis: noms(deck, "terrain_banni")?, jamais: noms(deck, "terrain_exclu")?, gardes: noms(deck, "coeur")?,
         liberes: noms(deck, "terrain_libre")?, imposes: noms(deck, "terrain_impose")?, bracket: limites.bracket, planchers: Map.new(), famille: "",
         sans_basiques: options.contains("--sans-basiques"), avec_basiques: options.contains("--avec-basiques"), basiques_seuls: options.contains("--basiques-seuls"),
         libre: options.contains("--libre"), sans_degats: options.contains("--sans-degats"), prix_max: .None,
-        a_temps: limites.a_temps,
+        // lus juste après, tous ensemble
+        a_temps: 0.0, marge: 0, basiques: 0, echanges: 0, gain_min: 0.0, poids_commandant: 0.0,
         sans_plafond: styles.contains("landfall"), landfall: styles.contains("landfall"), gain_vie: styles.contains("lifegain"),
         perte_vie: styles.contains("lifeloss"), sans_tribal, themes: if sans_tribal { mtg.theme.sans_tribus(themes) } else { themes },
     }
+    mtg.terrains.regler(mut k, options)
     for l in sql"SELECT terrain, minimum FROM planchers WHERE deck = $deck".query_as<Plancher>()? {
         k.planchers.insert(l.terrain.clone(), l.minimum.to_u64())
     }

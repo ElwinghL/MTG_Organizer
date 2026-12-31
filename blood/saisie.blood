@@ -484,12 +484,13 @@ pub fn effets(a: Action) -> Vec<str> needs { sql.Db } fails { sql.Error } {
 /// Options communes à tous les decks ; un deck qui a la sienne la garde.
 priv fn regler_tous(retirer: bool, reglages: Vec<Reglage>) needs { sql.Db } fails { Refus, sql.Error } {
     let options = mtg.reglages.communes()?
+    let communes = mtg.choix.communes()
     for x in reglages {
         let commune = false
         if x is .Option { nom, valeur } {
-            if mtg.choix.COMMUNES.to_vec().contains(nom) { commune = true; options = option(options, nom, valeur, retirer)? }
+            if communes.contains(nom) { commune = true; options = option(options, nom, valeur, retirer)? }
         }
-        if !commune { fail Refus { raison: "Seules ces options valent pour tous les decks : ${std.text.join(mtg.choix.COMMUNES.to_vec(), ", ")}. Pour un autre réglage, donner le nom du deck." } }
+        if !commune { fail Refus { raison: "Seules ces options valent pour tous les decks : ${std.text.join(communes, ", ")}. Pour un autre réglage, donner le nom du deck." } }
     }
     mtg.reglages.ecrire_communes(options)?
 }
@@ -615,7 +616,8 @@ pub fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str>
         return out
     }
     let famille = false
-    let noms = "favoriser-type <type>, sans-fonction <${std.text.join(mtg.fonction.CLES.to_vec(), "|")}>, objectif <fonction> <minimum>-<maximum>, terrains-a-temps <0.5 à 0.99>, cout-min <n>, cout-max <n>, bracket <1 à 5>, illustration <mot anglais>, sans-basiques, avec-basiques, basiques-seuls, sans-degats, libre, no-tribal, bilands-engages [prix]"
+    let noms = "favoriser-type <type>, sans-fonction <${std.text.join(mtg.fonction.CLES.to_vec(), "|")}>, objectif <fonction> <minimum>-<maximum>, cout-min <n>, cout-max <n>, bracket <1 à 5>, illustration <mot anglais>, sans-basiques, avec-basiques, basiques-seuls, sans-degats, libre, no-tribal, bilands-engages [prix]"
+    for n in mtg.reglable.nombres() { noms.push(", ${n.cle} <${mtg.reglable.ecrit(n.min)} à ${mtg.reglable.ecrit(n.max)}>") }
     for (f, _) in mtg.choix.FAMILLES { if f == o { famille = true }; noms.push(", ${f[2..f.len()]}") }
     let prix = std.num.parse_f64(valeur) catch { Malformed { .. } => -1.0 }
     let bonne = match nom {
@@ -623,13 +625,11 @@ pub fn option(avant: Vec<str>, nom: str, valeur: str, retirer: bool) -> Vec<str>
         "bilands-engages" => valeur.is_empty() || prix >= 0.0,
         "sans-fonction" => mtg.fonction.CLES.to_vec().contains(valeur),
         "objectif" => mtg.choix.objectif(valeur) is .Some(_),
-        // à 1, aucun nombre de terrains ne suffit
-        "terrains-a-temps" => prix >= 0.5 && prix <= 0.99,
         "cout-min" | "cout-max" => prix >= 0.0,
         "bracket" => ["1", "2", "3", "4", "5"].to_vec().contains(valeur),
         "illustration" => !mtg.motif.mot(valeur).is_empty(),
         "sans-basiques" | "avec-basiques" | "basiques-seuls" | "sans-degats" | "libre" | "no-tribal" => valeur.is_empty(),
-        _ => famille && valeur.is_empty(),
+        _ => if mtg.reglable.trouver(nom) is .Some(n) { mtg.reglable.lire(n, valeur) is .Some(_) } else { famille && valeur.is_empty() },
     }
     if !bonne { fail Refus { raison: "Option refusée : ${"$nom $valeur".trim()}. Possibles : $noms." } }
     for (a, b) in [("sans-basiques", "basiques-seuls"), ("basiques-seuls", "sans-basiques")] {

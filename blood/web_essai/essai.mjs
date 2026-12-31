@@ -298,11 +298,13 @@ async function essayer(adresse, p) {
   await voir("objectif changé pour tous les decks", present(".objectifs li.etiquette", "Pioche : 8 à 14"));
   await clic(".objectifs li.etiquette button");
   await voir("objectif retiré : valeur de départ", present(".objectifs li", "Pioche : 10 à 12 (valeur de départ)"));
-  await ecrire(".a-temps [name=part]", "93");
-  await clic(".a-temps form button");
-  await voir("part de sorts à temps changée", `/^Sorts à temps : 93\\s?%/.test(document.querySelector(".a-temps li.etiquette span")?.textContent)`);
-  await clic(".a-temps li.etiquette button");
-  await voir("part retirée : valeur de départ", present(".a-temps li", "(valeur de départ)"));
+  await js(`{ const c = document.querySelector(".nombres [name=cle]"); c.value = "gain-echange"; c.dispatchEvent(new Event("change")); }`);
+  await voir("calculs : bornes et aide du réglage choisi", `document.querySelector(".nombres [name=valeur]").max === "5" && ${present(".nombres form .note", "moins d'échanges")}`);
+  await ecrire(".nombres [name=valeur]", "0.25");
+  await clic(".nombres form button");
+  await voir("calcul réglé pour tous les decks", present(".nombres li.etiquette", "0,25"));
+  await clic(".nombres li.etiquette button");
+  await voir("calcul retiré : valeur de départ", `${absent(".nombres li.etiquette")} && ${present(".nombres li", "0,05 (valeur de départ)")}`);
   await clic(".chaine button");
   await voir("chaîne : le deck sans commandant est sauté et nommé, les autres faits", `${present(".chaine .resultat p", "Sans_Reglages : Commandant inconnu")} && ${present(".chaine .resultat li", "Essai_Ours : ")}`);
   lancer("regler", base, "Sans_Reglages", "--commandant", "Ourse d'essai");

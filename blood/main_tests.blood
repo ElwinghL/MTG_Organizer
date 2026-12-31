@@ -26,27 +26,27 @@ test "chaine et vault lisent la base : deck sans liste nommé ; carte inconnue, 
         for i in 0..2 {
             let _ = sql"INSERT INTO impressions VALUES($i, 'ess', $i, '2025', '', '', '', '', '', 0, 0, 0, 0, '')".exec()?
         }
-        assert chaine("/rien", 1, tous())? == 1 && vault("/rien")? == 1 && !std.sys.Fs.exists("/rien")?
+        assert chaine("/rien", .Some(1), tous())? == 1 && vault("/rien")? == 1 && !std.sys.Fs.exists("/rien")?
         for d in ["Bon", "Nu"] {
             let _ = sql"INSERT INTO decks VALUES($d)".exec()?
             let _ = sql"INSERT INTO deck_commandants VALUES($d, 0, 'Chef')".exec()?
         }
         let _ = sql.exec("INSERT INTO lignes VALUES('Bon', 0, 1, 'Ours', '', '')", [])?
-        assert chaine("/temoin", 1, tous())? == 0 && vault("/vault")? == 0
+        assert chaine("/temoin", .Some(1), tous())? == 0 && vault("/vault")? == 0
         assert std.sys.Fs.exists("/temoin/Listes/Bon.txt")? && !std.sys.Fs.exists("/temoin/Listes/Nu.txt")?
         // ce que l'utilisateur ajoute à la fin d'une note reste, par la commande et par la chaîne
         for (dossier, sortie) in [("/temoin/Vault", "/temoin"), ("/vault", "/vault")] {
             let bon = "$dossier/Decks/Bon.md"
             std.sys.Fs.write_atomic(bon, "${std.sys.Fs.read_text(bon)?}\nMon idée\n")?
             let _ = sql.exec("UPDATE lignes SET quantite = quantite + 1", [])?
-            assert (if sortie == dossier { vault(sortie)? } else { chaine(sortie, 1, tous())? }) == 0
+            assert (if sortie == dossier { vault(sortie)? } else { chaine(sortie, .Some(1), tous())? }) == 0
             assert std.sys.Fs.read_text(bon)?.contains("- ${if sortie == dossier { "3" } else { "2" }} [[Cartes/Ours|Ours]]") && std.sys.Fs.read_text(bon)?.ends_with("\nMon idée\n")
         }
         let avant = std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")?
         let _ = sql.exec("INSERT INTO lignes VALUES('Nu', 0, 1, 'Retirée', '', '')", [])?
-        assert chaine("/sortie", 1, tous())? == 1 && std.sys.Fs.exists("/sortie/Listes/Bon.txt")? && !std.sys.Fs.exists("/sortie/Listes/Nu.txt")?
+        assert chaine("/sortie", .Some(1), tous())? == 1 && std.sys.Fs.exists("/sortie/Listes/Bon.txt")? && !std.sys.Fs.exists("/sortie/Listes/Nu.txt")?
         // le seul deck demandé est refusé : rien à écrire
-        assert chaine("/nu", 1, mtg.chaine.Choix { seulement: ["Nu"], sauf: [] })? == 1 && !std.sys.Fs.exists("/nu")?
+        assert chaine("/nu", .Some(1), mtg.chaine.Choix { seulement: ["Nu"], sauf: [] })? == 1 && !std.sys.Fs.exists("/nu")?
         assert vault("/vault")? == 1 && std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")? == avant
         let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
         assert dit.split("(mtg importer-liste) : Nu\n").len() == 5
@@ -151,16 +151,16 @@ test "chaine d'un seul deck : les fichiers des autres ne bougent pas, le vault g
         }
         let un = mtg.chaine.Choix { seulement: ["Un"], sauf: [] }
         // premier passage : les autres n'ont encore rien dans ce dossier
-        assert chaine("/s", 1, un)? == 0
+        assert chaine("/s", .Some(1), un)? == 0
         assert std.sys.Fs.exists("/s/Vault/Decks/Un.md")? && !std.sys.Fs.exists("/s/Vault/Decks/Deux.md")? && !std.sys.Fs.exists("/s/Listes/Deux.txt")?
-        assert chaine("/s", 1, tous())? == 0
+        assert chaine("/s", .Some(1), tous())? == 0
         assert std.sys.Fs.read_text("/s/Rapports/Un.txt")?.contains("Changements d'impression (2), 0 gardée(s)\n  Chef : sans édition -> ESS 0\n")
         assert std.sys.Fs.read_text("/s/Vault/.obsidian/graph.json")?.contains("tag:#deck")
         let liste = std.sys.Fs.read_text("/s/Listes/Deux.txt")?
         let rapport = std.sys.Fs.read_text("/s/Rapports/Deux.txt")?
         let _ = sql"UPDATE lignes SET carte = 'Loup'".exec()?
         for c in [un, mtg.chaine.Choix { seulement: [], sauf: ["Deux", "Trois"] }] {
-            assert chaine("/s", 1, c)? == 0
+            assert chaine("/s", .Some(1), c)? == 0
             assert std.sys.Fs.read_text("/s/Listes/Un.txt")?.contains("Loup") && std.sys.Fs.read_text("/s/Listes/Deux.txt")? == liste
             assert std.sys.Fs.read_text("/s/Rapports/Deux.txt")? == rapport
         }
@@ -169,10 +169,10 @@ test "chaine d'un seul deck : les fichiers des autres ne bougent pas, le vault g
         assert std.sys.Fs.read_text("/s/Vault/Cartes/Loup.md")?.contains("Decks/Un")
         // un deck sauté garde son dernier passage, dans le vault aussi ; les autres sont faits
         let _ = sql.exec("DELETE FROM deck_commandants WHERE deck = 'Deux'", [])?
-        assert chaine("/s", 1, tous())? == 1
+        assert chaine("/s", .Some(1), tous())? == 1
         assert std.sys.Fs.read_text("/s/Listes/Deux.txt")? == liste && std.sys.Fs.read_text("/s/Rapports/Deux.txt")? == rapport
         assert std.sys.Fs.exists("/s/Vault/Decks/Deux.md")? && std.sys.Fs.read_text("/s/Listes/Trois.txt")?.contains("Loup")
-        assert chaine("/s", 1, mtg.chaine.Choix { seulement: ["Une"], sauf: [] })? == 1
+        assert chaine("/s", .Some(1), mtg.chaine.Choix { seulement: ["Une"], sauf: [] })? == 1
         let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
         assert dit.contains("Decks sautés, à corriger puis à relancer :\nDeux : Commandant inconnu")
         assert dit.contains("absents du vault : Deux, Trois\n") && dit.contains("Aucun deck de ce nom : Une.")
@@ -207,16 +207,16 @@ test "les options d'un deck valent partout : commande par la base ou par un fich
             if avec { let _ = sql.exec("INSERT INTO deck_options VALUES('Un', 0, '--sans-degats')", [])? }
             for source in ["Un", "Un.txt"] {
                 std.sync.Shared.with_mutex<str, ()>(vu, |mut t: str| -> () { t = "" })
-                assert terrains(source, .None, 10)? == 0
+                assert terrains(source, .None, .Some(10))? == 0
                 assert std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() }).contains("- Laiton") == avec
             }
             std.sys.Fs.write_atomic("Autre.txt", mtg.liste.texte("Un")?)?
-            assert terrains("Autre.txt", .Some("Chef"), 10)? == 0
+            assert terrains("Autre.txt", .Some("Chef"), .Some(10))? == 0
             assert std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() }).contains("Aucun deck « Autre »")
             let page = false
             for e in mtg.conseil.deck("Un")?.terrains.echanges { if e.retire.nom == "Laiton" { page = true } }
             assert page == avec
-            assert chaine("/s", 10, tous())? == 0 && std.sys.Fs.read_text("/s/Listes/Un.txt")?.contains("Laiton") != avec
+            assert chaine("/s", .Some(10), tous())? == 0 && std.sys.Fs.read_text("/s/Listes/Un.txt")?.contains("Laiton") != avec
         }
     }
 }

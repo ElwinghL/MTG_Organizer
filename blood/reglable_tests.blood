@@ -1,0 +1,21 @@
+namespace mtg.reglable
+
+test "chaque nombre a une clé à lui et un départ permis" {
+    let vues: Vec<str> = []
+    for n in nombres() {
+        assert !vues.contains(n.cle) && !n.titre.is_empty() && !n.aide.is_empty()
+        assert lire(n, "${n.depart}") == .Some(n.depart) && valeur([], n.cle) == n.depart
+        vues.push(n.cle.clone())
+    }
+    for c in [A_TEMPS, EN_PLUS, BASIQUES, ECHANGES, GAIN, COMMANDANT, FAVEUR] { assert vues.contains(c) }
+}
+
+test "bornes écrites sans virgule inutile" { assert ecrit(20.0) == "20" && ecrit(0.0) == "0" && ecrit(0.99) == "0.99" }
+
+test "bornes, entiers, et dernière valeur lue" {
+    let .Some(n) = trouver(EN_PLUS) else { assert false; return }
+    for t in ["-1", "21", "2.5", "", "trois"] { assert lire(n, t) is .None }
+    assert lire(n, "0") == .Some(0.0) && lire(n, "20") == .Some(20.0) && trouver("absent") is .None
+    let o: Vec<str> = ["--faveur", "3", "--gate", "--faveur", "4"]
+    assert valeur(o, FAVEUR) == 4.0 && valeur(["--faveur", "0"], FAVEUR) == 2.0 && valeur(["--faveur"], FAVEUR) == 2.0
+}

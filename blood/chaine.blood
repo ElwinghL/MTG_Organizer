@@ -48,9 +48,6 @@ priv fn place(c: mtg.catalogue.Catalogue, lignes: Vec<mtg.deck.Ligne>, nom: str)
     lignes.len()
 }
 
-/// Échanges de terrains par deck, si rien d'autre n'est demandé.
-pub const ECHANGES: u64 = 10
-
 /// Une ligne par deck dans `decks` ; `sautes` : ceux qui n'ont pas pu être faits, et pourquoi ; `avertissements` : ce que
 /// la base n'a pas, sans empêcher le passage.
 @derive(std.Json)
@@ -63,7 +60,7 @@ pub struct Choix { pub seulement: Vec<str>, pub sauf: Vec<str> }
 /// change pas. Un deck refusé est sauté ; s'ils le sont tous, rien n'est écrit.
 /// Le vault relie tous les decks : ceux qui ne sont pas choisis ou sont sautés y gardent la liste de leur dernier passage
 /// dans `sortie`. Si elle ne se lit plus, rien n'est écrit : leurs notes disparaîtraient.
-pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
+pub fn passer(sortie: str, max: Option<u64>, choix: Choix) -> Passage
     needs { std.sys.Fs, sql.Db } fails { mtg.conseil.Refus, mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
     let noms = mtg.liste.decks()?
     if noms.is_empty() { fail mtg.conseil.Refus { raison: "Aucune liste dans la base." } }
@@ -97,7 +94,8 @@ pub fn passer(sortie: str, max: u64, choix: Choix) -> Passage
             fiches.push(fiche(nom, l, c, d, r, reperes)?)
             continue
         }
-        let t = mtg.terrains.optimiser(p.c, p.d, tous, mtg.choix.contraintes(nom, p.r)?, max)
+        let contraintes = mtg.choix.contraintes(nom, p.r)?
+        let t = mtg.terrains.optimiser(p.c, p.d, tous, contraintes, max ?? contraintes.echanges)
         let avant: u64 = 0
         for x in p.d.cartes { avant += x.qte }
         let (l, plus, moins) = completer(p.c, echanger(p.c, p.l, t.echanges), t, avant, mtg.analyse.visee(avant, p.d.commandants.len()))

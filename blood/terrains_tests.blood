@@ -143,7 +143,22 @@ test "nombre conseillé : ajouts sous le conseil, retraits au-delà de la marge"
     for n in peu.ajouts { if n == "Dual" { duals += 1 }; assert n != "Volcan" && n != "Utility" }
     assert duals == 1 && peu.ajouts[0] != "Forest"
     let trop = avec("40 Forest\n10 Island\n1 Utility\n24 Sort\n", libre(), 0)
-    assert trop.ajouts.is_empty() && trop.retraits.len() == 51 - trop.conseilles - MARGE
+    assert trop.ajouts.is_empty() && trop.retraits.len() == 51 - trop.conseilles - 3
+    let serre = libre()
+    regler(mut serre, ["--terrains-en-plus", "0"])
+    let moins = avec("40 Forest\n10 Island\n1 Utility\n24 Sort\n", serre, 0)
+    assert moins.retraits.len() == trop.retraits.len() + 3
+    // un gain jamais atteint : aucun échange ; tant de terrains de base gardés : aucun ne part
+    assert essai(libre(), 10).echanges.len() > 0 && libre().gain_min == 0.0005
+    let exigeant = libre()
+    exigeant.gain_min = 1.0
+    assert essai(exigeant, 10).echanges.is_empty()
+    let gardeur = libre()
+    regler(mut gardeur, ["--basiques-par-couleur", "12"])
+    for e in essai(gardeur, 10).echanges { assert e.retire != "Forest" }
+    let chef = libre()
+    regler(mut chef, ["--poids-commandant", "50"])
+    assert essai(chef, 0).avant != essai(libre(), 0).avant
     // le deck manque de bleu : les Forest partent
     for n in trop.retraits { assert n == "Forest" }
     let k = libre()

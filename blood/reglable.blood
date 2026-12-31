@@ -1,0 +1,58 @@
+/// Nombres que l'utilisateur règle par une option, pour tous les decks ou pour un seul. Une ligne ici suffit : la
+/// validation, l'aide et la page lisent cette table.
+namespace mtg.reglable
+
+/// `entier` : sans virgule. `depart` vaut tant que rien n'est réglé.
+@derive(std.Json)
+pub struct Nombre { pub cle: str, pub titre: str, pub aide: str, pub min: f64, pub max: f64, pub depart: f64, pub entier: bool }
+
+pub const A_TEMPS: str = "terrains-a-temps"
+pub const EN_PLUS: str = "terrains-en-plus"
+pub const BASIQUES: str = "basiques-par-couleur"
+pub const ECHANGES: str = "echanges-max"
+pub const GAIN: str = "gain-echange"
+pub const COMMANDANT: str = "poids-commandant"
+pub const FAVEUR: str = "faveur"
+
+/// Les départs sont ceux des mesures (mesures/generation.md) ou des estimations à mesurer.
+pub fn nombres() -> Vec<Nombre> {
+    [
+        // à 1, aucun nombre de terrains ne suffit
+        Nombre { cle: A_TEMPS.clone(), titre: "Part des sorts à lancer à temps", min: 0.5, max: 0.99, depart: mtg.generation.TERRAINS_A_TEMPS, entier: false,
+            aide: "Fixe le nombre de terrains conseillé : plus haut, plus de terrains. 0,89 veut dire 89 %." },
+        Nombre { cle: EN_PLUS.clone(), titre: "Terrains tolérés au-dessus du conseil", min: 0.0, max: 20.0, depart: 3.0, entier: true,
+            aide: "Au-delà, des terrains sont proposés au retrait." },
+        Nombre { cle: BASIQUES.clone(), titre: "Terrains de base gardés par couleur", min: 0.0, max: 20.0, depart: 3.0, entier: true,
+            aide: "Les échanges n'en laissent pas moins. Le minimum donné à un terrain dans un deck passe avant." },
+        Nombre { cle: ECHANGES.clone(), titre: "Échanges de terrains au plus", min: 0.0, max: 99.0, depart: 10.0, entier: true,
+            aide: "Par deck et par passage ; 0 : aucun." },
+        Nombre { cle: GAIN.clone(), titre: "Gain minimum d'un échange de terrain, en points de %", min: 0.0, max: 5.0, depart: 0.05, entier: false,
+            aide: "Plus haut, moins d'échanges : seuls les plus utiles restent." },
+        Nombre { cle: COMMANDANT.clone(), titre: "Poids du commandant dans le choix des terrains", min: 1.0, max: 50.0, depart: 5.0, entier: false,
+            aide: "5 : le lancer à temps compte autant que cinq sorts." },
+        Nombre { cle: FAVEUR.clone(), titre: "Avantage d'une carte qui sert plusieurs besoins", min: 1.0, max: 10.0, depart: 2.0, entier: false,
+            aide: "Fonctions, buts ou types favorisés. 1 : aucun, seule la popularité compte ; plus haut, ces cartes passent avant des cartes plus jouées." },
+    ]
+}
+
+/// « 20 », pas « 20.0 ».
+pub fn ecrit(x: f64) -> str { if x == x.round() { "${x.to_u64()}" } else { "$x" } }
+
+/// Valeur écrite par l'utilisateur, si elle est permise.
+pub fn lire(n: Nombre, texte: str) -> Option<f64> {
+    let x = std.num.parse_f64(texte) catch { Malformed { .. } => return .None }
+    if x >= n.min && x <= n.max && (!n.entier || x == x.round()) { .Some(x) } else { .None }
+}
+
+pub fn trouver(cle: str) -> Option<Nombre> {
+    for n in nombres() { if n.cle == cle { return .Some(n.clone()) } }
+    .None
+}
+
+/// Dernière valeur donnée par `options`, sinon celle de départ.
+pub fn valeur(options: Vec<str>, cle: str) -> f64 {
+    let .Some(n) = trouver(cle) else { return 0.0 }
+    let out = n.depart
+    for i in 1..options.len() { if options[i - 1] == "--$cle" { out = lire(n, options[i]) ?? out } }
+    out
+}

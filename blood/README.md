@@ -47,7 +47,7 @@ La première commande reprend les réglages, les choix de cartes, les cartes mai
 
 ## La page
 
-- **Tous les decks** : réglages communs (cartes voulues par fonction, part des sorts à lancer à temps, éditions favorites ou bannies, cartes et terrains exclus, impressions imposées, cartes maison), et « Tout refaire ».
+- **Tous les decks** : réglages communs (cartes voulues par fonction, nombres des calculs comme la part des sorts à lancer à temps, éditions favorites ou bannies, cartes et terrains exclus, impressions imposées, cartes maison), et « Tout refaire ».
 - **Nouveau deck** : propose 100 cartes pour un commandant et des buts, ou enregistre une liste au format Moxfield.
 - **Un deck, Cartes** : ajouter, retirer, changer d'impression, commenter ; réglages, jetons, présentation, liste pour Tabletop Simulator.
 - **Un deck, Propositions** : terrains à échanger, cartes à ajouter ou retirer, impressions à changer. Rien ne change avant que tu coches et appliques.
@@ -73,6 +73,7 @@ Les fichiers cachés `.mtg-blood-*` et `..mtg-blood-*.lock` des dossiers de sort
 | Voir l'équilibre | `./mtg equilibre donnees/mtg.db <deck>` |
 | Changer le nombre de cartes voulu pour une fonction | `./mtg regler donnees/mtg.db "" --option "objectif pioche 8-14"` (tous les decks ; ou le nom d'un deck à la place de `""`) |
 | Avoir plus ou moins de terrains conseillés | `./mtg regler donnees/mtg.db "" --option "terrains-a-temps 0.92"` (de 0.5 à 0.99, 0.89 au départ ; plus haut, plus de terrains) |
+| Régler les autres calculs | même commande : `terrains-en-plus 3`, `basiques-par-couleur 3`, `echanges-max 10`, `gain-echange 0.05`, `poids-commandant 5`, `faveur 2` (valeurs de départ ; la page « Tous les decks » les explique) |
 | Tout refaire | `./mtg chaine donnees/mtg.db donnees/sortie` (`--seulement <deck>`) |
 | Écrire le vault seul | `./mtg vault donnees/mtg.db <dossier>` |
 | Récupérer les listes en `.txt` | `./mtg exporter donnees/mtg.db <dossier>` |

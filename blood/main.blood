@@ -42,8 +42,8 @@ enum Commande {
         @cli.Command(positional: true) liste: str,
         /// Nom du commandant ; par défaut, celui des réglages importés
         @cli.Command(long: "commandant") commandant: Option<str>,
-        /// Nombre d'échanges au plus
-        @cli.Command(long: "max") max: u64 = 10,
+        /// Nombre d'échanges au plus ; par défaut, le réglage « echanges-max »
+        @cli.Command(long: "max") max: Option<u64>,
     },
     /// Compte ramp, pioche, removal et balayages, et propose de quoi rééquilibrer
     Equilibre {
@@ -235,8 +235,8 @@ enum Commande {
         @cli.Command(positional: true) base: str,
         /// Dossier écrit : Listes, Rapports et Vault
         @cli.Command(positional: true) sortie: str,
-        /// Échanges de terrains au plus par deck ; 0 pour garder les terrains
-        @cli.Command(long: "max") max: u64 = 10,
+        /// Échanges de terrains au plus par deck ; 0 pour garder les terrains ; par défaut, le réglage « echanges-max »
+        @cli.Command(long: "max") max: Option<u64>,
         /// Ne refait que ce deck ; répétable
         @cli.Command(long: "seulement") seulement: Vec<str>,
         /// Ne refait pas ce deck ; répétable
@@ -708,7 +708,8 @@ fn equilibre(liste: str, commandant: Option<str>) -> u8
     fails { std.sys.IoError, sql.Error } {
     let .Some(p) = preparer_choix(liste, commandant)? else { return 1 }
     let k = mtg.choix.preferences(p.nom, p.r)?
-    let t = mtg.terrains.optimiser(p.c, p.d, mtg.base.terrains()?, mtg.choix.contraintes(p.nom, p.r)?, mtg.chaine.ECHANGES)
+    let contraintes = mtg.choix.contraintes(p.nom, p.r)?
+    let t = mtg.terrains.optimiser(p.c, p.d, mtg.base.terrains()?, contraintes, contraintes.echanges)
     std.sys.Stdio.write_out(mtg.equilibre.ajuster(p.c, p.d, mtg.base.sorts()?, k, t.solde()).texte())?
     0
 }
@@ -819,7 +820,7 @@ fn listes_de(dossier: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fails
     noms
 }
 
-fn chaine(sortie: str, max: u64, choix: mtg.chaine.Choix) -> u8
+fn chaine(sortie: str, max: Option<u64>, choix: mtg.chaine.Choix) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { mtg.ecriture.Refus, std.sys.IoError, std.Malformed, sql.Error } {
     let r = try { mtg.chaine.passer(sortie, max, choix)? } catch {
@@ -859,12 +860,12 @@ fn vault(sortie: str) -> u8
     0
 }
 
-fn terrains(liste: str, commandant: Option<str>, max: u64) -> u8
+fn terrains(liste: str, commandant: Option<str>, max: Option<u64>) -> u8
     needs { std.sys.Fs, std.sys.Stdio, sql.Db }
     fails { std.sys.IoError, sql.Error } {
     let .Some(p) = preparer_choix(liste, commandant)? else { return 1 }
     let k = mtg.choix.contraintes(p.nom, p.r)?
-    std.sys.Stdio.write_out(mtg.terrains.optimiser(p.c, p.d, mtg.base.terrains()?, k, max).texte())?
+    std.sys.Stdio.write_out(mtg.terrains.optimiser(p.c, p.d, mtg.base.terrains()?, k, max ?? k.echanges).texte())?
     0
 }
 

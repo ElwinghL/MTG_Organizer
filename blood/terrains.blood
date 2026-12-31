@@ -28,6 +28,16 @@ pub struct Contraintes {
     pub prix_max: Option<f64>,
     /// Chance moyenne voulue de lancer les sorts à temps, qui fixe le nombre de terrains conseillé.
     pub a_temps: f64,
+    /// Terrains de plus que le conseil avant d'en proposer au retrait.
+    pub marge: u64,
+    /// Terrains de base gardés par couleur sans réglage contraire (Evolving Wilds, Blood Moon).
+    pub basiques: u64,
+    /// Échanges au plus, si l'appelant n'en dit rien.
+    pub echanges: u64,
+    /// Sous ce gain, en probabilité, un échange ne vaut pas la carte à trouver.
+    pub gain_min: f64,
+    /// Un commandant est toujours disponible : il compte autant que plusieurs sorts.
+    pub poids_commandant: f64,
     /// Un deck « landfall » veut plus de terrains que son mana n'en demande.
     pub sans_plafond: bool,
     /// Styles du deck qu'un terrain peut servir en plus de son mana.
@@ -40,10 +50,22 @@ pub struct Contraintes {
 
 /// Aucune contrainte : le mana du deck tel qu'il est.
 pub fn sans_contrainte() -> Contraintes {
-    Contraintes {
+    let k = Contraintes {
         bannis: [], jamais: [], gardes: [], liberes: [], imposes: [], bracket: 0, planchers: Map.new(), famille: "", sans_basiques: false, avec_basiques: false, basiques_seuls: false, libre: false, sans_degats: false,
-        prix_max: .None, a_temps: mtg.generation.TERRAINS_A_TEMPS, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
+        prix_max: .None, a_temps: mtg.generation.TERRAINS_A_TEMPS, marge: 0, basiques: 0, echanges: 0, gain_min: 0.0, poids_commandant: 0.0, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
     }
+    regler(mut k, [])
+    k
+}
+
+/// Nombres réglés par `options`.
+pub fn regler(mut k: Contraintes, options: Vec<str>) {
+    k.a_temps = mtg.reglable.valeur(options, mtg.reglable.A_TEMPS)
+    k.marge = mtg.reglable.valeur(options, mtg.reglable.EN_PLUS).to_u64()
+    k.basiques = mtg.reglable.valeur(options, mtg.reglable.BASIQUES).to_u64()
+    k.echanges = mtg.reglable.valeur(options, mtg.reglable.ECHANGES).to_u64()
+    k.gain_min = mtg.reglable.valeur(options, mtg.reglable.GAIN) / 100.0
+    k.poids_commandant = mtg.reglable.valeur(options, mtg.reglable.COMMANDANT)
 }
 
 /// Les écarts sont ceux du terrain ajouté moins ceux du terrain retiré : deux échanges qui se suivent s'additionnent.
@@ -90,10 +112,6 @@ pub struct Resultat {
     pub ecartes: Vec<Ecartes>,
 }
 
-/// Terrains de plus que le conseil avant d'en proposer au retrait : les decks réels mesurés en jouent jusque-là de plus
-/// que le calcul (mesures/generation.md).
-priv const MARGE: u64 = 3
-
 /// Une carte qui se sert d'un type de terrain (Farseek, fetch, check land) et que l'échange prive d'une cible : en
 /// probabilité moyenne, pour un deck de 100 cartes. Estimation à mesurer : une carte vaut un échange moyen.
 priv const COUT_TYPE: f64 = 0.005
@@ -105,8 +123,6 @@ priv const COUT_ENGAGE: f64 = 0.0015
 priv const GAIN_ATOUT: f64 = COUT_ENGAGE
 /// Cartes qui profitent des points de vie que perd leur propre joueur : sans elles, un terrain qui en coûte n'aide pas.
 priv const PERTES_UTILES: [str; 5] = ["whenever you lose", "you lost life", "life you lost", "you've lost life", "whenever a player loses life"]
-/// Sous ce gain, un échange ne vaut pas la carte à trouver. Estimation à mesurer.
-priv const GAIN_MIN: f64 = 0.0005
 /// Gardés malgré `libre` : leur effet vaut plus que les couleurs, seules comptées ici. Un par un, `liberes` les laisse partir.
 priv const JAMAIS_LIBRES: [str; 2] = [
     // [[Cartes/Reliquary Tower]] : sans limite de main, un deck qui pioche beaucoup ne défausse pas
@@ -118,15 +134,11 @@ priv const JAMAIS_LIBRES: [str; 2] = [
 priv const COUT_BANNI: f64 = 1.0
 /// À gain égal, le terrain qui donne le plus de couleurs : bien plus petit que tout gain réel.
 priv const BONUS_COULEUR: f64 = 0.000001
-/// Terrains de base gardés par couleur sans réglage contraire (Evolving Wilds, Blood Moon). Estimation à mesurer.
-priv const PLANCHER: u64 = 3
 /// Terrains de base pour deux cartes qui en cherchent, toutes couleurs réunies. Estimation à mesurer.
 priv const BASES_POUR_DEUX: u64 = 3
 /// Un terrain qui cherche un terrain de base pour autant de terrains de base : au-delà il risque de ne rien trouver.
 /// Estimation à mesurer.
 priv const BASES_PAR_CHERCHEUR: u64 = 2
-/// Un commandant est toujours disponible : il compte autant que plusieurs sorts. Estimation à mesurer.
-priv const POIDS_COMMANDANT: f64 = 5.0
 
 /// `donne` : couleurs possibles ; `sur` : celles qu'il garde toutes. Des autres, il ne fixe que `choix` couleurs en arrivant en
 /// jeu (Evolving Wilds, Thriving Heath). `incolore` : donne aussi « {C} ». `cible` : types qu'il cherche ; `permis` : couleurs que le deck lui laisserait donner.
@@ -404,22 +416,22 @@ priv fn sert(x: mtg.carte.Carte, cherche: mtg.terrain.Cherche, k: Contraintes) -
 priv fn est_basique(c: mtg.carte.Carte) -> bool { c.types.starts_with("Basic") }
 
 /// Terrains de base voulus par couleur : plus quand beaucoup de cartes en cherchent (Cultivate, Kodama's Reach).
-priv fn plancher(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> u64 {
+priv fn plancher(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, basiques: u64) -> u64 {
     let n: u64 = 0
     for p in d.cartes { if mtg.terrain.cherche_base(c.cartes[p.carte]) { n += p.qte } }
     let identite = ""
     for i in d.commandants { identite.push(c.cartes[i].identite) }
     let couleurs: u64 = 0
     for w in mtg.analyse.COULEURS { if identite.contains(w) { couleurs += 1 } }
-    if couleurs == 0 { return PLANCHER }
-    std.num.max(PLANCHER, (n * BASES_POUR_DEUX + 2 * couleurs - 1) / (2 * couleurs))
+    if couleurs == 0 { return basiques }
+    std.num.max(basiques, (n * BASES_POUR_DEUX + 2 * couleurs - 1) / (2 * couleurs))
 }
 
 /// Terrains du deck, avec ce qui les retient.
 priv fn du_deck(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, droits: mtg.regle.Droits, k: Contraintes, tr: Reserve) -> Vec<Terrain> {
     let out: Vec<Terrain> = []
     let rang: Map<str, u64> = Map.new()
-    let base = plancher(c, d)
+    let base = plancher(c, d, k.basiques)
     for p in d.cartes {
         let x: view mtg.carte.Carte = c.cartes[p.carte]
         if !x.est_terrain() { continue }
@@ -664,7 +676,7 @@ priv fn repeter(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, tous: Vec<mtg.c
     r.terrains = debut.terrains
     faits.sort_by { a, b => if a.d_office() != b.d_office() { if a.d_office() { .Less } else { .Greater } } else if a.gain > b.gain { .Less } else if a.gain < b.gain { .Greater } else { a.ajoute.cmp(b.ajoute) } }
     r.echanges = faits
-    if k.sans_plafond && r.conseilles > 0 && r.terrains > r.conseilles + MARGE {
+    if k.sans_plafond && r.conseilles > 0 && r.terrains > r.conseilles + k.marge {
         r.remarque = "${r.terrains} terrains pour ${r.conseilles} conseillés : gardés, car le deck vise le landfall. ${r.remarque}".trim().clone()
     }
     r.ajouts = ajoutes
@@ -813,7 +825,7 @@ priv fn essayer(
     let chefs_avant: Vec<f64> = []
     for i in d.commandants {
         chefs_avant.push(seul(c.cartes[i], deck, taille, terrains))
-        sorts.push(sort(c.cartes[i], POIDS_COMMANDANT, taille, terrains, [], mut mesures))
+        sorts.push(sort(c.cartes[i], k.poids_commandant, taille, terrains, [], mut mesures))
     }
     for p in d.cartes {
         if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, terrains, aides_deck, mut mesures)) }
@@ -841,7 +853,7 @@ priv fn essayer(
     }
     let refuses: Vec<(str, str)> = []
     while r.echanges.len() < max {
-        let meilleur: f64 = GAIN_MIN
+        let meilleur: f64 = k.gain_min
         let choix: Option<(u64, u64)> = .None
         let chercheurs: u64 = 0
         for t in deck { if t.de_base { chercheurs += t.qte } }
@@ -871,7 +883,7 @@ priv fn essayer(
         let b = offre[j].clone()
         // le retrait d'une cible peut coûter plus aux fetchs que l'échange ne rapporte : il se reproposerait sans fin
         let essai = deck.clone()
-        if echange(sorts, mesures, mut essai, i, b) - actuelle + agrements(demandes, deck[i], b) <= GAIN_MIN { refuses.push((deck[i].cle.clone(), b.cle.clone())); continue }
+        if echange(sorts, mesures, mut essai, i, b) - actuelle + agrements(demandes, deck[i], b) <= k.gain_min { refuses.push((deck[i].cle.clone(), b.cle.clone())); continue }
         refuses = []
         offre[j].qte -= 1
         faire(mut r, sorts, mesures, demandes, mut deck, mut offre, i, b, mut sources, mut actuelle, "")
@@ -963,13 +975,13 @@ priv fn nombre(
     let max = std.num.max(r.terrains, r.conseilles)
     let sorts: Vec<Sort> = []
     let mesures: Vec<Mesure> = []
-    for i in d.commandants { sorts.push(sort(c.cartes[i], POIDS_COMMANDANT, taille, max, [], mut mesures)) }
+    for i in d.commandants { sorts.push(sort(c.cartes[i], k.poids_commandant, taille, max, [], mut mesures)) }
     for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, max, aides_deck, mut mesures)) } }
     let rien = Terrain { cle: "", nom: "", qte: 0, donne: [false; 5], sur: [false; 5], choix: 0, cible: [false; 5], permis: [false; 5], lent: 0.0, banni: false, fixe: true, mini: 0, de_base: false, basique: false, types: [false; 5], atout: false, incolore: false }
     let sources = compter(mesures, deck)
     let chercheurs: u64 = 0
     for t in deck { if t.de_base { chercheurs += t.qte } }
-    let base = plancher(c, d)
+    let base = plancher(c, d, k.basiques)
     // les imposés restés dehors prennent les premières places
     let entres = std.num.min(imposes.len(), if r.conseilles > r.terrains { r.conseilles - r.terrains } else { 0 })
     for i in 0..entres {
@@ -1001,7 +1013,7 @@ priv fn nombre(
         ajouter(mut deck, offre[j])
     }
     if k.sans_plafond { return }
-    for _ in r.conseilles + MARGE..r.terrains {
+    for _ in r.conseilles + k.marge..r.terrains {
         let choix: Option<u64> = .None
         let meilleur = 0.0
         for i in 0..deck.len() {

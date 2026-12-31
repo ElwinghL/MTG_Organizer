@@ -74,7 +74,7 @@ fn tous() -> Choix { Choix { seulement: [], sauf: [] } }
 test "chaîne : taille annoncée, terrains ajoutés vers 100 cartes, dits dans la ligne du deck et le rapport" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         base(["Un"])?
-        let p = passer("/s", 1, tous())?
+        let p = passer("/s", .Some(1), tous())?
         assert p.decks.len() == 1 && p.sautes.is_empty()
         let ligne = p.decks[0].clone()
         assert ligne.starts_with("Un : ") && ligne.contains("(attention : 100 attendues, commandant compris), 0 échange(s) de terrains, ")
@@ -88,9 +88,9 @@ test "chaîne : taille annoncée, terrains ajoutés vers 100 cartes, dits dans l
 test "chaîne relancée sans changement : rien n'est réécrit" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         base(["Un", "Deux"])?
-        let premier = passer("/s", 1, tous())?
+        let premier = passer("/s", .Some(1), tous())?
         assert premier.ecrites > 0
-        let second = passer("/s", 1, tous())?
+        let second = passer("/s", .Some(1), tous())?
         assert second.ecrites == 0 && second.retirees == 0 && second.inchangees == premier.ecrites
     }
 }
@@ -98,13 +98,13 @@ test "chaîne relancée sans changement : rien n'est réécrit" {
 test "deck laissé de côté dont la dernière liste ne se lit plus : rien n'est écrit, ses notes restent" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs, sql.sqlite.Memory } {
         base(["Un", "Deux"])?
-        let _ = passer("/s", 1, tous())?
+        let _ = passer("/s", .Some(1), tous())?
         let liste_un = std.sys.Fs.read_text("/s/Listes/Un.txt")?
         let note_deux = std.sys.Fs.read_text("/s/Vault/Decks/Deux.md")?
         std.sys.Fs.write_atomic("/s/Listes/Deux.txt", "1 Chef\n1 Inconnue\n")?
         // Un changerait s'il était écrit
         let _ = sql"UPDATE lignes SET quantite = 2 WHERE deck = 'Un'".exec()?
-        let raison = try { let _ = passer("/s", 1, Choix { seulement: ["Un"], sauf: [] })?; "" } catch { mtg.conseil.Refus { raison } => raison.clone(), _ => ? }
+        let raison = try { let _ = passer("/s", .Some(1), Choix { seulement: ["Un"], sauf: [] })?; "" } catch { mtg.conseil.Refus { raison } => raison.clone(), _ => ? }
         assert raison.starts_with("Deux, liste de son dernier passage : ")
         assert std.sys.Fs.read_text("/s/Listes/Un.txt")? == liste_un && std.sys.Fs.read_text("/s/Vault/Decks/Deux.md")? == note_deux
     }

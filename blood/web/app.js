@@ -407,9 +407,20 @@ function commun(k) {
   }));
   choisirDans(a.querySelector(".objectifs [name=cle]"), Object.fromEntries(k.objectifs.map((o) => [o.cle, o.nom])));
   brancher(a.querySelector(".objectifs form"), "submit", (v) => regler("objectif", `${v.cle} ${v.min}-${v.max}`, false));
-  const part = `Sorts à temps : ${pourcent(k.a_temps, 0)}`;
-  a.querySelector(".a-temps ul").append(k.a_temps_regle ? etiquette(part, () => regler("terrains-a-temps", "", true)) : el("li", `${part} (valeur de départ)`));
-  brancher(a.querySelector(".a-temps form"), "submit", (v) => regler("terrains-a-temps", String(v.part / 100), false));
+  a.querySelector(".nombres ul").append(...k.nombres.map(({ nombre: n, valeur, regle }) => {
+    const texte = `${n.titre} : ${valeur.toLocaleString("fr-FR")}`;
+    return regle ? etiquette(texte, () => regler(n.cle, "", true)) : el("li", `${texte} (valeur de départ)`);
+  }));
+  const calcul = a.querySelector(".nombres form");
+  choisirDans(calcul.elements.cle, Object.fromEntries(k.nombres.map(({ nombre: n }) => [n.cle, n.titre])));
+  const montrerNombre = () => {
+    const { nombre: n, valeur } = k.nombres.find((x) => x.nombre.cle === calcul.elements.cle.value);
+    Object.assign(calcul.elements.valeur, { min: n.min, max: n.max, step: n.entier ? 1 : "any", value: valeur });
+    calcul.querySelector(".note").textContent = `${n.aide} De ${n.min.toLocaleString("fr-FR")} à ${n.max.toLocaleString("fr-FR")}.`;
+  };
+  calcul.elements.cle.addEventListener("change", montrerNombre);
+  montrerNombre();
+  brancher(calcul, "submit", (v) => regler(v.cle, v.valeur, false));
 
   a.querySelector(".choix dl").append(...listeChoix(k.choix, ""));
   choisirDans(a.querySelector("[name=sorte]"), CHOIX);
