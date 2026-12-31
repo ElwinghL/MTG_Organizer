@@ -26,7 +26,8 @@ pub fn nombres() -> Vec<Nombre> {
             aide: "Au-delà, des terrains sont proposés au retrait." },
         Nombre { cle: BASIQUES.clone(), titre: "Terrains de base gardés par couleur", min: 0.0, max: 20.0, depart: 3.0, entier: true,
             aide: "Les échanges n'en laissent pas moins. Le minimum donné à un terrain dans un deck passe avant." },
-        Nombre { cle: ECHANGES.clone(), titre: "Échanges de terrains au plus", min: 0.0, max: 99.0, depart: 10.0, entier: true,
+        // mesures/echanges.md : à 15, l'essentiel du gain ; à 10, plusieurs decks s'arrêtaient en route
+        Nombre { cle: ECHANGES.clone(), titre: "Échanges de terrains au plus", min: 0.0, max: 99.0, depart: 15.0, entier: true,
             aide: "Par deck et par passage ; 0 : aucun." },
         Nombre { cle: GAIN.clone(), titre: "Gain minimum d'un échange de terrain, en points de %", min: 0.0, max: 5.0, depart: 0.05, entier: false,
             aide: "Gagner un point : passer de 80 à 81 % de chance, en moyenne, d'avoir à temps les couleurs d'un sort. Plus haut, moins d'échanges : seuls les plus utiles restent." },

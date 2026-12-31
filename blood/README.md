@@ -75,7 +75,7 @@ Les fichiers cachés `.mtg-blood-*` et `..mtg-blood-*.lock` des dossiers de sort
 | Voir l'équilibre | `./mtg equilibre donnees/mtg.db <deck>` |
 | Changer le nombre de cartes voulu pour une fonction | `./mtg regler donnees/mtg.db "" --option "objectif pioche 8-14"` (tous les decks ; ou le nom d'un deck à la place de `""`) |
 | Avoir plus ou moins de terrains conseillés | `./mtg regler donnees/mtg.db "" --option "terrains-a-temps 0,92"` (de 0,5 à 0,99, 0,89 au départ ; plus haut, plus de terrains ; virgule ou point) |
-| Régler les autres calculs | même commande : `terrains-en-plus 3`, `basiques-par-couleur 3`, `echanges-max 10`, `gain-echange 0,05`, `poids-commandant 5`, `style-terrains 0,3`, `faveur 2`, `theme-min 6` (valeurs de départ ; la page « Tous les decks » les explique) |
+| Régler les autres calculs | même commande : `terrains-en-plus 3`, `basiques-par-couleur 3`, `echanges-max 15`, `gain-echange 0,05`, `poids-commandant 5`, `style-terrains 0,3`, `faveur 2`, `theme-min 6` (valeurs de départ ; la page « Tous les decks » les explique) |
 | Renommer un deck | `./mtg renommer-deck donnees/mtg.db <deck> "<nouveau nom>"`, ou la page du deck |
 | Tout refaire | `./mtg chaine donnees/mtg.db donnees/sortie` (`--seulement <deck>`) |
 | Écrire le vault seul | `./mtg vault donnees/mtg.db <dossier>` |
@@ -115,7 +115,7 @@ Une sauvegarde est écrite avant chaque modification : la toute dernière modifi
 
 - Linux seulement.
 - Les combos ne sont pas reconnues, et le bracket affiché est un minimum : il ne compte que les Game Changers.
-- La chaîne fait 10 échanges de terrains au plus par deck ; `--max` change cette limite. Le rapport dit quand elle est atteinte.
+- La chaîne fait 15 échanges de terrains au plus par deck ; `--max` change cette limite. Le rapport dit quand elle est atteinte.
 - Certaines cartes changent les règles de construction d'un deck d'une façon que le programme ne sait pas lire. Il les signale « à vérifier ».
 
 ## Travailler sur le code
