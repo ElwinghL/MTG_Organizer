@@ -16,9 +16,9 @@ pub struct Choix { pub sorts: Vec<Pris>, pub imposes: Vec<str>, pub bases: Vec<(
 
 /// Sorts au plus par valeur de mana, 7 et plus ensemble : à peu près le plus haut de 7 decks réels.
 priv const COURBE: [u64; 8] = [2, 11, 18, 19, 16, 11, 5, 4]
-/// Chance moyenne voulue d'avoir de quoi lancer un sort à son tour, ramp compris. Ajustée le 2026-12-30 sur le conseil de
-/// l'ancien projet pour 7 decks réels (écart le plus petit, 9 terrains en tout) ; Whtz, laissé hors de l'ajustement, y tombe juste.
-priv const TERRAINS_A_TEMPS: f64 = 0.87
+/// Chance moyenne voulue d'avoir de quoi lancer un sort à son tour, ramp compris. Tirée le 2026-12-31 d'un juge de 9 decks
+/// réels (mana dépensé aux tours 1 à 8, un terrain contre un sort) : à 0,89, le conseil perd au plus 0,5 mana sur son sommet.
+pub const TERRAINS_A_TEMPS: f64 = 0.89
 /// Ramp compté pour lancer un sort plus cher : au-delà, il arrive trop tard pour avancer d'un tour.
 priv const ACCELERATION: u64 = 3
 /// Au-delà, on n'attend plus un terrain par tour.
@@ -128,7 +128,7 @@ pub fn choisir(
     }
     // le nom départage : l'ordre des cartes dans la base ne change rien
     libres.sort_by { a, b => if a.rang < b.rang { .Less } else if a.rang > b.rang { .Greater } else { a.nom.cmp(b.nom) } }
-    while out.sorts.len() + std.num.max(nombre ?? terrains(taille, e.valeurs, e.ramp), out.imposes.len()) < taille {
+    while out.sorts.len() + std.num.max(nombre ?? terrains(taille, e.valeurs, e.ramp, TERRAINS_A_TEMPS), out.imposes.len()) < taille {
         let .Some((i, motif)) = suivante(e, libres, p) else {
             fail Refus { raison: "Pas assez de cartes possibles : ${out.sorts.len()} sorts trouvés." }
         }
@@ -291,8 +291,9 @@ priv fn a_temps(taille: u64, n: u64, r: u64, v: u64) -> f64 requires n <= taille
     total / mtg.analyse.combinaisons(taille, vues)
 }
 
-/// Plus petit nombre de terrains qui donne assez souvent de quoi lancer les sorts à temps ; `ramp` : valeurs des sorts de ramp.
-priv fn terrains(taille: u64, valeurs: Vec<u64>, ramp: Vec<u64>) -> u64 {
+/// Plus petit nombre de terrains qui donne en moyenne au moins la chance `seuil` de lancer les sorts à temps ; `ramp` :
+/// valeurs des sorts de ramp.
+priv fn terrains(taille: u64, valeurs: Vec<u64>, ramp: Vec<u64>, seuil: f64) -> u64 {
     if valeurs.is_empty() { return 0 }
     let parts: [u64; 8] = [0; 8]
     for v in valeurs { parts[v] += 1 }
@@ -302,19 +303,19 @@ priv fn terrains(taille: u64, valeurs: Vec<u64>, ramp: Vec<u64>) -> u64 {
     for n in 0..=taille {
         let total = 0.0
         for v in 0..8u64 { if parts[v] > 0 { total += parts[v].to_f64() * a_temps(taille, n, aides[v], v) } }
-        if total >= TERRAINS_A_TEMPS * valeurs.len().to_f64() { return n }
+        if total >= seuil * valeurs.len().to_f64() { return n }
     }
     taille
 }
 
 /// Nombre de terrains conseillé pour ces sorts dans un deck de `taille` cartes sans les commandants ; `ramp` : valeurs de
-/// mana de ses sorts de ramp.
-pub fn conseilles(valeurs: Vec<f64>, ramp: Vec<f64>, taille: u64) -> u64 {
+/// mana de ses sorts de ramp ; `seuil` : chance moyenne voulue, TERRAINS_A_TEMPS sauf réglage du deck.
+pub fn conseilles(valeurs: Vec<f64>, ramp: Vec<f64>, taille: u64, seuil: f64) -> u64 {
     let tranches: Vec<u64> = []
     for v in valeurs { tranches.push(std.num.min(v.to_u64(), 7)) }
     let aides: Vec<u64> = []
     for v in ramp { aides.push(std.num.min(v.to_u64(), 7)) }
-    terrains(taille, tranches, aides)
+    terrains(taille, tranches, aides, seuil)
 }
 
 /// Terrains de base selon les symboles des coûts ; les restes vont aux plus grandes fractions, puis dans l'ordre WUBRG.

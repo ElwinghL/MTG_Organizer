@@ -26,6 +26,8 @@ pub struct Contraintes {
     pub sans_degats: bool,
     /// Prix à partir duquel un terrain dégagé de deux couleurs ou plus est écarté.
     pub prix_max: Option<f64>,
+    /// Chance moyenne voulue de lancer les sorts à temps, qui fixe le nombre de terrains conseillé.
+    pub a_temps: f64,
     /// Un deck « landfall » veut plus de terrains que son mana n'en demande.
     pub sans_plafond: bool,
     /// Styles du deck qu'un terrain peut servir en plus de son mana.
@@ -40,7 +42,7 @@ pub struct Contraintes {
 pub fn sans_contrainte() -> Contraintes {
     Contraintes {
         bannis: [], jamais: [], gardes: [], liberes: [], imposes: [], bracket: 0, planchers: Map.new(), famille: "", sans_basiques: false, avec_basiques: false, basiques_seuls: false, libre: false, sans_degats: false,
-        prix_max: .None, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
+        prix_max: .None, a_temps: mtg.generation.TERRAINS_A_TEMPS, sans_plafond: false, landfall: false, gain_vie: false, perte_vie: false, sans_tribal: false, themes: [],
     }
 }
 
@@ -956,7 +958,7 @@ priv fn nombre(
     // sans sort, rien ne dit combien de terrains il faut
     if valeurs.is_empty() { sans_place(mut r, imposes, 0); return }
     let visee = mtg.analyse.visee(presentes, d.commandants.len())
-    r.conseilles = mtg.generation.conseilles(valeurs, ramp, visee)
+    r.conseilles = mtg.generation.conseilles(valeurs, ramp, visee, k.a_temps)
     let taille = std.num.max(presentes, visee)
     let max = std.num.max(r.terrains, r.conseilles)
     let sorts: Vec<Sort> = []

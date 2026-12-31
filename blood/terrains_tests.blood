@@ -163,6 +163,16 @@ test "nombre conseillé : le ramp moins cher qu'un sort de 3 en enlève, une car
     assert ramp.conseilles > 0 && ramp.conseilles < main.conseilles
 }
 
+test "nombre conseillé : le seuil du deck le fixe, celui par défaut sinon" {
+    let k = libre()
+    assert k.a_temps == mtg.generation.TERRAINS_A_TEMPS
+    let defaut = essai(k, 0).conseilles
+    k.a_temps = k.a_temps + 0.05
+    let exigeant = essai(k, 0).conseilles
+    k.a_temps = k.a_temps - 0.1
+    assert exigeant > defaut && essai(k, 0).conseilles < defaut
+}
+
 test "un terrain échangé n'est pas ajouté une seconde fois" {
     let r = essai(libre(), 20)
     for e in r.echanges { if e.ajoute != "Island" { assert !r.ajouts.contains(e.ajoute) } }
