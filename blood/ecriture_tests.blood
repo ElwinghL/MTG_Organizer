@@ -22,7 +22,7 @@ test "refuse un fichier étranger sans rien écrire" {
         std.sys.Fs.write_atomic("/v/Decks/A.md", "ancien outil")?
         let refuse = false
         let _ = ecrire("/v", VAULT, [note("Cartes/B.md", "b"), note("Decks/A.md", "a")]) catch {
-            Refus { .. } => { refuse = true; Bilan { ecrites: 0, inchangees: 0, retirees: 0 } }
+            Refus { .. } => { refuse = true; Bilan { ecrites: 0, inchangees: 0, retirees: 0, changees: [], orphelines: [], premier: false } }
             _ => ?
         }
         assert refuse
@@ -39,7 +39,7 @@ test "registre abîmé : aucune suppression hors du dossier" {
         std.sys.Fs.write_atomic("/v/.mtg-blood", "../precieux.md")?
         let refuse = false
         let _ = ecrire("/v", VAULT, [note("Decks/A.md", "a")]) catch {
-            Refus { .. } => { refuse = true; Bilan { ecrites: 0, inchangees: 0, retirees: 0 } }
+            Refus { .. } => { refuse = true; Bilan { ecrites: 0, inchangees: 0, retirees: 0, changees: [], orphelines: [], premier: false } }
             _ => ?
         }
         assert refuse
@@ -78,5 +78,44 @@ test "un nom sur deux lignes est refusé : le registre y lirait un fichier de l'
             let refuse = try { let _ = ecrire("/v", CHAINE, [note(nom, "x")])?; false } catch { Refus { .. } => true, _ => ? }
             assert refuse && !std.sys.Fs.exists("/v/.mtg-blood-chaine")?
         }
+    }
+}
+
+test "texte de l'utilisateur dans une note : gardé à la fin, jamais écrasé ni supprimé ailleurs" {
+    provide { std.sys.MemFs } {
+        let _ = ecrire("/v", VAULT, [note("Decks/A.md", "# Été\n- un\n- deux\n"), note("Decks/B.md", "b\n"), note("Decks/C.md", "c\n"), note("Decks/D.md", "d\n")])?
+        std.sys.Fs.write_atomic("/v/Decks/A.md", "# Été\n- un\n- deux\n\n## À moi\nidée\n")?
+        std.sys.Fs.write_atomic("/v/Decks/B.md", "b à moi\n")?
+        std.sys.Fs.write_atomic("/v/Decks/C.md", "c\nidée\n")?
+        // une ligne de moins à la fin : elle ne passe pas pour un texte de l'utilisateur ; D a perdu son deck, C aussi
+        let b = ecrire("/v", VAULT, [note("Decks/A.md", "# Été\n- un\n"), note("Decks/B.md", "b2\n")])?
+        assert std.sys.Fs.read_text("/v/Decks/A.md")? == "# Été\n- un\n\n## À moi\nidée\n"
+        assert std.sys.Fs.read_text("/v/Decks/B.md")? == "b à moi\n" && b.changees == ["Decks/B.md"].to_vec()
+        assert std.sys.Fs.read_text("/v/Decks/C.md")? == "c\nidée\n" && b.orphelines == ["Decks/C.md"].to_vec()
+        assert !std.sys.Fs.exists("/v/Decks/D.md")? && b.retirees == 1 && b.ecrites == 1 && b.avis().len() == 2
+        // C retrouve son deck, avec le texte ; B, supprimée, est refaite
+        std.sys.Fs.remove("/v/Decks/B.md")?
+        let c = ecrire("/v", VAULT, [note("Decks/A.md", "# Été\n- un\n"), note("Decks/B.md", "b2\n"), note("Decks/C.md", "c2\n")])?
+        assert std.sys.Fs.read_text("/v/Decks/C.md")? == "c2\nidée\n" && std.sys.Fs.read_text("/v/Decks/B.md")? == "b2\n"
+        assert c.inchangees == 1 && c.ecrites == 2 && c.avis().is_empty()
+    }
+}
+
+test "coupure entre le registre et les notes : ni texte perdu, ni note crue changée" {
+    provide { std.sys.MemFs } {
+        let _ = ecrire("/v", VAULT, [note("A.md", "a\n"), note("B.md", "b\n")])?
+        let vieux = std.sys.Fs.read_text("/v/.mtg-blood")?
+        std.sys.Fs.write_atomic("/v/A.md", "a\nidée\n")?
+        let _ = ecrire("/v", VAULT, [note("A.md", "a neuf\n"), note("B.md", "b neuf\n")])?
+        // A déjà refaite, B pas encore, registre dans son état d'attente
+        std.sys.Fs.write_atomic("/v/B.md", "b\n")?
+        std.sys.Fs.write_atomic("/v/.mtg-blood", "$vieux\n${std.sys.Fs.read_text("/v/.mtg-blood")?}")?
+        assert ecrire("/v", VAULT, [note("A.md", "a 3\n"), note("B.md", "b 3\n")])?.changees.is_empty()
+        assert std.sys.Fs.read_text("/v/A.md")? == "a 3\nidée\n" && std.sys.Fs.read_text("/v/B.md")? == "b 3\n"
+        // registre d'une version précédente, sans empreinte : repris
+        std.sys.Fs.write_atomic("/v/.mtg-blood", "A.md\nB.md")?
+        let b = ecrire("/v", VAULT, [note("A.md", "a 4\n"), note("B.md", "b 4\n")])?
+        assert b.ecrites == 2 && b.avis().len() == 1
+        assert ecrire("/v", VAULT, [note("A.md", "a 4\n"), note("B.md", "b 4\n")])?.avis().is_empty()
     }
 }

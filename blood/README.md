@@ -54,7 +54,7 @@ La première commande reprend les réglages, les choix de cartes, les cartes mai
 
 « Tout refaire » écrit dans `donnees/sortie/` les listes améliorées, un rapport par deck et le vault à ouvrir dans Obsidian. Les listes de la base ne changent pas.
 
-**N'écris rien dans les notes de ce vault** : elles sont réécrites à chaque passage, et ton texte serait perdu. Écris-le dans la page, en présentation du deck ou en commentaire d'une carte : il est repris dans les notes. Les notes que tu crées toi-même ne sont jamais touchées.
+**Pour compléter une note de ce vault, écris à la fin** : le reste est mis à jour à chaque passage, ton texte reste. Si tu modifies une note ailleurs qu'à la fin, elle n'est plus mise à jour, et le programme te le dit. Une note où tu as écrit n'est jamais supprimée, même si son deck n'existe plus. Les notes que tu crées toi-même ne sont jamais touchées. Cela ne vaut pas pour les fichiers `.txt` des listes et des rapports : ils sont réécrits. Dossier écrit par une version d'avant le 31 décembre 2026 : relance une fois « Tout refaire » avant d'écrire dans ses notes, car ce premier passage les refait en entier.
 
 Le graphe d'Obsidian y a une couleur par sorte de note : decks, terrains, créatures, etc. Tes réglages et tes groupes de couleurs restent, et tu peux changer les couleurs proposées. Lance le premier passage avec ce vault fermé dans Obsidian, qui pourrait sinon remettre ses anciens réglages.
 

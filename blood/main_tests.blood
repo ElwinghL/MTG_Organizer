@@ -34,6 +34,14 @@ test "chaine et vault lisent la base : deck sans liste nommé ; carte inconnue, 
         let _ = sql.exec("INSERT INTO lignes VALUES('Bon', 0, 1, 'Ours', '', '')", [])?
         assert chaine("/temoin", 1, tous())? == 0 && vault("/vault")? == 0
         assert std.sys.Fs.exists("/temoin/Listes/Bon.txt")? && !std.sys.Fs.exists("/temoin/Listes/Nu.txt")?
+        // ce que l'utilisateur ajoute à la fin d'une note reste, par la commande et par la chaîne
+        for (dossier, sortie) in [("/temoin/Vault", "/temoin"), ("/vault", "/vault")] {
+            let bon = "$dossier/Decks/Bon.md"
+            std.sys.Fs.write_atomic(bon, "${std.sys.Fs.read_text(bon)?}\nMon idée\n")?
+            let _ = sql.exec("UPDATE lignes SET quantite = quantite + 1", [])?
+            assert (if sortie == dossier { vault(sortie)? } else { chaine(sortie, 1, tous())? }) == 0
+            assert std.sys.Fs.read_text(bon)?.contains("- ${if sortie == dossier { "3" } else { "2" }} [[Cartes/Ours|Ours]]") && std.sys.Fs.read_text(bon)?.ends_with("\nMon idée\n")
+        }
         let avant = std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")?
         let _ = sql.exec("INSERT INTO lignes VALUES('Nu', 0, 1, 'Retirée', '', '')", [])?
         assert chaine("/sortie", 1, tous())? == 1 && std.sys.Fs.exists("/sortie/Listes/Bon.txt")? && !std.sys.Fs.exists("/sortie/Listes/Nu.txt")?
@@ -41,7 +49,7 @@ test "chaine et vault lisent la base : deck sans liste nommé ; carte inconnue, 
         assert chaine("/nu", 1, mtg.chaine.Choix { seulement: ["Nu"], sauf: [] })? == 1 && !std.sys.Fs.exists("/nu")?
         assert vault("/vault")? == 1 && std.sys.Fs.read_text("/vault/${mtg.ecriture.VAULT}")? == avant
         let dit = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
-        assert dit.split("(mtg importer-liste) : Nu\n").len() == 3
+        assert dit.split("(mtg importer-liste) : Nu\n").len() == 5
         assert dit.contains("Nu : Cartes absentes de la base : Retirée.") && dit.contains("Nu, cartes inconnues de la base : Retirée\n")
     }
 }

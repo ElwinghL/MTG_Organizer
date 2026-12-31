@@ -852,6 +852,7 @@ fn vault(sortie: str) -> u8
     let r = mtg.ecriture.ecrire(sortie, mtg.ecriture.VAULT, mtg.vault.notes(decks, x))?
     let graphe = mtg.graphe.colorer(sortie)?
     if !graphe.is_empty() { std.sys.Stdio.eprintln(graphe) }
+    for a in r.avis() { std.sys.Stdio.eprintln(a) }
     std.sys.Stdio.write_out("${decks.len()} decks : ${r.ecrites} notes écrites, ${r.inchangees} inchangées, ${r.retirees} retirées\n")?
     0
 }

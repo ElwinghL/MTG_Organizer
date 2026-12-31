@@ -1,5 +1,6 @@
 /// Écriture d'un dossier de notes. Un registre liste les fichiers créés : tout autre fichier appartient à
-/// l'utilisateur et n'est ni écrasé ni supprimé.
+/// l'utilisateur et n'est ni écrasé ni supprimé. Il garde aussi la longueur et l'empreinte de chaque note `.md` : ce que
+/// l'utilisateur écrit à la fin d'une note y reste, et une note changée ailleurs n'est plus touchée.
 namespace mtg.ecriture
 
 pub struct Note { pub chemin: str, pub texte: str }
@@ -7,25 +8,68 @@ pub struct Note { pub chemin: str, pub texte: str }
 @derive(Show)
 pub struct Refus { pub raison: str }
 
-@derive(Copy)
-pub struct Bilan { pub ecrites: u64, pub inchangees: u64, pub retirees: u64 }
+/// `changees` : notes que l'utilisateur a modifiées ailleurs qu'à la fin ; `orphelines` : notes que l'outil retirerait, si
+/// l'utilisateur n'y avait pas écrit. Les deux sont laissées telles quelles. `premier` : dossier d'une version sans
+/// empreintes, où rien ne distinguait encore le texte de l'utilisateur.
+pub struct Bilan { pub ecrites: u64, pub inchangees: u64, pub retirees: u64, pub changees: Vec<str>, pub orphelines: Vec<str>, pub premier: bool }
+
+/// Ce que l'utilisateur doit savoir de ses propres textes ; vide s'il n'y a rien à dire.
+pub fn Bilan.avis(b: Bilan) -> Vec<str> {
+    let out: Vec<str> = []
+    if b.premier { out.push("Dossier écrit par une version précédente : ses notes viennent d'être refaites en entier, sans ce que tu avais pu y ajouter. À partir de maintenant, ce que tu écris à la fin d'une note y reste.") }
+    if !b.changees.is_empty() { out.push("Notes que tu as modifiées ailleurs qu'à la fin, laissées telles quelles et donc plus à jour : ${std.text.join(b.changees, ", ")}. Pour les remettre à jour : copie ton texte, supprime la note, relance, puis colle-le à la fin de la note.") }
+    if !b.orphelines.is_empty() { out.push("Notes qui ne servent plus à aucun deck, gardées parce que tu y as écrit : ${std.text.join(b.orphelines, ", ")}. Supprime-les si tu n'en veux plus.") }
+    out
+}
 
 /// Un registre par usage : écrire un vault dans le dossier d'une chaîne n'en retire pas les listes.
 pub const VAULT: str = ".mtg-blood"
 pub const CHAINE: str = ".mtg-blood-chaine"
 pub const LISTES: str = ".mtg-blood-listes"
 
-priv fn registre(dossier: str, nom: str) -> Vec<str> needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } {
+/// Une note telle que l'outil l'a écrite, sans ce que l'utilisateur a pu mettre après. `empreinte` vide : inconnue (liste, ou
+/// registre d'une version précédente).
+struct Trace { chemin: str, longueur: u64, empreinte: str }
+
+priv fn trace(n: Note) -> Trace {
+    if !n.chemin.ends_with(".md") { return Trace { chemin: n.chemin.clone(), longueur: 0, empreinte: "" } }
+    Trace { chemin: n.chemin.clone(), longueur: n.texte.len(), empreinte: mtg.mtgjson.hexa(std.crypto.sha256(n.texte)) }
+}
+
+priv fn inscrire(traces: Vec<Trace>) -> str {
     let out: Vec<str> = []
+    for t in traces { out.push(if t.empreinte.is_empty() { t.chemin.clone() } else { "${t.chemin}\t${t.longueur}\t${t.empreinte}" }) }
+    std.text.join(out, "\n")
+}
+
+/// Ce que l'utilisateur a écrit après le texte de l'outil ; `.None` s'il a changé ce texte. Après une coupure, deux traces
+/// sont possibles : la plus longue qui convient est celle du fichier.
+priv fn ajoute(texte: str, traces: Vec<Trace>) -> Option<str> {
+    let mieux: Option<u64> = .None
+    let octets = std.bytes.of_str(texte)
+    for t in traces {
+        if t.longueur > octets.len() || (mieux ?? 0) > t.longueur { continue }
+        if mtg.mtgjson.hexa(std.crypto.sha256(octets[0..t.longueur])) == t.empreinte { mieux = .Some(t.longueur) }
+    }
+    let .Some(n) = mieux else { return .None }
+    let suite = texte[n..texte.len()].clone()
+    .Some(if suite.trim().is_empty() { "" } else { suite })
+}
+
+priv fn registre(dossier: str, nom: str) -> Vec<Trace> needs { std.sys.Fs } fails { Refus, std.sys.IoError, std.Malformed } {
+    let out: Vec<Trace> = []
     let chemin = std.path.join(dossier, nom)
     if !std.sys.Fs.exists(chemin)? { return out }
     for l in std.sys.Fs.read_text(chemin)?.lines() {
         if l.is_empty() { continue }
+        let bouts = l.split("\t")
+        let note = bouts[0].clone()
         // le registre commande des suppressions : jamais hors du dossier
-        if l.starts_with("/") || l.contains("..") || !(l.ends_with(".md") || l.ends_with(".txt")) {
+        let longueur: u64 = if bouts.len() == 3 { std.num.parse_u64(bouts[1]) catch { std.Malformed | std.Overflow => 0 } } else { 0 }
+        if note.starts_with("/") || note.contains("..") || !(note.ends_with(".md") || note.ends_with(".txt")) || (bouts.len() != 1 && longueur == 0) {
             fail Refus { raison: "Registre $chemin abîmé : ligne « $l »." }
         }
-        out.push(l.clone())
+        out.push(Trace { chemin: note, longueur, empreinte: if longueur > 0 { bouts[2].clone() } else { "" } })
     }
     out
 }
@@ -52,8 +96,14 @@ priv fn poser(dossier: str, nom_registre: str, notes: Vec<Note>, retirer: bool) 
     let verrou = std.sys.Fs.lock_path(std.path.join(dossier, nom_registre))?
     defer { std.sys.Fs.Lock.release(move verrou) }
     let avant = registre(dossier, nom_registre)?
-    let connues: Map<str, bool> = Map.new()
-    for a in avant { connues.insert(a.clone(), true) }
+    let connues: Map<str, Vec<Trace>> = Map.new()
+    let premier = false
+    for a in avant {
+        if a.empreinte.is_empty() && a.chemin.ends_with(".md") { premier = true }
+        let siennes = connues.lookup(a.chemin) ?? []
+        if !a.empreinte.is_empty() { siennes.push(a.clone()) }
+        connues.insert(a.chemin.clone(), siennes)
+    }
     let voulues: Map<str, bool> = Map.new()
     for n in notes {
         // écrit dans le registre, ce nom le rendrait illisible au passage suivant
@@ -64,12 +114,12 @@ priv fn poser(dossier: str, nom_registre: str, notes: Vec<Note>, retirer: bool) 
             fail Refus { raison: "${std.path.join(dossier, n.chemin)} existe et ne vient pas de cet outil : choisir un autre dossier." }
         }
     }
-    // d'abord l'union : après une coupure, chaque fichier créé reste reconnu
-    let tout: Vec<str> = []
-    for a in avant { tout.push(a.clone()) }
-    for n in notes { if !connues.contains(n.chemin) { tout.push(n.chemin.clone()) } }
-    std.sys.Fs.write_atomic(std.path.join(dossier, nom_registre), std.text.join(tout, "\n"))?
-    let b = Bilan { ecrites: 0, inchangees: 0, retirees: 0 }
+    // d'abord l'union : après une coupure, chaque fichier créé reste reconnu, dans son ancien texte ou dans le nouveau
+    let tout = avant.clone()
+    for n in notes { tout.push(trace(n)) }
+    std.sys.Fs.write_atomic(std.path.join(dossier, nom_registre), inscrire(tout))?
+    let b = Bilan { ecrites: 0, inchangees: 0, retirees: 0, changees: [], orphelines: [], premier }
+    let reste: Vec<Trace> = []
     let faits: Vec<str> = []
     for n in notes {
         let chemin = std.path.join(dossier, n.chemin)
@@ -79,18 +129,38 @@ priv fn poser(dossier: str, nom_registre: str, notes: Vec<Note>, retirer: bool) 
             std.sys.Fs.make_dir_all(std.path.join(dossier, sous))?
             faits.push(sous)
         }
-        if std.sys.Fs.exists(chemin)? && std.sys.Fs.read_text(chemin)? == n.texte { b.inchangees += 1; continue }
-        std.sys.Fs.write_atomic(chemin, n.texte)?
+        let texte = n.texte.clone()
+        if std.sys.Fs.exists(chemin)? {
+            let actuel = std.sys.Fs.read_text(chemin)?
+            let siennes = connues.lookup(n.chemin) ?? []
+            if !siennes.is_empty() {
+                let .Some(suite) = ajoute(actuel, siennes) else {
+                    b.changees.push(n.chemin.clone())
+                    for t in siennes { reste.push(t.clone()) }
+                    continue
+                }
+                texte.push(suite)
+            }
+            reste.push(trace(n))
+            if actuel == texte { b.inchangees += 1; continue }
+        } else { reste.push(trace(n)) }
+        std.sys.Fs.write_atomic(chemin, texte)?
         b.ecrites += 1
     }
-    let reste: Vec<str> = []
-    for n in notes { reste.push(n.chemin.clone()) }
     for a in avant {
-        if voulues.contains(a) { continue }
+        if voulues.contains(a.chemin) { continue }
         if !retirer { reste.push(a.clone()); continue }
-        let chemin = std.path.join(dossier, a)
-        if std.sys.Fs.exists(chemin)? { std.sys.Fs.remove(chemin)?; b.retirees += 1 }
+        let chemin = std.path.join(dossier, a.chemin)
+        if !std.sys.Fs.exists(chemin)? { continue }
+        let siennes = connues.lookup(a.chemin) ?? []
+        if !siennes.is_empty() && ajoute(std.sys.Fs.read_text(chemin)?, siennes) != .Some("") {
+            reste.push(a.clone())
+            if !b.orphelines.contains(a.chemin) { b.orphelines.push(a.chemin.clone()) }
+            continue
+        }
+        std.sys.Fs.remove(chemin)?
+        b.retirees += 1
     }
-    std.sys.Fs.write_atomic(std.path.join(dossier, nom_registre), std.text.join(reste, "\n"))?
+    std.sys.Fs.write_atomic(std.path.join(dossier, nom_registre), inscrire(reste))?
     b
 }
