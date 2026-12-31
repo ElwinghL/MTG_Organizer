@@ -73,7 +73,7 @@ Les fichiers cachés `.mtg-blood-*` et `..mtg-blood-*.lock` des dossiers de sort
 | Voir l'équilibre | `./mtg equilibre donnees/mtg.db <deck>` |
 | Changer le nombre de cartes voulu pour une fonction | `./mtg regler donnees/mtg.db "" --option "objectif pioche 8-14"` (tous les decks ; ou le nom d'un deck à la place de `""`) |
 | Avoir plus ou moins de terrains conseillés | `./mtg regler donnees/mtg.db "" --option "terrains-a-temps 0.92"` (de 0.5 à 0.99, 0.89 au départ ; plus haut, plus de terrains) |
-| Régler les autres calculs | même commande : `terrains-en-plus 3`, `basiques-par-couleur 3`, `echanges-max 10`, `gain-echange 0.05`, `poids-commandant 5`, `faveur 2` (valeurs de départ ; la page « Tous les decks » les explique) |
+| Régler les autres calculs | même commande : `terrains-en-plus 3`, `basiques-par-couleur 3`, `echanges-max 10`, `gain-echange 0.05`, `poids-commandant 5`, `faveur 2`, `theme-min 6` (valeurs de départ ; la page « Tous les decks » les explique) |
 | Tout refaire | `./mtg chaine donnees/mtg.db donnees/sortie` (`--seulement <deck>`) |
 | Écrire le vault seul | `./mtg vault donnees/mtg.db <dossier>` |
 | Récupérer les listes en `.txt` | `./mtg exporter donnees/mtg.db <dossier>` |

@@ -105,6 +105,7 @@ pub fn limites(options: Vec<str>) -> mtg.equilibre.Limites {
         }
     }
     l.a_temps = mtg.reglable.valeur(options, mtg.reglable.A_TEMPS)
+    l.theme_min = mtg.reglable.valeur(options, mtg.reglable.THEME).to_u64()
     l.faveur = mtg.reglable.valeur(options, mtg.reglable.FAVEUR)
     l
 }

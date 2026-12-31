@@ -18,9 +18,11 @@ pub struct Limites { pub ignorees: [bool; 4], pub mv_min: f64, pub mv_max: f64, 
     /// Chance moyenne voulue de lancer les sorts à temps, qui fixe le nombre de terrains conseillé.
     pub a_temps: f64,
     /// Rang EDHREC divisé d'autant pour un type favorisé, ou par fonction ou but en plus.
-    pub faveur: f64 }
+    pub faveur: f64,
+    /// Cartes voulues pour chaque but, dans un deck de 99.
+    pub theme_min: u64 }
 
-pub fn sans_limite() -> Limites { Limites { ignorees: [false; 4], mv_min: 0.0, mv_max: 1000000.0, bracket: 0, objectifs: OBJECTIFS, a_temps: mtg.generation.TERRAINS_A_TEMPS, faveur: mtg.reglable.valeur([], mtg.reglable.FAVEUR) } }
+pub fn sans_limite() -> Limites { Limites { ignorees: [false; 4], mv_min: 0.0, mv_max: 1000000.0, bracket: 0, objectifs: OBJECTIFS, a_temps: mtg.generation.TERRAINS_A_TEMPS, faveur: mtg.reglable.valeur([], mtg.reglable.FAVEUR), theme_min: mtg.reglable.valeur([], mtg.reglable.THEME).to_u64() } }
 
 /// `delaissees` : déjà proposées pour ce deck et jamais prises (`mtg.journal.delaissees`).
 pub struct Preferences { pub bannies: Vec<str>, pub coeur: Vec<str>, pub delaissees: Vec<str>, pub types: Vec<str>, pub themes: Vec<mtg.theme.Theme>, pub limites: Limites }
@@ -34,11 +36,15 @@ pub struct Autre { pub nom: str, pub n: u64, pub cartes: Vec<str> }
 /// `themes` : ceux du deck que la carte sert.
 pub struct Ajout { pub nom: str, pub fonctions: [bool; 4], pub themes: Vec<str> }
 
+/// But servi par moins de cartes que voulu, avec de quoi le renforcer.
+pub struct Soutien { pub nom: str, pub n: u64, pub min: u64, pub ajouts: Vec<Ajout> }
+
 pub struct Resultat { pub etats: Vec<Etat>, pub ajouts: Vec<Vec<Ajout>>, pub retraits: Vec<Ajout>, pub plan: u64,
     /// Seulement celles que le deck a, dans l'ordre de `mtg.fonction.AUTRES`.
     pub autres: Vec<Autre>,
     /// Thème, puis nombre de cartes du deck qui le servent, terrains et commandants à part.
     pub themes: Vec<(str, u64)>,
+    pub soutiens: Vec<Soutien>,
     /// Cherchent un terrain de base que le deck n'a presque pas : à retirer d'abord.
     pub mortes: Vec<Ajout>,
     /// De quoi arriver à la taille du deck une fois les autres propositions suivies. L'un des deux est vide.
@@ -58,7 +64,7 @@ pub fn ajuster(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.c
 }
 
 priv fn calculer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.carte.Carte>, p: Preferences, terrains: Option<i64>) -> Resultat {
-    let r = Resultat { etats: [], ajouts: [], retraits: [], plan: 0, autres: [], themes: [], mortes: [], complements: [], surplus: [] }
+    let r = Resultat { etats: [], ajouts: [], retraits: [], plan: 0, autres: [], themes: [], soutiens: [], mortes: [], complements: [], surplus: [] }
     let taille: u64 = 0
     for x in d.cartes { taille += x.qte }
     let compte: [u64; 4] = [0; 4]
@@ -121,13 +127,15 @@ priv fn calculer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg
     ajouter(mut r, candidates, poids, p)
     if terrains is .Some(_) { r.mortes = mortes(c, d, p) }
     retirer(mut r, c, lues, servis, poids, p)
+    let classees = if offre.is_empty() { [] } else { classer(c, d, offre, .None, p) }
+    soutenir(mut r, classees, offre, (p.limites.theme_min.to_f64() * echelle).round().to_u64())
     if terrains is .Some(t) {
         let places = mtg.analyse.visee(presentes, d.commandants.len()).to_i64() - presentes.to_i64() - t + (r.mortes.len() + r.retraits.len()).to_i64()
         for k in 0..mtg.fonction.NOMBRE {
             if r.ajouts[k].is_empty() { continue }
             places -= std.num.min(r.etats[k].min - r.etats[k].n, r.ajouts[k].len()).to_i64()
         }
-        if places > 0 { completer(mut r, classer(c, d, offre, .None, p), places.to_u64()) }
+        if places > 0 { r.complements = meilleures(r, classees, "", places.to_u64()) }
         if places < 0 { alleger(mut r, c, lues, servis, poids, p, (0 - places).to_u64()) }
     }
     r
@@ -167,18 +175,43 @@ priv fn nommee(liste: Vec<Ajout>, nom: str) -> bool {
     false
 }
 
-/// Les `n` meilleures cartes pas encore proposées, sans mettre une fonction en excès.
-priv fn completer(mut r: Resultat, classees: Vec<Ajout>, n: u64) {
+/// « Type de créature au choix » n'est pas un but de l'utilisateur : rien à renforcer. Les changelins passent en
+/// dernier : ils ont tous les types, et rempliraient sinon la liste de chaque tribu.
+priv fn soutenir(mut r: Resultat, classees: Vec<Ajout>, offre: Vec<mtg.carte.Carte>, min: u64) {
+    let changelins: Map<str, bool> = Map.new()
+    for x in offre { if x.mots_cles.contains("Changeling") { changelins.insert(x.nom.clone(), true) } }
+    let ordre: Vec<Ajout> = []
+    for tour in [false, true] {
+        for a in classees { if changelins.contains(a.nom) == tour { ordre.push(Ajout { nom: a.nom.clone(), fonctions: a.fonctions, themes: a.themes.clone() }) } }
+    }
+    for i in 0..r.themes.len() {
+        let (nom, n) = r.themes[i].clone()
+        if n >= min || nom == mtg.theme.AU_CHOIX { continue }
+        let ajouts = meilleures(r, ordre, nom, min - n + CHOIX_EN_PLUS)
+        if !ajouts.is_empty() { r.soutiens.push(Soutien { nom, n, min, ajouts }) }
+    }
+}
+
+priv fn proposee(r: Resultat, nom: str) -> bool {
+    for l in r.ajouts { if nommee(l, nom) { return true } }
+    for s in r.soutiens { if nommee(s.ajouts, nom) { return true } }
+    false
+}
+
+/// Les `n` meilleures cartes pas encore proposées, sans mettre une fonction en excès ; `theme` vide : toutes.
+priv fn meilleures(r: Resultat, classees: Vec<Ajout>, theme: str, n: u64) -> Vec<Ajout> {
+    let out: Vec<Ajout> = []
     let compte = restantes(r)
     for k in 0..mtg.fonction.NOMBRE { compte[k] = std.num.max(compte[k], r.etats[k].min) }
     for a in classees {
-        if r.complements.len() == n { return }
-        let trop = nommee(r.ajouts[0], a.nom) || nommee(r.ajouts[1], a.nom) || nommee(r.ajouts[2], a.nom) || nommee(r.ajouts[3], a.nom)
+        if out.len() == n { break }
+        let trop = (!theme.is_empty() && !a.themes.contains(theme)) || proposee(r, a.nom)
         for k in 0..mtg.fonction.NOMBRE { if a.fonctions[k] && !r.etats[k].ignoree && compte[k] >= r.etats[k].max { trop = true } }
         if trop { continue }
         for k in 0..mtg.fonction.NOMBRE { if a.fonctions[k] { compte[k] += 1 } }
-        r.complements.push(Ajout { nom: a.nom.clone(), fonctions: a.fonctions, themes: a.themes.clone() })
+        out.push(Ajout { nom: a.nom.clone(), fonctions: a.fonctions, themes: a.themes.clone() })
     }
+    out
 }
 
 /// Cartes de chaque fonction une fois les retraits faits.
@@ -400,6 +433,10 @@ pub fn Resultat.texte(r: Resultat) -> str {
         if r.ajouts[k].is_empty() { continue }
         out.push("\nAjouts possibles, ${mtg.fonction.NOMS[k]}\n")
         for a in r.ajouts[k] { out.push("  + ${a.texte()}\n") }
+    }
+    for s in r.soutiens {
+        out.push("\nAjouts possibles, but ${s.nom} (${s.n} cartes, ${s.min} voulues)\n")
+        for a in s.ajouts { out.push("  + ${a.texte()}\n") }
     }
     if !r.retraits.is_empty() {
         out.push("\nRetraits possibles, fonctions en excès\n")

@@ -55,3 +55,11 @@ Horn), d'où l'écart avec les 8 sur 42 du tableau plus haut. Il ne sert qu'à c
 
 Aucune n'aide. Les sorts mal placés sont surtout des éphémères et des rituels peu joués (Eject, Out Cold, Last Word) :
 rien dans les buts ne les distingue des milliers d'autres. Un but plus précis dans les réglages du deck aiderait davantage.
+
+## Échanges de terrains par paires : mesurés, pas retenus (31 décembre 2026)
+
+La recherche change un terrain à la fois. Une fois qu'aucun échange seul n'aide plus, les paires partant des 150 meilleurs
+échanges ont été essayées sur les neuf decks. Un seul y gagne au moins le gain minimum par terrain changé : Go-Shintai,
+0,12 point pour deux terrains. Ailleurs, la meilleure paire rapporte moins de 0,04 point, ou contient un échange que la
+recherche avait déjà refusé (Codie). Cas qui reste sans réponse : un deck sans aucune source incolore, dont tous les coûts
+incolores sont « {C}{C} », n'en reçoit pas.

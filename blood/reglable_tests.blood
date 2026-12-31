@@ -7,7 +7,7 @@ test "chaque nombre a une clé à lui et un départ permis" {
         assert lire(n, "${n.depart}") == .Some(n.depart) && valeur([], n.cle) == n.depart
         vues.push(n.cle.clone())
     }
-    for c in [A_TEMPS, EN_PLUS, BASIQUES, ECHANGES, GAIN, COMMANDANT, FAVEUR] { assert vues.contains(c) }
+    for c in [A_TEMPS, EN_PLUS, BASIQUES, ECHANGES, GAIN, COMMANDANT, FAVEUR, THEME] { assert vues.contains(c) }
 }
 
 test "bornes écrites sans virgule inutile" { assert ecrit(20.0) == "20" && ecrit(0.0) == "0" && ecrit(0.99) == "0.99" }

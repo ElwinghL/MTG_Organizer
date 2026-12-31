@@ -654,6 +654,7 @@ function vuePropositions(k) {
   a.querySelector(".autres ul").append(...k.autres.map((x) => el("li", `${x.nom} (${x.n}) : ${x.cartes.join(", ")}`)));
   a.querySelector(".ajouts").append(
     ...k.fonctions.flatMap((f) => propositions(`Ajouts possibles : ${f.nom}`, f.ajouts, "ajouts")),
+    ...k.soutiens.flatMap((s) => propositions(`Ajouts possibles : but ${s.nom} (${s.n} cartes, ${s.min} voulues)`, s.ajouts, "ajouts")),
     ...propositions("Retraits possibles : fonctions en excès", k.retraits, "retraits"),
     ...propositions("Retraits possibles : cherchent un terrain de base que le deck n'a presque pas", k.mortes, "retraits"),
     ...propositions("Pour compléter le deck, une fois les autres propositions suivies", k.complements, "ajouts"),

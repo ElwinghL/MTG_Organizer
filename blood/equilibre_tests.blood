@@ -62,6 +62,32 @@ test "un thème suivi par le deck passe devant, et protège ses cartes" {
     assert r.texte().contains("+ Mage (Pioche ; thème : Wizard)")
 }
 
+test "un but trop peu servi reçoit des cartes au choix, sans pousser à en retirer" {
+    let xs = cartes()
+    let change = carte("Changelin", "Creature — Shapeshifter", "G", "Changeling", .Some(1))
+    change.mots_cles = ["Changeling"]
+    xs.push(change)
+    for i in 0..12u64 { xs.push(carte("Sorcier $i", "Creature — Wizard", "G", "", .Some((400 + i).to_i64()))) }
+    let c = mtg.catalogue.Catalogue.new(xs.clone())
+    let d = mtg.analyse.relier(c, mtg.deck.lire("38 Forest\n1 Ours\n1 Mage\n59 Roche\n"), ["Chef"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
+    let themes = mtg.theme.du_deck(mtg.reglages.Reglages { commandant: [], buts: [mtg.reglages.But { sorte: "tribal", nom: "Wizard" }], options: [] })
+    let l = sans_limite()
+    // rien d'autre à ajouter que le but
+    l.ignorees = [true, true, true, true]
+    let r = ajuster(c, d, xs, Preferences { limites: l.clone(), bannies: ["sorcier 1"], coeur: [], delaissees: [], types: [], themes: themes.clone() }, 0)
+    assert r.soutiens.len() == 1 && r.soutiens[0].nom == "Wizard" && r.soutiens[0].n == 2 && r.soutiens[0].min == 6
+    // les quatre qui manquent, et deux de choix ; ni la bannie, ni celles du deck
+    assert r.soutiens[0].ajouts.len() == 6
+    for a in r.soutiens[0].ajouts { assert a.themes == ["Wizard"] && a.nom != "Sorcier 1" && a.nom != "Mage" && a.nom != "Changelin" }
+    assert r.surplus.is_empty() && r.complements.is_empty() && r.texte().contains("Ajouts possibles, but Wizard (2 cartes, 6 voulues)")
+    // mieux classé, le changelin ne vient qu'une fois les onze Sorciers et l'Elfe proposés
+    l.theme_min = 20
+    let tous = ajuster(c, d, xs, Preferences { limites: l.clone(), bannies: ["sorcier 1"], coeur: [], delaissees: [], types: [], themes: themes.clone() }, 0).soutiens[0].ajouts
+    assert tous.len() == 13 && tous[12].nom == "Changelin"
+    l.theme_min = 2
+    assert ajuster(c, d, xs, Preferences { limites: l, bannies: [], coeur: [], delaissees: [], types: [], themes }, 0).soutiens.is_empty()
+}
+
 test "poids d'un thème" {
     // rare et suivi : fort ; courant ou pas suivi : aucun effet
     assert poids_de(20, 60, 9, 999) == 20.0 / 60.0 / (10.0 / 1000.0)
@@ -198,7 +224,7 @@ test "autres fonctions comptées, commandant compris" {
     let xs = cartes()
     xs.push(carte("Garde", "Creature", "G", "Hexproof", .Some(5)))
     xs.push(carte("Seigneur", "Legendary Creature", "G", "Creatures you control get +1/+1.\nHexproof", .Some(5)))
-    let c = mtg.catalogue.Catalogue.new(xs)
+    let c = mtg.catalogue.Catalogue.new(xs.clone())
     let d = mtg.analyse.relier(c, mtg.deck.lire("97 Forest\n2 Garde\n"), ["Seigneur"]) catch { mtg.analyse.Inconnues { .. } => mtg.analyse.Deck { cartes: [], commandants: [] } }
     let r = equilibrer(c, d, [], Preferences { limites: sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] })
     assert r.texte().contains("  Protection : 3\n    Seigneur (commandant) ; Garde\n  Renfort d'équipe : 1\n")

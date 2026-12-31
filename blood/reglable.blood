@@ -13,6 +13,7 @@ pub const ECHANGES: str = "echanges-max"
 pub const GAIN: str = "gain-echange"
 pub const COMMANDANT: str = "poids-commandant"
 pub const FAVEUR: str = "faveur"
+pub const THEME: str = "theme-min"
 
 /// Les départs sont ceux des mesures (mesures/generation.md) ou des estimations à mesurer.
 pub fn nombres() -> Vec<Nombre> {
@@ -32,6 +33,9 @@ pub fn nombres() -> Vec<Nombre> {
             aide: "5 : le lancer à temps compte autant que cinq sorts." },
         Nombre { cle: FAVEUR.clone(), titre: "Avantage d'une carte qui sert plusieurs besoins", min: 1.0, max: 10.0, depart: 2.0, entier: false,
             aide: "Fonctions, buts ou types favorisés. 1 : aucun, seule la popularité compte ; plus haut, ces cartes passent avant des cartes plus jouées." },
+        // six cartes sur 99 : une chance sur deux d'en voir une avant le tour 4
+        Nombre { cle: THEME.clone(), titre: "Cartes voulues pour chaque but du deck", min: 0.0, max: 60.0, depart: 6.0, entier: true,
+            aide: "En dessous, des cartes qui servent ce but sont proposées. 0 : rien à proposer." },
     ]
 }
 

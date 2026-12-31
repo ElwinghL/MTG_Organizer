@@ -50,6 +50,9 @@ pub struct Autre { pub nom: str, pub n: u64, pub cartes: Vec<str> }
 @derive(std.Json)
 pub struct Compte { pub nom: str, pub n: u64 }
 
+@derive(std.Json)
+pub struct Soutien { pub nom: str, pub n: u64, pub min: u64, pub ajouts: Vec<Proposition> }
+
 /// Impression à changer, ou gardée faute de mieux ; `raison` : pourquoi une impression peu souhaitée est prise, sinon vide.
 @derive(std.Json)
 pub struct Habit { pub avant: Vignette, pub apres: Vignette, pub raison: str }
@@ -62,6 +65,8 @@ pub struct Conseils {
     pub fonctions: Vec<Fonction>, pub retraits: Vec<Proposition>,
     /// À retirer d'abord ; puis de quoi arriver à la taille du deck.
     pub mortes: Vec<Proposition>, pub complements: Vec<Proposition>, pub surplus: Vec<Proposition>,
+    /// Buts servis par trop peu de cartes.
+    pub soutiens: Vec<Soutien>,
     pub plan: u64, pub autres: Vec<Autre>, pub themes: Vec<Compte>,
     pub editions: Vec<Compte>, pub motif: str, pub changements: Vec<Habit>, pub gardees: u64,
 }
@@ -171,7 +176,7 @@ pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
     let k = Conseils {
         empreinte: mtg.liste.empreinte(l.lignes),
         terrains: terrains(c, l, t)?, fonctions: [], retraits: propositions(e.retraits, [])?, mortes: propositions(e.mortes, [])?,
-        complements: propositions(e.complements, p.delaissees)?, surplus: propositions(e.surplus, [])?, plan: e.plan, autres: [], themes: [],
+        complements: propositions(e.complements, p.delaissees)?, surplus: propositions(e.surplus, [])?, soutiens: [], plan: e.plan, autres: [], themes: [],
         editions: [], motif: "", changements: [], gardees: 0,
     }
     for i in 0..mtg.fonction.NOMBRE {
@@ -181,6 +186,7 @@ pub fn deck(nom: str) -> Conseils needs { sql.Db } fails { Refus, sql.Error } {
             cartes: s.cartes.clone(), ajouts: propositions(e.ajouts[i], p.delaissees)?,
         })
     }
+    for s in e.soutiens { k.soutiens.push(Soutien { nom: s.nom.clone(), n: s.n, min: s.min, ajouts: propositions(s.ajouts, p.delaissees)? }) }
     for a in e.autres { k.autres.push(Autre { nom: a.nom.clone(), n: a.n, cartes: a.cartes.clone() }) }
     for (theme, n) in e.themes { if n > 0 || theme != mtg.theme.AU_CHOIX { k.themes.push(Compte { nom: theme.clone(), n }) } }
     impressions(mut k, c, l, habiller(c, d, l, r.options)?)?
