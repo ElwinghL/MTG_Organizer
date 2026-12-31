@@ -44,3 +44,72 @@ test "jetons d'un deck : liens, regroupement et impression choisie" {
         assert prevoir(["Inconnue"], [])?.is_empty()
     }
 }
+
+fn j(id: str, oracle: str, nom: str, force: str, edition: str, numero: str, date: str) -> Jeton {
+    Jeton { id: id.clone(), oracle: oracle.clone(), nom: nom.clone(), types: "Token Creature — Soldier", couleurs: "W", force: force.clone(), texte: "", edition: edition.clone(), numero: numero.clone(), date: date.clone(), numerique: false }
+}
+
+fn carte(nom: str, alias: Vec<str>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: alias.clone(), cout: "{1}", mv: 1.0, types: "Artifact", texte: "", identite: "", produit: "",
+        legale: true, game_changer: false, rang: .None, prix: .None, mots_cles: [],
+    }
+}
+
+fn ids(js: Vec<Jeton>) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in js { out.push(x.id.clone()) }
+    out
+}
+
+test "impressions d'un jeton de la plus récente à la plus ancienne, numéros dans l'ordre des nombres" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        remplacer([
+            j("dix", "s", "Soldier", "1/1", "tabc", "10", "2024-01-01"), j("neuf", "s", "Soldier", "1/1", "tabc", "9", "2024-01-01"),
+            j("ancien", "s", "Soldier", "1/1", "taaa", "1", "2010-01-01"), j("autre", "s", "Soldier", "1/1", "taaa", "2", "2024-01-01"),
+        ].to_vec(), [])?
+        assert presents()?
+        assert ids(impressions("s")?) == ["autre", "neuf", "dix", "ancien"].to_vec()
+        assert impressions("inconnu")?.is_empty()
+        // remplacer ne laisse rien des jetons d'avant
+        remplacer([], [])?
+        assert !presents()? && impressions("s")?.is_empty()
+    }
+}
+
+test "imposer une impression : seulement une qui existe, la dernière imposée gagne, puis on la retire" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [carte("Usine", ["Fabrique"])])?
+        remplacer([j("a", "s", "Soldier", "1/1", "tone", "1", "2020-01-01"), j("b", "s", "Soldier", "1/1", "ttwo", "1", "2024-01-01")].to_vec(), [(0u64, "a"), (0u64, "b")].to_vec())?
+        assert prevoir(["Usine"], [])?[0].jeton.id == "b"
+        assert !imposer("s", "tone", "2")? && !imposer("inconnu", "tone", "1")?
+        assert !ne_plus_imposer("s")?
+        assert imposer("s", "tone", "1")?
+        assert prevoir(["Usine"], ["two"])?[0].jeton.id == "a"
+        assert imposer("s", "ttwo", "1")?
+        assert prevoir(["Usine"], ["one"])?[0].jeton.id == "b"
+        assert ne_plus_imposer("s")? && !ne_plus_imposer("s")?
+        // l'édition des cartes reprend la main
+        assert prevoir(["Usine"], ["one"])?[0].jeton.id == "a"
+    }
+}
+
+test "jetons prévus : nom de la liste gardé, même sous un autre nom, tri par nom puis force" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [carte("Usine", ["Fabrique"]), carte("Caserne", [])])?
+        remplacer([
+            j("grand", "s2", "Soldier", "2/2", "tone", "1", "2020-01-01"), j("petit", "s1", "Soldier", "1/1", "tone", "2", "2020-01-01"),
+            j("ange", "a", "Angel", "4/4", "tone", "3", "2020-01-01"),
+        ].to_vec(), [(0u64, "grand"), (0u64, "petit"), (1u64, "petit"), (1u64, "ange")].to_vec())?
+        let p = prevoir(["Fabrique", "Caserne"], [])?
+        assert p.len() == 3
+        assert p[0].jeton.id == "ange" && p[0].par == ["Caserne"].to_vec()
+        assert p[1].jeton.id == "petit" && p[1].par == ["Fabrique", "Caserne"].to_vec()
+        assert p[2].jeton.id == "grand" && p[2].par == ["Fabrique"].to_vec()
+        // une carte sans jeton n'en ajoute aucun
+        assert prevoir(["Caserne", "Caserne"], [])?[1].par == ["Caserne"].to_vec()
+    }
+}

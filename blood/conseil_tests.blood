@@ -7,9 +7,9 @@ fn carte(nom: str, alias: Vec<str>, rang: Option<i64>) -> mtg.carte.Carte {
     }
 }
 
-fn tirage() -> mtg.tirage.Tirage {
+fn tirage(edition: str, numero: str) -> mtg.tirage.Tirage {
     mtg.tirage.Tirage {
-        edition: "ltc", numero: "358", date: "2025-01-01", bordure: "black", cadre: "2015",
+        edition: edition.clone(), numero: numero.clone(), date: "2025-01-01", bordure: "black", cadre: "2015",
         effets: "", promos: "", type_edition: "expansion", full_art: false, textless: false, numerique: false, foil_seul: false, scryfall_id: "",
     }
 }
@@ -59,7 +59,7 @@ test "cartes absentes de la base nommées, deck prêt sinon, nom de liste ou ali
     provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
         mtg.base.migrer()?
         mtg.base.remplacer(.Scryfall, [carte("Chef", [], .Some(1)), carte("Bojuka Bog", ["Barrow-Downs"], .Some(2))])?
-        mtg.tirage.remplacer([(1u64, tirage()), (2u64, tirage())].to_vec())?
+        mtg.tirage.remplacer([(0u64, tirage("m21", "2")), (1u64, tirage("ltc", "358"))].to_vec())?
         deck_d(["Chef"], [ligne("Barrow-Downs", "ltc", "358"), ligne("Carte Inconnue", "", "")].to_vec())?
         let r = refus(false)?
         assert r.starts_with("Cartes absentes de la base") && r.contains("Carte Inconnue") && !r.contains("Barrow-Downs")
@@ -69,5 +69,58 @@ test "cartes absentes de la base nommées, deck prêt sinon, nom de liste ou ali
         // l'impression écrite sous l'autre nom de la carte est retrouvée
         assert actuelle(p.c, p.l, "Bojuka Bog") == ("ltc", "358")
         assert actuelle(p.c, p.l, "Chef") == ("", "")
+    }
+}
+
+fn sorte(nom: str, types: str) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "{1}", mv: 1.0, types: types.clone(), texte: "", identite: "", produit: "",
+        legale: true, game_changer: false, rang: .Some(1), prix: .None, mots_cles: [],
+    }
+}
+
+test "export : une carte sans impression reçoit celle de la base, les autres gardent la leur" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [sorte("Chef", "Legendary Creature — Human"), sorte("Sol Ring", "Artifact"), sorte("Sans Image", "Artifact")])?
+        mtg.tirage.remplacer([(0u64, tirage("m21", "2")), (0u64, tirage("cmm", "7")), (1u64, tirage("cmm", "400"))].to_vec())?
+        // tout est déjà imprimé : le texte enregistré tel quel
+        deck_d(["Chef"], [ligne("Chef", "m21", "2"), ligne("Sol Ring", "cmm", "400")].to_vec())?
+        assert a_exporter("D")? == (mtg.liste.texte("D")?, [])
+        deck_d(["Chef"], [ligne("Chef", "m21", "2"), ligne("sol ring", "", ""), ligne("Sans Image", "", "")].to_vec())?
+        let (texte, nues) = a_exporter("D")?
+        // l'impression écrite est gardée, même si une autre irait mieux avec le reste
+        assert texte.contains("1 Chef (M21) 2\n") && texte.contains("1 sol ring (CMM) 400\n") && texte.contains("1 Sans Image\n")
+        assert nues == ["Sans Image"].to_vec()
+        // carte inconnue de la base : rien n'est choisi, le texte reste celui de la liste
+        deck_d(["Chef"], [ligne("Chef", "m21", "2"), ligne("Sol Ring", "", ""), ligne("Carte Fantome", "", "")].to_vec())?
+        assert a_exporter("D")? == (mtg.liste.texte("D")?, ["Sol Ring", "Carte Fantome"].to_vec())
+    }
+}
+
+/// Raison du refus de `proposer`, vide sinon ; `genere` dit si un deck a été fait.
+fn refus_voeu(x: Voeu) -> str needs { sql.Db } fails { sql.Error } {
+    let lu = mtg.description.Lu { reconnus: [], ambigus: [], refuses: [], ignores: [] }
+    try { let p = proposer(x, lu)?; if p.genere is .Some(_) { "genere" } else { "" } } catch {
+        mtg.generation.Refus { raison } => raison.clone(), mtg.saisie.Refus { raison } => raison.clone(), _ => ?
+    }
+}
+
+fn voeu(commandant: str, description: str, terrains: str) -> Voeu {
+    Voeu { commandant: commandant.clone(), buts: "", description: description.clone(), cartes: "", couleurs: "", options: "", terrains: terrains.clone() }
+}
+
+test "demande écrite : nombre de terrains lisible, description sans but, commandant connu" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        mtg.base.migrer()?
+        mtg.base.remplacer(.Scryfall, [sorte("Chef", "Legendary Creature — Human"), sorte("Sol Ring", "Artifact")])?
+        assert comprendre("   ")?.reconnus.is_empty()
+        assert refus_voeu(voeu("Chef", "", "abc"))? == "Nombre de terrains refusé : abc. Un nombre de 0 à 99."
+        assert refus_voeu(voeu("Chef", "", "100"))?.starts_with("Nombre de terrains refusé : 100.")
+        assert refus_voeu(voeu(" ; ", "", ""))? == "Il faut un commandant, ou deux qui vont ensemble."
+        assert refus_voeu(voeu("Sol Ring", "", ""))? == "Sol Ring ne peut pas être un commandant."
+        assert refus_voeu(voeu("Inconnu Total", "", ""))?.starts_with("Carte inconnue de la base")
+        // une description dont rien n'est compris ne donne pas le deck des cartes les plus jouées
+        assert refus_voeu(voeu("chef", "des choses floues", "abc"))? == ""
     }
 }
