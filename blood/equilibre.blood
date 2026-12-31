@@ -111,8 +111,11 @@ priv fn calculer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg
             chance: mtg.analyse.au_moins(taille, sources, std.num.min(7 + tour, taille), 1), cartes: noms[k].clone(),
         })
     }
+    let toutes = possibles(offre, droits, dans, p, place(c, d, p))
+    // avant que `candidates` les prenne : lire deux fois le texte de chaque carte allongeait la chaîne de 40 %
+    let classees = noter_toutes(toutes, poids_themes(toutes, servis, p), p)
     let candidates: Vec<Candidate> = []
-    for x in move possibles(offre, droits, dans, p, place(c, d, p)) {
+    for x in move toutes {
         let aucune = true
         for f in x.fonctions { if f { aucune = false } }
         if !aucune { candidates.push(move x) }
@@ -128,7 +131,6 @@ priv fn calculer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg
     ajouter(mut r, candidates, poids, p)
     if terrains is .Some(_) { r.mortes = mortes(c, d, p) }
     retirer(mut r, c, lues, servis, poids, p)
-    let classees = if offre.is_empty() { [] } else { classer(c, d, offre, .None, p) }
     soutenir(mut r, classees, offre, (p.limites.theme_min.to_f64() * echelle).round().to_u64())
     if terrains is .Some(t) {
         let places = mtg.analyse.visee(presentes, d.commandants.len()).to_i64() - presentes.to_i64() - t + (r.mortes.len() + r.retraits.len()).to_i64()
@@ -273,12 +275,7 @@ pub fn classer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.c
         if !carte.est_terrain() { servis.push(mtg.theme.servis(carte, p.themes)) }
     }
     let candidates = possibles(offre, droits, dans, p, place(c, d, p))
-    let poids: Map<str, f64> = Map.new()
-    for t in p.themes {
-        let ailleurs: u64 = 0
-        for x in candidates { if x.themes.contains(t.nom) { ailleurs += 1 } }
-        poids.insert(t.nom.clone(), poids_de(compter(servis, t.nom), servis.len(), ailleurs, candidates.len()))
-    }
+    let poids = poids_themes(candidates, servis, p)
     if cherchees is .Some(xs) {
         candidates = []
         for x in xs {
@@ -286,6 +283,22 @@ pub fn classer(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, offre: Vec<mtg.c
             if x.legale && droits.avis(x) == .Oui && !dans.contains(mtg.catalogue.cle(x.nom)) { candidates.push(candidate(x, x.rang ?? 1000000, p)) }
         }
     }
+    noter_toutes(candidates, poids, p)
+}
+
+/// Poids de chaque thème, contre toutes les cartes possibles.
+priv fn poids_themes(candidates: Vec<Candidate>, servis: Vec<Vec<str>>, p: Preferences) -> Map<str, f64> {
+    let poids: Map<str, f64> = Map.new()
+    for t in p.themes {
+        let ailleurs: u64 = 0
+        for x in candidates { if x.themes.contains(t.nom) { ailleurs += 1 } }
+        poids.insert(t.nom.clone(), poids_de(compter(servis, t.nom), servis.len(), ailleurs, candidates.len()))
+    }
+    poids
+}
+
+/// Les meilleures d'abord.
+priv fn noter_toutes(candidates: Vec<Candidate>, poids: Map<str, f64>, p: Preferences) -> Vec<Ajout> {
     let notes: Vec<(f64, Ajout)> = []
     for x in candidates { notes.push((divise(x.rang, x.themes, poids) / faveur(x.types, p.types, p.limites.faveur), Ajout { nom: x.nom.clone(), fonctions: x.fonctions, themes: x.themes.clone() })) }
     notes.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { a.1.nom.cmp(b.1.nom) } }
