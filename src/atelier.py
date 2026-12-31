@@ -273,12 +273,22 @@ def liste_a_valider(base, propositions):
     return chemin if date > base[1] else base[0]
 
 
-def commande(action, fiche, chemin, ap, *, interactif=True):
-    """[entrée, deck, options...] lancée pour la touche action de la fiche ; ap : parseur de l'entrée ;
-    interactif=False : sans les écrans à cocher (atelier du navigateur, qui n'a pas de terminal)."""
+def commande(action, nom, fiche, chemin, ap, *, interactif=True):
+    """[entrée, liste, options...] lancée pour la touche action de la fiche du deck nom ; chemin : liste lue ;
+    ap : parseur de l'entrée ; interactif=False : sans les écrans à cocher (atelier du navigateur, sans terminal)."""
     entree = ACTIONS[action][0]
     if entree == "homogeneise":  # l'homogénéisation nomme son option --commandant
-        return [entree, str(chemin), "--commandant", " ; ".join(fiche["commandant"])]
+        # valider écrit decklist/<nom>.txt : sans --nom, une proposition de rapports/ y garderait son nom de fichier ;
+        # --ecraser n'agit que si la liste lue est decklist/<nom>.txt elle-même, sinon seule une copie serait écrite
+        return [
+            entree,
+            str(chemin),
+            "--commandant",
+            " ; ".join(fiche["commandant"]),
+            "--nom",
+            f"{nom}.txt",
+            "--ecraser",
+        ]
     argv = pour_parseur(fi.options(fiche), ap)
     return [entree, str(chemin), *argv, *(["--interactif"] if interactif and entree in INTERACTIF else [])]
 

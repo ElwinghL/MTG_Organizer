@@ -191,7 +191,7 @@ def commande_action(action: str, nom: str, f: Fiche, presse_papier: object) -> l
         raise TypeError("presse_papier : true ou false")
     entree = at.ACTIONS[action][0]
     ap = PARSEURS_ACTIONS[entree]()
-    cmd = at.commande(action, f, ca.chemin(nom, entree), ap, interactif=False)
+    cmd = at.commande(action, nom, f, ca.chemin(nom, entree), ap, interactif=False)
     if not presse_papier and entree in COPIENT:
         cmd.append("--no-clipboard")
     return cmd

@@ -459,6 +459,7 @@ class Actions(Dossiers):
     def test_presse_papier_et_code_de_sortie(self):
         j = self.lancer_action("v", presse_papier=True)
         self.assertNotIn("--no-clipboard", j["texte"])
+        self.assertIn("'--ecraser'", j["texte"])  # valider met decklist/ à jour, même relue
         j = self.lancer_action("m")  # la manabase ne copie jamais : pas d'option --no-clipboard
         self.assertNotIn("--no-clipboard", j["texte"])
         self.assertEqual(j["code"], 0)

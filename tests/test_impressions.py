@@ -9,6 +9,7 @@ from pathlib import Path
 import aide
 from test_illustration import impression as impression_illustration
 
+import atelier as at
 import homogeneise_sets as hs
 import sets_config as sc
 from controleurs import config, donnees
@@ -296,6 +297,21 @@ class SortieDeLHomogeneisation(unittest.TestCase):
         self.assertEqual(vus, [])
         self.lancer("--nom", "Final.txt", vault=True)
         self.assertEqual(vus, [[str(self.tmp / "Final.txt"), "--cartes", "--rulings"]])
+
+    def test_valider_depuis_l_atelier_ecrit_decklist(self):
+        # la liste relue (decklist/Deck.txt) ou une proposition de rapports/ : la sortie est toujours Deck.txt
+        prop = self.tmp / "rapports" / "Deck.equilibrage_propose.txt"
+        prop.write_text("1 Ours\n", encoding="utf-8")
+        for entree in (self.entree, prop):
+            self.commandants.clear()
+            cmd = at.commande("v", "Deck", {"commandant": ["Chef"]}, entree, None)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.ctrl.homogeneisation([*cmd[1:], "--sortie", str(self.tmp), "--no-clipboard", "--no-vault"])
+            self.assertEqual(self.entree.read_text(encoding="utf-8"), "1 Ours (M21) 1\n")
+            self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["Deck.txt", "rapports"])
+            self.assertFalse((self.tmp / "rapports" / "Deck.homogene.txt").exists())
+            self.assertEqual(self.commandants, [("Deck", [("Chef", "M21", "2")])])
+            self.entree.write_text("1 Ours\n", encoding="utf-8")
 
     def test_ecraser_remplace_l_entree(self):
         self.lancer("--ecraser")

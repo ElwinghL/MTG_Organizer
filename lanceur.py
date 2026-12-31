@@ -726,7 +726,7 @@ def fiche_deck(nom: str, oracle: dict[str, Carte], find: Find, aides: dict[str, 
             if parseur is None:  # at.ACTIONS ne mène qu'à des entrées qui ont un parseur
                 msg = f"action {action} : l'entrée {entree} n'a pas de parseur"
                 raise TypeError(msg)
-            cmd = at.commande(action, session.fiche, ca.chemin(nom, entree), parseur())
+            cmd = at.commande(action, nom, session.fiche, ca.chemin(nom, entree), parseur())
         except ValueError as e:
             session.message = str(e)
             continue

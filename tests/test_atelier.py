@@ -85,7 +85,7 @@ class Commande(unittest.TestCase):
         f = goby(buts=[{"sorte": "tribal", "nom": "Merfolk"}], options=["--gate", "--favoriser-type", "instant"])
         # --gate : manabase seulement
         self.assertEqual(
-            at.commande("e", f, "decklist/G.txt", eq.parser()),
+            at.commande("e", "G", f, "decklist/G.txt", eq.parser()),
             [
                 "equilibrage",
                 "decklist/G.txt",
@@ -99,15 +99,15 @@ class Commande(unittest.TestCase):
             ],
         )
         self.assertEqual(
-            at.commande("m", f, "originaux/G.txt", mb.parser())[-3:], ["Merfolk", "--gate", "--interactif"]
+            at.commande("m", "G", f, "originaux/G.txt", mb.parser())[-3:], ["Merfolk", "--gate", "--interactif"]
         )
         # atelier du navigateur : sans les écrans à cocher
         self.assertEqual(
-            at.commande("m", f, "originaux/G.txt", mb.parser(), interactif=False)[-2:], ["Merfolk", "--gate"]
+            at.commande("m", "G", f, "originaux/G.txt", mb.parser(), interactif=False)[-2:], ["Merfolk", "--gate"]
         )
         self.assertEqual(
-            at.commande("v", f, "decklist/G.txt", None),
-            ["homogeneise", "decklist/G.txt", "--commandant", "Grandmother Goby"],
+            at.commande("v", "G", f, "decklist/G.txt", None),
+            ["homogeneise", "decklist/G.txt", "--commandant", "Grandmother Goby", "--nom", "G.txt", "--ecraser"],
         )
 
 
