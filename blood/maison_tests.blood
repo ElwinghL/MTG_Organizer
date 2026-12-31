@@ -38,3 +38,23 @@ test "image à côté du fichier d'une carte maison, PNG seulement" {
         assert raison.contains("Faux.png")
     }
 }
+
+/// Raison du refus, vide si le fichier est lu.
+fn raison(texte: str) -> str { try { let _ = lire(texte)?; "" } catch { Refus { raison } => raison.clone() } }
+
+test "fichier refusé : le message nomme la ligne, le champ ou ce qui manque" {
+    let sans = raison("Nom: Chat\nType: Creature\nForce 3/2\n")
+    assert sans.contains("Force 3/2")
+    let inconnu = raison("Nom: Chat\nType: Creature\nCouleur: W\n")
+    assert inconnu.contains("couleur") && !inconnu.contains("W")
+    for texte in ["Nom: Chat\n", "Type: Creature\n", "Nom:\nType: Creature\n", "# rien\n"] {
+        let r = raison(texte)
+        assert r.contains("Nom") && r.contains("Type")
+    }
+}
+
+test "fichier lu : commentaires, lignes vides, marque d'ordre des octets et « : » dans les règles ne gênent pas" {
+    assert raison("\u{feff}# carte maison\n\nNom: Chat\n\nType: Creature\nTexte:\nWard: Pay 2 life.\nFlying\n") == ""
+    let c = lire("\u{feff}Nom: Chat\nType: Creature\nTexte: Ward: Pay 2 life.\n")?
+    assert c.nom == "Chat" && c.texte == "Ward: Pay 2 life."
+}

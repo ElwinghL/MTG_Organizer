@@ -13,3 +13,11 @@ test "terrains dus à un deck" {
     assert noms("W", "", 10, 40) == "Maze's End ; Gond Gate" && noms("W", "Gate", 0, 10) == "Maze's End ; Gond Gate"
     assert noms("W", "Gate", 0, 9) == "Gond Gate" && noms("W", "Desert", 0, 40) == ""
 }
+
+test "chaque terrain imposé dit pourquoi : la couleur du deck ou ses Gates" {
+    for m in regles("BG", "Gate", 10, 40) {
+        let attendu = match m.nom { "Yavimaya, Cradle of Growth" => "vert", "Maze's End" => "dix Gates", "Gond Gate" => "Gates", _ => "noir" }
+        assert m.raison.contains(attendu)
+    }
+    assert regles("BG", "Gate", 10, 40).len() == 5
+}
