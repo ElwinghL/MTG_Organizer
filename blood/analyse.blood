@@ -59,6 +59,21 @@ pub fn au_moins(n: u64, s: u64, vues: u64, k: u64) -> f64 requires s <= n && vue
     std.num.clamp(p, 0.0, 1.0)
 }
 
+/// `k` sources au moins parmi `s`, sachant qu'on a au moins `tours` des `terrains` en `vues` cartes : le manque de terrains
+/// est une autre question que celle des couleurs. Un deck qui a moins de terrains que de tours les a tous.
+pub fn sachant(n: u64, terrains: u64, s: u64, vues: u64, tours: u64, k: u64) -> f64 requires s <= terrains && terrains <= n && vues <= n {
+    let plus = std.num.min(terrains, vues)
+    let poids: f64 = 0.0
+    let total: f64 = 0.0
+    for j in std.num.min(tours, plus)..=plus {
+        if vues - j > n - terrains { continue }
+        let p = combinaisons(terrains, j) * combinaisons(n - terrains, vues - j)
+        poids += p
+        total += p * au_moins(terrains, s, j, k)
+    }
+    total / poids
+}
+
 /// Un sort et sa probabilité d'avoir ses couleurs au tour où son coût le permet ; `couleur` : la plus difficile.
 pub struct Sort { pub nom: str, pub mv: u64, pub chance: f64, pub couleur: str }
 

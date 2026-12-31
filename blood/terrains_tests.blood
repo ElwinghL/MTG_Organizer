@@ -462,7 +462,7 @@ test "commandant : jouable à temps, et son mana aide les sorts plus chers" {
     let sans = avec_chef("", "")
     assert sans.chefs.len() == 1 && sans.chefs[0].tour == 2 && sans.chefs[0].mana.is_empty()
     // au tour 2, neuf cartes vues : deux terrains sur 40, une source verte sur 37
-    assert sans.chefs[0].terrains == mtg.analyse.au_moins(99, 40, 9, 2) && sans.chefs[0].avant == mtg.analyse.au_moins(99, 37, 9, 1)
+    assert sans.chefs[0].terrains == mtg.analyse.au_moins(99, 40, 9, 2) && sans.chefs[0].avant == mtg.analyse.sachant(99, 40, 37, 9, 2, 1)
     let bleu = avec_chef("{T}: Add {U}.", "U")
     assert bleu.chefs[0].mana == MANA_AIDE && bleu.avant > sans.avant + 0.2 && bleu.texte().contains("son mana aide")
     // du vert n'aide pas des sorts bleus ; un mana réservé n'aide personne
@@ -490,8 +490,8 @@ fn avec_caillou(cout: str, types: str, texte: str, produit: str, mv: f64) -> f64
 
 test "artefact à mana : une source de plus pour les sorts lancés après lui" {
     let bleu = "{3}{U}{U}"
-    let sans = mtg.analyse.au_moins(99, 8, 12, 2)
-    let avec = mtg.analyse.au_moins(99, 9, 12, 2)
+    let sans = mtg.analyse.sachant(99, 40, 8, 12, 5, 2)
+    let avec = mtg.analyse.sachant(99, 41, 9, 12, 5, 2)
     assert avec > sans && avec_caillou(bleu, "Artifact", "", "", 2.0) == sans
     assert avec_caillou(bleu, "Artifact", "{T}: Add {U}.", "U", 2.0) == avec && avec_caillou(bleu, "Artifact", "{T}: Add {U}.", "U", 3.0) == avec
     // trop cher, d'une autre couleur, créature, à usage unique, réservé, sous condition
@@ -502,7 +502,7 @@ test "artefact à mana : une source de plus pour les sorts lancés après lui" {
         assert avec_caillou(bleu, "Artifact", t, "U", 2.0) == sans
     }
     // « {C} » : seul un caillou incolore le paie
-    assert avec_caillou("{4}{C}", "Artifact", "{T}: Add {C}{C}.", "C", 1.0) == mtg.analyse.au_moins(99, 1, 12, 1)
+    assert avec_caillou("{4}{C}", "Artifact", "{T}: Add {C}{C}.", "C", 1.0) == mtg.analyse.sachant(99, 41, 1, 12, 5, 1)
     assert avec_caillou("{4}{C}", "Artifact", "{T}: Add {U}.", "U", 2.0) == 0.0
 }
 
@@ -553,20 +553,21 @@ fn wilds() -> mtg.carte.Carte {
 
 const BASES: str = "6 Plains\n6 Island\n6 Swamp\n6 Mountain\n6 Forest\n"
 
-test "un terrain qui fixe une seule couleur se partage entre celles du sort" {
+test "un terrain qui fixe sa couleur en arrivant vaut un peu moins qu'une source" {
     let triple = carte("Triple", "", 0.0, "Land", "", "This land enters tapped.\n{T}: Add {W}, {U}, or {B}.", 3)
     // un sort de cinq couleurs : le terrain triple en sert trois, l'autre une seule, et arrive aussi engagé
     for e in cinq("5 Plains\n5 Island\n5 Swamp\n6 Mountain\n6 Forest\n1 Triple\n60 Sort\n", "{W}{U}{B}{R}{G}", [triple, wilds()], libre(), 9).echanges { assert e.retire != "Triple" || e.ajoute != "Wilds" }
-    // deux couleurs : la moitié d'une source chacune ; une seule : une source entière
-    let t = Terrain { cle: "", nom: "", qte: 1, donne: [true; 5], sur: [false; 5], choix: 1, cible: [false; 5], permis: [true; 5], lent: 0.0, banni: false, fixe: false, mini: 0, de_base: true, basique: false, types: [false; 5], atout: false, incolore: false }
+    let t = Terrain { cle: "", nom: "", qte: 1, donne: [true; 5], sur: [false; 5], cible: [false; 5], permis: [true; 5], lent: 0.0, banni: false, fixe: false, mini: 0, de_base: true, basique: false, types: [false; 5], atout: false, incolore: false }
     let blanc: [bool; 5] = [true, false, false, false, false]
     let deux: [bool; 5] = [true, true, false, false, false]
-    assert part(t, Mesure { sort: blanc, une: blanc }) == 1.0
-    assert part(t, Mesure { sort: deux, une: blanc }) == 0.5
-    assert part(t, Mesure { sort: deux, une: deux }) == 1.0
+    assert part(t, blanc) == SOURCE_FIXEE && part(t, deux) == SOURCE_FIXEE
     // Thriving Heath : toujours du blanc, l'autre couleur choisie
     t.sur = blanc
-    assert part(t, Mesure { sort: deux, une: blanc }) == 1.0
+    assert part(t, blanc) == 1.0 && part(t, [false, true, false, false, false]) == SOURCE_FIXEE
+    // ne peut chercher que du blanc : rien à choisir
+    t.sur = [false; 5]
+    t.donne = blanc
+    assert part(t, blanc) == 1.0 && part(t, [false, true, false, false, false]) == 0.0
 }
 
 test "symboles hybrides : l'une ou l'autre couleur, en plus de ce qu'elles demandent déjà" {
@@ -576,9 +577,9 @@ test "symboles hybrides : l'une ou l'autre couleur, en plus de ce qu'elles deman
     assert e.len() == 2 && e[1].0 == vert_blanc && e[1].1 == 2
     // payables par deux manas ou deux points de vie
     assert exigences("{2/W}{G/P}{3}").is_empty()
-    // six Plains et six Forest : douze sources pour un hybride
+    // six Plains et six Forest, sur trente terrains : douze sources pour un hybride
     let r = cinq("${BASES}60 Sort\n", "{G/W}", [], libre(), 0)
-    assert r.chefs[0].avant == mtg.analyse.au_moins(90, 12, 12, 1)
+    assert r.chefs[0].avant == mtg.analyse.sachant(90, 30, 12, 12, 5, 1)
 }
 
 /// Fetchs proposées, sur trois possibles, à un deck qui a `n` Plains pour toutes cibles.
@@ -680,4 +681,52 @@ test "terrains par couleur : seulement celles que le deck peut servir" {
     let d = mtg.analyse.relier(c, mtg.deck.lire("30 Forest\n1 Arc\n68 Ours\n"), ["Chef"])?
     let r = optimiser(c, d, cartes, libre(), 0)
     assert r.sources_avant == [0, 0, 0, 0, 31] && r.sources_apres == [0, 0, 0, 0, 31]
+}
+
+/// Vrai si ces terrains paient un symbole de chacune des couleurs de rang `w` à 4 parmi `voulues`, un terrain par symbole.
+fn payable(main: Vec<[bool; 5]>, voulues: [bool; 5], w: u64) -> bool {
+    if w == 5 { return true }
+    if !voulues[w] { return payable(main, voulues, w + 1) }
+    for i in 0..main.len() {
+        let reste = main.clone()
+        reste[i] = [false; 5]
+        if main[i][w] && payable(reste, voulues, w + 1) { return true }
+    }
+    false
+}
+
+test "un terrain ne paie qu'un symbole : chaque groupe de couleurs doit avoir son compte" {
+    let toutes: [bool; 5] = [true; 5]
+    let e = exigences("{W}{U}{B}{R}{G}")
+    assert e.len() == 31 && e[30] == (toutes, 5)
+    // [[Cartes/Heap Gate]] : Forest, Heap Gate, deux Plains et Mountain ont les cinq couleurs, mais le bleu et le noir n'ont que lui
+    let plaine: [bool; 5] = [true, false, false, false, false]
+    let main: Vec<[bool; 5]> = [[false, false, false, false, true], toutes, plaine, plaine, [false, false, false, true, false]]
+    for w in 0..5u64 { let n: u64 = 0; for t in main { if t[w] { n += 1 } }; assert n > 0 }
+    let manque = for (groupe, k) in e {
+        let n: u64 = 0
+        for t in main { if communes(t, groupe) > 0 { n += 1 } }
+        if n < k { break true }
+    } else { false }
+    assert manque && !payable(main, toutes, 0)
+    main[2] = [false, true, false, false, false]
+    assert payable(main, toutes, 0)
+}
+
+test "chance d'un sort à deux couleurs : celle des mains comptées une à une" {
+    let a: [bool; 5] = [true, false, false, false, false]
+    let b: [bool; 5] = [false, true, false, false, false]
+    let ab: [bool; 5] = [true, true, false, false, false]
+    let terrains: Vec<[bool; 5]> = [a, a, a, a, b, b, ab, ab, ab, ab]
+    let bons: f64 = 0.0
+    let mains: f64 = 0.0
+    for i in 0..10u64 { for j in i + 1..10 { mains += 1.0; if payable([terrains[i], terrains[j]], ab, 0) { bons += 1.0 } } }
+    let mesures: Vec<[bool; 5]> = []
+    // dix terrains sur 200 cartes : presque jamais plus de deux au tour 2
+    let s = sort(carte("Sort", "{W}{U}", 2.0, "Instant", "WU", "", 1), 1.0, 200, 10, [], [], mut mesures)
+    let sources: Vec<f64> = []
+    for m in mesures { let n: f64 = 0.0; for t in terrains { if communes(t, m) > 0 { n += 1.0 } }; sources.push(n) }
+    let juste = bons / mains
+    let p = s.reussite(sources)
+    assert p > juste - 0.03 && p < juste + 0.06
 }

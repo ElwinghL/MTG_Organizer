@@ -8,6 +8,10 @@ test "loi hypergéométrique exacte" {
     assert au_moins(99, 0, 8, 1) == 0.0
     assert proche(au_moins(10, 10, 3, 3), 1.0)
     assert au_moins(99, 5, 7, 0) == 1.0
+    // sachant deux terrains parmi quatre, en deux cartes : les deux sont des sources, ou au moins une l'est
+    assert proche(sachant(10, 4, 2, 2, 2, 2), 1.0 / 6.0) && proche(sachant(10, 4, 2, 2, 2, 1), 5.0 / 6.0)
+    // que des sources : le manque de terrains ne compte pas ; moins de terrains que de tours : ils sont tous là
+    assert proche(sachant(99, 20, 20, 12, 5, 5), 1.0) && proche(sachant(10, 1, 1, 10, 3, 1), 1.0)
 }
 
 fn carte(nom: str, cout: str, mv: f64, types: str, identite: str, produit: str) -> mtg.carte.Carte {
@@ -106,10 +110,13 @@ test "deux exemplaires d'une carte qui le permet, au deck ou aux commandes" {
 test "un symbole hybride se paie par l'une de ses deux couleurs" {
     let c = mtg.catalogue.Catalogue.new([
         carte("Hybride", "{G/W}{G/W}", 2.0, "Instant", "GW", ""), carte("Vert", "{G}{G}", 2.0, "Instant", "G", ""),
-        carte("Forest", "", 0.0, "Basic Land — Forest", "G", "G"), carte("Plains", "", 0.0, "Basic Land — Plains", "W", "W"),
+        carte("Forest", "", 0.0, "Basic Land — Forest", "G", "G"), carte("Plains", "", 0.0, "Basic Land — Plains", "W", "W"), carte("Mountain", "", 0.0, "Basic Land — Mountain", "R", "R"),
     ])
     let b = analyser(c, relier(c, mtg.deck.lire("5 Forest\n5 Plains\n10 Hybride\n10 Vert\n"), [])?, 30)
     assert b.symboles[0] == 20 && b.symboles[4] == 40 && b.sources[0] == 5 && b.sources[4] == 5
-    assert b.sorts[0].nom == "Vert" && b.sorts[0].couleur == "Vert" && proche(b.sorts[0].chance, au_moins(30, 5, 9, 2))
-    assert b.sorts[1].couleur == "Blanc ou Vert" && proche(b.sorts[1].chance, au_moins(30, 10, 9, 2))
+    // un hybride se paie avec n'importe lequel de ces terrains : rien ne lui manque ; avec cinq Mountain, si
+    let rouge = analyser(c, relier(c, mtg.deck.lire("5 Forest\n5 Plains\n5 Mountain\n15 Hybride\n"), [])?, 30)
+    assert rouge.sorts[0].couleur == "Blanc ou Vert" && proche(rouge.sorts[0].chance, sachant(30, 15, 10, 9, 2, 2))
+    assert b.sorts[0].nom == "Vert" && b.sorts[0].couleur == "Vert" && proche(b.sorts[0].chance, sachant(30, 10, 5, 9, 2, 2))
+    assert b.sorts[1].couleur.is_empty() && b.sorts[1].chance == 1.0
 }

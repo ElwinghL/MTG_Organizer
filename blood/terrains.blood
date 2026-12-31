@@ -138,9 +138,9 @@ priv const BASES_POUR_DEUX: u64 = 3
 /// Estimation à mesurer.
 priv const BASES_PAR_CHERCHEUR: u64 = 2
 
-/// `donne` : couleurs possibles ; `sur` : celles qu'il garde toutes. Des autres, il ne fixe que `choix` couleurs en arrivant en
+/// `donne` : couleurs possibles ; `sur` : celles qu'il garde toutes. Des autres, il n'en fixe qu'une en arrivant en
 /// jeu (Evolving Wilds, Thriving Heath). `incolore` : donne aussi « {C} ». `cible` : types qu'il cherche ; `permis` : couleurs que le deck lui laisserait donner.
-struct Terrain { cle: str, nom: str, qte: u64, donne: [bool; 5], sur: [bool; 5], choix: u64, cible: [bool; 5], permis: [bool; 5], lent: f64, banni: bool, fixe: bool, mini: u64, de_base: bool, basique: bool, types: [bool; 5], atout: bool, incolore: bool }
+struct Terrain { cle: str, nom: str, qte: u64, donne: [bool; 5], sur: [bool; 5], cible: [bool; 5], permis: [bool; 5], lent: f64, banni: bool, fixe: bool, mini: u64, de_base: bool, basique: bool, types: [bool; 5], atout: bool, incolore: bool }
 
 /// Cartes qui se servent d'un de ces types.
 @derive(Copy)
@@ -175,11 +175,8 @@ priv fn part_bas(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> f64 {
 /// Ce que le deck offre à fetcher : couleurs de ses terrains de base et leur nombre, puis types et couleurs de chaque terrain.
 struct Reserve { base: [bool; 5], bases: u64, cibles: Vec<([bool; 5], [bool; 5])> }
 
-/// Terrains qui donnent une des couleurs de `une`, pour un sort qui demande en tout les couleurs de `sort` ; `une` vide : « {C} ».
-@derive(Copy, Eq)
-struct Mesure { sort: [bool; 5], une: [bool; 5] }
-
-struct Sort { poids: f64, tables: Vec<Vec<f64>>, rangs: Vec<u64> }
+/// Une table par exigence. `tailles` : combien de couleurs a son groupe.
+struct Sort { poids: f64, tables: Vec<Vec<f64>>, rangs: Vec<u64>, tailles: Vec<u64> }
 
 /// Commandant qui produit du mana : une source de plus pour les sorts lancés après lui, avec la chance qu'il soit en jeu.
 @derive(Copy)
@@ -247,66 +244,74 @@ priv fn aides(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, deck: Vec<Terrain
         let x: view mtg.carte.Carte = c.cartes[i]
         if mana(x) != MANA_AIDE { continue }
         let couleurs = seul(x, deck, taille, terrains, cailloux)
-        out.push(Aide { donne: donne(x.couleurs()), tour: tour(x), chance: std.num.min(assez(x, taille, terrains), couleurs) })
+        out.push(Aide { donne: donne(x.couleurs()), tour: tour(x), chance: assez(x, taille, terrains) * couleurs })
     }
     out
 }
 
 /// Chance d'avoir les couleurs d'un seul sort.
 priv fn seul(c: mtg.carte.Carte, deck: Vec<Terrain>, taille: u64, terrains: u64, cailloux: Vec<Caillou>) -> f64 {
-    let mesures: Vec<Mesure> = []
+    let mesures: Vec<[bool; 5]> = []
     let s = sort(c, 1.0, taille, terrains, [], cailloux, mut mesures)
     chance([s], compter(mesures, deck))
 }
 
-/// Ce qu'un coût exige : tant de sources parmi ces couleurs. Un symbole hybride se paie par l'une ou l'autre : il s'ajoute à ce
-/// que ses deux couleurs demandent déjà ensemble. « {C} », sans couleur, ne se paie qu'en incolore. Un symbole payable
-/// autrement (vie, deux manas) n'exige rien.
+/// Ce qu'un coût exige de chaque groupe de ses couleurs : autant de sources qui donnent l'une d'elles que de symboles payables
+/// par ce groupe seul. Un terrain ne paie qu'un symbole : Heap Gate donne du bleu et du noir, jamais « {U}{B} » à lui seul. Les
+/// symboles sont payables ensemble si, et seulement si, chaque groupe a son compte (théorème de Hall). « {C} », sans couleur, ne
+/// se paie qu'en incolore. Un symbole payable autrement (vie, deux manas) n'exige rien.
 fn exigences(cout: str) -> Vec<([bool; 5], u64)> {
-    let out: Vec<([bool; 5], u64)> = []
-    let k: [u64; 5] = [0; 5]
-    for w in 0..5u64 {
-        k[w] = mtg.carte.symboles(cout, mtg.analyse.COULEURS[w])
-        let une: [bool; 5] = [false; 5]
-        une[w] = true
-        if k[w] > 0 { out.push((une, k[w])) }
-    }
+    let symboles: Vec<([bool; 5], u64)> = []
+    let toutes: [bool; 5] = [false; 5]
     for v in 0..5u64 { for w in 0..5u64 {
-        if v == w { continue }
-        let n = mtg.carte.symboles(cout, "${mtg.analyse.COULEURS[v]}/${mtg.analyse.COULEURS[w]}")
+        let ecrit = if v == w { mtg.analyse.COULEURS[w].clone() } else { "${mtg.analyse.COULEURS[v]}/${mtg.analyse.COULEURS[w]}" }
+        let n = mtg.carte.symboles(cout, ecrit)
         if n == 0 { continue }
-        let paire: [bool; 5] = [false; 5]
-        paire[v] = true
-        paire[w] = true
-        out.push((paire, n + k[v] + k[w]))
+        let une: [bool; 5] = [false; 5]
+        une[v] = true
+        une[w] = true
+        toutes[v] = true
+        toutes[w] = true
+        symboles.push((une, n))
     } }
+    let out: Vec<([bool; 5], u64)> = []
+    for g in 1..32u64 {
+        let groupe: [bool; 5] = [false; 5]
+        let reste = g
+        for w in 0..5u64 { groupe[w] = reste % 2 == 1; reste = reste / 2 }
+        if communes(groupe, toutes) != communes(groupe, groupe) { continue }
+        let k: u64 = 0
+        for (une, n) in symboles { if communes(une, groupe) == communes(une, une) { k += n } }
+        if k > 0 { out.push((groupe, k)) }
+    }
     let c = mtg.carte.symboles(cout, "C")
     if c > 0 { out.push(([false; 5], c)) }
     out
 }
 
-/// Chances de chaque exigence, pour 0 à `max` sources ; les mesures nouvelles sont ajoutées à `mesures`.
-priv fn sort(c: mtg.carte.Carte, poids: f64, taille: u64, max: u64, aides: Vec<Aide>, cailloux: Vec<Caillou>, mut mesures: Vec<Mesure>) -> Sort {
-    let s = Sort { poids, tables: [], rangs: [] }
+/// Chances de chaque exigence, pour 0 à `max` sources parmi les `max` terrains, quand on a un terrain par tour ; les mesures
+/// nouvelles sont ajoutées à `mesures`.
+priv fn sort(c: mtg.carte.Carte, poids: f64, taille: u64, max: u64, aides: Vec<Aide>, cailloux: Vec<Caillou>, mut mesures: Vec<[bool; 5]>) -> Sort {
+    let s = Sort { poids, tables: [], rangs: [], tailles: [] }
     let vues = std.num.min(7 + std.num.max(c.mv.to_u64(), 1), taille)
     let demande = exigences(c.cout)
-    let toutes: [bool; 5] = [false; 5]
-    for (une, _) in demande { for w in 0..5u64 { if une[w] { toutes[w] = true } } }
     for (une, k) in demande {
         let t: Vec<f64> = []
         let plus = utiles_pour(cailloux, une, tour(c))
+        // un caillou tient lieu d'un terrain de ses couleurs
+        let mana = std.num.min(max + plus, taille)
         for terrains in 0..=max {
-            let n = std.num.min(terrains + plus, taille)
-            let p = mtg.analyse.au_moins(taille, n, vues, k)
-            for a in aides { if communes(a.donne, une) > 0 && a.tour < tour(c) { p = a.chance * mtg.analyse.au_moins(taille, n, vues, k - 1) + (1.0 - a.chance) * p } }
+            let n = std.num.min(terrains + plus, mana)
+            let p = mtg.analyse.sachant(taille, mana, n, vues, tour(c), k)
+            for a in aides { if communes(a.donne, une) > 0 && a.tour < tour(c) { p = a.chance * mtg.analyse.sachant(taille, mana, n, vues, tour(c), k - 1) + (1.0 - a.chance) * p } }
             t.push(p)
         }
         s.tables.push(t)
-        let m = Mesure { sort: toutes, une }
         let rang = mesures.len()
-        for i in 0..mesures.len() { if mesures[i] == m { rang = i } }
-        if rang == mesures.len() { mesures.push(m) }
+        for i in 0..mesures.len() { if mesures[i] == une { rang = i } }
+        if rang == mesures.len() { mesures.push(une) }
         s.rangs.push(rang)
+        s.tailles.push(communes(une, une))
     }
     s
 }
@@ -317,18 +322,19 @@ priv fn communes(a: [bool; 5], b: [bool; 5]) -> u64 {
     n
 }
 
-/// Part d'une source que vaut ce terrain. S'il fixe sa couleur en arrivant, il ne sert pas toutes celles du sort à la fois :
-/// il se partage entre elles, et vaut une source entière pour un sort d'une seule couleur.
-priv fn part(t: Terrain, m: Mesure) -> f64 {
-    if communes(m.une, m.une) == 0 { return if t.incolore { 1.0 } else { 0.0 } }
-    if communes(t.sur, m.une) > 0 { return 1.0 }
-    if t.choix == 0 { return 0.0 }
-    let utiles = communes(t.donne, m.sort)
-    if utiles == 0 { return 0.0 }
-    std.num.min(1.0, (t.choix * communes(t.donne, m.une)).to_f64() / utiles.to_f64())
+/// Un terrain qui fixe sa couleur en arrivant ne sert pas tous les sorts de la partie : mesuré, `mesures/couleurs.md`.
+priv const SOURCE_FIXEE: f64 = 0.9
+
+/// Part d'une source que vaut ce terrain pour un symbole payable par une des couleurs de `une` ; `une` vide : « {C} ».
+priv fn part(t: Terrain, une: [bool; 5]) -> f64 {
+    if communes(une, une) == 0 { return if t.incolore { 1.0 } else { 0.0 } }
+    if communes(t.sur, une) > 0 { return 1.0 }
+    if communes(t.donne, une) == 0 { return 0.0 }
+    // une seule couleur possible : rien à choisir
+    if communes(t.donne, t.donne) == 1 { 1.0 } else { SOURCE_FIXEE }
 }
 
-priv fn compter(mesures: Vec<Mesure>, deck: Vec<Terrain>) -> Vec<f64> {
+priv fn compter(mesures: Vec<[bool; 5]>, deck: Vec<Terrain>) -> Vec<f64> {
     let out: Vec<f64> = []
     for m in mesures {
         let n: f64 = 0.0
@@ -359,14 +365,23 @@ priv fn entre(t: Vec<f64>, n: f64) -> f64 {
     t[bas] + (t[bas + 1] - t[bas]) * std.num.max(n - bas.to_f64(), 0.0)
 }
 
+/// Chance de payer tous les symboles d'un sort. Une condition par groupe de couleurs, à remplir ensemble : à taille de groupe
+/// égale leurs chances se multiplient, et la taille la plus dure décide. À moins d'un point, en moyenne, de mains simulées
+/// (mesures/couleurs.md) ; la plus basse des chances par couleur se trompait de six.
+fn Sort.reussite(s: Sort, sources: Vec<f64>) -> f64 {
+    let par_taille: [f64; 6] = [1.0; 6]
+    for i in 0..s.rangs.len() { par_taille[s.tailles[i]] *= entre(s.tables[i], sources[s.rangs[i]]) }
+    let p: f64 = 1.0
+    for x in par_taille { p = std.num.min(p, x) }
+    p
+}
+
 /// Probabilité moyenne d'avoir ses couleurs à temps, sorts pesés par leur nombre d'exemplaires.
 priv fn chance(sorts: Vec<Sort>, sources: Vec<f64>) -> f64 {
     let total: f64 = 0.0
     let poids: f64 = 0.0
     for s in sorts {
-        let p: f64 = 1.0
-        for i in 0..s.rangs.len() { p = std.num.min(p, entre(s.tables[i], sources[s.rangs[i]])) }
-        total += p * s.poids
+        total += s.reussite(sources) * s.poids
         poids += s.poids
     }
     if poids == 0.0 { 1.0 } else { total / poids }
@@ -415,10 +430,10 @@ priv fn colorer(mut t: Terrain, x: mtg.carte.Carte, f: mtg.terrain.Profil, droit
     // un terrain au mana réservé garde les couleurs annoncées
     t.permis = donne(if f.couleurs.is_empty() && !f.au_choix { x.couleurs() } else { f.couleurs.clone() })
     match f.cherche {
-        .Rien => { t.sur = t.permis; if f.au_choix { t.permis = [true; 5]; t.choix = 1 } },
-        .DeBase => t.choix = 1,
+        .Rien => { t.sur = t.permis; if f.au_choix { t.permis = [true; 5] } },
+        .DeBase => {},
         // une seule couleur fixée, même si un triome est au deck : toutes les fetchs se le partagent
-        .ParType => { t.cible = mtg.terrain.demandes(x); t.permis = [true; 5]; t.choix = 1 },
+        .ParType => { t.cible = mtg.terrain.demandes(x); t.permis = [true; 5] },
     }
     droits.borner(x, mut t.permis)
     droits.borner(x, mut t.sur)
@@ -519,7 +534,7 @@ priv fn decrire(x: mtg.carte.Carte, droits: mtg.regle.Droits, k: Contraintes, tr
     let famille = !k.famille.is_empty() && x.types.contains(k.famille)
     let impose = k.imposes.contains(cle)
     let t = Terrain {
-        nom: x.nom.clone(), qte: 0, donne: [false; 5], sur: [false; 5], choix: 0, cible: [false; 5], permis: [false; 5], lent: lenteur(x, f.entree, tr), banni: !impose && (k.bannis.contains(cle) || (k.sans_degats && !k.gardes.contains(cle) && mtg.terrain.fait_mal(x))),
+        nom: x.nom.clone(), qte: 0, donne: [false; 5], sur: [false; 5], cible: [false; 5], permis: [false; 5], lent: lenteur(x, f.entree, tr), banni: !impose && (k.bannis.contains(cle) || (k.sans_degats && !k.gardes.contains(cle) && mtg.terrain.fait_mal(x))),
         fixe: k.gardes.contains(cle) || famille || impose || (!f.simple && !(k.libre && !JAMAIS_LIBRES.to_vec().contains(cle)) && !k.liberes.contains(cle) && !(k.sans_tribal && x.texte.contains("creature type"))),
         mini: 0, de_base: f.cherche == .DeBase, basique: est_basique(x), types: mtg.terrain.types(x), atout: sert(x, f.cherche, k), incolore: donne_incolore(x), cle,
     }
@@ -581,7 +596,7 @@ priv fn juger(x: mtg.carte.Carte, droits: mtg.regle.Droits, k: Contraintes, tr: 
     let base = est_basique(x)
     let f = mtg.terrain.lire(x)
     let t = Terrain {
-        nom: x.nom.clone(), qte: if base { 999 } else { 1 }, donne: [false; 5], sur: [false; 5], choix: 0, cible: [false; 5], permis: [false; 5], lent: lenteur(x, f.entree, tr),
+        nom: x.nom.clone(), qte: if base { 999 } else { 1 }, donne: [false; 5], sur: [false; 5], cible: [false; 5], permis: [false; 5], lent: lenteur(x, f.entree, tr),
         banni: false, fixe: false, mini: 0, de_base: f.cherche == .DeBase, basique: base, types: mtg.terrain.types(x), atout: sert(x, f.cherche, k), incolore: veut_c && donne_incolore(x),
         cle: cle.clone(),
     }
@@ -826,16 +841,19 @@ pub fn a_temps(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> Mana {
     let pierres = cailloux(c, d)
     for i in sorts {
         let x: view mtg.carte.Carte = c.cartes[i]
-        let mesures: Vec<Mesure> = []
+        let mesures: Vec<[bool; 5]> = []
         let s = sort(x, 1.0, taille, terrains, [], pierres, mut mesures)
         let sources = compter(mesures, deck)
-        let r = mtg.analyse.Sort { nom: x.nom.clone(), mv: x.mv.to_u64(), chance: 1.0, couleur: "" }
+        let r = mtg.analyse.Sort { nom: x.nom.clone(), mv: x.mv.to_u64(), chance: s.reussite(sources), couleur: "" }
+        // la couleur la plus dure ; un groupe seulement si tout est hybride
+        let seules = for n in s.tailles { if n < 2 { break true } } else { false }
+        let pire: f64 = 1.0
         for j in 0..s.rangs.len() {
             let p = entre(s.tables[j], sources[s.rangs[j]])
-            if p >= r.chance { continue }
-            r.chance = p
+            if p >= pire || (seules && s.tailles[j] > 1) { continue }
+            pire = p
             let noms: Vec<str> = []
-            for w in 0..5u64 { if mesures[s.rangs[j]].une[w] { noms.push(mtg.analyse.NOMS[w].clone()) } }
+            for w in 0..5u64 { if mesures[s.rangs[j]][w] { noms.push(mtg.analyse.NOMS[w].clone()) } }
             r.couleur = if noms.is_empty() { "Incolore" } else { std.text.join(noms, " ou ") }
         }
         out.sorts.push(r)
@@ -888,7 +906,7 @@ priv fn essayer(
     for t in deck { terrains += t.qte }
     let prix = Prix { engage: cout_engage(terrains, taille, part_bas(c, d)), atout: k.atout, demandes }
     let sorts: Vec<Sort> = []
-    let mesures: Vec<Mesure> = []
+    let mesures: Vec<[bool; 5]> = []
     let pierres = cailloux(c, d)
     let aides_deck = aides(c, d, deck, taille, terrains, pierres)
     let chefs_avant: Vec<f64> = []
@@ -936,7 +954,7 @@ priv fn essayer(
                 let b: view Terrain = offre[j]
                 if b.qte == 0 || b.cle == a.cle || present(deck, b) { continue }
                 if (b.de_base && !a.de_base && (chercheurs + 1) * BASES_PAR_CHERCHEUR > bases) || sans_cible(deck, a, b) || refuses.contains((a.cle.clone(), b.cle.clone())) { continue }
-                let genre = (b.lent * 2.0).to_u64() * 8 + b.choix
+                let genre = (b.lent * 2.0).to_u64() * 8
                 for w in 0..5u64 {
                     genre = genre * 6 + (if b.sur[w] { 4 } else if b.donne[w] { 2 } else { 0 }) + (if b.types[w] { 1 } else { 0 })
                 }
@@ -977,7 +995,7 @@ priv fn essayer(
 }
 
 /// Valeur du deck après l'échange de `a` contre `b`, en probabilité moyenne.
-priv fn interet(sorts: Vec<Sort>, mesures: Vec<Mesure>, sources: Vec<f64>, prix: Prix, a: Terrain, b: Terrain) -> f64 {
+priv fn interet(sorts: Vec<Sort>, mesures: Vec<[bool; 5]>, sources: Vec<f64>, prix: Prix, a: Terrain, b: Terrain) -> f64 {
     chance(sorts, echanger(mesures, sources, a, b)) + agrements(prix, a, b)
 }
 
@@ -993,7 +1011,7 @@ priv fn agrements(prix: Prix, a: Terrain, b: Terrain) -> f64 {
 }
 
 /// Échange le terrain `i` contre `b` et rend la chance obtenue : l'échange a pu changer ce que trouvent les chercheurs.
-priv fn echange(sorts: Vec<Sort>, mesures: Vec<Mesure>, mut deck: Vec<Terrain>, i: u64, b: Terrain) -> f64 {
+priv fn echange(sorts: Vec<Sort>, mesures: Vec<[bool; 5]>, mut deck: Vec<Terrain>, i: u64, b: Terrain) -> f64 {
     deck[i].qte -= 1
     ajouter(mut deck, b)
     let tr = reserve(deck)
@@ -1002,7 +1020,7 @@ priv fn echange(sorts: Vec<Sort>, mesures: Vec<Mesure>, mut deck: Vec<Terrain>, 
 }
 
 priv fn faire(
-    mut r: Resultat, sorts: Vec<Sort>, mesures: Vec<Mesure>, prix: Prix, mut deck: Vec<Terrain>, mut offre: Vec<Terrain>, i: u64, b: Terrain, mut sources: Vec<f64>,
+    mut r: Resultat, sorts: Vec<Sort>, mesures: Vec<[bool; 5]>, prix: Prix, mut deck: Vec<Terrain>, mut offre: Vec<Terrain>, i: u64, b: Terrain, mut sources: Vec<f64>,
     mut actuelle: f64, impose: str,
 ) {
     let a = deck[i].clone()
@@ -1046,10 +1064,10 @@ priv fn nombre(
     // le deck une fois à sa taille : à moitié fait, un terrain engagé y paraîtrait bien plus cher
     let prix = Prix { engage: cout_engage(max, taille, part_bas(c, d)), atout: k.atout, demandes: demandes.clone() }
     let sorts: Vec<Sort> = []
-    let mesures: Vec<Mesure> = []
+    let mesures: Vec<[bool; 5]> = []
     for i in d.commandants { sorts.push(sort(c.cartes[i], k.poids_commandant, taille, max, [], pierres, mut mesures)) }
     for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, max, aides_deck, pierres, mut mesures)) } }
-    let rien = Terrain { cle: "", nom: "", qte: 0, donne: [false; 5], sur: [false; 5], choix: 0, cible: [false; 5], permis: [false; 5], lent: 0.0, banni: false, fixe: true, mini: 0, de_base: false, basique: false, types: [false; 5], atout: false, incolore: false }
+    let rien = Terrain { cle: "", nom: "", qte: 0, donne: [false; 5], sur: [false; 5], cible: [false; 5], permis: [false; 5], lent: 0.0, banni: false, fixe: true, mini: 0, de_base: false, basique: false, types: [false; 5], atout: false, incolore: false }
     let sources = compter(mesures, deck)
     let chercheurs: u64 = 0
     for t in deck { if t.de_base { chercheurs += t.qte } }
@@ -1134,12 +1152,12 @@ priv fn present(deck: Vec<Terrain>, b: Terrain) -> bool {
 priv fn ajouter(mut deck: Vec<Terrain>, b: Terrain) {
     for t in mut deck { if t.cle == b.cle { t.qte += 1; return } }
     deck.push(Terrain {
-        cle: b.cle.clone(), nom: b.nom.clone(), qte: 1, donne: b.donne, sur: b.sur, choix: b.choix, cible: b.cible, permis: b.permis, lent: b.lent, banni: false, fixe: true, mini: 0,
+        cle: b.cle.clone(), nom: b.nom.clone(), qte: 1, donne: b.donne, sur: b.sur, cible: b.cible, permis: b.permis, lent: b.lent, banni: false, fixe: true, mini: 0,
         de_base: b.de_base, basique: b.basique, types: b.types, atout: b.atout, incolore: b.incolore,
     })
 }
 
-priv fn echanger(mesures: Vec<Mesure>, s: Vec<f64>, a: Terrain, b: Terrain) -> Vec<f64> {
+priv fn echanger(mesures: Vec<[bool; 5]>, s: Vec<f64>, a: Terrain, b: Terrain) -> Vec<f64> {
     let out: Vec<f64> = []
     for i in 0..s.len() { out.push(s[i] + part(b, mesures[i]) - part(a, mesures[i])) }
     out
@@ -1194,7 +1212,7 @@ priv fn Resultat.texte_ecartes(r: Resultat) -> str {
 }
 
 pub fn Resultat.texte(r: Resultat) -> str {
-    let out = "Couleurs à temps (moyenne des sorts, terrains et artefacts à mana) : ${points(r.avant)} % -> ${points(r.apres)} %\n"
+    let out = "Couleurs à temps, avec un terrain par tour (moyenne des sorts, terrains et artefacts à mana) : ${points(r.avant)} % -> ${points(r.apres)} %\n"
     for x in r.chefs {
         let mana = if x.mana.is_empty() { "" } else { " ; ${x.mana}" }
         out.push("  ${x.nom}, tour ${x.tour} : ses couleurs ${points(x.avant)} % -> ${points(x.apres)} %, un terrain par tour ${points(x.terrains)} % (sans compter le ramp)$mana\n")
