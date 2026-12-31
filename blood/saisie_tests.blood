@@ -119,6 +119,7 @@ fn choix(sorte: str, carte: str, deck: str, retirer: bool) -> Action {
 }
 
 fn regle(retirer: bool, r: Reglage) -> Action { .Regler { deck: "D", nouveau: false, retirer, reglages: [r.clone()] } }
+fn tous(retirer: bool, r: Reglage) -> Action { .Regler { deck: "", nouveau: false, retirer, reglages: [r.clone()] } }
 
 fn opt(nom: str, valeur: str) -> Reglage { .Option { nom: nom.clone(), valeur: valeur.clone() } }
 
@@ -210,6 +211,20 @@ test "régler un deck, puis tout retirer" {
         assert l.ignorees == [true, true, false, false] && l.mv_min == 2.0 && l.mv_max == 5.0 && l.bracket == 4
         for (nom, valeur) in [("sans-fonction", "terrain"), ("cout-min", "6"), ("cout-max", ""), ("cout-max", "-1"), ("bracket", "6"), ("bracket", ""), ("illustration", ""), ("illustration", "a&b")] { assert refus(regle(false, opt(nom, valeur)))?.contains("Option refusée") }
         for (nom, valeur) in [("sans-fonction", "pioche"), ("sans-fonction", "ramp"), ("cout-max", "5"), ("cout-min", "2"), ("bracket", "4"), ("illustration", "black cat")] { ok(regle(true, opt(nom, valeur)))? }
+        assert mtg.sauvegarde.exporter()? == sans_limites
+        for v in ["pioche", "pioche 8", "pioche 9-8", "pioche 8-100", "pioche -1-8", "terrain 1-2", "pioche 8-14 3"] { assert refus(regle(false, opt("objectif", v)))?.contains("Option refusée") }
+        // communes, puis remplacées par celles du deck
+        ok(tous(false, opt("objectif", "pioche 8-14")))?
+        ok(tous(false, opt("objectif", "ramp 6-9")))?
+        ok(regle(false, opt("objectif", "pioche 3-4")))?
+        ok(regle(false, opt("objectif", "pioche 4-5")))?
+        assert mtg.choix.preferences("D", mtg.reglages.lire("D")?)?.limites.objectifs == [(6, 9), (4, 5), (5, 8), (1, 3)]
+        assert mtg.choix.preferences("E", mtg.reglages.lire("E")?)?.limites.objectifs == [(6, 9), (8, 14), (5, 8), (1, 3)]
+        assert mtg.vue.commun()?.contains("\nOptions : objectif pioche 8-14 objectif ramp 6-9\n")
+        assert refus(tous(false, opt("gate", "")))?.contains("tous les decks")
+        assert refus(tous(false, .Commandants { noms: [] }))?.contains("tous les decks")
+        ok(regle(true, opt("objectif", "pioche")))?
+        for v in ["pioche", "ramp"] { ok(tous(true, opt("objectif", v)))? }
         assert mtg.sauvegarde.exporter()? == sans_limites
         assert refus(regle(false, opt("gates", "")))?.contains("Possibles")
         assert refus(regle(false, opt("gate", "3")))?.contains("Possibles")

@@ -60,7 +60,30 @@ priv fn noms(deck: str, sorte: str) -> Vec<str> needs { sql.Db } fails { sql.Err
 pub fn preferences(deck: str, r: mtg.reglages.Reglages) -> mtg.equilibre.Preferences needs { sql.Db } fails { sql.Error } {
     let types: Vec<str> = []
     for i in 1..r.options.len() { if r.options[i - 1] == "--favoriser-type" { types.push(r.options[i].clone()) } }
-    mtg.equilibre.Preferences { bannies: noms(deck, "suggestion_bannie")?, coeur: noms(deck, "coeur")?, delaissees: mtg.journal.delaissees(deck)?, types, themes: mtg.theme.du_deck(r), limites: limites(r.options) }
+    mtg.equilibre.Preferences { bannies: noms(deck, "suggestion_bannie")?, coeur: noms(deck, "coeur")?, delaissees: mtg.journal.delaissees(deck)?, types, themes: mtg.theme.du_deck(r), limites: limites(en_vigueur(r.options)?) }
+}
+
+/// Options qui ont un sens pour tous les decks : une valeur, que celle d'un deck remplace.
+pub const COMMUNES: [str; 1] = ["objectif"]
+
+/// Options communes puis celles du deck : la dernière valeur lue l'emporte.
+pub fn en_vigueur(options: Vec<str>) -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out = mtg.reglages.communes()?
+    for o in options { out.push(o.clone()) }
+    out
+}
+
+/// « pioche 8-14 » : rang de la fonction, minimum et maximum.
+pub fn objectif(valeur: str) -> Option<(u64, u64, u64)> {
+    let mots = valeur.split(" ")
+    if mots.len() != 2 { return .None }
+    let bornes = mots[1].split("-")
+    if bornes.len() != 2 { return .None }
+    let min = std.num.parse_u64(bornes[0]) catch { std.Malformed | std.Overflow => return .None }
+    let max = std.num.parse_u64(bornes[1]) catch { std.Malformed | std.Overflow => return .None }
+    if min > max || max > 99 { return .None }
+    for k in 0..mtg.fonction.NOMBRE { if mtg.fonction.CLES[k] == mots[0] { return .Some((k, min, max)) } }
+    .None
 }
 
 /// Limites lues dans les options d'un deck ; `saisie` a vérifié leurs valeurs.
@@ -70,6 +93,7 @@ pub fn limites(options: Vec<str>) -> mtg.equilibre.Limites {
         let v = options[i].clone()
         match options[i - 1] {
             "--sans-fonction" => for k in 0..mtg.fonction.NOMBRE { if mtg.fonction.CLES[k] == v { l.ignorees[k] = true } },
+            "--objectif" => if objectif(v) is .Some((k, min, max)) { l.objectifs[k] = (min, max) },
             "--cout-min" => l.mv_min = std.num.parse_f64(v) catch { Malformed { .. } => l.mv_min },
             "--cout-max" => l.mv_max = std.num.parse_f64(v) catch { Malformed { .. } => l.mv_max },
             "--bracket" => for b in 1..6u64 { if v == "$b" { l.bracket = b } },

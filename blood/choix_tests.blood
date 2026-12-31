@@ -59,6 +59,8 @@ test "limites : sans option, aucune ; une valeur absente ou illisible ne limite 
     assert l.ignorees == [false; 4] && l.mv_min == 0.0 && l.mv_max == 1000000.0 && l.bracket == 0
     let m = limites(["--cout-min", "deux", "--bracket", "0", "--bracket", "9", "--sans-fonction", "terrain", "--inconnue", "3", "--cout-max"])
     assert m.ignorees == [false; 4] && m.mv_min == 0.0 && m.mv_max == 1000000.0 && m.bracket == 0
+    assert limites(["--objectif", "pioche 14-8"]).objectifs == mtg.equilibre.OBJECTIFS
+    assert limites(["--objectif", "pioche 8-14", "--objectif", "balayage 0-0"]).objectifs == [(10, 12), (8, 14), (5, 8), (0, 0)]
     // la dernière valeur lue l'emporte
     let n = limites(["--bracket", "2", "--cout-max", "4", "--bracket", "5", "--cout-max", "3.5"])
     assert n.bracket == 5 && n.mv_max == 3.5

@@ -139,7 +139,9 @@ pub fn fiche(nom: str, l: mtg.deck.Liste, c: mtg.catalogue.Catalogue, d: mtg.ana
     let jetons = jetons(c, d, l)?
     let tts = mtg.tts.exporter(c, r.commandant, l.lignes, jetons)?
     let adresses = adresses(nom, c, d)?
-    mtg.vault.Fiche { nom: nom.clone(), l: l.clone(), c: c.clone(), d: d.clone(), r: r.clone(), propos: mtg.propos.lire(nom)?, jetons, adresses, tts, portrait: mtg.portrait.lire(c, d, reperes) }
+    // le vault n'a pas la base : il reçoit les options communes avec celles du deck
+    let complets = mtg.reglages.Reglages { commandant: r.commandant.clone(), buts: r.buts.clone(), options: mtg.choix.en_vigueur(r.options)? }
+    mtg.vault.Fiche { nom: nom.clone(), l: l.clone(), c: c.clone(), d: d.clone(), r: complets, propos: mtg.propos.lire(nom)?, jetons, adresses, tts, portrait: mtg.portrait.lire(c, d, reperes) }
 }
 
 /// Analyse d'un deck, avec le bracket voulu s'il est dépassé.

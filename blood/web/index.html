@@ -70,6 +70,7 @@
   <option value="sans-fonction pioche">Fonction à ignorer</option>
   <option value="sans-fonction removal">Fonction à ignorer</option>
   <option value="sans-fonction balayage">Fonction à ignorer</option>
+  <option value="objectif pioche 8-14">Nombre de cartes voulu pour une fonction : ramp, pioche, removal ou balayage</option>
   <option value="cout-min 2">Valeur de mana minimale des ajouts</option>
   <option value="cout-max 5">Valeur de mana maximale des ajouts</option>
   <option value="bracket 3">Bracket voulu, de 1 à 5</option>
@@ -254,6 +255,17 @@
   <div>
     <h2>Tous les decks</h2>
     <p class="note">Ces réglages valent pour tous les decks. Une sauvegarde est faite avant chaque changement ; « mtg restaurer » permet d'y revenir.</p>
+    <section class="objectifs">
+      <h3>Cartes voulues par fonction</h3>
+      <ul class="etiquettes"></ul>
+      <p class="note">Pour un deck de 100 cartes. Un deck peut avoir les siennes : option « objectif pioche 8-14 » dans ses réglages.</p>
+      <form>
+        <label>Fonction <select name="cle"></select></label>
+        <label>Minimum <input name="min" type="number" min="0" max="99" required></label>
+        <label>Maximum <input name="max" type="number" min="0" max="99" required></label>
+        <button>Changer</button>
+      </form>
+    </section>
     <section class="choix">
       <h3>Choix de cartes</h3>
       <dl></dl>

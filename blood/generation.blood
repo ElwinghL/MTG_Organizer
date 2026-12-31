@@ -208,7 +208,7 @@ priv fn suivante(e: Etat, libres: Vec<Candidate>, p: mtg.equilibre.Preferences) 
         let manque: [bool; 4] = [false; 4]
         let plein: [bool; 4] = [false; 4]
         for k in 0..mtg.fonction.NOMBRE {
-            let (min, max) = mtg.equilibre.bornes(k)
+            let (min, max) = p.limites.objectifs[k]
             manque[k] = e.compte[k] < min
             plein[k] = e.compte[k] >= max
         }

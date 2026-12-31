@@ -72,6 +72,11 @@ test "cent cartes légales, dans les couleurs, avec les cartes imposées" {
         let e = mtg.equilibre.equilibrer(g.c, g.d, [], mtg.equilibre.Preferences { limites: mtg.equilibre.sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: mtg.theme.du_deck(ours()) })
         for k in 0..mtg.fonction.NOMBRE { assert e.etats[k].n >= e.etats[k].min && e.etats[k].n <= e.etats[k].max }
         assert e.themes[0].1 >= 30
+        // les objectifs réglés pour tous les decks valent aussi pour un deck créé
+        mtg.reglages.ecrire_communes(["--objectif", "pioche 3-4"])?
+        let peu = generer([])?
+        let n = mtg.equilibre.equilibrer(peu.c, peu.d, [], mtg.equilibre.Preferences { limites: mtg.equilibre.sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] }).etats[1].n
+        assert n >= 3 && n <= 4
     }
 }
 

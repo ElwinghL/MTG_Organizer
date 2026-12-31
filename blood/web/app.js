@@ -400,6 +400,14 @@ function choisirDans(select, noms) {
 
 function commun(k) {
   const a = copie("modele-commun");
+  const viser = (valeur, retirer) => modifier("Regler", { deck: "", nouveau: false, retirer, reglages: [{ Option: { nom: "objectif", valeur } }] });
+  a.querySelector(".objectifs ul").append(...k.objectifs.map((o) => {
+    const texte = `${o.nom} : ${o.min} à ${o.max}`;
+    return o.regle ? etiquette(texte, () => viser(o.cle, true)) : el("li", `${texte} (valeur de départ)`);
+  }));
+  choisirDans(a.querySelector(".objectifs [name=cle]"), Object.fromEntries(k.objectifs.map((o) => [o.cle, o.nom])));
+  brancher(a.querySelector(".objectifs form"), "submit", (v) => viser(`${v.cle} ${v.min}-${v.max}`, false));
+
   a.querySelector(".choix dl").append(...listeChoix(k.choix, ""));
   choisirDans(a.querySelector("[name=sorte]"), CHOIX);
   completer(a.querySelector(".choix [name=carte]"), "carte");

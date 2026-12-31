@@ -290,6 +290,14 @@ async function essayer(adresse, p) {
   // --- tous les decks
   await aller("");
   await voir("réglages communs", present(".editions form button"));
+  await voir("objectifs : valeurs de départ", `${present(".objectifs li", "Pioche : 10 à 12 (valeur de départ)")}`);
+  await ecrire(".objectifs [name=cle]", "pioche");
+  await ecrire(".objectifs [name=min]", "8");
+  await ecrire(".objectifs [name=max]", "14");
+  await clic(".objectifs form button");
+  await voir("objectif changé pour tous les decks", present(".objectifs li.etiquette", "Pioche : 8 à 14"));
+  await clic(".objectifs li.etiquette button");
+  await voir("objectif retiré : valeur de départ", present(".objectifs li", "Pioche : 10 à 12 (valeur de départ)"));
   await clic(".chaine button");
   await voir("chaîne : le deck sans commandant est sauté et nommé, les autres faits", `${present(".chaine .resultat p", "Sans_Reglages : Commandant inconnu")} && ${present(".chaine .resultat li", "Essai_Ours : ")}`);
   lancer("regler", base, "Sans_Reglages", "--commandant", "Ourse d'essai");

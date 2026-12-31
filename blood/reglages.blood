@@ -43,6 +43,19 @@ struct Mot { mot: str }
 @derive(sql.Row)
 struct LigneBut { sorte: str, nom: str }
 
+/// Options de tous les decks, écrites comme celles d'un deck.
+pub fn communes() -> Vec<str> needs { sql.Db } fails { sql.Error } {
+    let out: Vec<str> = []
+    for l in sql"SELECT option AS mot FROM options_communes ORDER BY rang".query_as<Mot>()? { out.push(l.mot.clone()) }
+    out
+}
+
+/// Remplace les options de tous les decks ; à appeler dans une transaction.
+pub fn ecrire_communes(options: Vec<str>) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM options_communes".exec()?
+    for i in 0..options.len() { let _ = sql"INSERT INTO options_communes VALUES(${i.to_i64()}, ${options[i]})".exec()? }
+}
+
 /// Réglages du deck `nom` ; vides s'il n'en a pas.
 pub fn lire(nom: str) -> Reglages needs { sql.Db } fails { sql.Error } {
     let r = Reglages { commandant: [], buts: [], options: [] }

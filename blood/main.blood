@@ -142,7 +142,7 @@ enum Commande {
         /// Annule ce choix
         @cli.Command(long: "retirer") retirer: bool,
     },
-    /// Réglages d'un deck
+    /// Réglages d'un deck ; "" au lieu du nom : une option pour tous les decks
     Regler {
         @cli.Command(positional: true) base: str,
         @cli.Command(positional: true) deck: str,
@@ -152,7 +152,7 @@ enum Commande {
         @cli.Command(long: "commandant") commandant: Option<str>,
         /// "tribal Bear", "mot-cle token" ou "style landfall"
         @cli.Command(long: "but") but: Option<str>,
-        /// "sans-basiques", "bilands-engages 5", "favoriser-type instant", "gate"...
+        /// "sans-basiques", "bilands-engages 5", "favoriser-type instant", "gate", "objectif pioche 8-14"...
         @cli.Command(long: "option") option: Option<str>,
         /// Minimum d'un terrain de base : "Forest 3"
         @cli.Command(long: "plancher") plancher: Option<str>,

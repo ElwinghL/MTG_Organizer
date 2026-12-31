@@ -41,6 +41,8 @@ pub fn deck(nom: str) -> str needs { sql.Db } fails { mtg.saisie.Refus, sql.Erro
 pub fn commun() -> str needs { sql.Db } fails { sql.Error } {
     let out = "Données communes à tous les decks\n"
     section(mut out, "Decks", sql"SELECT nom AS titre, '' AS valeur FROM decks ORDER BY nom".query_as<Ligne>()?)
+    let options = mtg.reglages.communes()?
+    if !options.is_empty() { out.push("\nOptions : ${std.text.join(options, " ").replace("--", "")}\n") }
     choix(mut out, "")?
     for n in mtg.saisie.NIVEAUX {
         section(mut out, "Éditions $n", sql"SELECT code AS titre, '' AS valeur FROM editions WHERE sorte = $n ORDER BY rang".query_as<Ligne>()?)

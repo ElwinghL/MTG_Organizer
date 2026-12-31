@@ -21,6 +21,7 @@ fn remplir() needs { sql.Db } fails { sql.Error } {
     let _ = sql.exec("INSERT INTO lignes VALUES('Deck \"é\"', 0, 2, 'Fire // Ice', 'mh2', '290')", [])?
     let _ = sql.exec("INSERT INTO journal VALUES('mtg-1', 0, '2026-12-30', 'd', 'terrains', 'ajout', 'Forest', 'cochee', 0)", [])?
     mtg.maison.ranger_image("chat pelle", [1, 2, 3])?
+    mtg.reglages.ecrire_communes(["--objectif", "pioche 8-14"])?
 }
 
 /// Raison du refus, vide si la restauration passe ; annule tout dans les deux cas, comme `mtg restaurer` en cas d'erreur.
@@ -44,7 +45,7 @@ test "aller-retour : tout revient, à côté des cartes de Scryfall" {
             mtg.base.migrer()?
             let _ = sql.exec("INSERT INTO cartes(id, nom, cout, mv, types, texte, identite, produit, legale, game_changer) VALUES(4, 'Chat Pelle', '', 0, '', '', '', '', 1, 0)", [])?
             let _ = sql.exec("INSERT INTO noms VALUES('chat pelle', 4)", [])?
-            assert restaurer(avant, "/s", false)? == 19
+            assert restaurer(avant, "/s", false)? == 21
             assert exporter()? == avant
             assert mtg.maison.image("chat pelle")? == .Some([1, 2, 3])
             assert refuse(avant)?.contains("base neuve")
@@ -75,6 +76,21 @@ test "les sauvegardes aux formats 1 à 4 sont encore lues, et n'effacent pas les
     }
 }
 
+test "une sauvegarde au format 5, d'avant les options communes, est encore lue" {
+    provide { std.sys.Clock.Fixed, std.sys.MemFs } {
+        let avant = ""
+        provide { sql.sqlite.Memory } { remplir()?; avant = exporter()?; let _ = sauvegarder("/s")? }
+        let debut = avant[0..avant.find("{\"table\":\"options_communes\"")?].clone()
+        provide { sql.sqlite.Memory } {
+            mtg.base.migrer()?
+            assert refuse(debut)?.contains("illisible")
+            let ancienne = debut.replace(FORMAT, "mtg-blood 5")
+            assert restaurer("$ancienne${mtg.maison.empreinte(ancienne)}\n", "/s", false)? == 19
+            assert exporter()?.starts_with(debut) && mtg.reglages.communes()?.is_empty()
+        }
+    }
+}
+
 test "images : écrites une fois, remises, et leur perte se voit" {
     provide { std.sys.Clock.Fixed, std.sys.MemFs } {
         let avant = ""
@@ -94,7 +110,7 @@ test "images : écrites une fois, remises, et leur perte se voit" {
             assert std.sys.Fs.list("/s/images")?.len() == 2 && std.sys.Fs.read(image)? == [1, 2, 3]
             mtg.maison.ranger_image("dusa", [7])?
             vider()?
-            assert restaurer(avant, "/s", false)? == 19
+            assert restaurer(avant, "/s", false)? == 21
             assert exporter()? == avant && mtg.maison.image("chat pelle")? == .Some([1, 2, 3]) && mtg.maison.image("dusa")? is .None
             // un fichier coupé est réécrit à la sauvegarde suivante
             std.sys.Fs.write(image, [1])?
@@ -108,7 +124,7 @@ test "images : écrites une fois, remises, et leur perte se voit" {
             assert vide()?
             std.sys.Fs.remove_tree("/s/images")?
             assert refuse(avant)?.contains("--sans-images")
-            assert restaurer(avant, "/s", true)? == 19
+            assert restaurer(avant, "/s", true)? == 21
             assert !vide()? && mtg.maison.image("chat pelle")? is .None
         }
     }

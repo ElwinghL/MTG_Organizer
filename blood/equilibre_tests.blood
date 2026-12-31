@@ -110,6 +110,12 @@ test "limites d'un deck : fonction ignorée, coût des ajouts, bracket" {
     // Combat reste proposé pour détruire, plus pour piocher ; aucun ramp à retirer malgré l'excédent
     assert r.etats[0].ignoree && r.ajouts[1].is_empty() && r.ajouts[2][0].nom == "Combat" && r.retraits.is_empty()
     assert r.texte().contains("Ramp : 15 (10 à 12), ignorée")
+    // l'objectif de l'utilisateur remplace celui de départ, à l'échelle du deck
+    let voulus = sans_limite()
+    voulus.objectifs[0] = (3, 4)
+    voulus.objectifs[3] = (0, 0)
+    let v = essai(Preferences { limites: voulus, bannies: [], coeur: [], delaissees: [], types: [], themes: [] })
+    assert v.etats[0].min == 3 && v.etats[0].max == 4 && v.etats[3].min == 0 && v.etats[3].max == 0 && v.ajouts[3].is_empty()
     let chers = sans_limite()
     chers.mv_min = 3.0
     let c = mtg.catalogue.Catalogue.new(cartes())

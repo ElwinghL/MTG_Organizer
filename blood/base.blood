@@ -108,6 +108,8 @@ CREATE TABLE motifs(mot TEXT NOT NULL, edition TEXT NOT NULL, numero TEXT NOT NU
         sql.Migration { version: 16, name: "images_maison", up: "CREATE TABLE images_maison(cle TEXT NOT NULL PRIMARY KEY, png BLOB NOT NULL);" },
         // à part : dans `images_maison`, la lire passerait par toute l'image
         sql.Migration { version: 17, name: "empreintes_maison", up: "CREATE TABLE empreintes_maison(cle TEXT NOT NULL PRIMARY KEY, empreinte TEXT NOT NULL);" },
+        // à part de `deck_options`, dont chaque ligne doit citer un deck
+        sql.Migration { version: 18, name: "options_communes", up: "CREATE TABLE options_communes(rang INTEGER NOT NULL PRIMARY KEY, option TEXT NOT NULL);" },
     ])?
     mtg.maison.completer_empreintes()?
 }
