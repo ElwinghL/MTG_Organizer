@@ -751,7 +751,7 @@ priv fn repeter(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, tous: Vec<mtg.c
     if max > 0 && faits.len() >= max {
         let encore = essayer(c2, d2, tous, k, 1)
         if !encore.echanges.is_empty() {
-            r.remarque = "Limite de $max échange(s) par passage atteinte : d'autres suivront une fois ceux-ci enregistrés dans le deck, ou tout de suite en ligne de commande avec « --max ${max * 10} »."
+            r.remarque = "Limite de $max échange(s) par passage atteinte : d'autres suivront une fois ceux-ci enregistrés dans le deck, ou tout de suite en ligne de commande avec « --max ${max * 10} ». Pour en faire plus à chaque passage : réglage « echanges-max »."
             // un imposé que seule la limite retient aura sa place au prochain passage
             r.sans_place = encore.sans_place.clone()
         }
