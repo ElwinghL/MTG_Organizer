@@ -9,6 +9,7 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 
 const DELAI = 10_000; // par état attendu
+const DEMARRAGE = 60_000; // Chrome à froid : plus de 10 s vues sur la machine de la CI
 const ici = import.meta.dirname;
 const mtg = path.resolve(process.argv[2] ?? "mtg");
 const dossier = fs.mkdtempSync(path.join(os.tmpdir(), "mtg-essai-"));
@@ -18,12 +19,12 @@ const dors = (ms) => new Promise((r) => setTimeout(r, ms));
 const lancer = (...a) => execFileSync(mtg, a, { stdio: ["ignore", "ignore", "inherit"] });
 
 /** Redemande jusqu'à une réponse vraie ; sinon s'arrête en disant ce qui n'est pas venu. */
-async function attendre(quoi, demande, detail = async () => "") {
-  for (const fin = Date.now() + DELAI; Date.now() < fin; await dors(50)) {
+async function attendre(quoi, demande, detail = async () => "", delai = DELAI) {
+  for (const fin = Date.now() + delai; Date.now() < fin; await dors(50)) {
     const r = await demande();
     if (r) return r;
   }
-  throw new Error(`pas venu en ${DELAI / 1000} s : ${quoi}${await detail()}`);
+  throw new Error(`pas venu en ${delai / 1000} s : ${quoi}${await detail()}`);
 }
 
 function chrome() {
@@ -93,7 +94,7 @@ async function ouvrir() {
   programmes.push(spawn(chrome(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profil}`, "--no-first-run",
     "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", "--window-size=1200,1400", "about:blank"], { stdio: "ignore" }));
   const fichier = path.join(profil, "DevToolsActivePort");
-  const port = await attendre("démarrage de Chrome", () => fs.existsSync(fichier) && fs.readFileSync(fichier, "utf8").split("\n")[0]);
+  const port = await attendre("démarrage de Chrome", () => fs.existsSync(fichier) && fs.readFileSync(fichier, "utf8").split("\n")[0], undefined, DEMARRAGE);
   const onglet = await attendre("onglet de Chrome", async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((x) => x.type === "page"));
   const ws = new WebSocket(onglet.webSocketDebuggerUrl);
   await new Promise((r, non) => { ws.onopen = r; ws.onerror = () => non(new Error("Chrome refuse la connexion DevTools")); });
