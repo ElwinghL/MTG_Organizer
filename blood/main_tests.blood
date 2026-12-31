@@ -117,6 +117,15 @@ test "importer-liste et exporter : les bons decks entrent, les refusés sont nom
         assert importer_liste("/b.db", "/sortie/Bon.txt", true)? == 0
         assert mtg.liste.texte("Bon")? == std.sys.Fs.read_text("/sortie/Bon.txt")?
 
+        // une ligne enregistrée sans impression en reçoit une ; les autres gardent la leur, et la base ne change pas
+        for i in 0..4 { let _ = sql"INSERT INTO impressions VALUES($i, 'ess', $i, '2025', '', '', '', '', '', 0, 0, 0, 0, '')".exec()? }
+        let _ = sql.exec("DELETE FROM impressions WHERE carte = 0", [])?
+        let base = mtg.liste.texte("Bon")?
+        assert exporter("/habille", .Some("Bon"))? == 0 && mtg.liste.texte("Bon")? == base
+        assert std.sys.Fs.read_text("/habille/Bon.txt")? == "1 Chef\n2 Bojuka Bog (LTC) 358\n1 Feu / Glace (ESS) 2\n"
+        let nomme = std.sync.Shared.with_mutex<str, str>(vu, |mut t: str| -> str { t.clone() })
+        assert nomme.contains("Bon, sans impression connue : Chef\n")
+
         mtg.saisie.modifier("/b.db", .SupprimerDeck { deck: "Autre" })?
         assert mtg.liste.decks()? == ["Bon"].to_vec()
         // un seul deck exporté : le fichier de l'autre reste

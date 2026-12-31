@@ -96,6 +96,30 @@ pub fn habiller(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, l: mtg.deck.Lis
     r
 }
 
+/// Texte d'un deck à exporter : une carte enregistrée sans impression reçoit celle qui irait au deck, les autres gardent la
+/// leur. Rend aussi les cartes sans aucune impression connue (carte maison, base jamais téléchargée).
+pub fn a_exporter(deck: str) -> (str, Vec<str>) needs { sql.Db } fails { sql.Error } {
+    let texte = mtg.liste.texte(deck)?
+    let l = mtg.deck.lire(texte)
+    let nues: Vec<str> = []
+    for x in l.lignes { if x.edition.is_empty() { nues.push(x.nom.clone()) } }
+    if nues.is_empty() { return (texte, nues) }
+    let r = mtg.reglages.lire(deck)?
+    let (c, d) = charger(l, r.commandant) catch { mtg.generation.Refus { .. } => return (texte, nues), _ => ? }
+    let choisies: Map<str, (str, str)> = Map.new()
+    for h in habiller(c, d, l, r.options)?.habits { if !h.edition.is_empty() { choisies.insert(h.nom.clone(), (h.edition.clone(), h.numero.clone())) } }
+    nues = []
+    let out = ""
+    for x in mut l.lignes {
+        if x.edition.is_empty() {
+            let nom = if c.cherche(x.nom) is .Some(i) { c.cartes[i].nom.clone() } else { x.nom.clone() }
+            if choisies.lookup(nom) is .Some(p) { x.edition = p.0.clone(); x.numero = p.1.clone() } else { nues.push(nom) }
+        }
+        out.push("${x.texte()}\n")
+    }
+    (out, nues)
+}
+
 priv fn vignette(nom: str, edition: str, numero: str) -> Vignette needs { sql.Db } fails { sql.Error } {
     Vignette { nom: nom.clone(), edition: edition.clone(), numero: numero.clone(), image: mtg.tirage.image(nom, edition, numero)? }
 }

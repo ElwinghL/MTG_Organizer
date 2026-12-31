@@ -613,7 +613,9 @@ fn exporter(dossier: str, deck: Option<str>) -> u8
     let notes: Vec<mtg.ecriture.Note> = []
     for n in mtg.liste.decks()? {
         if deck is .Some(d) && d != n { continue }
-        notes.push(mtg.ecriture.Note { chemin: "$n.txt", texte: mtg.liste.texte(n)? })
+        let (texte, nues) = mtg.conseil.a_exporter(n)?
+        if !nues.is_empty() { std.sys.Stdio.eprintln("$n, sans impression connue : ${std.text.join(nues, ", ")}") }
+        notes.push(mtg.ecriture.Note { chemin: "$n.txt", texte })
     }
     if notes.is_empty() {
         std.sys.Stdio.eprintln(if deck is .Some(d) { "$d n'a pas de liste dans la base : rien n'a été écrit." } else { "Aucune liste dans la base : rien n'a été écrit." })
