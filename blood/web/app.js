@@ -406,6 +406,10 @@ function commun(k) {
     return o.regle ? etiquette(texte, () => regler("objectif", o.cle, true)) : el("li", `${texte} (valeur de départ)`);
   }));
   choisirDans(a.querySelector(".objectifs [name=cle]"), Object.fromEntries(k.objectifs.map((o) => [o.cle, o.nom])));
+  const objectif = a.querySelector(".objectifs form").elements;
+  const montrerObjectif = () => { const o = k.objectifs.find((x) => x.cle === objectif.cle.value); objectif.min.value = o.min; objectif.max.value = o.max; };
+  objectif.cle.addEventListener("change", montrerObjectif);
+  montrerObjectif();
   brancher(a.querySelector(".objectifs form"), "submit", (v) => regler("objectif", `${v.cle} ${v.min}-${v.max}`, false));
   a.querySelector(".nombres ul").append(...k.nombres.map(({ nombre: n, valeur, regle }) => {
     const texte = `${n.titre} : ${valeur.toLocaleString("fr-FR")}`;
@@ -631,7 +635,7 @@ function vuePropositions(k) {
   const a = copie("modele-propositions");
   const t = k.terrains;
   a.querySelector(".chances").textContent = t.echanges.length
-    ? `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)} aujourd'hui, ${pourcent(t.apres)} avec ces échanges.`
+    ? `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)} aujourd'hui, ${pourcent(t.apres)} avec ces échanges. « +1 point » sous un échange : de ${pourcent(t.avant)} à ${pourcent(t.avant + 0.01)}.`
     : `Chance d'avoir les bonnes couleurs à temps : ${pourcent(t.avant)}. Aucun échange utile.`;
   a.querySelector(".chefs").append(...t.chefs.map((x) => el("li", `${x.nom}, au tour ${x.tour} : ${pourcent(x.avant, 0)} d'avoir ses couleurs${t.echanges.length ? `, ${pourcent(x.apres, 0)} avec ces échanges` : ""} ; ${pourcent(x.terrains, 0)} d'avoir un terrain par tour, sans compter le ramp${x.mana ? ` ; ${x.mana}` : ""}.`)));
   a.querySelector(".ecartes").hidden = !t.ecartes.length;

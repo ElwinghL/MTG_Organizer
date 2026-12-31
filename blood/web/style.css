@@ -88,6 +88,9 @@ button { cursor: pointer; border-color: var(--accent); }
 button:hover, button[aria-pressed="true"] { background: var(--accent); color: var(--fond); }
 button:disabled { opacity: .5; cursor: progress; }
 .etiquettes { display: flex; flex-wrap: wrap; gap: .35rem; padding: 0; list-style: none; }
+.objectifs .etiquettes, .nombres .etiquettes { display: grid; justify-items: start; }
+.chaine { margin-bottom: 3rem; }
+.chaine label { justify-items: start; margin-bottom: .75rem; }
 .etiquette { display: inline-flex; align-items: center; gap: .25rem; padding-left: .6rem; background: var(--carton); border: 1px solid var(--trait); border-radius: .35rem; }
 .etiquette span { overflow-wrap: anywhere; }
 .etiquette button { border: 0; background: none; min-width: 2rem; }

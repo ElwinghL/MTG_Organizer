@@ -28,11 +28,11 @@ pub fn nombres() -> Vec<Nombre> {
         Nombre { cle: ECHANGES.clone(), titre: "Échanges de terrains au plus", min: 0.0, max: 99.0, depart: 10.0, entier: true,
             aide: "Par deck et par passage ; 0 : aucun." },
         Nombre { cle: GAIN.clone(), titre: "Gain minimum d'un échange de terrain, en points de %", min: 0.0, max: 5.0, depart: 0.05, entier: false,
-            aide: "Plus haut, moins d'échanges : seuls les plus utiles restent." },
+            aide: "Gagner un point : passer de 80 à 81 % de chance, en moyenne, d'avoir à temps les couleurs d'un sort. Plus haut, moins d'échanges : seuls les plus utiles restent." },
         Nombre { cle: COMMANDANT.clone(), titre: "Poids du commandant dans le choix des terrains", min: 1.0, max: 50.0, depart: 5.0, entier: false,
             aide: "5 : le lancer à temps compte autant que cinq sorts." },
         Nombre { cle: FAVEUR.clone(), titre: "Avantage d'une carte qui sert plusieurs besoins", min: 1.0, max: 10.0, depart: 2.0, entier: false,
-            aide: "Fonctions, buts ou types favorisés. 1 : aucun, seule la popularité compte ; plus haut, ces cartes passent avant des cartes plus jouées." },
+            aide: "Besoins : fonctions, buts et types favorisés. À 2, chaque besoin de plus fait passer une carte devant d'autres jusqu'à deux fois mieux classées par EDHREC ; à 5, cinq fois. À 1, seule la popularité compte." },
         // six cartes sur 99 : une chance sur deux d'en voir une avant le tour 4
         Nombre { cle: THEME.clone(), titre: "Cartes voulues pour chaque but du deck", min: 0.0, max: 60.0, depart: 6.0, entier: true,
             aide: "En dessous, des cartes qui servent ce but sont proposées. 0 : rien à proposer." },

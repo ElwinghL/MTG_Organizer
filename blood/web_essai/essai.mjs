@@ -300,6 +300,7 @@ async function essayer(adresse, p) {
   await voir("objectif changé pour tous les decks", present(".objectifs li.etiquette", "Pioche : 8 à 14"));
   await clic(".objectifs li.etiquette button");
   await voir("objectif retiré : valeur de départ", present(".objectifs li", "Pioche : 10 à 12 (valeur de départ)"));
+  await voir("objectifs : valeurs de la fonction choisie", `document.querySelector(".objectifs [name=min]").value === "10" && document.querySelector(".objectifs [name=max]").value === "12"`);
   await js(`{ const c = document.querySelector(".nombres [name=cle]"); c.value = "gain-echange"; c.dispatchEvent(new Event("change")); }`);
   await voir("calculs : bornes et aide du réglage choisi", `document.querySelector(".nombres [name=valeur]").value === "0,05" && ${present(".nombres form .note", "De 0 à 5")} && ${present(".nombres form .note", "moins d'échanges")}`);
   await ecrire(".nombres [name=valeur]", "9");

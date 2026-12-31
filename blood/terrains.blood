@@ -1196,7 +1196,7 @@ pub fn Resultat.texte(r: Resultat) -> str {
     if !r.utiles.is_empty() { out.push("Terrains à effet utile pour ce deck, à choisir soi-même\n") }
     for u in r.utiles { out.push("  ? ${u.nom} (${u.raison})\n") }
     if r.echanges.is_empty() { out.push("Aucun échange utile.\n"); out.push(r.texte_ecartes()); return out }
-    out.push("\nÉchanges, les imposés et les bannis d'abord, puis du plus grand gain au plus petit\n")
+    out.push("\nÉchanges, les imposés et les bannis d'abord, puis du plus grand gain au plus petit ; 1 pt ferait passer de ${points(r.avant)} à ${points(r.avant + 0.01)} % de couleurs à temps\n")
     for e in r.echanges {
         let impose = if e.impose.is_empty() { "" } else { " (imposé : ${e.impose})" }
         let note = if e.banni { " (terrain écarté par tes choix)" } else if e.plus_rapide() { " (arrive plus souvent dégagé)" } else { "" }

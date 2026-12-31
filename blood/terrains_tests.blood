@@ -191,6 +191,8 @@ test "nombre conseillé : le seuil du deck le fixe, celui par défaut sinon" {
     assert exigeant > defaut && essai(k, 0).conseilles < defaut
 }
 
+test "le rapport dit ce qu'est un point" { assert essai(libre(), 20).texte().contains("1 pt ferait passer de ") }
+
 test "un terrain échangé n'est pas ajouté une seconde fois" {
     let r = essai(libre(), 20)
     for e in r.echanges { if e.ajoute != "Island" { assert !r.ajouts.contains(e.ajoute) } }
