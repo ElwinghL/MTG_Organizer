@@ -1,0 +1,88 @@
+namespace mtg.utile
+
+fn carte(nom: str, types: str, identite: str, texte: str, rang: Option<i64>) -> mtg.carte.Carte {
+    mtg.carte.Carte {
+        nom: nom.clone(), alias: [], cout: "", mv: 0.0, types: types.clone(), texte: texte.clone(), identite: identite.clone(),
+        produit: "", legale: true, game_changer: false, rang, prix: .None, mots_cles: [],
+    }
+}
+
+/// Terrain sans couleur dont l'effet aide une attaquante (Rogue's Passage).
+fn passage(nom: str, rang: i64) -> mtg.carte.Carte {
+    carte(nom, "Land", "", "{T}: Add {C}.\n{4}, {T}: Target creature can't be blocked this turn.", .Some(rang))
+}
+
+fn buts(styles: [str]) -> mtg.terrains.Contraintes {
+    let b: Vec<mtg.reglages.But> = []
+    for s in styles { b.push(mtg.reglages.But { sorte: "style", nom: s.clone() }) }
+    let k = mtg.terrains.sans_contrainte()
+    k.themes = mtg.theme.du_deck(mtg.reglages.Reglages { commandant: [], buts: b, options: [] })
+    k
+}
+
+/// Proposés pour un commandant vert et bleu.
+fn noms(tous: Vec<mtg.carte.Carte>, presents: Vec<str>, game_changers: bool, k: mtg.terrains.Contraintes) -> Vec<str> {
+    let droits = mtg.regle.droits([carte("Chef", "Legendary Creature", "GU", "", .Some(1))], [])
+    let out: Vec<str> = []
+    for u in choisir(tous, droits, presents, game_changers, k) { out.push(u.nom.clone()) }
+    out
+}
+
+test "écartés : illégal, Game Changer sans place, de base, sans rang, hors couleurs, déjà au deck, banni ou exclu" {
+    let illegal = passage("Illégal", 2)
+    illegal.legale = false
+    let fort = passage("Fort", 3)
+    fort.game_changer = true
+    let tous: Vec<mtg.carte.Carte> = [
+        passage("Passage", 1), illegal, fort, carte("Base", "Basic Land", "", passage("x", 1).texte, .Some(4)),
+        carte("Inconnu", "Land", "", passage("x", 1).texte, .None), carte("Rouge", "Land", "R", passage("x", 1).texte, .Some(5)),
+        passage("Présent", 6), passage("Banni", 7), passage("Exclu", 8),
+    ]
+    let k = buts(["voltron"])
+    k.bannis = ["banni"]
+    k.jamais = ["exclu"]
+    let attendus: Vec<str> = ["Passage"]
+    assert noms(tous, ["présent"], false, k) == attendus
+    // le bracket laisse encore un Game Changer
+    let avec_fort: Vec<str> = ["Passage", "Fort"]
+    assert noms(tous, ["présent"], true, k) == avec_fort
+    // sans but, rien à servir
+    assert noms(tous, [], true, mtg.terrains.sans_contrainte()).is_empty()
+}
+
+test "famille, sans dégâts, autre couleur servie : seuls les terrains permis restent" {
+    let porte = carte("Porte", "Land — Gate", "", passage("x", 1).texte, .Some(2))
+    let mal = carte("Mal", "Land", "", "${passage("x", 1).texte}\nThis land deals 1 damage to you.", .Some(3))
+    let ailleurs = carte("Ailleurs", "Land", "", "${passage("x", 1).texte}\nRed spells you cast cost {1} less to cast.", .Some(4))
+    let tous: Vec<mtg.carte.Carte> = [passage("Passage", 1), porte, mal, ailleurs]
+    let k = buts(["voltron"])
+    let sans_filtre: Vec<str> = ["Passage", "Porte", "Mal"]
+    assert noms(tous, [], false, k) == sans_filtre
+    k.sans_degats = true
+    let sans_mal: Vec<str> = ["Passage", "Porte"]
+    assert noms(tous, [], false, k) == sans_mal
+    k.famille = "Gate"
+    let portes: Vec<str> = ["Porte"]
+    assert noms(tous, [], false, k) == portes
+}
+
+test "raisons : infect aide une attaquante, perte de vie par le thème et par l'effet" {
+    let droits = mtg.regle.droits([carte("Chef", "Legendary Creature", "GU", "", .Some(1))], [])
+    let infect = choisir([passage("Passage", 1)], droits, [], false, buts(["infect"]))
+    assert infect.len() == 1 && infect[0].raison == "aide une attaquante"
+    let drain = carte("Drain", "Land", "", "{T}: Add {C}.\n{3}, {T}: Each opponent loses 1 life.", .Some(1))
+    let perte = choisir([drain], droits, [], false, buts(["lifeloss"]))
+    assert perte.len() == 1 && perte[0].raison == "thème : lifeloss ; fait perdre des points de vie"
+}
+
+test "ordre : rang divisé par deux par raison de plus, puis le nom ; dix au plus" {
+    let deux = carte("Double", "Land", "", "${passage("x", 1).texte}\n{3}, {T}: Each opponent loses 1 life.", .Some(3))
+    let tous: Vec<mtg.carte.Carte> = [passage("Bis", 2), passage("Ante", 2), deux]
+    // Double : rang 3 et trois raisons, soit 0,75 ; Ante et Bis à égalité, rangés par nom
+    let attendus: Vec<str> = ["Double", "Ante", "Bis"]
+    assert noms(tous, [], false, buts(["voltron", "lifeloss"])) == attendus
+    let beaucoup: Vec<mtg.carte.Carte> = []
+    for i in 0..12u64 { beaucoup.push(passage("P${12 - i}", (12 - i).to_i64())) }
+    let montres = noms(beaucoup, [], false, buts(["voltron"]))
+    assert montres.len() == 10 && montres[0] == "P1" && montres[9] == "P10"
+}
