@@ -71,6 +71,7 @@
   <option value="sans-fonction removal">Fonction à ignorer</option>
   <option value="sans-fonction balayage">Fonction à ignorer</option>
   <option value="objectif pioche 8-14">Nombre de cartes voulu pour une fonction : ramp, pioche, removal ou balayage</option>
+  <option value="terrains-a-temps 0.9">Part des sorts à lancer à temps, de 0.5 à 0.99 : fixe le nombre de terrains conseillé</option>
   <option value="cout-min 2">Valeur de mana minimale des ajouts</option>
   <option value="cout-max 5">Valeur de mana maximale des ajouts</option>
   <option value="bracket 3">Bracket voulu, de 1 à 5</option>
@@ -263,6 +264,15 @@
         <label>Fonction <select name="cle"></select></label>
         <label>Minimum <input name="min" type="number" min="0" max="99" required></label>
         <label>Maximum <input name="max" type="number" min="0" max="99" required></label>
+        <button>Changer</button>
+      </form>
+    </section>
+    <section class="a-temps">
+      <h3>Nombre de terrains</h3>
+      <ul class="etiquettes"></ul>
+      <p class="note">Part des sorts qu'un deck doit pouvoir lancer à temps, en moyenne : plus elle est haute, plus le nombre de terrains conseillé monte. Un deck peut avoir la sienne : option « terrains-a-temps 0.9 » dans ses réglages.</p>
+      <form>
+        <label>Sorts à temps, en % <input name="part" type="number" min="50" max="99" required></label>
         <button>Changer</button>
       </form>
     </section>

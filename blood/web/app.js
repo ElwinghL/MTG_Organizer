@@ -400,13 +400,16 @@ function choisirDans(select, noms) {
 
 function commun(k) {
   const a = copie("modele-commun");
-  const viser = (valeur, retirer) => modifier("Regler", { deck: "", nouveau: false, retirer, reglages: [{ Option: { nom: "objectif", valeur } }] });
+  const regler = (nom, valeur, retirer) => modifier("Regler", { deck: "", nouveau: false, retirer, reglages: [{ Option: { nom, valeur } }] });
   a.querySelector(".objectifs ul").append(...k.objectifs.map((o) => {
     const texte = `${o.nom} : ${o.min} à ${o.max}`;
-    return o.regle ? etiquette(texte, () => viser(o.cle, true)) : el("li", `${texte} (valeur de départ)`);
+    return o.regle ? etiquette(texte, () => regler("objectif", o.cle, true)) : el("li", `${texte} (valeur de départ)`);
   }));
   choisirDans(a.querySelector(".objectifs [name=cle]"), Object.fromEntries(k.objectifs.map((o) => [o.cle, o.nom])));
-  brancher(a.querySelector(".objectifs form"), "submit", (v) => viser(`${v.cle} ${v.min}-${v.max}`, false));
+  brancher(a.querySelector(".objectifs form"), "submit", (v) => regler("objectif", `${v.cle} ${v.min}-${v.max}`, false));
+  const part = `Sorts à temps : ${pourcent(k.a_temps, 0)}`;
+  a.querySelector(".a-temps ul").append(k.a_temps_regle ? etiquette(part, () => regler("terrains-a-temps", "", true)) : el("li", `${part} (valeur de départ)`));
+  brancher(a.querySelector(".a-temps form"), "submit", (v) => regler("terrains-a-temps", String(v.part / 100), false));
 
   a.querySelector(".choix dl").append(...listeChoix(k.choix, ""));
   choisirDans(a.querySelector("[name=sorte]"), CHOIX);

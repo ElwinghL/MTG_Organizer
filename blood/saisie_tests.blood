@@ -223,6 +223,12 @@ test "régler un deck, puis tout retirer" {
         assert mtg.vue.commun()?.contains("\nOptions : objectif pioche 8-14 objectif ramp 6-9\n")
         assert refus(tous(false, opt("gate", "")))?.contains("tous les decks")
         assert refus(tous(false, .Commandants { noms: [] }))?.contains("tous les decks")
+        for v in ["", "0.49", "1", "beaucoup"] { assert refus(tous(false, opt("terrains-a-temps", v)))?.contains("Option refusée") }
+        ok(tous(false, opt("terrains-a-temps", "0.8")))?
+        ok(regle(false, opt("terrains-a-temps", "0.95")))?
+        assert mtg.choix.contraintes("D", mtg.reglages.lire("D")?)?.a_temps == 0.95 && mtg.choix.contraintes("E", mtg.reglages.lire("E")?)?.a_temps == 0.8
+        ok(regle(true, opt("terrains-a-temps", "")))?
+        ok(tous(true, opt("terrains-a-temps", "")))?
         ok(regle(true, opt("objectif", "pioche")))?
         for v in ["pioche", "ramp"] { ok(tous(true, opt("objectif", v)))? }
         assert mtg.sauvegarde.exporter()? == sans_limites

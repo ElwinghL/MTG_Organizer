@@ -243,7 +243,7 @@ struct Objectif { cle: str, nom: str, min: u64, max: u64, regle: bool }
 
 /// Ce qui vaut pour tous les decks.
 @derive(std.Json)
-struct Commun { objectifs: Vec<Objectif>, choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, jetons: Vec<JetonImpose>, maison: Vec<Maison>,
+struct Commun { objectifs: Vec<Objectif>, a_temps: f64, a_temps_regle: bool, choix: Vec<Choix>, editions: Vec<Niveau>, imposees: Vec<Imposee>, jetons: Vec<JetonImpose>, maison: Vec<Maison>,
     /// Par identité de couleurs.
     adresses: Vec<mtg.adresse.Adresse>,
 }
@@ -260,7 +260,8 @@ priv fn commun() -> Commun needs { sql.Db } fails { sql.Error } {
     let maison: Vec<Maison> = []
     for m in ecrites { maison.push(Maison { nom: m.nom.clone(), types: m.types.clone(), decks: citees.lookup(mtg.catalogue.cle(m.nom)) ?? [] }) }
     let communes = mtg.reglages.communes()?
-    let voulus = mtg.choix.limites(communes).objectifs
+    let limites = mtg.choix.limites(communes)
+    let voulus = limites.objectifs
     let objectifs: Vec<Objectif> = []
     for k in 0..mtg.fonction.NOMBRE {
         let regle = false
@@ -268,7 +269,7 @@ priv fn commun() -> Commun needs { sql.Db } fails { sql.Error } {
         objectifs.push(Objectif { cle: mtg.fonction.CLES[k].clone(), nom: mtg.fonction.NOMS[k].clone(), min: voulus[k].0, max: voulus[k].1, regle })
     }
     Commun {
-        objectifs, choix: choix("")?, editions,
+        objectifs, a_temps: limites.a_temps, a_temps_regle: communes.contains("--terrains-a-temps"), choix: choix("")?, editions,
         imposees: sql"SELECT cle AS carte, edition, numero FROM impressions_imposees WHERE jeton = '' ORDER BY cle".query_as<Imposee>()?,
         jetons: sql"SELECT cle AS oracle, jeton AS nom, edition, numero FROM impressions_imposees WHERE jeton != '' ORDER BY jeton, cle".query_as<JetonImpose>()?,
         maison, adresses: mtg.adresse.des_identites()?,

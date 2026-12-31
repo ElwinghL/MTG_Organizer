@@ -61,6 +61,7 @@ test "limites : sans option, aucune ; une valeur absente ou illisible ne limite 
     assert m.ignorees == [false; 4] && m.mv_min == 0.0 && m.mv_max == 1000000.0 && m.bracket == 0
     assert limites(["--objectif", "pioche 14-8"]).objectifs == mtg.equilibre.OBJECTIFS
     assert limites(["--objectif", "pioche 8-14", "--objectif", "balayage 0-0"]).objectifs == [(10, 12), (8, 14), (5, 8), (0, 0)]
+    assert l.a_temps == mtg.generation.TERRAINS_A_TEMPS && limites(["--terrains-a-temps", "0.8", "--terrains-a-temps", "0.92"]).a_temps == 0.92
     // la dernière valeur lue l'emporte
     let n = limites(["--bracket", "2", "--cout-max", "4", "--bracket", "5", "--cout-max", "3.5"])
     assert n.bracket == 5 && n.mv_max == 3.5

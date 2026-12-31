@@ -128,7 +128,7 @@ pub fn choisir(
     }
     // le nom départage : l'ordre des cartes dans la base ne change rien
     libres.sort_by { a, b => if a.rang < b.rang { .Less } else if a.rang > b.rang { .Greater } else { a.nom.cmp(b.nom) } }
-    while out.sorts.len() + std.num.max(nombre ?? terrains(taille, e.valeurs, e.ramp, TERRAINS_A_TEMPS), out.imposes.len()) < taille {
+    while out.sorts.len() + std.num.max(nombre ?? terrains(taille, e.valeurs, e.ramp, p.limites.a_temps), out.imposes.len()) < taille {
         let .Some((i, motif)) = suivante(e, libres, p) else {
             fail Refus { raison: "Pas assez de cartes possibles : ${out.sorts.len()} sorts trouvés." }
         }

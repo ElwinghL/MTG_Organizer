@@ -14,9 +14,11 @@ priv const FAVEUR: f64 = 2.0
 
 /// Limites voulues pour un deck. `ignorees` : fonctions que le deck laisse de côté exprès, ni comblées ni allégées.
 /// `mv_min`, `mv_max` : valeur de mana des cartes proposées. `bracket` : 0 s'il n'est pas dit.
-pub struct Limites { pub ignorees: [bool; 4], pub mv_min: f64, pub mv_max: f64, pub bracket: u64, pub objectifs: [(u64, u64); 4] }
+pub struct Limites { pub ignorees: [bool; 4], pub mv_min: f64, pub mv_max: f64, pub bracket: u64, pub objectifs: [(u64, u64); 4],
+    /// Chance moyenne voulue de lancer les sorts à temps, qui fixe le nombre de terrains conseillé.
+    pub a_temps: f64 }
 
-pub fn sans_limite() -> Limites { Limites { ignorees: [false; 4], mv_min: 0.0, mv_max: 1000000.0, bracket: 0, objectifs: OBJECTIFS } }
+pub fn sans_limite() -> Limites { Limites { ignorees: [false; 4], mv_min: 0.0, mv_max: 1000000.0, bracket: 0, objectifs: OBJECTIFS, a_temps: mtg.generation.TERRAINS_A_TEMPS } }
 
 /// `delaissees` : déjà proposées pour ce deck et jamais prises (`mtg.journal.delaissees`).
 pub struct Preferences { pub bannies: Vec<str>, pub coeur: Vec<str>, pub delaissees: Vec<str>, pub types: Vec<str>, pub themes: Vec<mtg.theme.Theme>, pub limites: Limites }

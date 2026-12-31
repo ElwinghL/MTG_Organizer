@@ -77,6 +77,11 @@ test "cent cartes légales, dans les couleurs, avec les cartes imposées" {
         let peu = generer([])?
         let n = mtg.equilibre.equilibrer(peu.c, peu.d, [], mtg.equilibre.Preferences { limites: mtg.equilibre.sans_limite(), bannies: [], coeur: [], delaissees: [], types: [], themes: [] }).etats[1].n
         assert n >= 3 && n <= 4
+        mtg.reglages.ecrire_communes(["--terrains-a-temps", "0.8"])?
+        let moins = generer([])?
+        mtg.reglages.ecrire_communes(["--terrains-a-temps", "0.95"])?
+        let plus = generer([])?
+        assert mtg.analyse.analyser(moins.c, moins.d, 99).terrains < b.terrains && mtg.analyse.analyser(plus.c, plus.d, 99).terrains > b.terrains
     }
 }
 

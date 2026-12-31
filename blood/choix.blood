@@ -64,7 +64,7 @@ pub fn preferences(deck: str, r: mtg.reglages.Reglages) -> mtg.equilibre.Prefere
 }
 
 /// Options qui ont un sens pour tous les decks : une valeur, que celle d'un deck remplace.
-pub const COMMUNES: [str; 1] = ["objectif"]
+pub const COMMUNES: [str; 2] = ["objectif", "terrains-a-temps"]
 
 /// Options communes puis celles du deck : la dernière valeur lue l'emporte.
 pub fn en_vigueur(options: Vec<str>) -> Vec<str> needs { sql.Db } fails { sql.Error } {
@@ -94,6 +94,7 @@ pub fn limites(options: Vec<str>) -> mtg.equilibre.Limites {
         match options[i - 1] {
             "--sans-fonction" => for k in 0..mtg.fonction.NOMBRE { if mtg.fonction.CLES[k] == v { l.ignorees[k] = true } },
             "--objectif" => if objectif(v) is .Some((k, min, max)) { l.objectifs[k] = (min, max) },
+            "--terrains-a-temps" => l.a_temps = std.num.parse_f64(v) catch { Malformed { .. } => l.a_temps },
             "--cout-min" => l.mv_min = std.num.parse_f64(v) catch { Malformed { .. } => l.mv_min },
             "--cout-max" => l.mv_max = std.num.parse_f64(v) catch { Malformed { .. } => l.mv_max },
             "--bracket" => for b in 1..6u64 { if v == "$b" { l.bracket = b } },
@@ -115,14 +116,13 @@ pub fn contraintes(deck: str, r: mtg.reglages.Reglages) -> mtg.terrains.Contrain
     for b in r.buts { if b.sorte != "tribal" { styles.push(b.nom.clone()) } }
     let sans_tribal = options.contains("--no-tribal")
     let themes = mtg.theme.du_deck(r)
-    let limites = limites(options)
+    let limites = limites(en_vigueur(options)?)
     let k = mtg.terrains.Contraintes {
         bannis: noms(deck, "terrain_banni")?, jamais: noms(deck, "terrain_exclu")?, gardes: noms(deck, "coeur")?,
         liberes: noms(deck, "terrain_libre")?, imposes: noms(deck, "terrain_impose")?, bracket: limites.bracket, planchers: Map.new(), famille: "",
         sans_basiques: options.contains("--sans-basiques"), avec_basiques: options.contains("--avec-basiques"), basiques_seuls: options.contains("--basiques-seuls"),
         libre: options.contains("--libre"), sans_degats: options.contains("--sans-degats"), prix_max: .None,
-        // réglage à venir (Blood) ; d'ici là, le seuil commun
-        a_temps: mtg.generation.TERRAINS_A_TEMPS,
+        a_temps: limites.a_temps,
         sans_plafond: styles.contains("landfall"), landfall: styles.contains("landfall"), gain_vie: styles.contains("lifegain"),
         perte_vie: styles.contains("lifeloss"), sans_tribal, themes: if sans_tribal { mtg.theme.sans_tribus(themes) } else { themes },
     }

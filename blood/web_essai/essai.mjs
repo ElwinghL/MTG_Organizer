@@ -298,6 +298,11 @@ async function essayer(adresse, p) {
   await voir("objectif changé pour tous les decks", present(".objectifs li.etiquette", "Pioche : 8 à 14"));
   await clic(".objectifs li.etiquette button");
   await voir("objectif retiré : valeur de départ", present(".objectifs li", "Pioche : 10 à 12 (valeur de départ)"));
+  await ecrire(".a-temps [name=part]", "93");
+  await clic(".a-temps form button");
+  await voir("part de sorts à temps changée", `/^Sorts à temps : 93\\s?%/.test(document.querySelector(".a-temps li.etiquette span")?.textContent)`);
+  await clic(".a-temps li.etiquette button");
+  await voir("part retirée : valeur de départ", present(".a-temps li", "(valeur de départ)"));
   await clic(".chaine button");
   await voir("chaîne : le deck sans commandant est sauté et nommé, les autres faits", `${present(".chaine .resultat p", "Sans_Reglages : Commandant inconnu")} && ${present(".chaine .resultat li", "Essai_Ours : ")}`);
   lancer("regler", base, "Sans_Reglages", "--commandant", "Ourse d'essai");
