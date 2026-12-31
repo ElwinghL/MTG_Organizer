@@ -112,10 +112,12 @@ test "images : écrites une fois, remises, et leur perte se voit" {
             vider()?
             assert restaurer(avant, "/s", false)? == 21
             assert exporter()? == avant && mtg.maison.image("chat pelle")? == .Some([1, 2, 3]) && mtg.maison.image("dusa")? is .None
-            // un fichier coupé est réécrit à la sauvegarde suivante
-            std.sys.Fs.write(image, [1])?
-            let _ = sauvegarder("/s")?
-            assert std.sys.Fs.read(image)? == [1, 2, 3]
+            // un fichier coupé, ou abîmé sans changer de taille, est réécrit à la sauvegarde suivante
+            for abime in [[1u8].to_vec(), [1u8, 2, 9].to_vec()] {
+                std.sys.Fs.write(image, abime)?
+                let _ = sauvegarder("/s")?
+                assert std.sys.Fs.read(image)? == [1, 2, 3]
+            }
             std.sys.Fs.write(image, [1, 2, 9])?
         }
         provide { sql.sqlite.Memory } {

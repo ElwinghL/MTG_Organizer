@@ -64,7 +64,7 @@ pub fn exporter() -> str needs { sql.Db } fails { sql.Error } {
 }
 
 @derive(sql.Row)
-struct Image { cle: str, empreinte: str, taille: u64 }
+struct Image { cle: str, empreinte: str }
 
 fn fichier_image(dossier: str, empreinte: str) -> str { std.path.join(dossier, "images/$empreinte.png") }
 
@@ -72,10 +72,10 @@ fn fichier_image(dossier: str, empreinte: str) -> str { std.path.join(dossier, "
 /// route, il reste des images sans texte, jamais l'inverse.
 pub fn sauvegarder(dossier: str) -> str
     needs { std.sys.Fs, std.sys.Clock, sql.Db } fails { Refus, std.sys.IoError, std.Malformed, sql.Error } {
-    for x in sql"SELECT e.cle, e.empreinte, length(i.png) AS taille FROM empreintes_maison e JOIN images_maison i ON i.cle = e.cle".query_as<Image>()? {
+    for x in sql"SELECT e.cle, e.empreinte FROM empreintes_maison e JOIN images_maison i ON i.cle = e.cle".query_as<Image>()? {
         let chemin = fichier_image(dossier, x.empreinte)
-        // shortcut: même taille = même image, un octet changé sur place ne se voit qu'à la restauration ; tout relire si cela arrive
-        if std.sys.Fs.exists(chemin)? && std.sys.Fs.stat(chemin)?.len == x.taille { continue }
+        // relue en entier : un fichier abîmé de même taille ne se verrait qu'à la restauration, quand la base n'est plus là
+        if std.sys.Fs.exists(chemin)? && mtg.maison.empreinte(std.sys.Fs.read(chemin)?) == x.empreinte { continue }
         std.sys.Fs.make_dir_all(std.path.join(dossier, "images"))?
         if mtg.maison.image(x.cle)? is .Some(png) { std.sys.Fs.write_durable(chemin, png, .Stable)? }
     }
