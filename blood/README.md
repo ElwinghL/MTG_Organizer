@@ -43,7 +43,9 @@ Une seule fois, après le premier démarrage, depuis `~/mtg-organizer` et l'inte
 ./mtg importer-liste donnees/mtg.db /chemin/vers/MTG_Organizer/decklist
 ```
 
-La première commande reprend les réglages, les choix de cartes, les cartes maison et les présentations ; la seconde, les listes. L'ancien dossier est lu, jamais modifié. Si la base contient déjà des données, `importer` refuse ; `--remplacer` l'y autorise, après une sauvegarde.
+Relance ensuite `./lancer.sh`.
+
+La première commande reprend les réglages, les choix de cartes, les cartes maison et les présentations ; la seconde, les listes. L'ancien dossier est lu, jamais modifié. `decklist` contient les listes déjà améliorées par la version Python. Pour repartir des listes d'origine, mets `originaux` à la place ; un deck qui n'y est pas se prend à part, par exemple avec `/chemin/vers/MTG_Organizer/decklist/Mon_Deck.txt`. Une liste déjà dans la base n'est remplacée qu'avec `--remplacer`. Si la base contient déjà des données, `importer` refuse ; `--remplacer` l'y autorise, après une sauvegarde.
 
 ## La page
 
