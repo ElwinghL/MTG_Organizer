@@ -475,6 +475,31 @@ test "commandant : jouable à temps, et son mana aide les sorts plus chers" {
     assert avec_chef("Whenever you cast a spell, add {U}.", "U").chefs[0].mana == MANA_AIDE
 }
 
+/// Chance du commandant, 40 terrains dont 8 Island, avec cet artefact.
+fn avec_caillou(cout: str, types: str, texte: str, produit: str, mv: f64) -> f64 {
+    let x = carte("Caillou", "{2}", mv, types, "", texte, 5)
+    x.produit = produit.clone()
+    cinq("32 Forest\n8 Island\n58 Sort\n1 Caillou\n", cout, [x], libre(), 0).chefs[0].avant
+}
+
+test "artefact à mana : une source de plus pour les sorts lancés après lui" {
+    let bleu = "{3}{U}{U}"
+    let sans = mtg.analyse.au_moins(99, 8, 12, 2)
+    let avec = mtg.analyse.au_moins(99, 9, 12, 2)
+    assert avec > sans && avec_caillou(bleu, "Artifact", "", "", 2.0) == sans
+    assert avec_caillou(bleu, "Artifact", "{T}: Add {U}.", "U", 2.0) == avec && avec_caillou(bleu, "Artifact", "{T}: Add {U}.", "U", 3.0) == avec
+    // trop cher, d'une autre couleur, créature, à usage unique, réservé, sous condition
+    assert avec_caillou(bleu, "Artifact", "{T}: Add {U}.", "U", 4.0) == sans
+    assert avec_caillou(bleu, "Artifact Creature — Myr", "{T}: Add {U}.", "U", 2.0) == sans
+    assert avec_caillou(bleu, "Artifact", "{T}: Add {G}.", "G", 2.0) == sans
+    for t in ["{T}, Sacrifice this artifact: Add {U}.", "{T}: Add {U}. Spend this mana only to cast artifact spells.", "Metalcraft — {T}: Add {U}. Activate only if you control three or more artifacts."] {
+        assert avec_caillou(bleu, "Artifact", t, "U", 2.0) == sans
+    }
+    // « {C} » : seul un caillou incolore le paie
+    assert avec_caillou("{4}{C}", "Artifact", "{T}: Add {C}{C}.", "C", 1.0) == mtg.analyse.au_moins(99, 1, 12, 1)
+    assert avec_caillou("{4}{C}", "Artifact", "{T}: Add {U}.", "U", 2.0) == 0.0
+}
+
 test "commandant qui permet d'autres couleurs : ses terrains de base proposés, pas les terrains doubles" {
     let auras = "Rulebreaker — A deck with this commander can have Aura cards of any color identity and any basic land cards."
     let chef = carte("Chef", "{G}", 1.0, "Legendary Creature", "G", auras, 1)

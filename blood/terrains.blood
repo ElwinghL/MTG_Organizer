@@ -161,6 +161,39 @@ struct Sort { poids: f64, tables: Vec<Vec<f64>>, rangs: Vec<u64> }
 @derive(Copy)
 struct Aide { donne: [bool; 5], tour: u64, chance: f64 }
 
+/// Artefact à mana du deck : une source de plus pour les sorts lancés après lui.
+@derive(Copy)
+struct Caillou { donne: [bool; 5], incolore: bool, tour: u64, qte: u64 }
+
+/// Mesuré sur parties simulées (mesures/cailloux.md) : au-delà, un caillou arrive trop tard, et compter sa couleur la
+/// surestime.
+priv const CAILLOU_MAX: f64 = 3.0
+/// Mana qui dépend de ce qu'on a en jeu.
+priv const SOUS_CONDITION: [str; 2] = [
+    // [[Cartes/Mox Opal]] : trois artefacts en jeu
+    "activate only if",
+    // [[Cartes/Mox Amber]] : une créature ou un planeswalker légendaire en jeu
+    "among legendary",
+]
+
+priv fn cailloux(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> Vec<Caillou> {
+    let out: Vec<Caillou> = []
+    for p in d.cartes {
+        let x: view mtg.carte.Carte = c.cartes[p.carte]
+        if !x.types.contains("Artifact") || x.types.contains("Creature") || x.est_terrain() || x.mv > CAILLOU_MAX { continue }
+        if mana(x) != MANA_AIDE || mtg.terrain.contient(std.text.lower(x.texte), SOUS_CONDITION.to_vec()) { continue }
+        out.push(Caillou { donne: donne(x.couleurs()), incolore: x.couleurs().contains("C"), tour: tour(x), qte: p.qte })
+    }
+    out
+}
+
+/// Cailloux en jeu avant ce sort et qui paient cette exigence ; `une` vide : « {C} ».
+priv fn utiles_pour(cailloux: Vec<Caillou>, une: [bool; 5], avant: u64) -> u64 {
+    let n: u64 = 0
+    for x in cailloux { if x.tour < avant && (communes(x.donne, une) > 0 || (x.incolore && communes(une, une) == 0)) { n += x.qte } }
+    n
+}
+
 priv fn tour(c: mtg.carte.Carte) -> u64 { std.num.max(c.mv.to_u64(), 1) }
 
 /// Chance d'avoir au moins un terrain par tour jusqu'à celui du commandant.
@@ -184,21 +217,21 @@ priv fn mana(c: mtg.carte.Carte) -> str {
 }
 
 /// `deck` : le deck tel qu'il est ; la chance du commandant n'est pas refaite à chaque échange essayé.
-priv fn aides(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, deck: Vec<Terrain>, taille: u64, terrains: u64) -> Vec<Aide> {
+priv fn aides(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck, deck: Vec<Terrain>, taille: u64, terrains: u64, cailloux: Vec<Caillou>) -> Vec<Aide> {
     let out: Vec<Aide> = []
     for i in d.commandants {
         let x: view mtg.carte.Carte = c.cartes[i]
         if mana(x) != MANA_AIDE { continue }
-        let couleurs = seul(x, deck, taille, terrains)
+        let couleurs = seul(x, deck, taille, terrains, cailloux)
         out.push(Aide { donne: donne(x.couleurs()), tour: tour(x), chance: std.num.min(assez(x, taille, terrains), couleurs) })
     }
     out
 }
 
 /// Chance d'avoir les couleurs d'un seul sort.
-priv fn seul(c: mtg.carte.Carte, deck: Vec<Terrain>, taille: u64, terrains: u64) -> f64 {
+priv fn seul(c: mtg.carte.Carte, deck: Vec<Terrain>, taille: u64, terrains: u64, cailloux: Vec<Caillou>) -> f64 {
     let mesures: Vec<Mesure> = []
-    let s = sort(c, 1.0, taille, terrains, [], mut mesures)
+    let s = sort(c, 1.0, taille, terrains, [], cailloux, mut mesures)
     chance([s], compter(mesures, deck))
 }
 
@@ -229,7 +262,7 @@ fn exigences(cout: str) -> Vec<([bool; 5], u64)> {
 }
 
 /// Chances de chaque exigence, pour 0 à `max` sources ; les mesures nouvelles sont ajoutées à `mesures`.
-priv fn sort(c: mtg.carte.Carte, poids: f64, taille: u64, max: u64, aides: Vec<Aide>, mut mesures: Vec<Mesure>) -> Sort {
+priv fn sort(c: mtg.carte.Carte, poids: f64, taille: u64, max: u64, aides: Vec<Aide>, cailloux: Vec<Caillou>, mut mesures: Vec<Mesure>) -> Sort {
     let s = Sort { poids, tables: [], rangs: [] }
     let vues = std.num.min(7 + std.num.max(c.mv.to_u64(), 1), taille)
     let demande = exigences(c.cout)
@@ -237,7 +270,9 @@ priv fn sort(c: mtg.carte.Carte, poids: f64, taille: u64, max: u64, aides: Vec<A
     for (une, _) in demande { for w in 0..5u64 { if une[w] { toutes[w] = true } } }
     for (une, k) in demande {
         let t: Vec<f64> = []
-        for n in 0..=max {
+        let plus = utiles_pour(cailloux, une, tour(c))
+        for terrains in 0..=max {
+            let n = std.num.min(terrains + plus, taille)
             let p = mtg.analyse.au_moins(taille, n, vues, k)
             for a in aides { if communes(a.donne, une) > 0 && a.tour < tour(c) { p = a.chance * mtg.analyse.au_moins(taille, n, vues, k - 1) + (1.0 - a.chance) * p } }
             t.push(p)
@@ -757,10 +792,11 @@ pub fn a_temps(c: mtg.catalogue.Catalogue, d: mtg.analyse.Deck) -> Mana {
     let sorts = d.commandants.clone()
     for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sorts.push(p.carte) } }
     let out = Mana { sources: par_couleur(deck), sorts: [] }
+    let pierres = cailloux(c, d)
     for i in sorts {
         let x: view mtg.carte.Carte = c.cartes[i]
         let mesures: Vec<Mesure> = []
-        let s = sort(x, 1.0, taille, terrains, [], mut mesures)
+        let s = sort(x, 1.0, taille, terrains, [], pierres, mut mesures)
         let sources = compter(mesures, deck)
         let r = mtg.analyse.Sort { nom: x.nom.clone(), mv: x.mv.to_u64(), chance: 1.0, couleur: "" }
         for j in 0..s.rangs.len() {
@@ -821,14 +857,15 @@ priv fn essayer(
     for t in deck { terrains += t.qte }
     let sorts: Vec<Sort> = []
     let mesures: Vec<Mesure> = []
-    let aides_deck = aides(c, d, deck, taille, terrains)
+    let pierres = cailloux(c, d)
+    let aides_deck = aides(c, d, deck, taille, terrains, pierres)
     let chefs_avant: Vec<f64> = []
     for i in d.commandants {
-        chefs_avant.push(seul(c.cartes[i], deck, taille, terrains))
-        sorts.push(sort(c.cartes[i], k.poids_commandant, taille, terrains, [], mut mesures))
+        chefs_avant.push(seul(c.cartes[i], deck, taille, terrains, pierres))
+        sorts.push(sort(c.cartes[i], k.poids_commandant, taille, terrains, [], pierres, mut mesures))
     }
     for p in d.cartes {
-        if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, terrains, aides_deck, mut mesures)) }
+        if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, terrains, aides_deck, pierres, mut mesures)) }
     }
     let sources = compter(mesures, deck)
     let couleurs = par_couleur(deck)
@@ -894,7 +931,7 @@ priv fn essayer(
         let x: view mtg.carte.Carte = c.cartes[d.commandants[n]]
         r.chefs.push(Chef {
             nom: x.nom.clone(), tour: tour(x), terrains: assez(x, taille, terrains), avant: chefs_avant[n],
-            apres: seul(x, deck, taille, terrains), mana: mana(x),
+            apres: seul(x, deck, taille, terrains, pierres), mana: mana(x),
         })
     }
     let presents: Vec<str> = []
@@ -969,14 +1006,15 @@ priv fn nombre(
     }
     // sans sort, rien ne dit combien de terrains il faut
     if valeurs.is_empty() { sans_place(mut r, imposes, 0); return }
+    let pierres = cailloux(c, d)
     let visee = mtg.analyse.visee(presentes, d.commandants.len())
     r.conseilles = mtg.generation.conseilles(valeurs, ramp, visee, k.a_temps)
     let taille = std.num.max(presentes, visee)
     let max = std.num.max(r.terrains, r.conseilles)
     let sorts: Vec<Sort> = []
     let mesures: Vec<Mesure> = []
-    for i in d.commandants { sorts.push(sort(c.cartes[i], k.poids_commandant, taille, max, [], mut mesures)) }
-    for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, max, aides_deck, mut mesures)) } }
+    for i in d.commandants { sorts.push(sort(c.cartes[i], k.poids_commandant, taille, max, [], pierres, mut mesures)) }
+    for p in d.cartes { if !c.cartes[p.carte].est_terrain() { sorts.push(sort(c.cartes[p.carte], p.qte.to_f64(), taille, max, aides_deck, pierres, mut mesures)) } }
     let rien = Terrain { cle: "", nom: "", qte: 0, donne: [false; 5], sur: [false; 5], choix: 0, cible: [false; 5], permis: [false; 5], lent: 0.0, banni: false, fixe: true, mini: 0, de_base: false, basique: false, types: [false; 5], atout: false, incolore: false }
     let sources = compter(mesures, deck)
     let chercheurs: u64 = 0
@@ -1122,7 +1160,7 @@ priv fn Resultat.texte_ecartes(r: Resultat) -> str {
 }
 
 pub fn Resultat.texte(r: Resultat) -> str {
-    let out = "Couleurs à temps (moyenne des sorts, terrains seuls) : ${points(r.avant)} % -> ${points(r.apres)} %\n"
+    let out = "Couleurs à temps (moyenne des sorts, terrains et artefacts à mana) : ${points(r.avant)} % -> ${points(r.apres)} %\n"
     for x in r.chefs {
         let mana = if x.mana.is_empty() { "" } else { " ; ${x.mana}" }
         out.push("  ${x.nom}, tour ${x.tour} : ses couleurs ${points(x.avant)} % -> ${points(x.apres)} %, un terrain par tour ${points(x.terrains)} % (sans compter le ramp)$mana\n")
